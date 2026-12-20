@@ -33,7 +33,16 @@ import java.util.UUID
 import javax.inject.Inject
 
 /** A handoff step that takes photos and a note (a rental's before and after, a problem, a deposit to keep). */
-enum class ItemSheet { PickedUp, Returned, Problem, KeepDeposit }
+enum class ItemSheet {
+    PickedUp,
+    Returned,
+    Problem,
+    KeepDeposit,
+    ;
+
+    /** A rental's hand-over and return need a photo of how it looks (the server's PHOTOS_REQUIRED). */
+    val needsPhoto: Boolean get() = this == PickedUp || this == Returned
+}
 
 data class ItemUi(
     val loading: Boolean = true,
@@ -54,6 +63,8 @@ data class ItemUi(
     val accessNote: String = "",
     // A step with photos.
     val sheet: ItemSheet? = null,
+    /** Why the open step sheet couldn't be sent, shown in the sheet itself (a toast would sit behind it). */
+    val sheetError: String? = null,
     val notes: String = "",
     val attentionKind: String = "other",
     val keep: String = "",
@@ -324,7 +335,7 @@ class ItemViewModel
 
         fun openSheet(sheet: ItemSheet) {
             photos.clear()
-            _ui.update { it.copy(sheet = sheet, notes = "", keep = "") }
+            _ui.update { it.copy(sheet = sheet, sheetError = null, notes = "", keep = "") }
         }
 
         fun closeSheet() = _ui.update { it.copy(sheet = null) }
@@ -340,7 +351,9 @@ class ItemViewModel
             val sheet = ui.sheet ?: return
             if (photos.busy) return later("Wait a moment while your photos upload.")
             val ids = photos.fileIds
+            if (sheet.needsPhoto && ids.isEmpty()) return _ui.update { it.copy(sheetError = PHOTO_NEEDED) }
             val notes = ui.notes.trim().ifEmpty { null }
+            _ui.update { it.copy(sheetError = null) }
             act {
                 val result =
                     when (sheet) {
@@ -361,7 +374,10 @@ class ItemViewModel
                         notice("Saved.")
                         read()
                     }
-                    is NetworkResult.Failure -> refused(result.error, "Couldn't save that. Try again.")
+                    is NetworkResult.Failure -> {
+                        goods.refusedItem(result.error)?.let { shown -> _ui.update { it.copy(item = shown) } }
+                        _ui.update { it.copy(sheetError = result.error.dispatchMessage("Couldn't save that. Try again.")) }
+                    }
                 }
             }
         }
@@ -420,6 +436,7 @@ class ItemViewModel
             const val OUTCOME_GIVE_BACK = "give_back"
             private const val PAYING = "item.paying"
             private const val PAY_DIGEST = "item.payDigest"
+            private const val PHOTO_NEEDED = "Add at least one photo of how it looks."
             private const val MAX_QUESTION = 300
             private const val MAX_NOTE = 500
             private const val MAX_MONEY = 8

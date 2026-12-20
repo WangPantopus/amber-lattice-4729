@@ -773,7 +773,11 @@ private fun StepSheet(
         }
         if (sheet != ItemSheet.Problem) {
             Text(
-                if (sheet == ItemSheet.KeepDeposit) "Add photos of the damage." else "Photos of its condition protect you both.",
+                when {
+                    sheet == ItemSheet.KeepDeposit -> "Add photos of the damage."
+                    sheet.needsPhoto -> "Add at least one photo of how it looks. Photos of its condition protect you both."
+                    else -> "Photos of its condition protect you both."
+                },
                 fontSize = 13.sp,
                 color = PantopusColors.appTextSecondary,
             )
@@ -786,10 +790,21 @@ private fun StepSheet(
             minLines = 2,
             modifier = Modifier.fillMaxWidth(),
         )
+        ui.sheetError?.let {
+            Text(
+                it,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.error,
+                modifier = Modifier.testTag("item.stepSheet.error"),
+            )
+        }
         PrimaryButton(
             title = "Send",
             onClick = viewModel::sendSheet,
             isLoading = ui.busy,
+            // Waits for a photo where one is needed, so a tap is never refused without a word.
+            isEnabled = !(sheet.needsPhoto && photos.isEmpty()),
             modifier = Modifier.fillMaxWidth().testTag("item.stepSheet.send"),
         )
     }
