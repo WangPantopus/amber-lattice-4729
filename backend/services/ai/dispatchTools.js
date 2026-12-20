@@ -104,8 +104,8 @@ const DISPATCH_TOOL_NAMES = new Set(dispatchToolDefinitions.map((tool) => tool.n
 
 // A street address, a gate code or a way in never goes into a request a business reads before it is booked (D2-INV-2).
 // The server scrubs the summary too; this stops it before it leaves the chat.
-const STREET = /\b\d{1,6}\s+(?:[a-z0-9.'-]+\s+){0,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|pl|place|pkwy|parkway|hwy|highway|ter|terrace|cir|circle|way|loop|trl|trail)\b\.?/i;
-const ACCESS = /\b(?:gate|door|garage|lock ?box|alarm|keypad|entry)\s*(?:code|pin|combo|combination)\b|\bkey (?:is )?(?:under|in|behind)\b|\bspare key\b/i;
+const STREET = /\b\d{1,6}[a-z]?\s+(?:[a-z0-9.'-]+\s+){0,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|pl|place|pkwy|parkway|hwy|highway|ter|terrace|cir|circle|way|loop|trl|trail|run|crossing|xing|square|sq)\b\.?/i;
+const ACCESS = /\b(?:gate|door|garage|lock ?box|alarm|key ?pad|entry|access)\s*(?:code|pin|combo|combination)\b|\b(?:code|pin|combo|combination)\s*(?:is|:|=)\s*[#*\w-]{2,12}\b|\bkey (?:is )?(?:under|in|behind)\b|\bspare key\b/i;
 
 function refusedWords(text) {
   if (STREET.test(text)) return "Leave the street address out of the request: businesses see only the area until they're booked, and Pantopus shares the address then. Draft it again without it.";
@@ -121,6 +121,7 @@ async function dispatchOn(ctx) {
 }
 
 const userFor = (ctx) => ({ id: ctx.userId, role: ctx.user?.role || null });
+const sameId = (a, b) => Boolean(a && b) && String(a).toLowerCase() === String(b).toLowerCase();
 
 function finished(draft, note, closing) {
   const text = typeof note === 'string' && note.trim() ? clip(note, 300) : null;
@@ -210,7 +211,7 @@ async function namedHome(ctx, homeId) {
   if (homeId == null) return { homeId: null };
   if (!isUuid(homeId)) return { error: 'home_id must come from get_user_context, or be null.' };
   const { homes } = await homesOf(ctx.userId);
-  return homes.some((home) => home.id === homeId) ? { homeId } : { error: "That home isn't one of theirs. Use get_user_context." };
+  return homes.some((home) => sameId(home.id, homeId)) ? { homeId } : { error: "That home isn't one of theirs. Use get_user_context." };
 }
 
 /** What every card's lines start with: the job as businesses will read it, the area (never the street), when, and the licence rule. */
@@ -277,7 +278,7 @@ async function draftOrRebook(args, ctx, { rebook }) {
   const routeWindow = window ? { preferred_window: window } : {};
 
   // 2B: a person pool answers with a count only, never a name or a profile (spec §5.1).
-  if (['favor', 'individual_paid'].includes(found?.suggested_route)) {
+  if (!rebook && ['favor', 'individual_paid'].includes(found?.suggested_route)) {
     if (!eligibleCount(found)) return noOneYet(found);
     const paid = found.suggested_route === 'individual_paid';
     const draft = card('dispatch_draft', {
@@ -291,8 +292,8 @@ async function draftOrRebook(args, ctx, { rebook }) {
   }
 
   const candidates = businessCandidates(found);
-  const again = found?.suggested_route === 'direct_rebook' && candidates[0]?.paid_before ? candidates[0] : null;
-  if (rebook && (!again || (args.business_id && again.business.id !== args.business_id))) {
+  const again = (rebook || found?.suggested_route === 'direct_rebook') && candidates[0]?.paid_before ? candidates[0] : null;
+  if (rebook && (!again || (args.business_id && !sameId(again.business.id, args.business_id)))) {
     return { error: "Pantopus has no business they paid for this kind of job that can be asked now. Offer to ask 2–3 local businesses instead (draft_dispatch)." };
   }
   const others = (again ? candidates.slice(1) : candidates.filter((c) => c.preselected)).slice(0, MAX_BUSINESSES);
@@ -369,14 +370,15 @@ async function routeDispatch(args, ctx) {
   const dispatch = found?.dispatch;
   if (!dispatch || dispatch.viewer_role !== 'requester') return refusal({ code: 'NOT_FOUND' });
   if (dispatch.status !== 'drafting') return refusal({ code: 'INVALID_STATE' });
+  if (dispatch.dispatch_kind !== 'service') return refusal({ code: 'NOT_AVAILABLE' });
   const view = { ...found, area_label: dispatch.area_label, scope: dispatch.scope, license_required: dispatch.license_required };
   const candidates = businessCandidates(found);
   if (!candidates.length) return noOneYet(view);
   let chosen = candidates.filter((c) => c.preselected).slice(0, MAX_BUSINESSES);
   if (!chosen.length) chosen = candidates.slice(0, MAX_BUSINESSES);
   if (Array.isArray(args.business_ids) && args.business_ids.length) {
-    const wanted = new Set(args.business_ids.map(String));
-    chosen = candidates.filter((c) => wanted.has(String(c.business.id))).slice(0, MAX_BUSINESSES);
+    const wanted = new Set(args.business_ids.map((id) => String(id).toLowerCase()));
+    chosen = candidates.filter((c) => wanted.has(String(c.business.id).toLowerCase())).slice(0, MAX_BUSINESSES);
     if (!chosen.length || chosen.length !== wanted.size) return { error: 'business_ids must be some of the businesses Pantopus suggested for this request (1 to 3).' };
   }
   const draft = card('dispatch_route', {

@@ -82,7 +82,8 @@ function seats(read) {
       .select('business_user_id, business:business_user_id(id, name, username)')
       .eq('user_id', read.userId).eq('is_active', true).limit(MAX_BUSINESSES);
     if (error) throw new Error(`Business seats read failed: ${error.message}`);
-    return (data || []).filter((row) => isUuid(row.business_user_id))
+    const selfId = String(read.userId || '').toLowerCase();
+    return (data || []).filter((row) => isUuid(row.business_user_id) && String(row.business_user_id).toLowerCase() !== selfId)
       .map((row) => ({ id: row.business_user_id, name: clip(row.business?.name || row.business?.username, 50) || 'your business' }));
   })();
   return read.dispatchSeats;
@@ -101,15 +102,20 @@ async function perBusiness(read, run) {
   return lists.flat();
 }
 
-const businessLink = (read, business, dispatchId) => links.business(business.id || read.userId, dispatchId);
+const isPersonInvite = (row) => Boolean(row?.pool) || String(row?.deep_link || '').startsWith('/app/dispatch/');
+const isPersonJob = (row) => ['favor', 'individual_paid'].includes(row?.route_mode);
+const itemLink = (read, business, dispatchId, isPerson) => (business.id || !isPerson
+  ? links.business(business.id || read.userId, dispatchId)
+  : links.dispatch(dispatchId));
 
 /**
  * The clock a job's time is written in: the business's own (its active location, as Wave C's quotes read it), else the
  * person's. A zone nobody set reads as UTC and is not used (a 9 AM visit would show as 5 PM).
  */
-async function jobZone(read, business) {
+async function jobZone(read, business, hasBusinessJob) {
   const known = (zone) => (zone && zone !== 'UTC' && DateTime.local().setZone(zone).isValid ? zone : null);
-  const own = business.id ? known(await require('../businessMoney/shared').businessTimeZone(business.id)) : null;
+  const businessId = business.id || (hasBusinessJob ? read.userId : null);
+  const own = businessId ? known(await require('../businessMoney/shared').businessTimeZone(businessId)) : null;
   return own || known(read.timeZone) || zoneOr(null);
 }
 
@@ -125,7 +131,7 @@ async function inviteItems(read) {
       title: `Quote request: ${what(row)}`,
       subtitle: joined(clip(row.area_label, 40), clip(row.distance_text, 30), business.name ? `for ${business.name}` : null),
       due_at: row.expires_at || null,
-      link: businessLink(read, business, row.dispatch_id),
+      link: itemLink(read, business, row.dispatch_id, isPersonInvite(row)),
       subject: { type: 'dispatch_invite', id: row.id, dispatch_id: row.dispatch_id, ...(business.id ? { business_id: business.id } : {}) },
     }));
 }
@@ -136,7 +142,7 @@ async function jobItems(read) {
   const soon = Date.now() + JOB_WITHIN_DAYS * 24 * 60 * 60 * 1000;
   const rows = await perBusiness(read, async (business) => {
     const jobs = listOf(await v1().listJobs({ user: userFor(read), businessId: business.id, status: 'active', limit: 50 }), 'dispatches');
-    if (jobs.length) business.zone ||= await jobZone(read, business);
+    if (jobs.length) business.zone ||= await jobZone(read, business, jobs.some((job) => !isPersonJob(job)));
     return jobs;
   });
   return rows
@@ -151,7 +157,7 @@ async function jobItems(read) {
       title: joined(what(row.scope), row.status === 'in_motion' ? 'Under way' : when(row.scheduled_window?.start_at, business.zone)),
       subtitle: joined(clip(row.area_label, 40), business.name ? `for ${business.name}` : null),
       due_at: row.scheduled_window?.start_at || null,
-      link: businessLink(read, business, row.id),
+      link: itemLink(read, business, row.id, isPersonJob(row)),
       subject: { type: 'dispatch', id: row.id, ...(business.id ? { business_id: business.id } : {}) },
     }));
 }

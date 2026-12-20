@@ -119,12 +119,14 @@ async function readUpload(key) {
   return Buffer.concat(chunks);
 }
 
-/** Who may have taken a proof photo: the business account itself or someone on its team (addendum "ta-core" M). */
-async function teamOf(businessUserId) {
-  if (!businessUserId) return new Set();
+/** Who may have taken a proof photo: the business account or its team, or the person who helped. */
+async function teamOf(fulfillerId, fulfillerType = 'business') {
+  if (!fulfillerId) return new Set();
+  const self = String(fulfillerId).toLowerCase();
+  if (fulfillerType === 'person') return new Set([self]);
   const rows = await checked(supabaseAdmin.from('BusinessTeam').select('user_id')
-    .eq('business_user_id', businessUserId).eq('is_active', true).limit(200), 'Team read failed');
-  return new Set([String(businessUserId), ...(rows || []).map((row) => String(row.user_id))]);
+    .eq('business_user_id', fulfillerId).eq('is_active', true).limit(200), 'Team read failed');
+  return new Set([self, ...(rows || []).map((row) => String(row.user_id).toLowerCase())]);
 }
 
 /** The visibility a new document of this requester's gets: the home's default for new items, as the upload route picks it. */
@@ -172,15 +174,28 @@ async function copyPhoto({ dispatch, actorId, file, visibility, title }) {
     metadata: { ...internal, storage_bucket: reference.bucket, source: 'dispatch', dispatch_id: dispatch.id },
   }, { onConflict: 'id', ignoreDuplicates: true });
   if (reserved.error) return null;
-  const stored = await storage.upload({ homeId, documentId, buffer, mimeType: file.mime_type });
+  const cleanup = () => supabaseAdmin.from('File').delete().eq('id', documentId).eq('processing_status', 'uploading').then(() => {}, () => {});
+  let stored;
+  try {
+    stored = await storage.upload({ homeId, documentId, buffer, mimeType: file.mime_type });
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
   const inserted = await supabaseAdmin.from('HomeDocument').upsert({
     id: documentId, home_id: homeId, file_id: documentId, created_by: actorId,
     doc_type: 'photo', title, visibility,
     storage_bucket: stored.bucket, storage_path: stored.key, mime_type: file.mime_type, size_bytes: stored.size,
     details: { ...internal, source: 'dispatch', dispatch_id: dispatch.id },
   }, { onConflict: 'id', ignoreDuplicates: true });
-  if (inserted.error) return null;
-  await supabaseAdmin.from('File').update({ processing_status: 'completed' }).eq('id', documentId).eq('is_deleted', false);
+  if (inserted.error) {
+    await cleanup();
+    return null;
+  }
+  const completed = await supabaseAdmin.from('File').update({ processing_status: 'completed' }).eq('id', documentId).eq('is_deleted', false);
+  if (completed.error) {
+    logger.warn('dispatch.write_back_photo_status_not_marked', { dispatchId: dispatch.id, documentId, error: completed.error.message });
+  }
   return documentId;
 }
 
@@ -198,16 +213,16 @@ async function proofPhotos(dispatch, actorId) {
   try {
     const [visibility, team, files] = await Promise.all([
       photoVisibility(dispatch.home_id, actorId),
-      teamOf(dispatch.accepted_fulfiller_id),
+      teamOf(dispatch.accepted_fulfiller_id, dispatch.accepted_fulfiller_type),
       checked(supabaseAdmin.from('File').select('id, user_id, file_path, file_size, mime_type, original_filename, is_deleted').in('id', ids), 'Proof files read failed'),
     ]);
     if (!visibility) return { documentIds: [], leftOut: ids.length };
-    const byId = new Map((files || []).map((file) => [String(file.id), file]));
+    const byId = new Map((files || []).map((file) => [String(file.id).toLowerCase(), file]));
     const title = text(`${dispatch.scope_packet?.category_label || 'Job'} proof photo`, 120);
     const documentIds = [];
     for (const id of ids) {
-      const file = byId.get(String(id));
-      if (!file || file.is_deleted || !file.file_path || !team.has(String(file.user_id))) continue;
+      const file = byId.get(String(id).toLowerCase());
+      if (!file || file.is_deleted || !file.file_path || !team.has(String(file.user_id).toLowerCase())) continue;
       try {
         const documentId = await copyPhoto({ dispatch, actorId, file, visibility, title });
         if (documentId) documentIds.push(documentId);
@@ -234,7 +249,7 @@ async function writeBack({ dispatch: given, actorId }) {
   const dispatch = await checked(supabaseAdmin.from('Dispatch').select('*').eq('id', dispatchId).maybeSingle(), 'Dispatch read failed');
   if (!dispatch) return answer({ skipped: 'not_confirmed' });
   const customer = dispatch.linked_quote_id ? 'quote_rail' : 'none';
-  if (String(dispatch.origin_user_id) !== String(actorId || '')) return answer({ skipped: 'not_requester', customer });
+  if (String(dispatch.origin_user_id).toLowerCase() !== String(actorId || '').toLowerCase()) return answer({ skipped: 'not_requester', customer });
   if (!['confirmed', 'recorded'].includes(dispatch.status)) return answer({ skipped: 'not_confirmed', customer });
   if (dispatch.home_log_id) return answer({ home_log_id: dispatch.home_log_id, customer });
   if (dispatch.dispatch_kind !== 'service') return answer({ skipped: 'not_home_service', customer });

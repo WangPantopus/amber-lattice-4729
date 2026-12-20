@@ -532,8 +532,8 @@ async function streamChat({
     logger.warn('Chat context failed', { userId, error: err.message });
     return { text: null, timeZone: undefined };
   });
-  const screenRead = Promise.all([contextRead, plansRead]).then(([home, plans]) => (screen
-    ? screenContextText(screen, { userId, user: viewer, timeZone: home.timeZone, plansEnabled: plans })
+  const screenRead = Promise.all([contextRead, plansRead, dispatchRead]).then(([home, plans, dispatch]) => (screen
+    ? screenContextText(screen, { userId, user: viewer, timeZone: home.timeZone, plansEnabled: plans, dispatchEnabled: dispatch })
     : null));
   // Their sports settings, for people with Plans and sports (the context line below).
   const sportsPrefsRead = Promise.all([plansRead, sportsRead]).then(([plans, sports]) => (plans && sports
