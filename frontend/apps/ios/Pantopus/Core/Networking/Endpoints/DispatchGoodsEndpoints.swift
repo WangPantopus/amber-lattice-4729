@@ -114,9 +114,10 @@ public enum DispatchGoodsEndpoints {
         Endpoint(method: .post, path: path("/\(id)/pay"), body: body, timeout: 40)
     }
 
-    /// `POST /goods/:id/pay/sync` — reads Stripe; every hold authorized → scheduled. Route `backend/routes/dispatchGoods.js`.
-    public static func paySync(id: String) -> Endpoint {
-        Endpoint(method: .post, path: path("/\(id)/pay/sync"), body: DispatchActBody(), timeout: 40)
+    /// `POST /goods/:id/pay/confirm` — asks Stripe now when the webhook is late (2C.14). Route
+    /// `backend/routes/dispatchGoods.js`.
+    public static func payConfirm(id: String) -> Endpoint {
+        Endpoint(method: .post, path: path("/\(id)/pay/confirm"), body: DispatchActBody(), timeout: 40)
     }
 
     /// `POST /goods/:id/handoff { step, media_file_ids?, notes?, client_request_id }`. Route `backend/routes/dispatchGoods.js`.

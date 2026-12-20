@@ -135,20 +135,23 @@ final class GoodsItemActions {
         }
     }
 
-    /// The card holds for an approved offer, one payment sheet each, then a sync.
+    /// The card holds for an approved offer: the sheet the server names, then the next, until none is wanted.
     func pay(digest: String) async {
         guard working == nil else { return }
         working = "pay"
         problem = nil
         defer { working = nil }
         do {
-            let body = DispatchReapproveBody(termsDigest: digest, clientRequestId: UUID().uuidString.lowercased())
-            let answer: GoodsPayAnswer = try await api.request(DispatchGoodsEndpoints.pay(id: dispatchId, body: body))
-            for hold in answer.payments {
-                switch await CheckoutCoordinator().present(PaymentIntentSheetParams(clientSecret: hold.clientSecret)) {
-                case .paid: continue
+            // A sale has one hold, a rental two; a third round would mean the server keeps asking: stop there.
+            for _ in 0..<3 {
+                let body = DispatchReapproveBody(termsDigest: digest, clientRequestId: UUID().uuidString.lowercased())
+                let answer: GoodsPayAnswer = try await api.request(DispatchGoodsEndpoints.pay(id: dispatchId, body: body))
+                guard let sheet = answer.pay else { break }
+                switch await CheckoutCoordinator().present(sheet.sheetParams) {
+                case .paid:
+                    let _: DispatchEnvelope? = try? await api.request(DispatchGoodsEndpoints.payConfirm(id: dispatchId))
                 case .canceled:
-                    problem = "Nothing was held. Pay by the time shown to keep it."
+                    problem = "Nothing more was held. Pay by the time shown to keep it."
                     await reload()
                     return
                 case let .declined(message), let .failed(message):
@@ -157,7 +160,6 @@ final class GoodsItemActions {
                     return
                 }
             }
-            let _: DispatchEnvelope? = try? await api.request(DispatchGoodsEndpoints.paySync(id: dispatchId))
             await reload()
             toast(ToastMessage(text: "Held on your card. You're set for pickup.", kind: .success))
         } catch {

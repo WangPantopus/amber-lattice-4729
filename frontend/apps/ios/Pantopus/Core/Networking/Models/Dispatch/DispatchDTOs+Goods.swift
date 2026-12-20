@@ -240,11 +240,14 @@ public struct GoodsOfferDTO: Decodable, Sendable, Hashable, Identifiable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        guard let id = c.lenient(String.self, forKey: .id), !id.isEmpty else {
+        let state = c.lenient(String.self, forKey: .state) ?? ""
+        let id = c.lenient(String.self, forKey: .id) ?? ""
+        // An offer under the floor is turned away with no id: nothing was written.
+        guard !id.isEmpty || state == "not_accepted" else {
             throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "An offer without an id")
         }
         self.id = id
-        state = c.lenient(String.self, forKey: .state) ?? ""
+        self.state = state
         amountCents = c.lenient(Int.self, forKey: .amountCents)
         depositCents = c.lenient(Int.self, forKey: .depositCents)
         window = c.lenient(DispatchWindowDTO.self, forKey: .window)

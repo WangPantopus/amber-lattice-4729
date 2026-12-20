@@ -88,6 +88,13 @@ public struct GoodsItemCardDTO: Decodable, Sendable, Hashable, Identifiable {
         case depositCents = "deposit_cents"
         case areaLabel = "area_label"
         case distanceLabel = "distance_label"
+        case photos
+        case distanceText = "distance_text"
+    }
+
+    /// As built (2C.13) a card's photos are `[{ id, url }]`.
+    private struct PhotoRef: Decodable {
+        let url: String?
     }
 
     public init(from decoder: any Decoder) throws {
@@ -99,12 +106,13 @@ public struct GoodsItemCardDTO: Decodable, Sendable, Hashable, Identifiable {
         routeMode = c.lenient(String.self, forKey: .routeMode)
         title = c.lenient(String.self, forKey: .title)
         condition = c.lenient(String.self, forKey: .condition)
-        photoUrls = c.lenient([String].self, forKey: .photoUrls) ?? []
+        photoUrls = c.lenient([String].self, forKey: .photoUrls)
+            ?? c.lossyList(PhotoRef.self, forKey: .photos).compactMap(\.url)
         priceCents = c.lenient(Int.self, forKey: .priceCents)
         rentDayCents = c.lenient(Int.self, forKey: .rentDayCents)
         depositCents = c.lenient(Int.self, forKey: .depositCents)
         areaLabel = c.lenient(String.self, forKey: .areaLabel)
-        distanceLabel = c.lenient(String.self, forKey: .distanceLabel)
+        distanceLabel = c.lenient(String.self, forKey: .distanceLabel) ?? c.lenient(String.self, forKey: .distanceText)
     }
 
     /// "$95.00", "$15.00 a day", "Free", "To borrow".
@@ -226,41 +234,20 @@ public struct GoodsPhotoDraftAnswer: Decodable, Sendable {
     }
 }
 
-/// `POST /goods/:id/pay`: one card hold per role (price, rent fee, deposit).
+/// `POST /goods/:id/pay` (as built, addendum `ta-goods` 2C.14): the sheet of the next hold that still wants its card,
+/// or null once every hold is in (a sale has one, a rental two: the rent fee, then the deposit).
 public struct GoodsPayAnswer: Decodable, Sendable {
-    public struct Hold: Decodable, Sendable, Hashable {
-        public let role: String?
-        public let clientSecret: String
-        public let amountCents: Int?
-
-        private enum CodingKeys: String, CodingKey {
-            case role
-            case clientSecret = "client_secret"
-            case amountCents = "amount_cents"
-        }
-
-        public init(from decoder: any Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            guard let secret = c.lenient(String.self, forKey: .clientSecret), !secret.isEmpty else {
-                throw DecodingError.dataCorruptedError(forKey: .clientSecret, in: c, debugDescription: "No client secret")
-            }
-            clientSecret = secret
-            role = c.lenient(String.self, forKey: .role)
-            amountCents = c.lenient(Int.self, forKey: .amountCents)
-        }
-    }
-
-    public let payments: [Hold]
+    public let pay: DispatchPaymentSheetDTO?
     public let payBy: String?
 
     private enum CodingKeys: String, CodingKey {
-        case payments
+        case pay
         case payBy = "pay_by"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        payments = c.lossyList(Hold.self, forKey: .payments)
+        pay = c.lenient(DispatchPaymentSheetDTO.self, forKey: .pay)
         payBy = c.lenient(String.self, forKey: .payBy)
     }
 }
