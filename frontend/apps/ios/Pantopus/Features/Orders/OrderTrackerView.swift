@@ -175,6 +175,13 @@ struct OrderTrackerView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.top, 2)
+                    if let zone = StorefrontTime.otherZoneName(order.pickupTimezone) {
+                        Text("Times are where \(order.business.name) is: \(zone).")
+                            .scaledFont(12.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("orderTracker.timeZone")
+                    }
                 }
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s2) }
@@ -308,7 +315,7 @@ private extension OrderTrackerView {
     }
 
     func readyTime(_ order: StorefrontOrderDTO) -> String? {
-        StorefrontTime.date(order.readyByAt).map(StorefrontTime.clock)
+        StorefrontTime.date(order.readyByAt).map { StorefrontTime.clock($0) }
     }
 
     func detail(_ order: StorefrontOrderDTO) -> String? {

@@ -136,6 +136,9 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let scheduledForAt: String?
     /// "Sun, Dec 20 · 9:00 AM – 9:15 AM", where the business is.
     public let scheduledPickupText: String?
+    /// Where the business is ("America/New_York"): the pickup time's words are on that clock. Nil for an order as soon
+    /// as possible, and from an older server.
+    public let pickupTimezone: String?
     /// What came off is a punch card's reward, not a coupon.
     public let usedReward: Bool
     /// What a gift card paid of it; nil on an order without one.
@@ -153,6 +156,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         case id, status, items
         case scheduledForAt = "scheduled_for_at"
         case scheduledPickupText = "scheduled_pickup_text"
+        case pickupTimezone = "pickup_timezone"
         case usedReward = "loyalty_reward_applied"
         case giftCard = "gift_card"
         case amountDueCents = "amount_due_cents"
@@ -218,6 +222,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         refundedText = c.lenient(String.self, forKey: .refundedText)
         scheduledForAt = c.lenient(String.self, forKey: .scheduledForAt)
         scheduledPickupText = c.lenient(String.self, forKey: .scheduledPickupText)
+        pickupTimezone = c.lenient(String.self, forKey: .pickupTimezone)
         usedReward = c.lenient(Bool.self, forKey: .usedReward) ?? false
         giftCard = c.lenient(OrderGiftCardDTO.self, forKey: .giftCard)
         amountDueCents = c.lenient(Int.self, forKey: .amountDueCents)

@@ -56,9 +56,19 @@ struct Storefront: Hashable {
         items.first { $0.id == id }
     }
 
+    /// The business paused its orders, and isn't back yet: none is taken, for now or for later.
+    func isPaused(now: Date = Date()) -> Bool {
+        StorefrontTime.date(commerce.pausedUntil).map { $0 > now } ?? false
+    }
+
+    /// An order can be placed for a time the buyer chooses.
+    var takesSchedule: Bool {
+        commerce.scheduledPickup && !isPaused()
+    }
+
     /// Closed by its hours, and still taking orders for later.
     var isOpenForLater: Bool {
-        commerce.scheduledPickup && !commerce.openForOrdersNow && (commerce.prepaidAvailable || commerce.payAtPickupAvailable)
+        takesSchedule && !commerce.openForOrdersNow && (commerce.prepaidAvailable || commerce.payAtPickupAvailable)
     }
 
     /// "Not taking orders right now. Back at 2:30 PM." while it is paused or closed; nil while orders are taken.
