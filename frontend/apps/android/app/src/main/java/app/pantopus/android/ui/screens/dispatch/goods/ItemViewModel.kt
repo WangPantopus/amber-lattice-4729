@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.dispatch.goods
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.dispatch.AskPeopleDto
 import app.pantopus.android.data.api.models.dispatch.DepositRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
 import app.pantopus.android.data.api.models.dispatch.ItemCardDto
@@ -59,6 +60,8 @@ data class ItemUi(
     // A want: what matched, or the calm watch sentence.
     val matches: List<ItemCardDto> = emptyList(),
     val watchOffer: WatchOfferDto? = null,
+    /** A borrow want with nothing up: the words to ask people who lend, and how many could be asked. */
+    val askPeople: AskPeopleDto? = null,
 ) {
     companion object {
         const val ACCESS_PORCH = "porch_pickup"
@@ -130,7 +133,9 @@ class ItemViewModel
 
         private suspend fun readMatches() {
             (goods.matches(itemId) as? NetworkResult.Success)?.data?.let { answer ->
-                _ui.update { it.copy(matches = answer.matches.orEmpty(), watchOffer = answer.watchOffer) }
+                _ui.update {
+                    it.copy(matches = answer.matches.orEmpty(), watchOffer = answer.watchOffer, askPeople = answer.askPeople)
+                }
             }
         }
 

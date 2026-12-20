@@ -66,6 +66,7 @@ private val READABLE_WIDTH = 640.dp
  * server link (the shop's storefront); [onPostAsk] opens the Pulse composer with the server's calm ask (D2-INV-4);
  * [onVerifyHome] opens Place to verify a home when asking needs one.
  */
+@Suppress("LongParameterList") // Each door of the ask opens its own screen (the request, a shop, Pulse, selling, a want, Place).
 @Composable
 fun DispatchAskScreen(
     onBack: () -> Unit,

@@ -137,6 +137,14 @@ class DispatchAskViewModel
         private var requestFor: Pair<String, List<String>>? = null
         private var requestId: String = UUID.randomUUID().toString()
 
+        init {
+            // 2C: a borrow want with nothing up opens here with the server's words, drafted at once (ask_people).
+            savedState.get<String>(PROMPT_KEY)?.takeIf { it.isNotBlank() }?.let { words ->
+                setPrompt(words)
+                draft()
+            }
+        }
+
         fun setPrompt(value: String) =
             _ui.update {
                 it.copy(prompt = value.take(DispatchAskUi.MAX_PROMPT), error = null, needsHome = false)
@@ -391,6 +399,7 @@ class DispatchAskViewModel
 
         companion object {
             const val HOME_ID_KEY = "homeId"
+            const val PROMPT_KEY = "prompt"
             private const val STATUS_DRAFTING = "drafting"
             private const val CENTS = 100
             private const val MIN_OFFER = 500

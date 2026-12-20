@@ -213,7 +213,7 @@ private fun DaysChips(
 ) {
     Heading("For up to")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        (1..SellItemUi.MAX_DAYS).forEach { d ->
+        for (d in 1..SellItemUi.MAX_DAYS) {
             AccessChip(if (d == 1) "1 day" else "$d days", ui.maxDays == d, "sellItem.days.$d") { viewModel.setMaxDays(d) }
         }
     }

@@ -258,12 +258,25 @@ class SellItemViewModel
                 ui.category == null -> "Choose a category."
                 ui.condition == null -> "Choose its condition."
                 ui.windows.isEmpty() -> "Choose at least one pickup time."
-                ui.mode == GoodsRepository.MODE_SALE && (cents(ui.ask) ?: 0) < MIN_PRICE -> "Set a price of $5.00 or more."
-                ui.mode == GoodsRepository.MODE_SALE && floorOutOfRange(ui) ->
-                    "The lowest you'd take is from $5.00 up to your price."
-                ui.mode == GoodsRepository.MODE_RENT && (cents(ui.rentDay) ?: 0) < MIN_PRICE -> "Set a rent of $5.00 a day or more."
-                ui.mode == GoodsRepository.MODE_RENT && ui.deposit.isNotBlank() && (cents(ui.deposit) ?: 0) !in MIN_PRICE..MAX_DEPOSIT ->
-                    "A deposit is none, or $5.00 to $500.00."
+                else -> moneyProblem(ui)
+            }
+
+        /** A sale's price and floor, a rental's rent and deposit. */
+        private fun moneyProblem(ui: SellItemUi): String? =
+            when (ui.mode) {
+                GoodsRepository.MODE_SALE ->
+                    when {
+                        (cents(ui.ask) ?: 0) < MIN_PRICE -> "Set a price of $5.00 or more."
+                        floorOutOfRange(ui) -> "The lowest you'd take is from $5.00 up to your price."
+                        else -> null
+                    }
+                GoodsRepository.MODE_RENT ->
+                    when {
+                        (cents(ui.rentDay) ?: 0) < MIN_PRICE -> "Set a rent of $5.00 a day or more."
+                        ui.deposit.isNotBlank() && (cents(ui.deposit) ?: 0) !in MIN_PRICE..MAX_DEPOSIT ->
+                            "A deposit is none, or $5.00 to $500.00."
+                        else -> null
+                    }
                 else -> null
             }
 

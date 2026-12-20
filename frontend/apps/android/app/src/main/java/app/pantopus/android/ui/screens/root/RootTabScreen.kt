@@ -2456,9 +2456,17 @@ private object ChildRoutes {
     const val MY_ORDERS = "my-orders"
 
     /** "What do you need?" (Track A 2A): the ask, for the Home Today shows (or none). */
-    const val DISPATCH_ASK = "dispatch/ask?${DispatchAskViewModel.HOME_ID_KEY}={${DispatchAskViewModel.HOME_ID_KEY}}"
+    const val DISPATCH_ASK =
+        "dispatch/ask?${DispatchAskViewModel.HOME_ID_KEY}={${DispatchAskViewModel.HOME_ID_KEY}}" +
+            "&${DispatchAskViewModel.PROMPT_KEY}={${DispatchAskViewModel.PROMPT_KEY}}"
 
-    fun dispatchAsk(homeId: String?): String = "dispatch/ask" + (homeId?.let { "?${DispatchAskViewModel.HOME_ID_KEY}=$it" } ?: "")
+    /** The ask; with [prompt] it starts from those words and drafts at once (2C: ask people who lend). */
+    fun dispatchAsk(
+        homeId: String?,
+        prompt: String? = null,
+    ): String =
+        "dispatch/ask?${DispatchAskViewModel.HOME_ID_KEY}=${homeId.orEmpty()}" +
+            "&${DispatchAskViewModel.PROMPT_KEY}=${java.net.URLEncoder.encode(prompt.orEmpty(), "UTF-8").replace("+", "%20")}"
 
     /** One "What do you need?" request, for the requester or, with [businessId], as that business (Track A 2A). */
     const val DISPATCH =
@@ -8016,6 +8024,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     ItemScreen(
                         onBack = { navController.popBackStack() },
                         onOpenItem = { id -> navController.navigate(ChildRoutes.item(id)) },
+                        onAskPeople = { words -> navController.navigate(ChildRoutes.dispatchAsk(null, words)) },
                     )
                 }
                 composable(
@@ -9032,7 +9041,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 // "What do you need?" (Track A 2A): the ask, then the request's own page in its place.
                 composable(
                     route = ChildRoutes.DISPATCH_ASK,
-                    arguments = listOf(optionalStringNavArg(DispatchAskViewModel.HOME_ID_KEY)),
+                    arguments =
+                        listOf(
+                            optionalStringNavArg(DispatchAskViewModel.HOME_ID_KEY),
+                            optionalStringNavArg(DispatchAskViewModel.PROMPT_KEY),
+                        ),
                 ) {
                     DispatchAskScreen(
                         onBack = { navController.popBackStack() },

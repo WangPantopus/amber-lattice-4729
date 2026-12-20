@@ -102,6 +102,7 @@ private val PROBLEMS =
 fun ItemScreen(
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
+    onAskPeople: ((prompt: String) -> Unit)? = null,
     viewModel: ItemViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -155,7 +156,7 @@ fun ItemScreen(
                             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
                         ) {
                             if (item.scope?.side == ItemViewModel.SIDE_WANT) {
-                                WantBody(item, ui, viewModel, onOpenItem)
+                                WantBody(item, ui, viewModel, onOpenItem, onAskPeople)
                             } else {
                                 ItemHeader(item)
                                 when (item.viewerRole) {
@@ -390,7 +391,7 @@ private fun ProspectBody(
             GoodsRepository.MODE_RENT, GoodsRepository.MODE_BORROW -> {
                 Text("For how long", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    (1..(item.maxDays ?: 1)).forEach { d ->
+                    for (d in 1..(item.maxDays ?: 1)) {
                         AccessChip(if (d == 1) "1 day" else "$d days", ui.days == d, "item.days.$d") { viewModel.setDays(d) }
                     }
                 }
@@ -598,11 +599,13 @@ private fun WantBody(
     ui: ItemUi,
     viewModel: ItemViewModel,
     onOpenItem: (String) -> Unit,
+    onAskPeople: ((prompt: String) -> Unit)?,
 ) {
     Text(item.scope?.itemWant?.query.orEmpty(), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
     item.statusText?.takeIf { it.isNotBlank() }?.let { StatusChip(it, statusVariant(item.status)) }
     MatchList(ui.matches, onOpenItem)
     if (ui.matches.isEmpty()) ui.watchOffer?.sentence?.takeIf { it.isNotBlank() }?.let { Note(it) }
+    AskPeopleDoor(ui, onAskPeople)
     when (item.watch?.state) {
         "watching" -> Note("Watching quietly. We'll tell you when one comes up.")
         "found" -> Note("Found one.")
@@ -623,6 +626,24 @@ private fun WantBody(
             modifier = Modifier.fillMaxWidth().testTag("item.unwatch"),
         )
     }
+}
+
+/** A borrow want with nothing up: ask the people near you who lend, privately (a count, never names). */
+@Composable
+private fun AskPeopleDoor(
+    ui: ItemUi,
+    onAskPeople: ((prompt: String) -> Unit)?,
+) {
+    val ask = ui.askPeople ?: return
+    val words = ask.prompt?.takeIf { it.isNotBlank() } ?: return
+    val count = ask.eligibleCount ?: 0
+    if (onAskPeople == null || ui.matches.isNotEmpty() || count <= 0) return
+    Note("$count people near you lend things like this. Ask them privately; it's free, and the first who can, helps.")
+    GhostButton(
+        title = "Ask people who lend",
+        onClick = { onAskPeople(words) },
+        modifier = Modifier.fillMaxWidth().testTag("item.askPeople"),
+    )
 }
 
 /** Items that match, each opening its page: never a board, and never a "0 results" (the caller says the calm line). */
