@@ -180,7 +180,8 @@ data class BusinessQuoteCardResponse(
 /** Body for `POST /api/businesses/{id}/quotes/preview`. */
 @JsonClass(generateAdapter = true)
 data class BusinessQuotePreviewRequest(
-    @Json(name = "customer_user_id") val customerUserId: String,
+    /** Null for a private quote request (Track A 2A): the business doesn't know the customer before it quotes. */
+    @Json(name = "customer_user_id") val customerUserId: String?,
     @Json(name = "line_items") val lineItems: List<BusinessQuoteLineItem>,
     @Json(name = "tax_cents") val taxCents: Int? = null,
     @Json(name = "deposit_cents") val depositCents: Int? = null,

@@ -127,7 +127,7 @@ private fun AiActionCardHeader(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         PantopusIconImage(
-            icon = actionCardIcon(card.card),
+            icon = dispatchCardIcon(card.card) ?: actionCardIcon(card.card),
             contentDescription = null,
             size = 14.dp,
             tint = PantopusColors.magic,
@@ -370,6 +370,14 @@ private fun actionCardIcon(card: String): PantopusIcon =
         else -> PantopusIcon.Sparkles
     }
 
+/** "What do you need?" cards (Track A 2A): a rebook, or a draft or route to businesses; null for any other card. */
+private fun dispatchCardIcon(card: String): PantopusIcon? =
+    when {
+        card == "dispatch_rebook" -> PantopusIcon.RefreshCw
+        card.startsWith("dispatch_") -> PantopusIcon.Briefcase
+        else -> null
+    }
+
 // One label per card: a long `when` of plain strings, not complex logic.
 @Suppress("CyclomaticComplexMethod")
 private fun actionCardLabel(card: String): String =
@@ -393,6 +401,10 @@ private fun actionCardLabel(card: String): String =
         "rule_change" -> "Rule change"
         // A nudge with nothing to do but "Fewer like this" (AI assistant phase 2 §3.6).
         "suggestion" -> "Suggestion"
+        // "What do you need?" (Track A 2A).
+        "dispatch_draft" -> "Get quotes"
+        "dispatch_rebook" -> "Rebook"
+        "dispatch_route" -> "Send request"
         else -> if (card.startsWith("home_")) "Home" else "Pantopus"
     }
 
