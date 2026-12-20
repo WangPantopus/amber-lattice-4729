@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
@@ -84,6 +85,8 @@ fun PhoneVerifySheet(
             }
         },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = stays),
+        // Back, too: it hides the sheet without asking, and what was left would lie unseen over the bag.
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !ui.busy),
         containerColor = commercePalette.background,
     ) {
         Column(

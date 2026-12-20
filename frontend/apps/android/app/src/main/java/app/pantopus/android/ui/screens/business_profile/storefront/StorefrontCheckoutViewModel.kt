@@ -387,7 +387,8 @@ class StorefrontCheckoutViewModel
         fun useGiftCard(id: String?) {
             if (_ui.value.placing) return
             val hadCode = _ui.value.giftCode != null
-            _ui.update { it.copy(giftCode = null) }
+            // What was said about the card before (no balance left) isn't about this one.
+            _ui.update { it.copy(giftCode = null, notice = null) }
             if (id == null && _ui.value.bag.giftCardId == null) {
                 if (hadCode) price()
             } else {
@@ -398,7 +399,7 @@ class StorefrontCheckoutViewModel
         /** The code of a gift card, for this order only. */
         fun useGiftCode(code: String) {
             if (_ui.value.placing || code.isBlank()) return
-            _ui.update { it.copy(giftCode = code.trim()) }
+            _ui.update { it.copy(giftCode = code.trim(), notice = null) }
             if (_ui.value.bag.giftCardId != null) change { it.copy(giftCardId = null) } else price()
         }
 
