@@ -53,7 +53,8 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
   useEffect(() => {
     if (!returned || asked.current) return;
     asked.current = true;
-    giftCards.confirmGiftCard(returned).then(({ gift_card: card }) => { dropPurchase(scope); setBought(card); },
+    // A guest's purchase is theirs by its receipt token, which this tab kept (or the tab the bank came back to took over).
+    giftCards.confirmGiftCard(returned, keptPurchase(scope)?.receiptToken).then(({ gift_card: card }) => { dropPurchase(scope); setBought(card); },
       (error) => setProblem({ text: apiError(error).message })).finally(() => setChecking(false));
   }, [returned, scope]);
 
@@ -82,7 +83,11 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
         ...(guest ? { guest_email: person.email.trim(), guest_name: person.name.trim(), guest_request_id: purchase.requestId } : {}),
       }));
       // Paid already (the tab closed before it heard): that one is done.
-      if (answer.gift_card.status !== 'pending_payment') { dropPurchase(scope); setBought(answer.gift_card); } else setBuying(answer);
+      if (answer.gift_card.status !== 'pending_payment') { dropPurchase(scope); setBought(answer.gift_card); } else {
+        // What confirms a guest's payment, kept through a reload or a trip to their bank's page.
+        if (answer.guest_receipt_token) keepPurchase(scope, { ...purchase, receiptToken: answer.guest_receipt_token });
+        setBuying(answer);
+      }
     } catch (error) {
       const refused = apiError(error);
       if (refused.status && refused.status < 500) dropPurchase(scope);
@@ -125,7 +130,8 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
             appearance={dark ? NIGHT : undefined}
             returnUrl={`${window.location.origin}/b/${encodeURIComponent(username)}?gift_card=${buying.gift_card.id}`}
             overCodes={['GIFT_CARD_NOT_FOUND', 'NOT_FOUND']}
-            confirm={() => giftCards.confirmGiftCard(buying.gift_card.id)}
+            purchaseScope={scope}
+            confirm={() => giftCards.confirmGiftCard(buying.gift_card.id, buying.guest_receipt_token)}
             onPaid={({ gift_card: card }) => { dropPurchase(scope); setBought(card); }}
             onBusy={setCardBusy}
             onOver={() => dropPurchase(scope)}

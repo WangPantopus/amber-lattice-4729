@@ -1724,6 +1724,12 @@ async function handleDisputeClosed(dispute) {
     // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
     await require('../services/paymentRefundService')
       .settleInvoiceAfterRefund({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
+    // A gift card whose whole purchase the bank took back is voided now, not at the next hourly run (Phase C1; never
+    // throws, and the hourly run asks again for one an order still holds part of).
+    if (payment.metadata?.type === 'gift_card') {
+      await require('../services/businessCommerce/giftCards')
+        .onPurchaseRefunded({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
+    }
     // What is left of a business payment not paid out yet is re-priced now, so its page and the statement show the share
     // that will be paid. A share already paid out never changes. If this can't be done yet, the payout does it first.
     if (refundedStatus === PAYMENT_STATES.REFUNDED_PARTIAL && !payment.transfer_completed_at && !payment.stripe_transfer_id) {

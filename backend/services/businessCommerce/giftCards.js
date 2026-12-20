@@ -19,6 +19,10 @@
  *  - The balance is only ever changed by the database's own function under the card's row lock (apply_gift_card_txn),
  *    one ledger line each, keyed so a repeat is the same line.
  *  - Nobody learns from a wrong code whether a card exists, here or at another business: every miss reads the same.
+ *  - A card's id is no secret: what was bought is read back only by whoever paid for it (confirm), and a card's balance
+ *    only by whoever holds it.
+ *  - While the payment that bought a card is disputed at the buyer's bank, nothing more is held on it (onHold); a
+ *    dispute lost in full voids it at once.
  */
 
 const crypto = require('crypto');
@@ -45,6 +49,8 @@ const CARD_COLUMNS = 'id, business_user_id, code_last4, initial_cents, balance_c
   + 'recipient_name, personal_note, purchase_payment_id, claimed_at, client_request_id, created_at, updated_at';
 const WRONG_CODES_AN_HOUR = 10;
 const HOUR_MS = 60 * 60 * 1000;
+// How long one caller has a card's code email to itself (sendCode); the hourly job sends one that was left.
+const SEND_LEASE_MS = 5 * 60 * 1000;
 const NOT_FOUND_HERE = "We couldn't find a gift card with that code for this business.";
 
 const fail = (status, code, error, extra = {}) => Object.assign(new Error(error), { statusCode: status, code, ...extra });
@@ -206,6 +212,20 @@ function cardView(card, { business, fromName = null }) {
   };
 }
 
+/**
+ * A card as the person who paid for it reads it, when it is not (or no longer only) theirs to hold: what they bought,
+ * never what its holder has spent since or when they took it.
+ */
+function boughtView(view) {
+  return { ...view, balance_cents: view.initial_cents, balance_text: view.initial_text, status: view.status === 'depleted' ? 'active' : view.status, claimed_at: null };
+}
+
+/** One card for whoever paid for it (`viewerId`: their account, or null for a guest): theirs in full only while they hold it. */
+async function buyerView(card, viewerId) {
+  const [view] = await viewsOf([card]);
+  return viewerId && card.recipient_user_id === viewerId ? view : boughtView(view);
+}
+
 async function viewsOf(cards) {
   if (!cards.length) return [];
   let businesses; let names;
@@ -297,7 +317,7 @@ async function sheetOf(payment, clientSecret) {
  * Starts the purchase of a gift card (addendum L6). `user`: the signed-in buyer or null (then `body` carries the
  * guest, as a guest order does). Answers { status: 201|200, body }.
  */
-async function purchase(businessUserId, body, user) {
+async function purchase(businessUserId, body, user, { again = false } = {}) {
   if (!configured()) throw notConfigured();
   const want = purchaseFrom(body);
   const orders = require('./orders');
@@ -320,6 +340,8 @@ async function purchase(businessUserId, body, user) {
   }
   const viewer = user?.id ? { id: user.id } : guestCheckout.guestPayer(guest, receipt);
 
+  // Where the code goes: someone buying without an account and for nobody else gets it at the address they paid with.
+  const sendTo = want.recipientEmail || (guest ? guest.email : null);
   const { data: earlier, error: earlierError } = await supabaseAdmin.from('BusinessGiftCard').select(CARD_COLUMNS)
     .eq('business_user_id', businessUserId).eq('client_request_id', want.requestId).maybeSingle();
   if (earlierError) throw unavailable();
@@ -330,25 +352,39 @@ async function purchase(businessUserId, body, user) {
     if (!theirs || card.initial_cents !== want.amountCents) {
       throw fail(409, 'GIFT_CARD_REQUEST_REUSED', 'This purchase was already started with another amount. Start again.');
     }
-    if (card.status !== 'pending_payment') return { status: 200, body: await purchaseAnswer(card, null, null) };
+    if (card.status !== 'pending_payment') return { status: 200, body: await purchaseAnswer(card, null, null, viewer) };
+    // Not paid for yet: the same id with another person, name or note is another purchase, and is never given the
+    // first one's.
+    if ((card.recipient_email || null) !== sendTo || (card.recipient_name || null) !== want.recipientName || (card.personal_note || null) !== want.note) {
+      throw fail(409, 'GIFT_CARD_REQUEST_REUSED', 'This purchase was already started with other details. Start again.');
+    }
     if (payment) {
       const settled = await settlePurchase(card, { source: 'replay' });
-      if (settled.status !== 'pending_payment') return { status: 200, body: await purchaseAnswer(settled, null, null) };
+      if (settled.status !== 'pending_payment') return { status: 200, body: await purchaseAnswer(settled, null, null, viewer) };
       const intent = payment.stripe_payment_intent_id ? await stripeService().retrievePaymentIntent(payment.stripe_payment_intent_id).catch(() => null) : null;
       if (intent?.client_secret && ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(intent.status)) {
-        return { status: 200, body: await purchaseAnswer(card, await sheetOf(payment, intent.client_secret), receipt) };
+        return { status: 200, body: await purchaseAnswer(card, await sheetOf(payment, intent.client_secret), receipt, viewer) };
       }
       throw fail(409, 'GIFT_CARD_REQUEST_REUSED', "This purchase can't be picked up again. Start again.");
     }
-  } else {
+    // Left unpaid so long that its code was erased (sweepAbandoned): it can never be sent, so it is never paid for.
+    const { data: kept, error: keptError } = await supabaseAdmin.from('BusinessGiftCard').select('id').eq('id', card.id).not('code_sealed', 'is', null).maybeSingle();
+    if (keptError) throw unavailable();
+    if (!kept) throw fail(409, 'GIFT_CARD_REQUEST_REUSED', "This purchase can't be picked up again. Start again.");
+  }
+
+  // Before anything is kept: a guest over their limit leaves no card behind.
+  if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: businessUserId });
+  if (!card) {
     const code = newCode();
     const { data: made, error } = await supabaseAdmin.from('BusinessGiftCard').insert({
       business_user_id: businessUserId, code_hash: hashCode(code), code_last4: code.slice(-4), initial_cents: want.amountCents, balance_cents: 0,
       status: 'pending_payment', purchaser_user_id: viewer.id || null,
-      // Someone buying without an account and for nobody else gets the code at the address they paid with.
-      recipient_email: want.recipientEmail || (guest ? guest.email : null),
+      recipient_email: sendTo,
       recipient_name: want.recipientName, personal_note: want.note, client_request_id: want.requestId, code_sealed: seal(code),
     }).select(CARD_COLUMNS).maybeSingle();
+    // The same request at the same moment (a second tap) made the card first: this one goes on as a repeat of it.
+    if (error?.code === '23505' && !again) return purchase(businessUserId, body, user, { again: true });
     if (error || !made) {
       logger.error('giftCards.not_started', { businessUserId, error: error?.message });
       throw unavailable("We couldn't start this purchase. Please try again.");
@@ -356,7 +392,6 @@ async function purchase(businessUserId, body, user) {
     card = made;
   }
 
-  if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: businessUserId });
   // Who brought this buyer, as for a storefront order (`way_in`, the same values an order takes).
   const pricing = require('./pricing');
   const wayIn = pricing.wayInOf(body.way_in);
@@ -379,17 +414,27 @@ async function purchase(businessUserId, body, user) {
   }
   if (!made?.success) throw unavailable("We couldn't start the payment. Please try again.");
   const payment = made.payment || await readPayment(made.paymentId);
+  // Only a card with no payment yet takes this one: a twin of this request may have linked it, or paid for it, first.
   const { data: linked, error: linkError } = await supabaseAdmin.from('BusinessGiftCard').update({ purchase_payment_id: payment.id, updated_at: new Date().toISOString() })
-    .eq('id', card.id).eq('status', 'pending_payment').select(CARD_COLUMNS).maybeSingle();
-  if (linkError || !linked) {
+    .eq('id', card.id).eq('status', 'pending_payment').is('purchase_payment_id', null).select(CARD_COLUMNS).maybeSingle();
+  let now = linked;
+  if (!linkError && !now) {
+    const current = await readCard(card.id).catch(() => null);
+    if (!current) throw unavailable("We couldn't start the payment. Please try again.");
+    // Its twin's payment is this same one (one Stripe key a card): the card is answered as it stands, paid or not, and
+    // nothing is let go.
+    if (current.purchase_payment_id === payment.id) now = current;
+  }
+  if (!now) {
     await stripeService().cancelAuthorization(payment.id).catch(() => null);
     throw unavailable("We couldn't start the payment. Please try again.");
   }
-  return { status: earlier ? 200 : 201, body: await purchaseAnswer(linked, await sheetOf(payment, made.clientSecret), receipt) };
+  if (now.status !== 'pending_payment') return { status: 200, body: await purchaseAnswer(now, null, null, viewer) };
+  return { status: earlier ? 200 : 201, body: await purchaseAnswer(now, await sheetOf(payment, made.clientSecret), receipt, viewer) };
 }
 
-async function purchaseAnswer(card, sheet, receipt) {
-  const [view] = await viewsOf([card]);
+async function purchaseAnswer(card, sheet, receipt, viewer) {
+  const view = await buyerView(card, viewer?.id || null);
   return {
     gift_card: view, payment: sheet, amount_cents: card.initial_cents, amount_text: money(card.initial_cents), platform_buyer_fee_cents: 0,
     guest_receipt_token: receipt ? receipt.token : null,
@@ -425,6 +470,11 @@ async function settlePurchase(cardOrId, { source = 'confirm' } = {}) {
     }
     card = (await readCard(card.id)) || card;
     logger.info('giftCards.issued', { giftCardId: card.id, source });
+    // The card company's fee as it was really charged, so the business's page and statement show its true share now
+    // and not an estimate until the payout (as an order's and an invoice's payment do).
+    // Asked once, by whoever wrote the card's first ledger line (the confirm and the webhooks arrive together), and not
+    // waited for: the buyer's answer is never late for it, and the payout sees to one that failed.
+    if (issued.replayed !== true) void stripeService().settleCardFeeShare(payment.id).catch((err) => logger.warn('giftCards.card_fee_later', { paymentId: payment.id, error: err.message }));
   }
   if (['active', 'depleted'].includes(card.status)) await sendCode(card).catch((err) => logger.warn('giftCards.code_email_later', { giftCardId: card.id, error: err.message }));
   return card;
@@ -437,14 +487,51 @@ const webBase = () => String(process.env.PUBLIC_WEB_URL || process.env.APP_URL |
 const maskedEmail = (email) => String(email).replace(/^(.).*(@.*)$/, '$1•••$2');
 
 /**
+ * A guest buyer as their payment knows them: { name, emailHash, email() }, or null when the card was not bought by a
+ * guest. Their address is kept only at Stripe (their customer there); email() reads it, and answers null when it can't.
+ */
+async function guestBuyer(card) {
+  const payment = await readPayment(card.purchase_payment_id).catch(() => null);
+  if (!payment || payment.payer_id || !payment.is_guest || !isGiftCardPayment(payment)) return null;
+  return {
+    name: String(payment.metadata.guest_name || '').trim() || null,
+    emailHash: payment.metadata.guest_email_hash || null,
+    email: async () => {
+      const email = payment.stripe_customer_id ? await stripeService().guestCustomerEmail(payment.stripe_customer_id).catch(() => null) : null;
+      return email ? String(email).trim().toLowerCase() : null;
+    },
+  };
+}
+
+/**
  * Emails a paid card's code, then erases the sealed copy. The code goes to the person it is for when the buyer named
- * one (the buyer then gets a note without it), else to the buyer. A card with no sealed code has had its email. A
- * second caller at the same moment may send it twice; nothing here can lose it.
+ * one (the buyer then gets a note without it), else to the buyer. A card with no sealed code has had its email.
+ * One caller at a time has a card's email (code_send_started_at): the buyer's confirm and Stripe's two webhooks
+ * arrive together, and send one email between them. One that fails is free again at once, and the hourly job sends it.
+ * Answers true when this call sent it.
  */
 async function sendCode(card) {
-  const { data: row, error } = await supabaseAdmin.from('BusinessGiftCard').select('code_sealed').eq('id', card.id).maybeSingle();
+  const startedAt = new Date().toISOString();
+  const { data: row, error } = await supabaseAdmin.from('BusinessGiftCard').update({ code_send_started_at: startedAt })
+    .eq('id', card.id).not('code_sealed', 'is', null)
+    .or(`code_send_started_at.is.null,code_send_started_at.lt.${new Date(Date.now() - SEND_LEASE_MS).toISOString()}`)
+    .select('code_sealed, erase_words_after_send').maybeSingle();
   if (error) throw new Error(error.message);
-  if (!row?.code_sealed) return true;
+  // Sent already, or being sent by another caller right now.
+  if (!row) return false;
+  let sent = false;
+  try {
+    sent = await sendTaken(card, row);
+    return sent;
+  } finally {
+    if (!sent) {
+      await supabaseAdmin.from('BusinessGiftCard').update({ code_send_started_at: null }).eq('id', card.id).eq('code_send_started_at', startedAt)
+        .then(() => null, () => null);
+    }
+  }
+}
+
+async function sendTaken(card, row) {
   const code = unseal(row.code_sealed);
   if (!code) {
     logger.error('giftCards.code_unreadable', { giftCardId: card.id });
@@ -455,10 +542,12 @@ async function sendCode(card) {
     .in('id', [card.business_user_id, card.purchaser_user_id].filter(Boolean));
   if (userError) throw new Error(userError.message);
   const business = (users || []).find((u) => u.id === card.business_user_id);
-  const buyer = (users || []).find((u) => u.id === card.purchaser_user_id) || null;
+  const account = (users || []).find((u) => u.id === card.purchaser_user_id) || null;
   const businessName = (business?.name || business?.username || 'A business').trim();
-  const fromName = buyer ? (await firstNames([buyer.id])).get(buyer.id) || null : null;
-  const to = card.recipient_email || buyer?.email || null;
+  // Who bought it: their account, or the guest their payment names (a first name, and where their own note goes).
+  const guest = account ? null : await guestBuyer(card);
+  const fromName = account ? (await firstNames([account.id])).get(account.id) || null : (guest?.name || '').split(/\s+/)[0] || null;
+  const to = card.recipient_email || account?.email || null;
   if (!to) {
     logger.error('giftCards.no_address', { giftCardId: card.id });
     await alertStuck(card, 'there is no email address to send its code to');
@@ -466,7 +555,10 @@ async function sendCode(card) {
   }
   const amount = money(card.initial_cents);
   const link = business?.username ? `${webBase()}/b/${encodeURIComponent(business.username)}` : webBase();
-  const gift = Boolean(card.recipient_email) && card.recipient_email !== String(buyer?.email || '').toLowerCase();
+  // For someone else: it goes to another address than its buyer's own (a guest's is known here only by its hash).
+  const gift = Boolean(card.recipient_email) && (guest
+    ? guestCheckout.sha256(card.recipient_email) !== guest.emailHash
+    : card.recipient_email !== String(account?.email || '').toLowerCase());
   const hello = card.recipient_name && gift ? `Hi ${card.recipient_name},` : 'Hi,';
   const lead = gift ? `${fromName || 'Someone'} sent you a ${amount} gift card for ${businessName}.` : `Here is your ${amount} gift card for ${businessName}.`;
   const how = `Use it when you order from ${businessName} on Pantopus: add the code at checkout, or save it to your account under Rewards in the menu. `
@@ -477,13 +569,33 @@ async function sendCode(card) {
   const email = require('../emailService');
   const sent = await email.sendEmail({ to, subject: `Your ${amount} gift card for ${businessName}`, text: lines.join('\n\n'), html });
   if (!sent?.success) return false;
-  if (gift && buyer?.email) {
-    const words = `You bought a ${amount} gift card for ${businessName}. We emailed its code (ending ${card.code_last4}) to ${maskedEmail(card.recipient_email)}.`;
-    await email.sendEmail({ to: buyer.email, subject: `Your ${amount} gift card for ${businessName} is on its way`, text: words, html: `<p>${esc(words)}</p>` })
-      .catch(() => null);
+  // From here on the email has gone: nothing below may make it go again.
+  try {
+    const buyerEmail = gift ? account?.email || (guest ? await guest.email() : null) : null;
+    if (buyerEmail) {
+      const words = `You bought a ${amount} gift card for ${businessName}. We emailed its code (ending ${card.code_last4}) to ${maskedEmail(card.recipient_email)}.`;
+      await email.sendEmail({ to: buyerEmail, subject: `Your ${amount} gift card for ${businessName} is on its way`, text: words, html: `<p>${esc(words)}</p>` })
+        .catch(() => null);
+    }
+    // Its buyer or holder deleted their account before or while the email went: their words and the address go with the code.
+    const clearPatch = {
+      code_sealed: null, code_send_started_at: null,
+      ...(row.erase_words_after_send ? { recipient_email: null, recipient_name: null, personal_note: null, erase_words_after_send: false } : {}),
+    };
+    const { data: cleared, error: clearError } = await supabaseAdmin.from('BusinessGiftCard')
+      .update(clearPatch).eq('id', card.id).eq('code_sealed', row.code_sealed).select('erase_words_after_send').maybeSingle();
+    if (clearError) {
+      logger.warn('giftCards.sealed_code_not_erased', { giftCardId: card.id, error: clearError.message });
+    } else if (cleared?.erase_words_after_send) {
+      // Account deletion marked the card while the email was in flight: erase its words now.
+      const { error: eraseError } = await supabaseAdmin.from('BusinessGiftCard')
+        .update({ recipient_email: null, recipient_name: null, personal_note: null, erase_words_after_send: false })
+        .eq('id', card.id).eq('erase_words_after_send', true);
+      if (eraseError) logger.warn('giftCards.words_not_erased', { giftCardId: card.id, error: eraseError.message });
+    }
+  } catch (err) {
+    logger.warn('giftCards.sealed_code_not_erased', { giftCardId: card.id, error: err.message });
   }
-  const { error: clearError } = await supabaseAdmin.from('BusinessGiftCard').update({ code_sealed: null }).eq('id', card.id).eq('code_sealed', row.code_sealed);
-  if (clearError) logger.warn('giftCards.sealed_code_not_erased', { giftCardId: card.id, error: clearError.message });
   return true;
 }
 
@@ -553,32 +665,79 @@ async function onPaymentCanceled(payment) {
 }
 
 /**
- * All of a card's purchase went back to its buyer (a dispute, or a refund Pantopus made): what is left on the card is
- * voided, once. Never throws.
+ * All of a card's purchase went back to its buyer (a dispute lost, or a refund Pantopus made): what is left on the card
+ * is voided, once. Answers true when the card is voided (or there is none to void), false when it could not be yet (an
+ * order still holds part of it; sweepRefunded asks again). Never throws.
  */
 async function onPurchaseRefunded(payment) {
   try {
-    if (!isGiftCardPayment(payment) || payment.payment_status !== 'refunded_full') return;
+    if (!isGiftCardPayment(payment) || payment.payment_status !== 'refunded_full') return true;
     const card = await readCard(payment.metadata.gift_card_id);
-    if (!card || card.purchase_payment_id !== payment.id || card.status === 'voided' || card.status === 'pending_payment') return;
+    if (!card || card.purchase_payment_id !== payment.id || card.status === 'voided' || card.status === 'pending_payment') return true;
     const voided = await ledger({ card, kind: 'void', amountCents: null, paymentId: payment.id, key: `void:${payment.id}` });
-    if (voided.ok === false) logger.error('giftCards.not_voided', { giftCardId: card.id, error: voided.error });
+    if (voided.ok === true || voided.error === 'CARD_VOIDED') return true;
+    logger.error('giftCards.not_voided', { giftCardId: card.id, error: voided.error });
+    return false;
   } catch (err) {
     logger.warn('giftCards.refunded_card_not_voided', { paymentId: payment?.id, error: err.message });
+    return false;
+  }
+}
+
+/** A card whose money went back to its buyer six hours ago is still good: a person is told, once a card. Never throws. */
+async function alertNotVoided(payment) {
+  try {
+    const { sendAlert, SEVERITY } = require('../alertingService');
+    await sendAlert({
+      severity: SEVERITY.CRITICAL, title: 'Gift card refunded and still spendable',
+      message: `Gift card ${payment.metadata.gift_card_id} (payment ${payment.id}) went back to its buyer in full and could not be voided for six hours. Void it by hand.`,
+      metadata: { giftCardId: payment.metadata.gift_card_id, paymentId: payment.id }, dedup_key: `gift-card-not-voided:${payment.metadata.gift_card_id}`,
+    });
+  } catch (err) {
+    logger.warn('giftCards.alert_not_sent', { paymentId: payment.id, error: err.message });
   }
 }
 
 /**
  * Cards whose purchase went back to its buyer in full in the last week and that are not voided yet (the refund's own
- * follow-up never ran, or the card still had an order's hold on it then): voided now. Run with the hourly payout job.
- * Answers how many were looked at.
+ * follow-up never ran, or the card still had an order's hold on it then): voided now. Only cards still good are asked
+ * about, so a week with many refunds never crowds one out. Run with the hourly payout job. Answers how many were
+ * looked at.
  */
-async function sweepRefunded({ limit = 50 } = {}) {
-  const { data, error } = await supabaseAdmin.from('Payment').select('*').eq('sold_type', 'gift_card').eq('payment_status', 'refunded_full')
+async function sweepRefunded({ limit = 1000 } = {}) {
+  const { data, error } = await supabaseAdmin.from('Payment').select('id, payment_type, gig_id, metadata, payment_status, updated_at')
+    .eq('sold_type', 'gift_card').eq('payment_status', 'refunded_full')
     .gte('updated_at', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()).order('updated_at', { ascending: false }).limit(limit);
   if (error) throw new Error(error.message);
-  for (const payment of data || []) await onPurchaseRefunded(payment);
-  return (data || []).length;
+  const refunded = (data || []).filter(isGiftCardPayment);
+  if (!refunded.length) return 0;
+  const good = await shared.readByIds(refunded.map((p) => p.metadata.gift_card_id), (some) => supabaseAdmin.from('BusinessGiftCard')
+    .select('id, purchase_payment_id').in('id', some).in('status', ['active', 'depleted']));
+  const paidBy = new Map(good.map((card) => [card.id, card.purchase_payment_id]));
+  const left = refunded.filter((p) => paidBy.get(p.metadata.gift_card_id) === p.id);
+  for (const payment of left) {
+    const voided = await onPurchaseRefunded(payment);
+    if (!voided && Date.parse(payment.updated_at) < Date.now() - 6 * HOUR_MS) await alertNotVoided(payment);
+  }
+  return left.length;
+}
+
+/**
+ * Whether a card can't be spent for now: the payment that bought it is in a dispute at the buyer's bank, or went back
+ * to its buyer in full (waiting to be voided once an earlier order's hold finishes). Nothing more is held on it until
+ * the bank decides (won: it is good again; lost or refunded in full: it is voided). Throws when it can't be read.
+ */
+async function onHold(card) {
+  if (!card?.purchase_payment_id) return false;
+  const { data, error } = await supabaseAdmin.from('Payment')
+    .select('payment_status, dispute_id, dispute_status, amount_total, refunded_amount')
+    .eq('id', card.purchase_payment_id).maybeSingle();
+  if (error) throw unavailable();
+  return Boolean(data) && (
+    ['disputed', 'refunded_full', 'refunded'].includes(data.payment_status)
+    || (data.amount_total > 0 && (data.refunded_amount || 0) >= data.amount_total)
+    || (Boolean(data.dispute_id) && data.dispute_status !== 'won')
+  );
 }
 
 /** True for the payout job: a card's payment is paid out only for a card that was issued and not voided. */
@@ -632,14 +791,24 @@ async function mine(userId) {
   return { gift_cards: await viewsOf(cards) };
 }
 
-/** `POST /api/gift-cards/:giftCardId/confirm`: the card once Stripe says it is paid for. */
-async function confirm(cardId) {
+/**
+ * `POST /api/gift-cards/:giftCardId/confirm`: the card once Stripe says it is paid for, for the one who paid for it and
+ * nobody else: `viewer` is { userId } (signed in) and/or { receiptToken } (the guest's own, from their purchase's
+ * answer). Anyone else, with a real card's id or a made-up one, gets the same 404. The answer is what they bought
+ * (boughtView): what a card's holder spends later is not its buyer's to watch.
+ */
+async function confirm(cardId, viewer = {}) {
   const card = await readCard(cardId);
   if (!card || card.status === 'voided') throw fail(404, 'NOT_FOUND', 'Not found');
+  const payment = await readPayment(card.purchase_payment_id);
+  const guestHash = /^[A-Za-z0-9_-]{43}$/.test(String(viewer.receiptToken || '')) ? guestCheckout.sha256(viewer.receiptToken) : null;
+  const theirs = isGiftCardPayment(payment) && payment.metadata.gift_card_id === card.id && (
+    guestCheckout.isPayerOf(payment, { id: viewer.userId || null })
+    || (guestHash !== null && guestCheckout.isPayerOf(payment, { guest: { ref: guestHash.slice(0, 32) } })));
+  if (!theirs) throw fail(404, 'NOT_FOUND', 'Not found');
   const now = await settlePurchase(card, { source: 'confirm' });
   if (now.status === 'pending_payment') throw fail(409, 'PAYMENT_NOT_AUTHORIZED', "Your card hasn't been charged yet.");
-  const [view] = await viewsOf([now]);
-  return { gift_card: view };
+  return { gift_card: await buyerView(now, viewer.userId || null) };
 }
 
 // ── The public page ──────────────────────────────────────────
@@ -660,6 +829,6 @@ async function pageKeys({ viewer = null, commerce = null }) {
 
 module.exports = {
   FLAG, MIN_CENTS, MAX_CENTS, NOT_FOUND_HERE, enabledFor, configured, normalizeCode, hashCode, masked, isGiftCardPayment, readCard, cardByCode, cardView, viewsOf,
-  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, sweepAbandoned, onPaymentEvent, onPaymentCanceled, onPurchaseRefunded, releasable, claim, mine, confirm, pageKeys,
+  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, sweepAbandoned, onPaymentEvent, onPaymentCanceled, onPurchaseRefunded, onHold, releasable, claim, mine, confirm, pageKeys,
   tooManyWrong, noteWrong,
 };
