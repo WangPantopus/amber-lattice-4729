@@ -133,12 +133,14 @@ public struct DispatchHelpExtras: Decodable, Sendable, Hashable {
     /// The person helping, once someone accepted (first name and last initial).
     public let fulfillerPerson: DispatchBusinessDTO?
     public let payment: DispatchPaymentDTO?
+    /// Every hold (an item's rent fee and deposit).
+    public let payments: [DispatchPaymentDTO]
     public let crewDay: DispatchCrewDayDTO?
     /// The terms the requester approves (a moved Crew Day's new ones while `changed`).
     public let termsDigest: String?
 
     private enum CodingKeys: String, CodingKey {
-        case payment
+        case payment, payments
         case fulfillerPerson = "fulfiller_person"
         case crewDay = "crew_day"
         case termsDigest = "terms_digest"
@@ -148,7 +150,10 @@ public struct DispatchHelpExtras: Decodable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         fulfillerPerson = c.lenient(DispatchBusinessDTO.self, forKey: .fulfillerPerson)
         // An array (2B.9): the price first; an older single object still reads.
-        let payments = c.lossyList(DispatchPaymentDTO.self, forKey: .payment)
+        var payments = c.lossyList(DispatchPaymentDTO.self, forKey: .payment)
+        // An item names them `payments`, one per hold (2C.14).
+        if payments.isEmpty { payments = c.lossyList(DispatchPaymentDTO.self, forKey: .payments) }
+        self.payments = payments
         payment = payments.first { $0.role == "price" } ?? payments.first ?? c.lenient(DispatchPaymentDTO.self, forKey: .payment)
         crewDay = c.lenient(DispatchCrewDayDTO.self, forKey: .crewDay)
         termsDigest = c.lenient(String.self, forKey: .termsDigest)

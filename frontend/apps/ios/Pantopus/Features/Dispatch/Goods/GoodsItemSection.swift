@@ -321,14 +321,24 @@ struct GoodsItemSection: View {
 extension GoodsItemSection {
     /// The record once it is over: with whom, and the money as it ended (the owner reads what they get and when).
     @ViewBuilder private var recordPanel: some View {
-        let payment = dispatch.help?.payment
-        if goods?.otherPartyName != nil || payment != nil {
+        let payments = dispatch.help?.payments ?? []
+        if goods?.otherPartyName != nil || !payments.isEmpty {
             DispatchPanel(identifier: "goods.record") {
                 if let name = goods?.otherPartyName { QuoteAmountRow(label: dispatch.role == "requester" ? "With" : "From", text: name) }
-                if dispatch.role == "requester", let gets = payment?.payeeGetsText {
-                    QuoteAmountRow(label: "You get", text: gets, isTotal: true)
+                if let proof = goods?.proof { GoodsConditionPhotos(proof: proof) }
+                ForEach(Array(payments.enumerated()), id: \.offset) { _, payment in
+                    if dispatch.role == "requester", payment.role != "deposit", let gets = payment.payeeGetsText {
+                        QuoteAmountRow(label: "You get", text: gets, isTotal: true)
+                    }
+                    if payment.role == "deposit", let kept = goods?.rental?.keptCents, kept > 0 {
+                        DispatchNote(
+                            text: "\(BusinessMoneyFormat.money(kept)) of the \(payment.amountText ?? "") deposit kept; the rest went back.",
+                            icon: .creditCard
+                        )
+                    } else if let words = payment.sentence {
+                        DispatchNote(text: words, icon: .creditCard)
+                    }
                 }
-                if let words = payment?.sentence { DispatchNote(text: words, icon: .creditCard) }
             }
         }
     }
