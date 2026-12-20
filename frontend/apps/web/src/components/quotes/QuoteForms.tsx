@@ -239,19 +239,31 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
   // The send itself was refused for payouts (said in the deposit's own block), whatever the last preview held.
   const [payoutsRefused, setPayoutsRefused] = useState(false);
   const previewKey = JSON.stringify([draft.lines, draft.deposit, draft.tax]);
+  const inviteId = invite?.id ?? null;
   useEffect(() => {
     const [lines, deposit, tax] = JSON.parse(previewKey) as [LineDraft[], string | null, string | null];
     let live = true;
+    const priced = pricedLines(lines);
+    // A private request is priced by its own preview (addendum 2A.Q), for the real requester; with no price yet there
+    // is nothing to ask.
+    if (inviteId && priced.length === 0) {
+      setPreview(null);
+      setPreviewing(false);
+      return () => { live = false; };
+    }
     setPreviewing(true);
     const timer = window.setTimeout(() => {
       const depositCents = deposit ? parseDollars(deposit) : 0;
       const taxCents = tax ? parseDollars(tax) : 0;
-      api.businessQuotes.previewQuote(businessId, {
-        customer_user_id: customer.id,
-        line_items: pricedLines(lines),
-        ...(depositCents ? { deposit_cents: depositCents } : {}),
-        ...(taxCents ? { tax_cents: taxCents } : {}),
-      }).then((result) => {
+      const extra = { ...(depositCents ? { deposit_cents: depositCents } : {}), ...(taxCents ? { tax_cents: taxCents } : {}) };
+      const asked = inviteId
+        ? api.dispatch.previewInvite(inviteId, {
+          quote_cents: priced.reduce((sum, line) => sum + line.amount_cents * (line.quantity ?? 1), 0) + (taxCents || 0),
+          line_items: priced,
+          ...extra,
+        }, businessId)
+        : api.businessQuotes.previewQuote(businessId, { customer_user_id: customer.id, line_items: priced, ...extra });
+      asked.then((result) => {
         if (!live) return;
         setPreview(result);
         if (result.time_zone) setZone(result.time_zone);
@@ -264,12 +276,14 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
           setPreview(null);
           // Refused for good (this person, this role): said now, not after the form is filled in.
           const refusal = apiError(error);
-          if (refusal.status === 403 || refusal.code === 'UNABLE_TO_QUOTE') setProblem({ message: refusal.message, code: refusal.code });
+          if (refusal.status === 403 || refusal.code === 'UNABLE_TO_QUOTE' || (inviteId && refusal.code && INVITE_OVER.has(refusal.code))) {
+            setProblem({ message: refusal.message, code: refusal.code });
+          }
         })
         .finally(() => { if (live) setPreviewing(false); });
     }, 300);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [businessId, customer.id, previewKey]);
+  }, [businessId, customer.id, previewKey, inviteId]);
 
   const hasPrice = pricedLines(draft.lines).length > 0;
   const hasDeposit = draft.deposit !== null && Boolean(parseDollars(draft.deposit));
