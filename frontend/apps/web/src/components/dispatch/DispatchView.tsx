@@ -85,7 +85,7 @@ export default function DispatchView({ id, businessId = null }: { id: string; bu
   }
 
   return (
-    <QuoteDialogsProvider onSent={() => void read.refetch()}>
+    <QuoteDialogsProvider onSent={() => void read.refetch()} onPaid={() => void read.refetch()}>
       <div className="mx-auto max-w-3xl px-4 py-6" data-testid="dispatch.page" data-role={value?.viewer_role}>
         {header}
         {body}

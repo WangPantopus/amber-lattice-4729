@@ -94,6 +94,9 @@ export function useDispatch(id: string | null, businessId?: string | null, enabl
     enabled: enabled && !!id,
     staleTime: 0,
     refetchOnWindowFocus: true,
+    // A chosen quote waiting for its deposit is booked by the server once the payment lands (a webhook can be late):
+    // read it again every few seconds until it is.
+    refetchInterval: (query) => (query.state.data?.dispatch?.pending_approval ? 3000 : false),
     retry: false,
   });
 }

@@ -18,10 +18,10 @@ import { quoteCardKey, quoteProblem, setQuoteCard, useBusinessQuoteDetail, useKn
 type Card = businessQuotes.BusinessQuoteCard;
 
 /** What opens over a conversation from a quote's card: the whole quote, declining it, paying its deposit. */
-export default function QuoteDialogs({ dialog, onClose }: { dialog: Exclude<QuoteDialog, { kind: 'change' | 'bill' | 'visit' | 'review' }>; onClose: () => void }) {
+export default function QuoteDialogs({ dialog, onClose, onPaid }: { dialog: Exclude<QuoteDialog, { kind: 'change' | 'bill' | 'visit' | 'review' }>; onClose: () => void; onPaid?: () => void }) {
   if (dialog.kind === 'detail') return <QuoteDetail quoteId={dialog.quoteId} onClose={onClose} />;
   if (dialog.kind === 'decline') return <DeclineQuote card={dialog.card} onClose={onClose} />;
-  return <PayDeposit dialog={dialog} onClose={onClose} />;
+  return <PayDeposit dialog={dialog} onClose={onClose} onPaid={onPaid} />;
 }
 
 function Row({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
@@ -157,7 +157,7 @@ function DeclineQuote({ card, onClose }: { card: Card; onClose: () => void }) {
  * Accepting a quote that asks for a deposit: the deposit is an ordinary invoice, paid here over the conversation with
  * the same card form, and the server accepts the quote once it is paid.
  */
-function PayDeposit({ dialog, onClose }: { dialog: Extract<QuoteDialog, { kind: 'pay' }>; onClose: () => void }) {
+function PayDeposit({ dialog, onClose, onPaid }: { dialog: Extract<QuoteDialog, { kind: 'pay' }>; onClose: () => void; onPaid?: () => void }) {
   const { card, invoiceId, amountCents, amountText } = dialog;
   const queryClient = useQueryClient();
   const [sheet, setSheet] = useState<businessMoney.PaymentSheet | null>(null);
@@ -222,6 +222,7 @@ function PayDeposit({ dialog, onClose }: { dialog: Extract<QuoteDialog, { kind: 
             confirm={() => api.businessMoney.confirmInvoice(invoiceId)}
             onPaid={() => {
               refreshMoney(queryClient, invoiceId);
+              onPaid?.();
               void readCard().catch(() => queryClient.invalidateQueries({ queryKey: quoteCardKey(card.id) }));
               toast.success('Quote accepted.');
               onClose();
