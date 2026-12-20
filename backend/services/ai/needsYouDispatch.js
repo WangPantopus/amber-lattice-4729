@@ -54,18 +54,21 @@ async function requesterItems(read) {
     const subject = { type: 'dispatch', id: dto.id };
     const link = links.dispatch(dto.id);
     const label = what(dto.scope);
-    // A card hold or deposit the person still has to authorize (2A's deposit while pending_approval; 2B's holds).
-    const owes = Boolean(dto.pending_approval?.pay) || (['pending', 'none'].includes(dto.payment?.state) && dto.payment?.amount_cents > 0);
-    if (owes && ['offers_ready', 'changed', 'scheduled', 'routing'].includes(dto.status)) {
-      const amount = dto.pending_approval?.pay?.amount_text || dto.payment?.amount_text || null;
+    // A deposit or a card hold the person still has to authorize: 2A's deposit while pending_approval, and 2B's holds
+    // (`actions.pay`, with the payment list ta-core 2B.9 gives).
+    const payments = Array.isArray(dto.payment) ? dto.payment : [];
+    const owed = payments.find((p) => ['none', 'pending'].includes(p?.state) && p.amount_cents > 0) || null;
+    const who = clip(dto.fulfiller?.name || dto.fulfiller_person?.name, 40);
+    if (dto.pending_approval?.pay || dto.actions?.pay) {
+      const amount = dto.pending_approval?.pay?.amount_text || owed?.amount_text || null;
       items.push({ id: `dispatch_pay:${dto.id}`, type: 'dispatch_pay', title: `${dto.pending_approval ? 'Pay the deposit' : 'Put the hold on your card'}: ${label}`,
-        subtitle: joined(amount, clip(dto.fulfiller?.name, 40)), due_at: dto.payment?.hold_expires_at || null, link, subject });
+        subtitle: joined(amount, who), due_at: owed?.hold_expires_at || null, link, subject });
       continue;
     }
     if (dto.status === 'changed') {
-      items.push({ id: `dispatch_changed:${dto.id}`, type: 'dispatch_changed', title: 'New terms to approve', subtitle: joined(label, clip(dto.fulfiller?.name, 40)), due_at: null, link, subject });
+      items.push({ id: `dispatch_changed:${dto.id}`, type: 'dispatch_changed', title: 'New terms to approve', subtitle: joined(label, who), due_at: null, link, subject });
     } else if (dto.status === 'reported_done') {
-      items.push({ id: `dispatch_done:${dto.id}`, type: 'dispatch_done', title: `Confirm it's done: ${label}`, subtitle: clip(dto.fulfiller?.name, 50), due_at: null, link, subject });
+      items.push({ id: `dispatch_done:${dto.id}`, type: 'dispatch_done', title: `Confirm it's done: ${label}`, subtitle: who, due_at: null, link, subject });
     } else if (['routing', 'offers_ready'].includes(dto.status) && !dto.pending_approval) {
       // Only quotes that arrived and still stand (the serializer's own rule); never a count of who was asked.
       const quotes = (Array.isArray(dto.quotes) ? dto.quotes : []).filter((q) => q && q.state === 'quoted');
