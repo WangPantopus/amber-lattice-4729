@@ -83,7 +83,7 @@ import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
 import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
-import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, UserRound, Store, PlusCircle, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { chosenUsername } from '@pantopus/utils';
@@ -323,6 +323,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isMapWorkspace = isMomentsPage || pathname === '/app/plans' || mapScreen;
   const pulseOwnsTop = mapScreen && isMobile;
   const fillsWindow = isMapWorkspace || (isMobile && isConversation(pathname));
+  // Today and Pulse (today's; the new Pulse draws its own top, with the + the founder chose): "+" (Create or ask) beside
+  // Messages, next to the search that is already in the bar (navigation simplification, spec 2.1).
+  const createInBar = (pathname === '/app/today' || pathname === '/app/hub/today' || pathname === '/app/feed') && !mapScreen;
   // The map workspaces use the space left by the actual tab bar, including its safe area.
   const mobileTabPadding =
     !showMobileTabs || isMapWorkspace ? '' : routeHasFab(pathname) ? ' pb-40' : ' pb-20';
@@ -644,6 +647,11 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
               <NotificationBell mode="all" />
             )}
           </div>
+          {createInBar && user?.id && (
+            <button type="button" onClick={openCreateSheet} className="mx-0.5 flex h-8 w-8 max-lg:h-[32px] max-lg:w-[32px] shrink-0 items-center justify-center rounded-full bg-primary-600 text-white shadow-sm transition hover:bg-primary-700" aria-label="Create or ask" title="Create or ask" data-testid="shell.create">
+              <Plus className="h-[18px] w-[18px]" strokeWidth={2.5} aria-hidden />
+            </button>
+          )}
           <button onClick={() => router.push('/app/chat')} className="p-2 max-lg:p-[8px] hover-bg-app rounded-lg relative" aria-label="Messages" data-testid="shell.messages">
             <MessagesGlyph unread={chatUnread > 0} className="w-[1.375rem] h-[1.375rem] max-lg:w-[22px] max-lg:h-[22px]" />
             {chatUnread > 0 && <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[11px] leading-[18px] text-center font-bold">{chatUnread > 99 ? '99+' : chatUnread}</span>}

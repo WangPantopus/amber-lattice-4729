@@ -42,6 +42,8 @@ import TodayDetail, {
 import { detailAddress } from '@/components/place/detail/sections';
 import AddressCalendarCard, { type PickupCardAsk } from '@/components/place/detail/AddressCalendarCard';
 import { TodayNeedsYouCard, TodayPickupQuestion, generalGarbageDate, generalSchedule, pickupKindsLine, webPathForNeed, type NeedsYouRow } from '@/components/hub/TodayHouse';
+import TodayQuickStrip from '@/components/hub/TodayQuickStrip';
+import { useCommerceNeedsRows } from '@/components/hub/commerceNeeds';
 import { useTodayHouse } from '@/lib/todayHouse';
 import { useBadges } from '@/contexts/BadgeContext';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -418,6 +420,9 @@ export default function HubTodayPage() {
     ...needsRows,
     ...(pickupKinds.length > 0 ? [{ key: 'pickup', testId: 'today.house.pickupRow', type: 'pickup', title: 'Pickup is tomorrow', subtitle: pickupKindsLine(pickupKinds), onOpen: showPickups }] : []),
   ] : [];
+  // What waits with businesses (navigation simplification): rows beside the others, only while there is any. Read once
+  // Today's briefing is in, so the briefing's own reads go first.
+  const commerceRows = useCommerceNeedsRows(hasToken && !!briefing);
   const firstNeed = needsRows.find((row) => row.onOpen) ?? null;
   const presses: SkyHousePresses | null = houseOn ? {
     mail: { label: 'You have mail. Opens Mail.', onPress: () => router.push('/app/mailbox/personal') },
@@ -731,6 +736,11 @@ export default function HubTodayPage() {
                 />
               )}
 
+              {/* Ask Pantopus, Order & Book, Pay and Post, right under the house (navigation simplification, spec 2.1) */}
+              <div className={`mx-5 mb-4${briefing.weather && sky ? '' : ' mt-3'}`}>
+                <TodayQuickStrip homeId={primaryHome?.id ?? null} />
+              </div>
+
               {/* Precipitation outlook */}
               {briefing.weather?.precipitation_next_6h && (
                 <div className="mx-5 mb-3 flex items-center gap-2 px-3 py-2 rounded-lg bg-blue-50 dark:bg-blue-900/20">
@@ -812,8 +822,8 @@ export default function HubTodayPage() {
               <TodayPickupQuestion event={question} saving={savingQuestion} error={questionError}
                 onYes={() => { void answerQuestion(); }} onChange={() => setPickupAsk({ n: ++askN.current, kind: 'edit' })} />
             ) : null}
-            {houseOn && (needs.isFetched || needs.data) ? <TodayNeedsYouCard rows={houseRows} quiet={!!calendarHomeId} /> : null}
-            {!houseOn && dispatchOn && needsRows.length > 0 ? <TodayNeedsYouCard rows={needsRows} quiet={false} /> : null}
+            {houseOn && (needs.isFetched || needs.data) ? <TodayNeedsYouCard rows={[...commerceRows, ...houseRows]} quiet={!!calendarHomeId} /> : null}
+            {!houseOn && ((dispatchOn && needsRows.length > 0) || commerceRows.length > 0) ? <TodayNeedsYouCard rows={[...commerceRows, ...(dispatchOn ? needsRows : [])]} quiet={false} /> : null}
             {showDispatchAsk ? <WhatDoYouNeed homeId={calendarHomeId} onGone={() => setDispatchGone(true)} /> : null}
 
             {/* Your area's city (TABCARD 4a): the sun, how long until it rises or sets */}

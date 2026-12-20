@@ -1,6 +1,7 @@
 'use client';
 
 import { RefObject, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Search, Map, List, AlertTriangle } from 'lucide-react';
 import type { DiscoverySearchResult, ItemSearchResult } from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
@@ -19,6 +20,9 @@ import type { SearchScope, UnifiedResult } from './discoverTypes';
 import { searchableKindsLabel } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
 import ItemResults, { ItemResult, ResultKinds } from '@/components/storefront/ItemResults';
+import { useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
+import { DOORWAY_INTENTS, fitsIntent, type DoorwayIntent } from './doorwayIntents';
+import DoorwayShortcuts from './DoorwayShortcuts';
 
 interface DiscoverListViewProps {
   // Search
@@ -124,6 +128,17 @@ export default function DiscoverListView({
   // Wave D: with words searched, things to buy or book nearby. A server that searches items says on every business it
   // found which of its items matched; one that doesn't is older.
   const [asItems, setAsItems] = useState(false);
+  // "Order, Book & Shop" (navigation simplification, spec 2.1b): one intent at a time over the businesses; "Open now" is the
+  // filter panel's own (the server filters by it).
+  const router = useRouter();
+  const businessMapOn = useBusinessMapOn();
+  const [intent, setIntent] = useState<DoorwayIntent | null>(null);
+  const pickIntent = (next: DoorwayIntent) => {
+    if (next === 'open') { setFilters({ ...filters, openNow: !filters.openNow }); return; }
+    setIntent((was) => (was === next ? null : next));
+  };
+  const shownResults = results.filter((result) => fitsIntent(result, intent));
+  const intentLabel = DOORWAY_INTENTS.find((option) => option.key === intent)?.label ?? '';
   const itemsKnown = showBusinessUI && query.trim().length >= 2 && !showLoading && !error && results.some((result) => Array.isArray(result.matched_items));
   const showItems = asItems && itemsKnown;
   // The words that found things nearby keep their Items tab while another tab is open. They are the words the things
@@ -187,7 +202,7 @@ export default function DiscoverListView({
   return (
     <div className="max-w-7xl mx-auto px-4 py-6">
       <PageHeader
-        title={showBusinessUI ? 'Discover Businesses' : 'Discover'}
+        title={showBusinessUI ? 'Order, book & shop' : 'Discover'}
         subtitle={showBusinessUI ? 'Find trusted local providers near you' : `Search across ${searchableKindsLabel()}`}
       >
         {/* Search bar + View toggle row */}
@@ -195,7 +210,7 @@ export default function DiscoverListView({
           <SearchInput
             value={query}
             onChange={setQuery}
-            placeholder={showBusinessUI ? 'Search businesses near you...' : universalPlaceholder}
+            placeholder={showBusinessUI ? 'Search food, items, services, or businesses…' : universalPlaceholder}
             className="max-w-lg flex-1"
           />
 
@@ -213,7 +228,8 @@ export default function DiscoverListView({
               <button
                 role="tab"
                 aria-selected={isMapView}
-                onClick={() => setViewMode('map')}
+                // While the business map is on, Map opens it (the whole-window map), as Order, book & shop's own door does.
+                onClick={() => (businessMapOn ? router.push('/app/discover') : setViewMode('map'))}
                 className="px-3 py-1.5 text-xs font-semibold rounded-md transition text-app-secondary hover:text-app-strong"
               >
                 <Map className="w-3.5 h-3.5 inline-block" aria-hidden="true" /> Map
@@ -221,6 +237,26 @@ export default function DiscoverListView({
             </div>
           )}
         </div>
+
+        {/* The four intents (businesses only) */}
+        {showBusinessUI && (
+          <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="What you want to do" data-testid="doorway-intents">
+            {DOORWAY_INTENTS.map((option) => {
+              const on = option.key === 'open' ? filters.openNow : intent === option.key;
+              return (
+                <button key={option.key} type="button" aria-pressed={on} onClick={() => pickIntent(option.key)} data-testid={`doorway-intent-${option.key}`}
+                  className={`shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                    on ? 'border-violet-600 bg-violet-600 text-white' : 'border-app bg-surface text-app-strong hover:bg-surface-raised'
+                  }`}>
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* "Order again" and punch cards, only for someone who has them */}
+        {showBusinessUI && <DoorwayShortcuts />}
 
         {/* Scope pills */}
         <div className="mt-3">
@@ -267,8 +303,16 @@ export default function DiscoverListView({
                 {/* Result count */}
                 {!showLoading && !error && results.length > 0 && (
                   <p className="text-xs text-app-muted mb-3">
-                    {totalCount} business{totalCount !== 1 ? 'es' : ''} found
+                    {intent
+                      ? `${shownResults.length} of ${results.length} shown fit “${intentLabel}”`
+                      : `${totalCount} business${totalCount !== 1 ? 'es' : ''} found`}
                   </p>
+                )}
+                {!showLoading && !error && results.length > 0 && shownResults.length === 0 && (
+                  <div className="mb-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm text-app-secondary" data-testid="doorway-intent-none">
+                    None of these businesses show “{intentLabel}” yet.{' '}
+                    <button type="button" onClick={() => setIntent(null)} className="font-semibold text-primary-600 hover:underline">Show all</button>
+                  </div>
                 )}
 
                 {/* Error state */}
@@ -301,11 +345,12 @@ export default function DiscoverListView({
                 {/* Results */}
                 {!showLoading && !error && results.length > 0 && (
                   <div className="space-y-3">
-                    {results.map((result) => (
+                    {shownResults.map((result) => (
                       <BusinessResultCard
                         key={result.business_user_id}
                         result={result}
                         onContact={handleContact}
+                        intent={intent}
                       />
                     ))}
                   </div>

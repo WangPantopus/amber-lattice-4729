@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { storefrontOrders } from '@pantopus/api';
 import { queryKeys } from '@/lib/query-keys';
@@ -67,18 +67,36 @@ export function pickBusiness(list: OwnedBusiness[]): OwnedBusiness | null {
   return list.find((b) => b.id === last) ?? (list.length === 1 ? list[0] : null);
 }
 
+async function readPending(businessId: string): Promise<number | null> {
+  try {
+    const page = await storefrontOrders.listQueue(businessId, { status: 'active', limit: 1 });
+    return typeof page.pending_orders_count === 'number' ? page.pending_orders_count : page.counts ? page.counts.placed ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The new orders of each of the person's businesses (up to `most`), under the same entries as the chip's. */
+export function useBusinessesPending(list: OwnedBusiness[], enabled = true, most = 3): { business: OwnedBusiness; pending: number }[] {
+  const shown = list.slice(0, most);
+  const results = useQueries({
+    queries: shown.map((business) => ({
+      queryKey: [...queueKey(business.id), 'pending-count'],
+      queryFn: () => readPending(business.id),
+      enabled: enabled && Boolean(api.getAuthToken()),
+      staleTime: 60_000,
+      refetchOnWindowFocus: true,
+      retry: false,
+    })),
+  });
+  return shown.map((business, i) => ({ business, pending: results[i]?.data ?? 0 })).filter((row) => row.pending > 0);
+}
+
 /** How many of the business's orders wait for a yes; null when the person may not handle its orders (or no answer). */
 export function useBusinessPendingOrders(businessId: string | null | undefined, enabled = true): number | null {
   const query = useQuery({
     queryKey: [...queueKey(businessId ?? ''), 'pending-count'],
-    queryFn: async () => {
-      try {
-        const page = await storefrontOrders.listQueue(businessId!, { status: 'active', limit: 1 });
-        return typeof page.pending_orders_count === 'number' ? page.pending_orders_count : page.counts ? (page.counts as { new?: number }).new ?? null : null;
-      } catch {
-        return null;
-      }
-    },
+    queryFn: () => readPending(businessId!),
     enabled: enabled && Boolean(businessId) && Boolean(api.getAuthToken()),
     staleTime: 60_000,
     refetchOnWindowFocus: true,

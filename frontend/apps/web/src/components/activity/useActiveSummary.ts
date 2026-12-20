@@ -30,6 +30,11 @@ export interface ActiveSummary {
   total: number;
   /** Every read has answered (or failed): the total is final. */
   settled: boolean;
+  /** For Today's "Needs you" rows: the orders ready to pick up, the one bill when there is one, today's bookings. */
+  readyOrders: { id: string; number: string | null; business: string }[];
+  oneBill: { business: string; amount: string | null } | null;
+  /** Bookings today or tomorrow ("Appointment tomorrow at 2:30 PM"). */
+  soonBookings: { title: string; when: string | null; business: string; today: boolean }[];
 }
 
 function sameDay(iso: string | null, now: Date): boolean {
@@ -48,7 +53,7 @@ const orNothing = async <T,>(read: () => Promise<T>): Promise<T | null> => {
 
 export function useActiveSummary(enabled = true): ActiveSummary {
   const signedIn = enabled && Boolean(getAuthToken());
-  const bills = useToPayCount(signedIn);
+  const billCount = useToPayCount(signedIn);
   useOrderStatusEvents();
   const orders = useQuery({
     queryKey: [...ORDERS_KEY, 'summary'],
@@ -95,16 +100,22 @@ export function useActiveSummary(enabled = true): ActiveSummary {
   const newTimeKeys = new Set(newTimes.map((item) => item.key));
   const today = (upcoming.data?.items ?? []).filter((item) => !newTimeKeys.has(item.key) && sameDay(item.starts_at, now));
   const bookingCount = newTimes.length + today.length;
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12);
+  const soon = (upcoming.data?.items ?? []).filter((item) => !newTimeKeys.has(item.key) && (sameDay(item.starts_at, now) || sameDay(item.starts_at, tomorrow)));
   const settled = !signedIn || (!orders.isPending && !waiting.isPending && !upcoming.isPending && (!dispatchOn || !requests.isPending));
+  const bills = waitingItems.filter((item) => item.kind === 'invoice' && item.needs_action);
   return {
-    bills,
+    bills: billCount,
     orders: orderCount,
     ordersReady,
     bookings: bookingCount,
     bookingsToday: today.length,
     quotes: quoteCount,
-    total: bills + orderCount + bookingCount + quoteCount,
+    total: billCount + orderCount + bookingCount + quoteCount,
     settled,
+    readyOrders: open.filter((order) => order.status === 'ready').map((order) => ({ id: order.id, number: order.order_number ?? null, business: order.business.name })),
+    oneBill: billCount === 1 && bills.length === 1 ? { business: bills[0].business.name, amount: bills[0].due_text || bills[0].amount_text || null } : null,
+    soonBookings: soon.map((item) => ({ title: item.title, when: item.when_text, business: item.business.name, today: sameDay(item.starts_at, now) })),
   };
 }
 
