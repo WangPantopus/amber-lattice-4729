@@ -65,6 +65,8 @@ final class BusinessClaimModel: WizardModel {
     private(set) var proof: ClaimProof?
     private(set) var start: ClaimStartResponse?
     private(set) var startedAt: Date?
+    /// Tries remaining on the current code once a wrong one has been checked; nil before the first miss.
+    private(set) var triesLeft: Int?
     var code = "" {
         didSet {
             if code != oldValue, refusal?.code == "wrong_code" { refusal = nil }
@@ -131,6 +133,7 @@ final class BusinessClaimModel: WizardModel {
         proof = .mailCode
         start = ClaimStartResponse(pending: pendingPostcard)
         startedAt = Date()
+        triesLeft = nil
         code = ""
         refusal = nil
         move(to: .prove)
@@ -325,6 +328,7 @@ final class BusinessClaimModel: WizardModel {
         proof = nil
         start = nil
         startedAt = nil
+        triesLeft = nil
         code = ""
         domainEmail = ""
         phoneProofTried = nil
@@ -549,7 +553,7 @@ final class BusinessClaimModel: WizardModel {
         isWorking = true
         defer { isWorking = false }
         refusal = nil
-        let before = ClaimProofInHand(proof: self.proof, start: start, startedAt: startedAt)
+        let before = ClaimProofInHand(proof: self.proof, start: start, startedAt: startedAt, triesLeft: triesLeft)
         let endpoint: Endpoint
         switch proof {
         case .registryPhone, .catalogPhone:
@@ -591,6 +595,7 @@ final class BusinessClaimModel: WizardModel {
         case let .success(answer):
             start = answer
             startedAt = Date()
+            triesLeft = nil
             code = ""
             codesLimitedUntil = nil
             parked = nil
@@ -606,6 +611,7 @@ final class BusinessClaimModel: WizardModel {
         proof = inHand.proof
         start = inHand.start
         startedAt = inHand.startedAt
+        triesLeft = inHand.triesLeft
         code = ""
         parked = nil
     }
@@ -635,6 +641,7 @@ final class BusinessClaimModel: WizardModel {
             // Nothing was sent yet: the refusal is said on this way's own code screen, with no code under it.
             start = nil
             startedAt = nil
+            triesLeft = nil
             code = ""
             move(to: .prove)
         }
@@ -701,6 +708,13 @@ final class BusinessClaimModel: WizardModel {
             move(to: .confirm)
         case let .failure(refusal):
             if refusal.code == "wrong_code" { refusedCode = code }
+            if let left = refusal.triesLeft {
+                triesLeft = left
+            } else if refusal.code == "wrong_code" {
+                triesLeft = max(0, (triesLeft ?? Self.maxCodeTries) - 1)
+            } else if refusal.code == "too_many_tries" {
+                triesLeft = 0
+            }
             self.refusal = refusal
         }
     }
@@ -722,12 +736,32 @@ final class BusinessClaimModel: WizardModel {
     func resendWait(now: Date = Date()) -> Int {
         var wait = 0
         if let startedAt, let after = start?.resendAfterS {
-            wait = max(0, after - Int(now.timeIntervalSince(startedAt)))
+            let remaining = startedAt.addingTimeInterval(TimeInterval(after)).timeIntervalSince(now)
+            wait = max(0, Int(remaining.rounded(.up)))
         }
         if let codesLimitedUntil {
             wait = max(wait, Int(codesLimitedUntil.timeIntervalSince(now).rounded(.up)))
         }
         return wait
+    }
+
+    /// When the current resend wait ends, or nil when another code may be asked for now (or not again today).
+    func resendAvailableAt(now: Date = Date()) -> Date? {
+        guard !outOfCodesToday(now: now) else { return nil }
+        var target: Date?
+        if let startedAt, let after = start?.resendAfterS {
+            let ends = startedAt.addingTimeInterval(TimeInterval(after))
+            if ends > now { target = ends }
+        }
+        if let codesLimitedUntil, codesLimitedUntil > now {
+            target = target.map { max($0, codesLimitedUntil) } ?? codesLimitedUntil
+        }
+        return target
+    }
+
+    /// The prove step currently shows the "Send it again" row under the code boxes.
+    var showsResendRow: Bool {
+        step == .prove && start != nil && proof != .mailCode && proof != .dnsTxt
     }
 
     /// No more codes today: the last send used the day's third, or a refusal's wait runs past six hours.
@@ -767,10 +801,13 @@ final class BusinessClaimModel: WizardModel {
         switch choice {
         case .domainEmail:
             // A code already sent another way waits behind the email form until an email code goes out.
-            if start != nil { parked = ClaimProofInHand(proof: proof, start: start, startedAt: startedAt) }
+            if start != nil {
+                parked = ClaimProofInHand(proof: proof, start: start, startedAt: startedAt, triesLeft: triesLeft)
+            }
             proof = .domainEmail
             start = nil
             startedAt = nil
+            triesLeft = nil
             code = ""
             refusal = nil
             move(to: .prove)
@@ -1032,6 +1069,7 @@ final class BusinessClaimModel: WizardModel {
         }
     }
 
+    nonisolated static let maxCodeTries = 5
     private static let genericRefusal = "Something went wrong. Try again."
 
     static func refusal(from error: Error, fallback: String) -> ClaimRefusal {

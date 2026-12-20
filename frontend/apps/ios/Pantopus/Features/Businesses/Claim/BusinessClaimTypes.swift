@@ -91,6 +91,7 @@ struct ClaimProofInHand {
     let proof: ClaimProof?
     let start: ClaimStartResponse?
     let startedAt: Date?
+    let triesLeft: Int?
 }
 
 /// Things the wizard's host does.
