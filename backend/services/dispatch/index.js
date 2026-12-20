@@ -35,7 +35,8 @@ const v1 = {
   /** GET /:id: { dispatch }, and for the requester's own draft the whole draft answer again. */
   async readForRole(input) {
     const { dispatch, role, row } = await views.readForRole(input);
-    if (role === 'requester' && row.status === 'drafting') return { dispatch, ...(await requests.draftAnswer(row, input.user)) };
+    // (An item put up or wanted has no draft answer: it was never understood from typed words, and has none.)
+    if (role === 'requester' && row.status === 'drafting' && !views.isGoodsRow(row)) return { dispatch, ...(await requests.draftAnswer(row, input.user)) };
     return { dispatch };
   },
   listMine: views.listMine,

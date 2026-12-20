@@ -232,7 +232,8 @@ async function byRequestId(userId, clientRequestId) {
 async function draftAnswer(row, user) {
   const packet = row.scope_packet || {};
   // The home it was drafted for is gone from the person's homes: nobody is suggested for another home in its place.
-  if (!row.home_id) return {};
+  // A draft with no words of its own has nothing to be understood again from: the read still answers the draft.
+  if (!row.home_id || !(packet.prompt || packet.summary)) return {};
   const made = await understand({
     user, prompt: packet.prompt || packet.summary || '', dispatchKind: row.dispatch_kind, homeId: row.home_id,
     rebookBusinessId: row.rebook_source_business_id, preferredWindow: null, photoFileIds: [], stored: packet,
