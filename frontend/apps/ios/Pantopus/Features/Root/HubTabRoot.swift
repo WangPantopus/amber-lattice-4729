@@ -1972,7 +1972,10 @@ public struct HubTabRoot: View {
             path.append(.myOrders)
             _ = router.consume()
         case let .activityHub(segment):
-            path.append(.activityHub(segment: segment.flatMap(ActivityHubSegment.init(rawValue:))))
+            // "everything": the whole list as the old "Orders & receipts" showed it (Receipts on "All").
+            let hubSegment: ActivityHubSegment? = segment.flatMap(ActivityHubSegment.init(rawValue:))
+            let route: HubRoute = segment == "everything" ? HubRoute.customerHub : HubRoute.activityHub(segment: hubSegment)
+            path.append(route)
             _ = router.consume()
         case let .businessOrders(businessId, orderId):
             // An order notice: the owner view underneath, so Back lands on the business.
