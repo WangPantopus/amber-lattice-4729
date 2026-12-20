@@ -29,7 +29,8 @@ function rowsOf(quote: Quote): { label: string; value: string | null }[] {
 async function openDeposit(queryClient: ReturnType<typeof useQueryClient>, dialogs: ReturnType<typeof useQuoteDialogs>,
   card: businessQuotes.BusinessQuoteCard | null | undefined, quoteId: string | null | undefined,
   pay: { invoice_id: string; amount_cents: number; amount_text: string }) {
-  const fresh = quoteId ? (await api.businessQuotes.getQuote(quoteId)).card : card;
+  // The card the dispatch carried is enough to open the sheet (the sheet reads it again itself); read only without one.
+  const fresh = card || (quoteId ? (await api.businessQuotes.getQuote(quoteId)).card : null);
   if (!fresh) throw new Error('The deposit could not be opened. Please try again.');
   setQuoteCard(queryClient, fresh);
   dialogs.open({ kind: 'pay', card: fresh, invoiceId: pay.invoice_id, amountCents: pay.amount_cents, amountText: pay.amount_text });
@@ -180,7 +181,18 @@ function ApproveSheet({ value, inviteId, onClose }: { value: dispatch.DispatchDT
   // One id for one set of terms: a retry after no answer is the same approval.
   const attempt = useRef<{ key: string; id: string } | null>(null);
 
-  if (!quote) return null;
+  if (!quote) {
+    // Withdrawn, expired or changed while open: say so, and closing clears the choice so nothing reopens by itself.
+    return (
+      <BottomSheet open onClose={onClose} title="This quote isn’t available any more">
+        <div className="space-y-4" data-testid="dispatch.approve.gone">
+          {problem ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{problem}</p> : null}
+          <p className="text-sm text-app-text">The business took it back or changed it. Any new quote shows up on this page.</p>
+          <button type="button" onClick={onClose} className="min-h-[44px] w-full rounded-xl border border-app-border px-4 text-[15px] font-semibold text-app-text hover:bg-app-hover">Close</button>
+        </div>
+      </BottomSheet>
+    );
+  }
   const name = quote.business?.name || 'This business';
   const lines = rowsOf(quote).filter((row) => row.value);
 

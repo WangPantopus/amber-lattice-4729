@@ -10,9 +10,9 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
 import { dispatchErrorText, dispatchKeys, putDispatch, putRefusalDispatch } from '@/lib/dispatch';
+import { usePhotoUploads } from './usePhotoUploads';
 
 const MAX_PHOTOS = 6;
-type Photo = { key: string; file: File; preview: string; id?: string };
 
 /**
  * The business doing the job (spec §5.2 status): On my way, then Job done with what was done and photos;
@@ -28,7 +28,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
   const [notes, setNotes] = useState('');
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const { photos, add: addPhotos, remove: removePhoto, upload, clear } = usePhotoUploads(MAX_PHOTOS);
   const fileInput = useRef<HTMLInputElement>(null);
   const actions = value.actions ?? {};
 
@@ -55,11 +55,8 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
     setBusy('done');
     let ids: string[] = [];
     try {
-      // Each photo is uploaded once, even when Done is sent again.
-      const uploaded: Photo[] = [];
-      for (const photo of photos) uploaded.push(photo.id ? photo : { ...photo, id: (await api.dispatch.uploadPhoto(photo.file)).file.id });
-      setPhotos(uploaded);
-      ids = uploaded.map((p) => p.id as string);
+      // Each photo is uploaded once, even when Done is sent again after a failure.
+      ids = await upload();
     } catch (error) {
       toast.error(apiError(error).message);
       setBusy(null);
@@ -72,8 +69,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
     if (ok) {
       setReporting(false);
       setNotes('');
-      photos.forEach((p) => URL.revokeObjectURL(p.preview));
-      setPhotos([]);
+      clear();
     }
   };
   // One tap: the job pauses and the team is told; the words go by the support link shown next.
@@ -83,13 +79,6 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
       title: 'Cancel this job?', description: 'The customer is told, and any deposit goes back to them in full.', confirmLabel: 'Cancel the job', cancelLabel: 'Keep it', variant: 'destructive',
     }))) return;
     await run('cancel', () => api.dispatch.cancel(value.id, businessId), 'Job cancelled.');
-  };
-
-  const addPhotos = (files: FileList | null) => {
-    if (!files) return;
-    const added = [...files].filter((f) => f.type.startsWith('image/')).slice(0, Math.max(0, MAX_PHOTOS - photos.length))
-      .map((file) => ({ key: `${file.name}-${file.size}-${file.lastModified}`, file, preview: URL.createObjectURL(file) }));
-    setPhotos((now) => [...now, ...added]);
   };
 
   const supportUrl = value.status === 'needs_attention' ? value.attention?.support_url ?? null : null;
@@ -142,7 +131,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
                     <img src={photo.preview} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" />
                     {!busy ? (
                       <button type="button" aria-label={`Remove photo ${index + 1}`}
-                        onClick={() => setPhotos((now) => { URL.revokeObjectURL(photo.preview); return now.filter((p) => p.key !== photo.key); })}
+                        onClick={() => removePhoto(photo.key)}
                         className="absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">
                         <X aria-hidden className="h-3.5 w-3.5" />
                       </button>

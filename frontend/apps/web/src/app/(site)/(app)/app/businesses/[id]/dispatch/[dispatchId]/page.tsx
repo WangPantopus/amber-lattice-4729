@@ -16,7 +16,7 @@ export default function BusinessDispatchPage() {
   const hydrated = useHydrated();
   const signedIn = hydrated && Boolean(getAuthToken());
   useEffect(() => {
-    if (hydrated && !signedIn) router.push(`/login?redirectTo=${encodeURIComponent(`/app/businesses/${id}/dispatch/${dispatchId}`)}`);
+    if (hydrated && !signedIn) router.replace(`/login?redirectTo=${encodeURIComponent(`/app/businesses/${id}/dispatch/${dispatchId}`)}`);
   }, [router, hydrated, signedIn, id, dispatchId]);
   if (!signedIn || !id || !dispatchId) return null;
   return <DispatchView id={dispatchId} businessId={id} />;

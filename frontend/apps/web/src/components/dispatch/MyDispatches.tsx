@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, MessageSquareQuote } from 'lucide-react';
@@ -14,7 +15,11 @@ const NEEDS_YOU = new Set(['offers_ready', 'changed', 'reported_done']);
  * wait on them first, each opening its page with the quotes side by side. Nothing at all while dispatch is off or
  * nothing is open: never an empty list (D2-INV-4).
  */
-export default function MyDispatches({ enabled }: { enabled: boolean }) {
+export default function MyDispatches({ enabled, onRows }: {
+  enabled: boolean;
+  /** How many requests it draws (0 while it draws none), so the page can leave out its own "nothing yet" line. */
+  onRows?: (count: number) => void;
+}) {
   const on = useDispatchOn(enabled);
   const list = useQuery({
     queryKey: dispatchKeys.mine('active'),
@@ -25,6 +30,11 @@ export default function MyDispatches({ enabled }: { enabled: boolean }) {
     retry: false,
   });
   const rows = (list.data?.dispatches ?? []).filter((d) => d?.id && d.status !== 'drafting');
+  const drawn = on ? rows.length : 0;
+  useEffect(() => {
+    onRows?.(drawn);
+    return () => onRows?.(0);
+  }, [drawn, onRows]);
   if (!on || rows.length === 0) return null;
   const ordered = [...rows.filter((d) => NEEDS_YOU.has(d.status ?? '')), ...rows.filter((d) => !NEEDS_YOU.has(d.status ?? ''))];
   return (

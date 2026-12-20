@@ -8,11 +8,10 @@ import { ArrowRight, ImagePlus, Sparkles, X } from 'lucide-react';
 import { dispatch as dispatchApi } from '@pantopus/api';
 import { apiError, requestId } from '@/components/money/money';
 import { dispatchErrorText, dispatchKeys, dispatchPath } from '@/lib/dispatch';
+import { usePhotoUploads } from './usePhotoUploads';
 
 const MAX_PROMPT = 1000;
 const MAX_PHOTOS = 6;
-
-type Photo = { key: string; file: File; preview: string; id?: string };
 
 /**
  * "What do you need?" (Track A spec §4 2A, step 1): the person says it in their own words, with photos if they like;
@@ -29,26 +28,13 @@ export default function WhatDoYouNeed({ homeId, variant = 'today', onGone }: {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [prompt, setPrompt] = useState('');
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const { photos, add: addPhotos, remove: removePhoto, upload } = usePhotoUploads(MAX_PHOTOS);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; verify?: boolean } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // The same words and photos sent again (a retry after no answer) are the same draft.
   const sent = useRef<{ key: string; id: string } | null>(null);
 
-  const addPhotos = (files: FileList | null) => {
-    if (!files) return;
-    const room = MAX_PHOTOS - photos.length;
-    const added = [...files].filter((file) => file.type.startsWith('image/')).slice(0, Math.max(0, room))
-      .map((file) => ({ key: `${file.name}-${file.size}-${file.lastModified}`, file, preview: URL.createObjectURL(file) }));
-    setPhotos((now) => [...now, ...added]);
-    setProblem(null);
-  };
-  const removePhoto = (key: string) => setPhotos((now) => {
-    const gone = now.find((p) => p.key === key);
-    if (gone) URL.revokeObjectURL(gone.preview);
-    return now.filter((p) => p.key !== key);
-  });
 
   const submit = async () => {
     const text = prompt.trim();
@@ -56,13 +42,8 @@ export default function WhatDoYouNeed({ homeId, variant = 'today', onGone }: {
     setBusy(true);
     setProblem(null);
     try {
-      // Each photo is uploaded once, even when the draft is sent again.
-      const uploaded: Photo[] = [];
-      for (const photo of photos) {
-        uploaded.push(photo.id ? photo : { ...photo, id: (await dispatchApi.uploadPhoto(photo.file)).file.id });
-      }
-      setPhotos(uploaded);
-      const ids = uploaded.map((p) => p.id as string);
+      // Each photo is uploaded once, even when the draft is sent again after a failure.
+      const ids = await upload();
       const key = JSON.stringify([text, ids, homeId ?? null]);
       if (!sent.current || sent.current.key !== key) sent.current = { key, id: requestId() };
       const answer = await dispatchApi.draft({
@@ -77,7 +58,7 @@ export default function WhatDoYouNeed({ homeId, variant = 'today', onGone }: {
       router.push(dispatchPath(id));
     } catch (error) {
       const e = apiError(error);
-      if (e.status === 404) { onGone?.(); return; }
+      if (e.status === 404) { setBusy(false); onGone?.(); return; }
       setProblem({ text: dispatchErrorText(e.code, e.message), verify: e.code === 'VERIFIED_HOME_REQUIRED' });
       setBusy(false);
     }
@@ -146,7 +127,7 @@ export default function WhatDoYouNeed({ homeId, variant = 'today', onGone }: {
                 <ImagePlus aria-hidden className="h-4 w-4" /> Add photos
               </button>
               <input ref={fileInput} type="file" accept="image/*" multiple hidden data-testid="dispatch.ask.photoInput"
-                onChange={(event) => { addPhotos(event.target.files); event.target.value = ''; }} />
+                onChange={(event) => { addPhotos(event.target.files); setProblem(null); event.target.value = ''; }} />
             </>
           ) : null}
         </div>

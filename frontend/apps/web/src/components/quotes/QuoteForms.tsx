@@ -13,6 +13,7 @@ import { quoteProblem, setQuoteCard, useBusinessQuoteDetail } from './useBusines
 import LineItemRows, { emptyLine, type LineDraft } from '@/components/money/LineItemRows';
 import { AddChip, checkLines, dollarsText, FIELD, focusField, isBlank, OptionalField, PayoutsFirst, pricedLines, SenderLines } from './formParts';
 import { dateFromToday, shortDate, wallTime, zonedIso } from './zonedTime';
+import { putRefusalDispatch } from '@/lib/dispatch';
 
 /** A private request a business answers with this same form ("What do you need?", Track A): no customer yet. */
 export interface InviteTarget {
@@ -21,9 +22,17 @@ export interface InviteTarget {
   subhead: string;
   /** Its Wave C quote, once sent: the form opens filled in with it, and sending replaces it. */
   quoteId?: string | null;
-  /** The time they asked for, to start the When field from. */
-  wantedStart?: string | null;
+  /** The time they asked for, in words ("This week", "Sat Dec 26, 9 to 11 AM"): shown beside the form, never typed in. */
+  wantedText?: string | null;
 }
+
+// A private request's refusals that end the form: the request is closed (taken, expired, or the person moved on).
+const INVITE_OVER = new Set(['INVITE_CLOSED', 'NOT_FOUND']);
+// The request's own body keys, under the form's fields.
+const INVITE_FIELDS: Record<string, string> = {
+  quote_cents: 'line-0-price', line_items: 'line-0-what', deposit_cents: 'deposit', tax_cents: 'tax',
+  proposed_window: 'when', expires_at: 'goodUntil', quote_scope_notes: 'note',
+};
 
 export type QuoteFormDialog =
   | { kind: 'new'; businessId: string; customer: { id: string; name: string } }
@@ -156,16 +165,20 @@ function InviteQuote({ businessId, invite, ...rest }: FormProps & { businessId: 
   // Read once: a refetch behind the form must not undo what is being typed.
   const first = useRef<Draft | null>(null);
   if (!first.current && detail.data && !detail.isFetching) first.current = draftFromDetail(detail.data);
-  if (invite.quoteId && !first.current && !detail.isError) {
+  // The quote already sent is changed from what it says, never from a blank form: until it is read, say so.
+  if (invite.quoteId && !first.current) {
     return (
       <BottomSheet open onClose={rest.onClose} title="Change quote" subhead={invite.subhead}>
-        <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading quote" />
+        {detail.isError ? (
+          <div role="alert" className="py-6 text-center" data-testid="invite-quote-load-error">
+            <p className="text-sm text-app-text-secondary">We couldn&apos;t load this quote. Check your connection.</p>
+            <button type="button" onClick={() => void detail.refetch()} className="mt-2 text-sm font-semibold text-violet-700 hover:underline">Try again</button>
+          </div>
+        ) : <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading quote" />}
       </BottomSheet>
     );
   }
-  const wanted = invite.wantedStart ? wallTime(new Date(invite.wantedStart), null) : null;
-  const initial = first.current || (wanted ? { ...newDraft(), when: { date: wanted.date, time: wanted.time, minutes: '120' } } : undefined);
-  return <QuoteForm businessId={businessId} customer={{ id: null, name: '' }} invite={invite} initial={initial} {...rest} />;
+  return <QuoteForm businessId={businessId} customer={{ id: null, name: '' }} invite={invite} initial={first.current || undefined} {...rest} />;
 }
 
 function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, onSent }: FormProps & {
@@ -179,7 +192,8 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
   const queryClient = useQueryClient();
   const kept = keptDrafts(queryClient);
   const hub = useMoneyHub(businessId).data;
-  const keepKey = invite ? `${businessId}:invite:${invite.id}` : `${businessId}:${customer.id}:${replacing?.id || ''}`;
+  // A request's draft belongs to the quote it changes: one changed in the chat since starts again from that one.
+  const keepKey = invite ? `${businessId}:invite:${invite.id}:${invite.quoteId || ''}` : `${businessId}:${customer.id}:${replacing?.id || ''}`;
   const [draft, setDraft] = useState<Draft>(() => kept.get(keepKey)?.draft || initial || newDraft());
   // One id per draft: a retry of the same draft is the same quote, never a second one.
   const pending = useRef(kept.get(keepKey)?.pending || null);
@@ -320,8 +334,18 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
         onClose();
       } catch (error) {
         const refused = quoteProblem(queryClient, error);
+        if (refused.code && INVITE_OVER.has(refused.code)) {
+          // The request closed meanwhile: draw it as it is now, drop what was typed for it, and say so.
+          putRefusalDispatch(queryClient, error, businessId);
+          void queryClient.invalidateQueries({ queryKey: ['dispatch'] });
+          finished.current = true;
+          kept.delete(keepKey);
+          toast.error(refused.message);
+          onClose();
+          return undefined;
+        }
         if (refused.code === 'PAYOUTS_NOT_READY') setPayoutsRefused(true);
-        else setProblem({ message: refused.message, code: refused.code, field: refused.field === 'deposit_cents' ? 'deposit' : refused.field === 'quote_cents' ? 'line-0-price' : refused.field });
+        else setProblem({ message: refused.message, code: refused.code, field: (refused.field && INVITE_FIELDS[refused.field]) || refused.field });
       } finally {
         setBusy(false);
       }
@@ -459,6 +483,7 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, 
           {draft.tax === null && hub?.switches.invoice_tips && <AddChip label="Sales tax" testId="quote-add-tax" onClick={() => openField('tax', { tax: '' })} />}
         </div>
 
+        {invite?.wantedText ? <p className="text-xs text-app-text-muted" data-testid="invite-quote-wanted">{`They asked for: ${invite.wantedText}`}</p> : null}
         {payoutsMissing && <PayoutsFirst businessId={businessId} text="A deposit is paid by card, and Stripe pays the business. You can also send this quote without one." />}
         {hasPrice && preview?.quote && !payoutsMissing && (
           <SenderLines quote={preview.quote} stale={previewing}

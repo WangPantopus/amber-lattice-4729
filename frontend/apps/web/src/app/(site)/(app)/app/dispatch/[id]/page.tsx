@@ -17,8 +17,11 @@ function DispatchPageContent() {
   const hydrated = useHydrated();
   const signedIn = hydrated && Boolean(getAuthToken());
   useEffect(() => {
-    if (hydrated && !signedIn) router.push(`/login?redirectTo=${encodeURIComponent(`/app/dispatch/${id}`)}`);
-  }, [router, hydrated, signedIn, id]);
+    if (!hydrated || signedIn) return;
+    // Back to this same page after signing in, a team member's business included; replace keeps Back off the login page.
+    const back = `/app/dispatch/${id}${businessId ? `?business_id=${encodeURIComponent(businessId)}` : ''}`;
+    router.replace(`/login?redirectTo=${encodeURIComponent(back)}`);
+  }, [router, hydrated, signedIn, id, businessId]);
   if (!signedIn || !id) return null;
   return <DispatchView id={id} businessId={businessId} />;
 }

@@ -138,7 +138,7 @@ function InviteRow({ invite, businessId }: { invite: Invite; businessId: string 
               id: invite.id,
               subhead: [invite.category_label, invite.area_label].filter(Boolean).join(' · '),
               quoteId: invite.status === 'quoted' ? invite.quote_id : null,
-              wantedStart: invite.preferred_window?.start_at ?? null,
+              wantedText: windowText(invite.preferred_window),
             },
           }}
           onClose={() => setQuoting(false)}

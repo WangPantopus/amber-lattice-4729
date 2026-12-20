@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -8,7 +8,7 @@ import { Check, MessageSquare, Pencil, Repeat, ShoppingBag } from 'lucide-react'
 import { dispatch as dispatchApi } from '@pantopus/api';
 import type { dispatch } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
-import { dispatchErrorText, putDispatch, putRefusalDispatch } from '@/lib/dispatch';
+import { dispatchErrorText, dispatchKeys, putDispatch, putRefusalDispatch } from '@/lib/dispatch';
 import { BusinessFace } from './ScopeSummary';
 
 // At most this many businesses hear about one ask (spec §4 2A: "the top 2–3"; the route takes 1–3).
@@ -51,21 +51,39 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
   const candidates = useMemo(() => (answer.candidates_preview ?? []).filter(dispatchApi.isBusinessCandidate), [answer]);
   const people = (answer.candidates_preview ?? []).find(dispatchApi.isPeopleCount) ?? null;
   const rebook = answer.suggested_route === 'direct_rebook' && candidates[0]?.paid_before ? candidates[0] : null;
-  const others = rebook ? candidates.slice(1) : candidates;
+  // The business they used before stays in the list, so it can be compared beside the others.
+  const others = candidates;
   const shop = answer.storefront_handoff?.username ? answer.storefront_handoff : null;
-  const [picked, setPicked] = useState<Set<string>>(() => {
+  const firstPicks = (): Set<string> => {
     const preselected = others.filter((c) => c.preselected).map((c) => c.business.id);
-    return new Set((preselected.length ? preselected : others.map((c) => c.business.id)).slice(0, MAX_INVITES));
-  });
+    // A rebook preselects only that business: asking others instead starts from it and the next ones.
+    const base = preselected.length > 1 || !rebook ? preselected : others.map((c) => c.business.id);
+    return new Set((base.length ? base : others.map((c) => c.business.id)).slice(0, MAX_INVITES));
+  };
+  const [picked, setPicked] = useState<Set<string>>(firstPicks);
   const [when, setWhen] = useState<Window>('any');
   const [showOthers, setShowOthers] = useState(!rebook && !shop);
   const [editing, setEditing] = useState(false);
   const [summary, setSummary] = useState(value.scope?.summary ?? '');
+  // Until the person changes something, the picks, the list and the words follow what the server answered (the page
+  // can open from a cached copy before the whole draft answer arrives).
+  const touched = useRef({ picks: false, list: false, summary: false });
+  const candidatesKey = others.map((c) => c.business.id).join(',');
+  useEffect(() => {
+    if (!touched.current.picks) setPicked(firstPicks());
+    if (!touched.current.list) setShowOthers(!rebook && !shop);
+  // firstPicks reads the same candidates the key names.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candidatesKey, Boolean(rebook), Boolean(shop)]);
+  useEffect(() => {
+    if (!touched.current.summary) setSummary(value.scope?.summary ?? '');
+  }, [value.scope?.summary]);
   const [busy, setBusy] = useState<'send' | 'rebook' | 'cancel' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const canRoute = value.actions?.route !== false;
 
   const toggle = (id: string) => {
+    touched.current.picks = true;
     setProblem(null);
     setPicked((now) => {
       const next = new Set(now);
@@ -92,6 +110,11 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
       putRefusalDispatch(queryClient, error);
       const e = apiError(error);
       setProblem(dispatchErrorText(e.code, e.message));
+      if (e.code === 'CANDIDATE_NOT_ELIGIBLE') {
+        // Read who can be asked again; the picks start over from that answer.
+        touched.current.picks = false;
+        void queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id) });
+      }
     } finally {
       setBusy(null);
     }
@@ -149,7 +172,7 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
             {`Shop at ${shopName}`}
           </Link>
           {!showOthers && others.length > 0 && canRoute ? (
-            <button type="button" onClick={() => setShowOthers(true)} className="mt-2 block min-h-[44px] text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300">
+            <button type="button" onClick={() => { touched.current.list = true; setShowOthers(true); }} className="mt-2 block min-h-[44px] text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300">
               Ask for quotes instead
             </button>
           ) : null}
@@ -167,8 +190,8 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
             className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white hover:bg-primary-700 disabled:opacity-60 sm:w-auto">
             {busy === 'rebook' ? 'Sending…' : `Rebook ${rebook.business.name}`}
           </button>
-          {!showOthers && others.length > 0 ? (
-            <button type="button" onClick={() => setShowOthers(true)} className="mt-2 block min-h-[44px] text-sm font-semibold text-primary-700 hover:underline sm:ml-4 sm:inline dark:text-primary-300">
+          {!showOthers && others.length > 1 ? (
+            <button type="button" onClick={() => { touched.current.list = true; setShowOthers(true); }} className="mt-2 block min-h-[44px] text-sm font-semibold text-primary-700 hover:underline sm:ml-4 sm:inline dark:text-primary-300">
               Get other quotes instead
             </button>
           ) : null}
@@ -189,7 +212,7 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
           {editing ? (
             <>
               <label htmlFor="dispatch-summary" className="sr-only">What they’ll read</label>
-              <textarea id="dispatch-summary" data-testid="dispatch.summary.input" value={summary} maxLength={500} rows={3} onChange={(event) => setSummary(event.target.value)}
+              <textarea id="dispatch-summary" data-testid="dispatch.summary.input" value={summary} maxLength={500} rows={3} onChange={(event) => { touched.current.summary = true; setSummary(event.target.value); }}
                 className="mt-2 w-full resize-none rounded-xl border border-app-border bg-app-surface px-3.5 py-2.5 text-base text-app-text focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-500/30 md:text-sm" />
             </>
           ) : (
