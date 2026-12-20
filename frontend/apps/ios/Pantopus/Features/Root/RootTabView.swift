@@ -563,7 +563,7 @@ public struct RootTabView: View {
              .editBusinessPage,
              .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .neighborMessage,
-             .bookingDetail, .myBookings, .order, .myOrders, .businessOrders,
+             .bookingDetail, .myBookings, .order, .myOrders, .activityHub, .businessOrders,
              .invoiceDetail, .dispatch, .businessDispatch:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.

@@ -2,9 +2,9 @@
 //  CustomerHubView.swift
 //  Pantopus
 //
-//  "Orders & receipts": the customer's one place for what they booked, bought, were quoted and paid with businesses,
-//  behind the side menu's row of the same name. A row opens the thing itself; its buttons pay, show the receipt or
-//  write the review.
+//  "Orders & receipts": the customer's one place for what they booked, bought, were quoted and paid with businesses.
+//  A row opens the thing itself; its buttons pay, show the receipt or write the review. Since December 20, 2026 it is
+//  drawn as the Active and Receipts segments of "Orders, bookings & rewards" (`ActivityHubView`).
 //
 
 import QuickLook
@@ -23,6 +23,11 @@ public struct CustomerHubView: View {
             onOpenBooking: onOpenBooking,
             onOpenPackages: onOpenPackages
         ))
+    }
+
+    /// A segment of "Orders, bookings & rewards", whose model the hub keeps.
+    init(viewModel: CustomerHubViewModel) {
+        _viewModel = State(initialValue: viewModel)
     }
 
     public var body: some View {
