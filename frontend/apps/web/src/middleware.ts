@@ -9,6 +9,7 @@ import { SESSION_RECOVER_COOKIE, SESSION_RECOVER_MAX_AGE_S, SESSION_REFRESH_PATH
 import { readAuthRedirectQuery, safeRedirectPath } from '@pantopus/ui-utils';
 import { isLaunchCutPath, launchFeatures } from './lib/featureFlags';
 import { FIRST_CONTENT_HEADER, isFirstContentRoute } from './lib/firstContent';
+import { legacyActivityHref } from './lib/activityHub';
 
 // Backend sets these via same-origin proxy (no separate Next.js session route needed).
 const ACCESS_COOKIE = 'pantopus_access';
@@ -155,6 +156,11 @@ function appRoute(req: NextRequest, pathname: string): NextResponse {
   if (!launchFeatures.mailbox && /^\/app\/mailbox\/?$/.test(pathname)) {
     return NextResponse.redirect(new URL('/app/chat', req.url));
   }
+  // "Orders, bookings & rewards" (navigation simplification, 2026-12-20): the older lists ("Orders & payments", "My
+  // orders", "Rewards", "My bookings") open it on their segment, keeping their query. Before the launch cuts: "My
+  // bookings" opens its segment whether or not the scheduling pages are open.
+  const activity = legacyActivityHref(pathname, req.nextUrl.searchParams);
+  if (activity) return NextResponse.redirect(new URL(activity, req.url));
   // Launch cut: app pages of a hidden feature send signed-in users to Place.
   if (isLaunchCutPath(pathname)) {
     return NextResponse.redirect(new URL('/app/place', req.url));
