@@ -388,7 +388,7 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null) {
  * Places an order (wire contract 5.2). `user`: the signed-in buyer or null (then `body` carries the guest).
  * Answers { status: 201|200, body: { order, payment, guest_receipt_token } }.
  */
-async function create(businessUserId, body, user, { network = null } = {}) {
+async function create(businessUserId, body, user, { network = null, attempt = 0 } = {}) {
   const mode = modeOf(body);
   if (!UUID.test(String(body.client_request_id || ''))) throw invalid('client_request_id', 'This order could not be started. Reload and try again.');
   const note = body.customer_note === undefined || body.customer_note === null ? null : String(body.customer_note).trim();
@@ -447,9 +447,15 @@ async function create(businessUserId, body, user, { network = null } = {}) {
         // Unless another try of this same request is setting the order up at this moment, and it is that one's own hold
         // that took the balance: the order is read again, and carries the gift card by then (its columns are written
         // before the hold). This try then goes on as any repeat of it does.
+        // An order that has ended meanwhile (that other try failed for real, and closed it) is not such a one: this try
+        // is refused as that one was, never answered 200 with a cancelled order.
         const now = await readOrder(earlier.id);
-        if (now && (now.gift_card_id || now.status !== 'pending_payment')) return create(businessUserId, body, user, { network });
-        await close(earlier, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
+        if (attempt < 2 && now && !views.RELEASED.includes(now.status) && (now.gift_card_id || now.status !== 'pending_payment')) {
+          return create(businessUserId, body, user, { network, attempt: attempt + 1 });
+        }
+        if (!now || !views.RELEASED.includes(now.status)) {
+          await close(earlier, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
+        }
         throw err;
       }
     }
@@ -486,7 +492,8 @@ async function create(businessUserId, body, user, { network = null } = {}) {
     tender.assertDueSeen(body, { giftCard: priced.giftCard, totalCents: priced.totalCents });
   } catch (err) {
     // Unless it went to this very request: another copy of it was placed since it was looked for above.
-    if (await earlierRequest(businessUserId, body, viewer, mode, want)) return create(businessUserId, body, user, { network });
+    const made = attempt < 2 ? await earlierRequest(businessUserId, body, viewer, mode, want) : null;
+    if (made && !views.RELEASED.includes(made.status)) return create(businessUserId, body, user, { network, attempt: attempt + 1 });
     throw err;
   }
   if (mode === 'prepaid' && !(ctx.settings.prepaid_enabled && ctx.payoutReady)) throw refusalError(CANNOT_RECEIVE);
@@ -795,11 +802,12 @@ async function afterAccepted(order, actorId, { auto = false } = {}) {
         basis: 'own', at: order.accepted_at,
       });
     }
-    // Paid in full without a card: the customer is on the business's record all the same.
+    // Paid in full without a card: the customer is on the business's record all the same, by who brought them (the
+    // order's own basis, as a card order's payment records it).
     if (tender.nothingDue(order) && order.customer_user_id) {
       await require('../businessCustomers').recordBusinessContact({
         businessUserId: order.business_user_id, userId: order.customer_user_id, feature: 'catalog_order', wayIn: order.way_in || 'business_page',
-        basis: 'own', at: order.accepted_at,
+        basis: order.fee_basis || 'own', at: order.accepted_at,
       });
     }
   } catch (err) {
@@ -807,7 +815,7 @@ async function afterAccepted(order, actorId, { auto = false } = {}) {
   }
   // The gift card's money is spent now, and the sale is credited to the buyer's punch card. Started here and not waited
   // for: an accept is never late or refused for either. Neither throws, and one that fails is tried again by the capture
-  // webhook (orderPayments.onCaptured) or the sweeper (orderTender.sweepAccepted).
+  // webhook (orderPayments.onCaptured) or the sweeper (orderTender.sweepAccepted, sweepStamps).
   void tender.afterAccepted(order);
   if (actorId) {
     await require('../businessActing').audit({ businessUserId: order.business_user_id, actorUserId: actorId, action: 'orders.accept',
@@ -1047,6 +1055,13 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   if (!all && cardPart > cardLeft && !prior.data) {
     throw fail(422, 'VALIDATION', giftLeft + cardLeft > 0 ? `You can refund up to ${shared.money(giftLeft + cardLeft)} on this order.`
       : 'There is nothing left to refund on this order.', { field: 'amount_cents' });
+  }
+  // This request already went back to the gift card and asked nothing of the buyer's card (the gift card is refunded
+  // first, and still has some of this order's money to take back): sent again with a larger amount it is another
+  // refund, and starts no card refund under the first one's id. (Once giftLeft is 0, a reuse cannot be distinguished
+  // from a retry of a split refund whose card step had not yet written PaymentRefundRequest.)
+  if (earlier.data && !prior.data && cardPart > 0 && giftLeft > 0) {
+    throw fail(409, 'REFUND_REQUEST_REUSED', `This refund was already made: ${shared.money(earlier.data.amount_cents)} went back to the gift card. To refund more, start a new refund.`);
   }
   const refundCard = Boolean(prior.data) || cardPart > 0;
   if (!refundCard && giftPart <= 0) {
@@ -1430,6 +1445,8 @@ async function sweepUnsettled({ limit = 50 } = {}) {
   // Ended orders that carried a reward or a gift card are settled again too (a step that failed is finished now).
   await tender.sweepClosed().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
+  // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
+  await tender.sweepStamps().catch((err) => logger.warn('businessOrders.stamp_sweep_failed', { error: err.message }));
   return open.length;
 }
 

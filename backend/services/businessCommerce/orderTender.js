@@ -23,7 +23,8 @@
  * is refused for that order (REWARD_ALREADY_RESTORED) and so is the hold (ORDER_CLOSED), both by the database.
  *
  * A stamp is credited after the fact (afterAccepted) and can neither fail nor delay an order: credit and reverse
- * never throw, and both are keyed `order:<order id>`.
+ * never throw, and both are keyed `order:<order id>`. One that failed is made by the capture webhook or the sweeper
+ * (sweepAccepted for an order with a gift card, sweepStamps for every other).
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -480,6 +481,42 @@ async function sweepAccepted({ limit = 100 } = {}) {
   return left.length;
 }
 
+// Orders whose sale this process knows is on the buyer's punch card (or never will be): not asked about again.
+const stamped = new Set();
+
+/**
+ * Accepted card orders of the last day, of signed-in buyers, at businesses whose punch card is on: the sale is credited
+ * to the buyer's card if it is not there yet. An order with no gift card has only the accept and its capture webhook to
+ * credit it (sweepAccepted finds the others by their hold), and one whose card pays nothing has only the accept: a
+ * credit that failed both times is made here. Asking again changes nothing (a sale is credited once, and one that was
+ * taken back stays so), and each order is asked once while this process runs. Answers how many were asked.
+ */
+async function sweepStamps({ limit = 500 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id, business_user_id, customer_user_id, subtotal_cents, discount_cents, accepted_at')
+    .eq('payment_mode', 'prepaid').not('customer_user_id', 'is', null).in('status', ['accepted', 'preparing', 'ready', 'completed'])
+    .gte('accepted_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).order('accepted_at', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  if (stamped.size > 20000) stamped.clear();
+  const open = (data || []).filter((order) => !stamped.has(order.id));
+  if (!open.length) return 0;
+  const programs = await shared.readByIds(open.map((o) => o.business_user_id), (some) => supabaseAdmin.from('BusinessLoyaltyProgram')
+    .select('business_user_id, min_order_cents, updated_at').in('business_user_id', some).eq('is_active', true));
+  const programOf = new Map(programs.map((p) => [p.business_user_id, p]));
+  const until = Date.now() + SWEEP_MS;
+  let asked = 0;
+  for (const order of open) {
+    const saleCents = order.subtotal_cents - (order.discount_cents || 0);
+    // No punch card that is on, or a sale under its smallest: nothing to credit. Nor when the punch card was turned on
+    // or changed after the accept: the order is credited as the card stood then, which only the accept's own try knew.
+    const program = programOf.get(order.business_user_id);
+    if (!program || saleCents < program.min_order_cents || Date.parse(program.updated_at) > Date.parse(order.accepted_at)) continue;
+    if (Date.now() > until) break;
+    asked += 1;
+    if (await loyalty.credit({ businessUserId: order.business_user_id, userId: order.customer_user_id, sourceRef: `order:${order.id}`, saleCents })) stamped.add(order.id);
+  }
+  return asked;
+}
+
 // ── In words, and on the statement ───────────────────────────
 
 /** An order's money for a notice about it: what the buyer's card pays and what a gift card pays, in cents and words. */
@@ -504,18 +541,19 @@ async function statementPart(businessUserId, { from, to }) {
   const out = { orders: 0, paid_cents: 0, tax_cents: 0, tips_cents: 0 };
   for (const order of rows) {
     const returned = back.get(order.id) || 0;
+    // All of it went back: a gift card paid nothing of this order in the end, so it is not one of these.
+    if (returned >= order.gift_card_applied_cents) continue;
     out.orders += 1;
     out.paid_cents += order.gift_card_applied_cents - returned;
-    // As for a card: a part given back never takes the tax or the tip back, and all of it does.
-    if (returned >= order.gift_card_applied_cents) continue;
+    // As for a card: a part given back never takes the tax or the tip back.
     const share = cardShare(order);
     out.tax_cents += (order.tax_cents || 0) - share.taxCents;
     out.tips_cents += (order.tip_cents || 0) - share.tipCents;
   }
-  return out;
+  return out.orders > 0 ? out : null;
 }
 
 module.exports = {
   MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardVoided, creditBack,
-  settleClosed, afterAccepted, afterFullRefund, sweepClosed, sweepAccepted, balanceChanged, partsOf, statementPart,
+  settleClosed, afterAccepted, afterFullRefund, sweepClosed, sweepAccepted, sweepStamps, balanceChanged, partsOf, statementPart,
 };
