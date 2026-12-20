@@ -47,7 +47,10 @@ enum DispatchStatusLook {
     ]
 
     static func words(_ status: String, role: String?, routeMode: String? = nil) -> String {
-        if routeMode?.hasPrefix("item_") == true, let own = itemWords[status] { return own }
+        if routeMode?.hasPrefix("item_") == true {
+            if status == "reported_done" { return routeMode == "item_sale" || routeMode == "item_free" ? "Handed off" : "Returned" }
+            if let own = itemWords[status] { return own }
+        }
         if role == "fulfiller", let own = doerWords[status] { return own }
         if routeMode == "favor" || routeMode == "individual_paid", let own = peopleWords[status] { return own }
         return words[status] ?? "Request"
