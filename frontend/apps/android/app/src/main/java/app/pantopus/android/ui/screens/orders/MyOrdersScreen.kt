@@ -227,7 +227,8 @@ fun MyOrdersScreen(
     val items by requests.items.collectAsStateWithLifecycle()
     val sharing by receipts.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
-    remember(fixedTab) { fixedTab?.let(viewModel::select) }
+    // The hub's Active and Receipts segments show one view of the list.
+    LaunchedEffect(fixedTab) { fixedTab?.let(viewModel::select) }
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
         requests.refresh()

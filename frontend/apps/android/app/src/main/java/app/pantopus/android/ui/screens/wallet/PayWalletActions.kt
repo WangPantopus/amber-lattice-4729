@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "LongMethod")
+@file:Suppress("MagicNumber", "LongMethod", "MatchingDeclarationName")
 
 package app.pantopus.android.ui.screens.wallet
 
@@ -23,7 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,9 +63,11 @@ import app.pantopus.android.ui.theme.Spacing
 
 /** What the trio and the card open. */
 data class PayWalletActionRoutes(
-    /** Pay someone: pick the person, then Pay in your chat. */
+    /** Pay someone: pick the person; their chat opens with its Pay sheet open. */
     val onPay: () -> Unit,
-    /** Request money: pick the person, then Request money in your chat. */
+    /** Pay a business: find it (its page has its own Pay / Order), from the Pay choice's "A business". */
+    val onPayBusiness: () -> Unit,
+    /** Request money: pick the person; their chat opens with its Request money sheet open. */
     val onRequest: () -> Unit,
     /** What you owe: the To pay list. */
     val onOpenToPay: () -> Unit,
@@ -77,16 +81,30 @@ fun PayWalletActions(
     modifier: Modifier = Modifier,
 ) {
     var scanning by remember { mutableStateOf(false) }
+    var choosingPay by remember { mutableStateOf(false) }
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.fillMaxWidth()) {
-            ActionTile(PantopusIcon.Send, "Pay", "payWallet.pay", Modifier.weight(1f), routes.onPay)
+            ActionTile(PantopusIcon.Send, "Pay", "payWallet.pay", Modifier.weight(1f)) { choosingPay = true }
             ActionTile(PantopusIcon.ReceiptText, "Request", "payWallet.request", Modifier.weight(1f), routes.onRequest)
             ActionTile(PantopusIcon.ScanLine, "Scan QR", "payWallet.scan", Modifier.weight(1f)) { scanning = true }
         }
         if (toPayCount > 0) ToPayCard(toPayCount, routes.onOpenToPay)
+    }
+    if (choosingPay) {
+        PayChoiceSheet(
+            onPerson = {
+                choosingPay = false
+                routes.onPay()
+            },
+            onBusiness = {
+                choosingPay = false
+                routes.onPayBusiness()
+            },
+            onDismiss = { choosingPay = false },
+        )
     }
     if (scanning) {
         PayQrScannerDialog(
@@ -127,6 +145,61 @@ private fun ActionTile(
             PantopusIconImage(icon = icon, contentDescription = null, size = 18.dp, strokeWidth = 2.2f, tint = PantopusColors.primary600)
         }
         Text(label, color = PantopusColors.appText, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Pay: a person (their chat's Pay sheet) or a business (find it; its page takes the payment). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PayChoiceSheet(
+    onPerson: () -> Unit,
+    onBusiness: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PantopusColors.appSurface) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(bottom = Spacing.s6).testTag("payWallet.payChoice"),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+        ) {
+            Text("Pay", color = PantopusColors.appText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            ChoiceRow(PantopusIcon.User, "A person", "Pick someone, then pay them in your chat", "payWallet.payChoice.person", onPerson)
+            ChoiceRow(PantopusIcon.Store, "A business", "Find the business and pay on its page", "payWallet.payChoice.business", onBusiness)
+        }
+    }
+}
+
+@Composable
+private fun ChoiceRow(
+    icon: PantopusIcon,
+    title: String,
+    line: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                .clickable(role = Role.Button, onClick = onClick)
+                .heightIn(min = 60.dp)
+                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp).clip(CircleShape).background(PantopusColors.personalBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            PantopusIconImage(icon = icon, contentDescription = null, size = 18.dp, tint = PantopusColors.primary600)
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = PantopusColors.appText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(line, color = PantopusColors.appTextSecondary, fontSize = 12.5.sp)
+        }
+        PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextMuted)
     }
 }
 

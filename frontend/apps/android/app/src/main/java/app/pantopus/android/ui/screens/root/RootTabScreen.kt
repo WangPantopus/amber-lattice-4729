@@ -643,6 +643,7 @@ import app.pantopus.android.ui.screens.wallet.PayWalletActions
 import app.pantopus.android.ui.screens.wallet.ReceivedInvoicesScreen
 import app.pantopus.android.ui.screens.wallet.WalletActivityListScreen
 import app.pantopus.android.ui.screens.wallet.WalletScreen
+import app.pantopus.android.ui.screens.wallet.personmoney.PersonMoneyMode
 import app.pantopus.android.ui.screens.wallet.scheduling.PaymentsSetupScreen
 import app.pantopus.android.ui.screens.wallet.scheduling.PayoutsEarningsScreen
 import app.pantopus.android.ui.screens.you.YouScreen
@@ -1709,6 +1710,9 @@ private object ChildRoutes {
 
     /** Words put in the thread's message box, unsent ("Ask for a quote", Wave C; empty otherwise). */
     const val CHAT_DRAFT_KEY = "draft"
+
+    /** Pay & Wallet's Pay or Request (nav simplification): `pay` or `request` opens that money sheet once (empty otherwise). */
+    const val CHAT_MONEY_KEY = "money"
     const val CHAT_CONVERSATION =
         "chat/{$CHAT_KIND_KEY}/{$CHAT_ID_KEY}?" +
             "$CHAT_NAME_KEY={$CHAT_NAME_KEY}" +
@@ -1732,11 +1736,21 @@ private object ChildRoutes {
             "&$CHAT_AI_CONVERSATION_KEY={$CHAT_AI_CONVERSATION_KEY}" +
             "&$CHAT_AI_OPENING_KEY={$CHAT_AI_OPENING_KEY}" +
             "&$CHAT_SHARE_KEY={$CHAT_SHARE_KEY}" +
-            "&$CHAT_DRAFT_KEY={$CHAT_DRAFT_KEY}"
+            "&$CHAT_DRAFT_KEY={$CHAT_DRAFT_KEY}" +
+            "&$CHAT_MONEY_KEY={$CHAT_MONEY_KEY}"
 
     /** New message contact picker (T6.6b P25). Reached from Chat list
      *  compose button + empty-state CTA. */
     const val NEW_MESSAGE = "chat/new"
+
+    /**
+     * The same picker for Pay & Wallet's Pay or Request (nav simplification spec 2.3): the person picked opens in their
+     * chat with that money sheet open ([CHAT_MONEY_KEY]).
+     */
+    const val NEW_MESSAGE_MONEY_KEY = "money"
+    const val NEW_MESSAGE_MONEY = "chat/new/money?$NEW_MESSAGE_MONEY_KEY={$NEW_MESSAGE_MONEY_KEY}"
+
+    fun newMessageMoney(mode: String): String = "chat/new/money?$NEW_MESSAGE_MONEY_KEY=$mode"
 
     /** The same picker for Today's "Send in a chat", with recent group chats too; the picture's file name rides along. */
     const val NEW_MESSAGE_SHARE_FILE_KEY = "file"
@@ -7117,6 +7131,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.StringType
                                 defaultValue = ""
                             },
+                            navArgument(ChildRoutes.CHAT_MONEY_KEY) {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
                         ),
                 ) { entry ->
                     val args = entry.arguments ?: return@composable
@@ -7219,6 +7237,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         aiOpening = args.getString(ChildRoutes.CHAT_AI_OPENING_KEY)?.takeIf { kind == "ai" && it.isNotBlank() },
                         sharedFile = skyShareFile(appContext, args.getString(ChildRoutes.CHAT_SHARE_KEY)).takeIf { kind != "ai" },
                         draftText = args.getString(ChildRoutes.CHAT_DRAFT_KEY)?.takeIf { kind != "ai" && it.isNotBlank() },
+                        // Pay & Wallet's Pay or Request: one-to-one chats with a person only.
+                        openMoney =
+                            when (args.getString(ChildRoutes.CHAT_MONEY_KEY).takeIf { kind == "person" }) {
+                                "pay" -> PersonMoneyMode.Pay
+                                "request" -> PersonMoneyMode.Request
+                                else -> null
+                            },
                         // One-to-one chats with a person only: not a room (group, plan, home), a business chat or the assistant.
                         onSendCard = sendCardTo.takeIf { kind == "person" && args.getString(ChildRoutes.CHAT_IDENTITY_KEY) != "business" },
                         onOpenBusinessPayouts = { businessId -> navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
@@ -7254,6 +7279,32 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     destination.avatarUrl,
                                 ),
                             )
+                        },
+                        onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
+                        invitesBusinesses = true,
+                    )
+                }
+                // Pay & Wallet's Pay or Request (nav simplification spec 2.3): pick the person, then their chat with the
+                // money sheet open; Back from the chat returns to Pay & Wallet.
+                composable(
+                    route = ChildRoutes.NEW_MESSAGE_MONEY,
+                    arguments = listOf(optionalStringNavArg(ChildRoutes.NEW_MESSAGE_MONEY_KEY)),
+                ) { entry ->
+                    val money = entry.arguments?.getString(ChildRoutes.NEW_MESSAGE_MONEY_KEY).orEmpty()
+                    NewMessageScreen(
+                        onCancel = { navController.popBackStack() },
+                        onSelect = { destination ->
+                            navController.popBackStack()
+                            val chat =
+                                ChildRoutes.chatConversationFromPicker(
+                                    userId = destination.userId,
+                                    displayName = destination.displayName,
+                                    initials = destination.initials,
+                                    verified = destination.verified,
+                                    locality = destination.locality,
+                                )
+                            val withMoney = "$chat&${ChildRoutes.CHAT_MONEY_KEY}=$money"
+                            navController.navigate(ChildRoutes.withAvatar(withMoney, destination.avatarUrl))
                         },
                         onInvite = { inviteShare.share(appContext, InviteLinks.INVITE_MESSAGE, "Invite to Pantopus") },
                         invitesBusinesses = true,
@@ -8644,8 +8695,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 toPayCount = toPayCount,
                                 routes =
                                     PayWalletActionRoutes(
-                                        onPay = { navController.navigate(ChildRoutes.NEW_MESSAGE) },
-                                        onRequest = { navController.navigate(ChildRoutes.NEW_MESSAGE) },
+                                        onPay = { navController.navigate(ChildRoutes.newMessageMoney("pay")) },
+                                        // "A business": the business map while it is on, else Search (part 2: the doorway).
+                                        onPayBusiness = {
+                                            val find = if (businessMapOn) ChildRoutes.BUSINESS_MAP else ChildRoutes.UNIVERSAL_SEARCH
+                                            navController.navigate(find)
+                                        },
+                                        onRequest = { navController.navigate(ChildRoutes.newMessageMoney("request")) },
                                         onOpenToPay = { navController.navigate(ChildRoutes.RECEIVED_INVOICES) },
                                     ),
                             )
