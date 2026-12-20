@@ -252,12 +252,16 @@ async function movePayout(booking) {
   const quotes = quoteId ? require('../quotes/quotes') : null;
   // A job paused by a problem reported on its dispatch keeps its payouts held whatever its visit does
   // (services/dispatch: needs_attention); moving the visit never gives them a payout time again.
-  if (quoteId && await require('../dispatch/quoteLink').payoutsPaused(quoteId)) return;
+  const pause = quoteId ? await require('../dispatch/quoteLink').pauseState(quoteId) : 'clear';
+  if (pause === 'paused') return;
   const [deposit, quoteBill] = quotes ? await Promise.all([quotes.depositPaymentOf(quoteId), quotes.billPaymentOf(quoteId)]) : [null, null];
   const paymentIds = [booking.payment_id || deposit, bill.data?.payment_id, quoteBill].filter(Boolean);
   if (!paymentIds.length) return;
-  const { error } = await supabaseAdmin.from('Payment').update({ payout_after: payoutAfter(booking) })
+  let move = supabaseAdmin.from('Payment').update({ payout_after: payoutAfter(booking) })
     .in('id', paymentIds).not('payout_after', 'is', null).is('transfer_completed_at', null);
+  // The pause could not be read: a payment that is held stays held, and the rest still move with the visit.
+  if (pause === 'unread') move = move.neq('payout_after', 'infinity');
+  const { error } = await move;
   if (error) unmoved(error);
 }
 

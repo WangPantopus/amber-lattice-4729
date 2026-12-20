@@ -1385,11 +1385,15 @@ async function jobForCustomer(booking, viewerId) {
 async function holdForVisit(quoteId, booking) {
   try {
     // Paused by a problem reported on its dispatch: the hold stays as it is (services/dispatch: needs_attention).
-    if (await dispatchLink().payoutsPaused(quoteId)) return;
+    const pause = await dispatchLink().pauseState(quoteId);
+    if (pause === 'paused') return;
     const ids = (await Promise.all([depositPaymentOf(quoteId), billPaymentOf(quoteId)])).filter(Boolean);
     if (!ids.length) return;
-    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: require('../scheduling/schedulingPaymentsService').payoutAfter(booking) })
+    let move = supabaseAdmin.from('Payment').update({ payout_after: require('../scheduling/schedulingPaymentsService').payoutAfter(booking) })
       .in('id', ids).is('transfer_completed_at', null);
+    // The pause could not be read: a payment that is held stays held, and the rest still move with the visit.
+    if (pause === 'unread') move = move.or('payout_after.is.null,payout_after.neq.infinity');
+    const { error } = await move;
     if (error) throw error;
   } catch (err) {
     logger.error('quotes.payout_not_moved', { quoteId, error: err.message });
@@ -1564,10 +1568,13 @@ async function onInvoicePaid(invoice) {
       // A deposit held while the job had no visit (holdPayouts) goes with the final bill: the customer paid for the job.
       // So does the bill's own payment, held too when its pay sheet was opened before the visit was unscheduled.
       // A problem reported on its dispatch holds every payment of the job, this bill's included, until that ends.
-      if (await dispatchLink().payoutsPaused(invoice.quote_id)) {
+      const pause = await dispatchLink().pauseState(invoice.quote_id);
+      if (pause === 'paused') {
         await holdPayouts(invoice.quote_id);
         return true;
       }
+      // Not read: nothing is held and nothing is let go on a guess. Not done yet, so the invoice rail asks again.
+      if (pause === 'unread') return false;
       await releaseHeld([await depositPaymentOf(invoice.quote_id), invoice.payment_id || await billPaymentOf(invoice.quote_id)]);
       return true;
     }

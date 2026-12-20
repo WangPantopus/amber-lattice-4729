@@ -725,18 +725,29 @@ async function quoteReplaced(oldQuoteId, fresh) {
  * the final bill being paid. Only the dispatch's own end of the pause does (a confirm, or the Pantopus team).
  * A read that fails answers true: a hold is never lifted on a guess. A quote no dispatch holds: false.
  */
-async function payoutsPaused(quoteId) {
-  if (!quoteId) return false;
-  const { data, error } = await supabaseAdmin.from('Dispatch').select('id').eq('linked_quote_id', quoteId).eq('status', 'needs_attention').limit(1);
-  if (error) {
-    logger.warn('dispatch.pause_unread', { quoteId, error: error.message });
-    return true;
+async function pauseState(quoteId) {
+  if (!quoteId) return 'clear';
+  // Asked twice before it is called unread: one dropped read is not a reason to treat a job as paused.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { data, error } = await supabaseAdmin.from('Dispatch').select('id').eq('linked_quote_id', quoteId).eq('status', 'needs_attention').limit(1);
+    if (!error) return (data || []).length > 0 ? 'paused' : 'clear';
+    logger.warn('dispatch.pause_unread', { quoteId, attempt, error: error.message });
   }
-  return (data || []).length > 0;
+  return 'unread';
+}
+
+/**
+ * Whether a hold on this job's payouts may NOT be lifted: it is paused, or that could not be read (a hold is never
+ * lifted on a guess). Only for "may I let it go?"; a caller that would MAKE a hold asks `pauseState` and holds on
+ * 'paused' alone, so one failed read never holds the payouts of a job nothing is wrong with.
+ */
+async function payoutsPaused(quoteId) {
+  return (await pauseState(quoteId)) !== 'clear';
 }
 
 module.exports = {
   payoutsPaused,
+  pauseState,
   NOT_CHOSEN, termsDigest, inviteTerms, windowOfQuote, readQuotes, linkOf, accessWindow, quoteRequestId, openRequestId, closeChosenQuote, adopt,
   approveInDatabase, finishApproval, afterScheduled, cancelledNotices, reconcile,
   beforeAccept, quoteAccepted, quoteClosed, quoteReplaced,
