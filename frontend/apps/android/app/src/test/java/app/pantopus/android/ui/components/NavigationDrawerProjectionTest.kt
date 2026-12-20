@@ -133,42 +133,33 @@ class NavigationDrawerProjectionTest {
             NavigationDrawerContext.Business(id = "b1", title = "Cortado Coffee", subtitle = "Coffee shop · Downtown")
         assertEquals(NavigationDrawerPillar.Business, context.pillar())
         assertTrue(context.showsBackToHub())
+        // Business Mode (nav simplification spec 3.3, R7): the menu is the setup; the daily work is in the five tabs.
         // Until the person's access is read: the rows every member may open.
-        assertEquals(listOf(null), context.sections().map { it.overline })
-        assertEquals(listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "bookings"), slugs(context.sections()))
+        assertEquals(listOf("Business setup"), context.sections().map { it.overline })
+        assertEquals(listOf("public-page-and-profile", "locations-and-hours"), slugs(context.sections()))
 
-        // The owner, with the business file on and Money off: Invoices and Payments.
+        // The owner, with the business file on: every setup row; the two that hold two screens open them.
         val owner = NavigationDrawerAccess(hasAccess = true, isOwner = true, businessFileOn = true, insightsOn = true)
-        assertEquals(listOf(null, "Customers", "Manage", "Settings"), context.sections(access = owner).map { it.overline })
         assertEquals(
             listOf(
-                "overview", "insights", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox", "bookings",
-                "booking-setup", "post-task",
-                "people-you-know", "quotes", "reviews",
-                "team", "invoices", "payments", "activity-log",
-                "legal", "settings",
+                "public-page-and-profile",
+                "locations-and-hours",
+                "licenses-and-business-file",
+                "team-and-permissions",
+                "activity-and-legal",
+                "business-settings",
+                "post-a-task",
             ),
             slugs(context.sections(access = owner)),
         )
-
-        // Money on: it takes Invoices and Payments in.
-        val withMoney = NavigationDrawerAccess(hasAccess = true, isOwner = true, moneyHubOn = true, insightsOn = true)
-        assertEquals(
-            listOf(
-                "overview", "insights", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "booking-setup",
-                "post-task",
-                "people-you-know", "quotes", "reviews",
-                "team", "money", "activity-log",
-                "legal", "settings",
-            ),
-            slugs(context.sections(access = withMoney)),
-        )
+        val activity = context.sections(access = owner).flatMap { it.items }.first { it.slug == "activity-and-legal" }
+        assertEquals(listOf("activity-log", "legal-and-verification"), activity.children.map { it.slug })
     }
 
     @Test
     fun businessRowsFollowTheRole() {
         val context = NavigationDrawerContext.Business(id = "b1", title = "Cortado Coffee", subtitle = "")
-        // Staff: team and the inbox, no money, legal or settings.
+        // Staff: the team, no business file, legal or settings.
         val staff =
             NavigationDrawerAccess(
                 hasAccess = true,
@@ -176,15 +167,14 @@ class NavigationDrawerProjectionTest {
                 businessFileOn = true,
             )
         assertEquals(
-            listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "team"),
+            listOf("public-page-and-profile", "locations-and-hours", "team-and-permissions"),
             slugs(context.sections(access = staff)),
         )
-        // The inbox follows `inbox.reply` alone: an owner can take it from someone who still runs the business's tasks.
-        val noInbox = staff.copy(permissions = setOf("team.view", "gigs.manage", "profile.view"))
-        assertEquals(
-            listOf("overview", "profile", "locations-and-hours", "catalog", "pages", "bookings", "team"),
-            slugs(context.sections(access = noInbox)),
-        )
+        // One screen left of two: the row opens it directly.
+        val legalOnly = staff.copy(permissions = setOf("sensitive.view"))
+        val row = context.sections(access = legalOnly).flatMap { it.items }.first { it.slug == "activity-and-legal" }
+        assertEquals(NavigationDrawerDestination.BusinessLegal, row.destination)
+        assertTrue(row.children.isEmpty())
     }
 
     private companion object {

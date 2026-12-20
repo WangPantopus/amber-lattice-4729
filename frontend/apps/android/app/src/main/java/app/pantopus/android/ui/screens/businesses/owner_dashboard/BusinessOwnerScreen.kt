@@ -65,6 +65,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.ui.components.BizStatusBadge
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.IdentityPillar
+import app.pantopus.android.ui.components.LocalHostedTop
 import app.pantopus.android.ui.components.MapPreview
 import app.pantopus.android.ui.components.RatingDistribution
 import app.pantopus.android.ui.components.Shimmer
@@ -498,6 +499,8 @@ internal fun OwnerEditFrame(
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             ) {
+                // Business Mode's Home (nav simplification): its command center scrolls in with the dashboard.
+                LocalHostedTop.current?.invoke()
                 OwnerHeaderBanner(
                     name = profile.header.displayName,
                     handle = profile.header.handle?.let { "@$it" } ?: "",
