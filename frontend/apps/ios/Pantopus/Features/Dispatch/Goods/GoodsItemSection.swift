@@ -46,6 +46,7 @@ struct GoodsItemSection: View {
             if dispatch.role == "requester", !(goods?.offers ?? []).isEmpty { offersPanel }
             if dispatch.role != "requester", goods?.item?.side != "want" { prospectPanel }
             if dispatch.status == "scheduled" || dispatch.status == "in_motion" || dispatch.status == "reported_done" { handoffPanel }
+            if GoodsEndingsPanel.shows(dispatch) { GoodsEndingsPanel(dispatch: dispatch, actions: actions) }
             if dispatch.actions.cancel { endButton }
             if let problem = actions.problem {
                 DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
@@ -175,9 +176,9 @@ struct GoodsItemSection: View {
                 }
                 if let answer = actions.answer { DispatchNote(text: answer, icon: .sparkles, tint: Theme.Color.magic) }
             }
-            if can?.pickupRun == true, let slot = goods?.pickup?.window ?? goods?.slots.first {
+            if can?.pickupRun == true {
                 GhostButton(title: "Ask a verified helper to bring it", isLoading: actions.working == "pickupRun") {
-                    await actions.pickupRun(window: slot)
+                    await actions.pickupRun()
                 }
                 .accessibilityIdentifier("goods.pickupRun")
             }

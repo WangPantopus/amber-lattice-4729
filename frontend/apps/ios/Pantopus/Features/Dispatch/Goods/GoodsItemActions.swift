@@ -19,7 +19,7 @@ final class GoodsItemActions {
     private(set) var working: String?
     var problem: String?
     var answer: String?
-    private let api: APIClient
+    let api: APIClient
     private let reload: @MainActor () async -> Void
     let toast: @MainActor (ToastMessage) -> Void
 
@@ -35,7 +35,7 @@ final class GoodsItemActions {
         self.toast = toast
     }
 
-    private func run(_ step: String, done: String?, _ work: () async throws -> Void) async {
+    func run(_ step: String, done: String?, _ work: () async throws -> Void) async {
         guard working == nil else { return }
         working = step
         problem = nil
@@ -180,8 +180,9 @@ final class GoodsItemActions {
         answer = reply?.answer ?? "The owner hasn't said. You can still make an offer."
     }
 
-    func pickupRun(window: DispatchWindowDTO) async {
-        let body = GoodsPickupRunBody(window: window, dropHomeId: nil, clientRequestId: UUID().uuidString.lowercased())
+    func pickupRun() async {
+        // As built (2C.14) the run takes the item's own pickup time: only the request id is sent.
+        let body = GoodsPickupRunBody(clientRequestId: UUID().uuidString.lowercased())
         await run("pickupRun", done: "Asked privately. You'll hear when someone can bring it.") {
             let _: DispatchEnvelope = try await api.request(DispatchGoodsEndpoints.pickupRun(id: dispatchId, body: body))
         }

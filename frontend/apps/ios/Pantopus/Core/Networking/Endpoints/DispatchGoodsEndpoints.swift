@@ -151,7 +151,7 @@ public enum DispatchGoodsEndpoints {
         Endpoint(method: .post, path: path("/\(id)/attention"), body: GoodsAttentionBody(kind: kind), timeout: 30)
     }
 
-    /// `POST /goods/:id/pickup-run { window, drop_home_id, client_request_id }` — ask a verified helper to bring it.
+    /// `POST /goods/:id/pickup-run { client_request_id }` — ask a verified helper to bring it.
     /// Route `backend/routes/dispatchGoods.js` (2C.8).
     public static func pickupRun(id: String, body: GoodsPickupRunBody) -> Endpoint {
         Endpoint(method: .post, path: path("/\(id)/pickup-run"), body: body, timeout: 30)
@@ -288,13 +288,9 @@ public struct GoodsAttentionBody: Encodable, Sendable, Hashable {
 }
 
 public struct GoodsPickupRunBody: Encodable, Sendable, Hashable {
-    public let window: DispatchWindowDTO
-    public var dropHomeId: String?
     public let clientRequestId: String
 
     private enum CodingKeys: String, CodingKey {
-        case window
-        case dropHomeId = "drop_home_id"
         case clientRequestId = "client_request_id"
     }
 }

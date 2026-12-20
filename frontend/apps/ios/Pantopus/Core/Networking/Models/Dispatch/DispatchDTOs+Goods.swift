@@ -326,6 +326,8 @@ public struct GoodsRentalDTO: Decodable, Sendable, Hashable {
     public let afterPhotos: Bool
     public let depositState: String?
     public let keptCents: Int?
+    /// As built (2C.14): the amount, whether a part may be kept, a proposal to answer.
+    public let deposit: GoodsDepositDTO?
 
     private enum CodingKeys: String, CodingKey {
         case state, days, deposit
@@ -349,6 +351,7 @@ public struct GoodsRentalDTO: Decodable, Sendable, Hashable {
         let deposit = try? c.nestedContainer(keyedBy: DepositKeys.self, forKey: .deposit)
         depositState = deposit?.lenient(String.self, forKey: .state)
         keptCents = deposit?.lenient(Int.self, forKey: .keptCents)
+        self.deposit = c.lenient(GoodsDepositDTO.self, forKey: .deposit)
     }
 }
 
@@ -374,6 +377,8 @@ public struct GoodsWatchDTO: Decodable, Sendable, Hashable {
 public struct GoodsActionsDTO: Decodable, Sendable, Hashable {
     public let publish, offer, withdraw, approveOffer, pay: Bool
     public let handedOff, pickedUp, returned, confirmReturn, refund, pickupRun, watch: Bool
+    /// Ending a problem, and a rental's deposit (2C.14).
+    public let resolveSorted, resolveGiveBack, proposeDeposit, answerDeposit: Bool
 
     private enum CodingKeys: String, CodingKey {
         case publish, offer, withdraw, pay, returned, refund, watch
@@ -382,6 +387,10 @@ public struct GoodsActionsDTO: Decodable, Sendable, Hashable {
         case pickedUp = "picked_up"
         case confirmReturn = "confirm_return"
         case pickupRun = "pickup_run"
+        case resolveSorted = "resolve_sorted"
+        case resolveGiveBack = "resolve_give_back"
+        case proposeDeposit = "propose_deposit"
+        case answerDeposit = "answer_deposit"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -401,5 +410,9 @@ public struct GoodsActionsDTO: Decodable, Sendable, Hashable {
         refund = flag(.refund)
         pickupRun = flag(.pickupRun)
         watch = flag(.watch)
+        resolveSorted = flag(.resolveSorted)
+        resolveGiveBack = flag(.resolveGiveBack)
+        proposeDeposit = flag(.proposeDeposit)
+        answerDeposit = flag(.answerDeposit)
     }
 }
