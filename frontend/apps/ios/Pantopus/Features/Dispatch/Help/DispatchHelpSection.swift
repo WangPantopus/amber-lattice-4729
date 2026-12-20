@@ -29,6 +29,10 @@ struct DispatchHelpSection: View {
             }
         }
         if dispatch.role == "requester" { requester }
+        // A helper bringing someone's item (2C): collect it first.
+        if dispatch.role == "fulfiller", dispatch.routeMode == "favor", dispatch.scope?.category == "package_pickup" {
+            GoodsRunPanel(runId: dispatch.id)
+        }
         if dispatch.role == "fulfiller", dispatch.actions.refund {
             DispatchPanel(identifier: "dispatch.help.refund") {
                 if let words = dispatch.help?.payment?.payeeGetsText { QuoteAmountRow(label: "You get", text: words) }
