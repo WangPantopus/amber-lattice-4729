@@ -204,7 +204,7 @@ function quotesOf(dispatch, invites, context) {
       const stars = Number(crew?.average_rating);
       out.push({
         invite_id: invite.id, business: businessRef(crew), rating: Number(crew?.review_count) > 0 && Number.isFinite(stars) ? Math.round(stars * 10) / 10 : null,
-        review_count: Number(crew?.review_count) || 0, license_verified: Boolean(context.licences.get(key(invite.candidate_id))),
+        review_count: Number(crew?.review_count) || 0, license_verified: Boolean(context.licences.get(licenceKey(invite.candidate_id, dispatch.scope_packet?.category || null))),
         quote_id: null, quote_card: null, total_cents: invite.quote_cents, total_text: money(invite.quote_cents),
         deposit_cents: 0, deposit_text: null, scope_notes: invite.quote_scope_notes || null,
         proposed_window: invite.proposed_window ? windowOf(invite.proposed_window.start_at, invite.proposed_window.end_at, invite.proposed_window.label, zoneFor(dispatch)) : null,

@@ -827,10 +827,10 @@ async function payConfirm({ user, dispatchId }) {
     const now = await payments().sync(payment.id).catch(() => payment);
     if (now.payment_status === 'authorized') await payments().onPaymentEvent(now, 'authorized');
   }
-  // The card went through and nobody could be asked after all: the hold was let go, and the answer says so (never a
-  // plain "done" on a request that was not sent).
+  // The card went through and nobody could be asked after all (either during this call or by the Stripe webhook moments
+  // earlier): the hold was let go, and the answer says so (never a plain "done" on a request that was not sent).
   const after = await store.readDispatch(dispatch.id);
-  if (after && after.status === 'drafting' && after.route_mode === 'individual_paid' && dispatch.payment_id && !after.payment_id) {
+  if (after && after.status === 'drafting' && after.route_mode === 'individual_paid' && !after.payment_id) {
     throw fail(409, 'NOBODY_AVAILABLE', "Nobody nearby can take this at that amount right now. You weren't charged. Try another amount, or ask a business.", { dispatchId: dispatch.id });
   }
   return { dispatchId: dispatch.id };

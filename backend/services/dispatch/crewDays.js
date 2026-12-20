@@ -114,7 +114,7 @@ function metersBetween(a, b) {
  */
 async function openNear({ user, home, category }) {
   try {
-    const { data, error } = await supabaseAdmin.from('Dispatch').select('id, crew_day_group_id, home_id, origin_user_id, scope_packet, scheduled_start_at, scheduled_end_at, status')
+    const { data, error } = await supabaseAdmin.from('Dispatch').select('id, crew_day_group_id, home_id, origin_user_id, scope_packet, scheduled_start_at, scheduled_end_at, status, updated_at')
       .eq('route_mode', 'crew_day').not('crew_day_group_id', 'is', null).in('status', FORMING)
       .eq('scope_packet->>category', category).neq('origin_user_id', user.id).limit(200);
     if (error || !data?.length) return null;
@@ -158,6 +158,7 @@ async function route({ user, row, businessIds, scopeEdits, preferredWindow, grou
   row = await require('./requests').plainDraft(row);
   const packet = require('./requests').editedPacket(row, scopeEdits, groupId ? undefined : preferredWindow);
   const licenseRequired = trades.licenseRequiredFor(packet.category, packet.prompt, packet.summary);
+  if (!row.home_id) throw fail(403, 'VERIFIED_HOME_REQUIRED', 'Add and verify your home first, so we know where the work is.');
   const home = await homes.resolve(user.id, row.home_id);
   let businessId;
   let group = groupId;
@@ -190,9 +191,9 @@ async function route({ user, row, businessIds, scopeEdits, preferredWindow, grou
     routing_expires_at: expires, scope_packet: packet, route_mode: 'crew_day', license_required: licenseRequired, crew_day_group_id: group,
   });
   if (groupId && !moved.replayed) {
-    // Two homes joining at the same moment both saw room: the ones that joined first keep their place (by when the
-    // crew was asked for each), and a home past the eighth is taken back out before the crew hears of it.
-    const homes = (await groupRows(group)).filter((one) => FORMING.includes(one.status));
+    // Two homes joining at the same moment both saw room: count every active home in the group (same set as the
+    // pre-check above), keep the first MAX_HOMES by when the crew was asked, and cancel any home past the eighth.
+    const homes = await groupRows(group);
     if (homes.length > MAX_HOMES) {
       const asked = (await store.invitesOf(homes.map((one) => one.id))).filter((one) => same(one.candidate_id, businessId))
         .sort((a, b) => (Date.parse(a.sent_at) - Date.parse(b.sent_at)) || String(a.dispatch_id).localeCompare(String(b.dispatch_id)));
@@ -302,8 +303,9 @@ async function approve({ user, dispatch, invite, termsDigest, access = null }) {
   if (!invite || invite.terms_digest !== termsDigest) throw fail(409, 'TERMS_CHANGED', 'The terms changed since you looked. Check them and approve again.', { dispatchId: dispatch.id });
   const approved = await require('./quoteLink').approveInDatabase(dispatch, invite, termsDigest);
   let now = approved.dispatch;
-  if (access && ['routing', 'offers_ready'].includes(now.status)) {
-    await supabaseAdmin.from('Dispatch').update({ ...access, ...require('./quoteLink').accessWindow(now) }).eq('id', now.id).eq('origin_user_id', user.id);
+  if (access && ['routing', 'offers_ready'].includes(now.status) && (!approved.replayed || !now.access_expires_at)) {
+    await supabaseAdmin.from('Dispatch').update({ ...access, ...require('./quoteLink').accessWindow(now) })
+      .eq('id', now.id).eq('origin_user_id', user.id).in('status', ['routing', 'offers_ready']);
   }
   const held = await payments.hold({ dispatchId: now.id, role: 'price', payerId: user.id, payeeId: invite.candidate_id, amountCents: invite.quote_cents, termsDigest });
   if (held.state !== 'authorized') return { dispatchId: now.id, pay: held.sheet };
@@ -320,10 +322,12 @@ async function onPaymentEvent({ dispatch, event }) {
 
 /** The group, for someone acting for its crew; the 404 otherwise. */
 async function forCrew(user, groupId, businessId) {
+  // Acting for a business: settle team permission before reading the group so a wrong role cannot probe group ids.
+  const actingAs = businessId ? await require('./views').candidateIdFor(user, businessId) : null;
   const rows = await groupRows(groupId);
   const crewId = rows.length ? await crewOf(rows) : null;
-  if (!crewId || (businessId && !same(businessId, crewId))) throw notFound();
-  const acting = await require('./views').candidateIdFor(user, crewId);
+  if (!crewId || (businessId && !same(actingAs, crewId))) throw notFound();
+  const acting = actingAs || await require('./views').candidateIdFor(user, crewId);
   if (!same(acting, crewId)) throw notFound();
   return { rows, crewId };
 }
@@ -416,6 +420,10 @@ async function moveOpenHome(row, invite, crewId, moved) {
     const until = new Date(Math.min(Date.now() + 72 * HOUR, Date.parse(moved.start_at))).toISOString();
     const { error } = await supabaseAdmin.from('Dispatch').update({ scope_packet: packet, routing_expires_at: until }).eq('id', row.id).eq('status', 'routing');
     if (error) throw new Error(error.message);
+    // Keep the open invite's own deadline in step with the moved day so the crew can still price this home after the old start passes.
+    const { error: inviteErr } = await supabaseAdmin.from('DispatchInvite').update({ expires_at: moved.start_at })
+      .eq('id', invite.id).eq('status', 'sent');
+    if (inviteErr) throw new Error(inviteErr.message);
   } catch (err) {
     logger.warn('dispatch.crew_home_not_moved', { dispatchId: row.id, error: err.message, code: err.code });
   }

@@ -368,6 +368,9 @@ async function routePeople({ user, row, routeMode, scopeEdits, preferredWindow, 
     if (row.status === 'routing' && row.route_mode === routeMode) return row;
     throw invalidState(row.id, 'This request was already sent.');
   }
+  // A draft whose home is gone or whose residency ended is not sent to people either.
+  if (!row.home_id) throw fail(403, 'VERIFIED_HOME_REQUIRED', 'Add and verify your home first, so we know where the work is.');
+  await homes.resolve(user.id, row.home_id);
   const packet = editedPacket(row, scopeEdits, preferredWindow);
   const sent = await require('./people').route({ user, row, routeMode, packet, window: packet.preferred_window, offerCents });
   return Object.assign(sent.row, sent.pay ? { pay: sent.pay } : {});

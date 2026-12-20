@@ -79,6 +79,11 @@ BEGIN
      AND ho.verification_status = 'verified'
      AND coalesce(ho.verification_source, '') NOT IN ('household', 'claim')
      AND coalesce(ho.age_band::text, 'adult') = 'adult'
+     AND coalesce(ho.role_base::text, '') NOT IN ('guest', 'service_provider', 'restricted_member')
+     AND (ho.start_at IS NULL OR ho.start_at <= now())
+     AND (ho.access_start_at IS NULL OR ho.access_start_at <= now())
+     AND (ho.end_at IS NULL OR ho.end_at > now())
+     AND (ho.access_end_at IS NULL OR ho.access_end_at > now())
     JOIN public."Home" h ON h.id = ho.home_id AND h.location IS NOT NULL
     WHERE hp.paused = false
       AND hp.user_id <> p_requester_id
