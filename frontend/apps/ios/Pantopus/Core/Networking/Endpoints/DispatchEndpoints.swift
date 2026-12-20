@@ -92,6 +92,13 @@ public enum DispatchEndpoints {
         return Endpoint(method: .get, path: "/api/dispatch/jobs/mine", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
+    /// `POST /api/dispatch/invites/:inviteId/preview` — what the invited business would get for a price, priced by Wave
+    /// C's rule for the real requester, who is not named. Nothing is written. Route `backend/routes/dispatch.js:221`
+    /// (addendum `ta-core` 2A.Q).
+    public static func invitePreview(inviteId: String, body: DispatchInvitePreviewBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/dispatch/invites/\(inviteId)/preview", body: body)
+    }
+
     /// `POST /api/dispatch/invites/:inviteId/respond` — decline (one tap, private) or quote (a real Wave C quote to the
     /// requester). Route `backend/routes/dispatch.js` (spec §5.2, addendum `ta-core` D.12).
     public static func respond(inviteId: String, body: DispatchRespondBody) -> Endpoint {

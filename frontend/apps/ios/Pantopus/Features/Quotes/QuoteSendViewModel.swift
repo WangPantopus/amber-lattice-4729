@@ -308,13 +308,14 @@ final class QuoteSendViewModel: Identifiable {
             taxCents: try? QuoteDraft.amount(extras.contains(.tax) ? taxText : "", named: "sales tax").get(),
             depositCents: try? QuoteDraft.amount(extras.contains(.deposit) ? depositText : "", named: "deposit").get()
         )
+        // An answer to a "What do you need?" request is priced for that requester on the server.
+        let endpoint = dispatch?.previewEndpoint(items: items, taxCents: body.taxCents, depositCents: body.depositCents)
+            ?? BusinessQuotesEndpoints.preview(businessId: businessId, body: body)
         isPreviewing = true
-        previewTask = Task { [weak self, api, businessId] in
+        previewTask = Task { [weak self, api] in
             do {
                 try await Task.sleep(for: .milliseconds(300))
-                let answer: BusinessQuotePreviewResponse = try await api.request(
-                    BusinessQuotesEndpoints.preview(businessId: businessId, body: body)
-                )
+                let answer: BusinessQuotePreviewResponse = try await api.request(endpoint)
                 guard !Task.isCancelled, let self else { return }
                 preview = answer
                 previewError = nil
