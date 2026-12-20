@@ -1042,12 +1042,16 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     // A gift card voided since takes nothing back and is owed nothing: what is left is the buyer's own card's part.
     tender.cardVoided(order),
     tender.refundedOf([order]).catch(() => { throw unavailable(); }),
-    // The same request again gives the gift card the same part as the first time, whatever has gone back since.
-    supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents').eq('gift_card_id', order.gift_card_id)
-      .eq('idempotency_key', giftKey).eq('entry_kind', 'refund_credit').maybeSingle(),
+    // The same request again gives the gift card the same part as the first time, whatever has gone back since. Its
+    // line is keyed by the request alone when all of the refund went to the gift card, and by the request and the
+    // whole amount asked (`:split:<cents|all>`) when the buyer's card was asked for the rest.
+    supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents, idempotency_key').eq('gift_card_id', order.gift_card_id)
+      .like('idempotency_key', `${giftKey}%`).eq('entry_kind', 'refund_credit').limit(2),
     payment ? supabaseAdmin.from('PaymentRefundRequest').select('id').eq('id', refunds.requestIdFor(payment.id, clientRequestId)).maybeSingle() : { data: null },
   ]);
   if (earlier.error || prior.error) throw unavailable();
+  const sameRequest = (earlier.data || []).filter((row) => row.idempotency_key === giftKey || row.idempotency_key.startsWith(`${giftKey}:split:`));
+  earlier.data = sameRequest[0] || null;
   const giftBack = back.get(order.id) || 0;
   const giftLeft = voided ? 0 : order.gift_card_applied_cents - giftBack;
   const giftPart = earlier.data ? earlier.data.amount_cents : all ? giftLeft : Math.min(amountCents, giftLeft);
@@ -1056,13 +1060,13 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     throw fail(422, 'VALIDATION', giftLeft + cardLeft > 0 ? `You can refund up to ${shared.money(giftLeft + cardLeft)} on this order.`
       : 'There is nothing left to refund on this order.', { field: 'amount_cents' });
   }
-  // This request already went back to the gift card and asked nothing of the buyer's card (the gift card is refunded
-  // first, and still has some of this order's money to take back): sent again with a larger amount it is another
-  // refund, and starts no card refund under the first one's id. (Once giftLeft is 0, a reuse cannot be distinguished
-  // from a retry of a split refund whose card step had not yet written PaymentRefundRequest.)
-  if (earlier.data && !prior.data && cardPart > 0 && giftLeft > 0) {
-    throw fail(409, 'REFUND_REQUEST_REUSED', `This refund was already made: ${shared.money(earlier.data.amount_cents)} went back to the gift card. To refund more, start a new refund.`);
-  }
+  // What this request asks for, as its gift card line is keyed: sent again it must ask for the same. A request that
+  // went back to the gift card alone and now asks the buyer's card too, or one that asked for another amount, is
+  // another refund, and starts no card refund under the first one's id.
+  const splitKey = `${giftKey}:split:${all ? 'all' : amountCents}`;
+  const reusedRefund = () => fail(409, 'REFUND_REQUEST_REUSED', `This refund was already made: ${shared.money(earlier.data.amount_cents)} went back to the gift card. To refund more, start a new refund.`);
+  if (sameRequest.length > 1) throw reusedRefund();
+  if (earlier.data && !prior.data && (earlier.data.idempotency_key === giftKey ? cardPart > 0 : earlier.data.idempotency_key !== splitKey)) throw reusedRefund();
   const refundCard = Boolean(prior.data) || cardPart > 0;
   if (!refundCard && giftPart <= 0) {
     throw fail(409, 'NOT_REFUNDABLE', voided ? "The gift card this order was paid with is no longer active, so nothing can go back to it."
@@ -1078,7 +1082,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     if (refunds.amountRefusal(refundable, cardAmount)) throw refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable });
   }
   if (giftPart > 0 && !earlier.data) {
-    const credited = await tender.creditBack(order, giftPart, giftKey, { actorId });
+    const credited = await tender.creditBack(order, giftPart, cardPart > 0 ? splitKey : giftKey, { actorId });
     if (!credited.ok) {
       throw fail(409, 'NOT_REFUNDABLE', credited.reason === 'card_voided' ? "The gift card this order was paid with is no longer active, so its part can't go back to it."
         : "We couldn't put the refund back on the gift card. Please try again.");
