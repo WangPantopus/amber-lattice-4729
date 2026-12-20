@@ -14,7 +14,7 @@
 // ============================================================
 
 import { get, post, uploadFile } from '../client';
-import type { BusinessQuoteCard } from './businessQuotes';
+import type { BusinessQuoteCard, BusinessQuotePreview } from './businessQuotes';
 import type { LineItem } from './businessMoney';
 
 const base = '/api/dispatch';
@@ -376,6 +376,18 @@ export interface InviteQuote {
 /** Decline is one tap and asks nothing; nothing the requester can read changes. 409 INVITE_CLOSED. */
 export const declineInvite = (inviteId: string, businessId?: string | null) =>
   post<{ ok: true }>(`${base}/invites/${encodeURIComponent(inviteId)}/respond`, { action: 'decline', ...asBusiness(businessId) });
+
+/**
+ * What a quote for this invite would cost the requester and pay the business (addendum 2A.Q): Wave C's preview answer,
+ * priced on the server for the real requester (who is never named). Nothing is written; 409 INVITE_CLOSED once closed.
+ */
+export const previewInvite = (inviteId: string, data: {
+  quote_cents: number;
+  deposit_cents?: number;
+  tax_cents?: number;
+  line_items?: LineItem[];
+}, businessId?: string | null) =>
+  post<BusinessQuotePreview>(`${base}/invites/${encodeURIComponent(inviteId)}/preview`, { ...data, ...asBusiness(businessId) });
 
 /** Sends a real Wave C quote to the requester (sent again on a quoted invite, it replaces it). */
 export const quoteInvite = (inviteId: string, data: Omit<InviteQuote, 'action'>, businessId?: string | null) =>
