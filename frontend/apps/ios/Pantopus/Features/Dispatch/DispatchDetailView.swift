@@ -105,7 +105,11 @@ struct DispatchDetailView: View {
     }
 
     private static func title(_ dispatch: DispatchDTO?) -> String {
-        switch dispatch?.role {
+        if dispatch?.dispatchKind == "item" {
+            guard dispatch?.role == "requester" else { return "Item" }
+            return dispatch?.goods?.item?.side == "want" ? "Looking for" : "Your item"
+        }
+        return switch dispatch?.role {
         case "fulfiller": "Job"
         case "invited", "released": dispatch?.asksPeople == true ? "Asked of you" : "Quote request"
         default: "Request"
@@ -155,15 +159,20 @@ struct DispatchDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 header(dispatch)
-                switch dispatch.role {
-                case "invited", "released":
-                    invitePanel(dispatch)
-                default:
-                    requesterAndJob(dispatch)
-                }
-                DispatchHelpSection(dispatch: dispatch, model: model)
-                if let scope = dispatch.scope, dispatch.role != "released" {
-                    jobPanel(scope, dispatch: dispatch)
+                if dispatch.dispatchKind == "item" {
+                    // 2C: an item, a want or a rental, with its own steps.
+                    GoodsItemSection(dispatch: dispatch, model: model)
+                } else {
+                    switch dispatch.role {
+                    case "invited", "released":
+                        invitePanel(dispatch)
+                    default:
+                        requesterAndJob(dispatch)
+                    }
+                    DispatchHelpSection(dispatch: dispatch, model: model)
+                    if let scope = dispatch.scope, dispatch.role != "released" {
+                        jobPanel(scope, dispatch: dispatch)
+                    }
                 }
             }
             .padding(Spacing.s4)
@@ -275,6 +284,7 @@ extension DispatchDetailView {
     /// The pill: the requester's and the doer's from the dispatch's status; a business's from its own invite.
     private func statusWords(_ dispatch: DispatchDTO) -> String? {
         if let status = dispatch.status, !status.isEmpty {
+            if dispatch.goods?.item?.side == "want", status == "routing" { return "Watching" }
             return DispatchStatusLook.words(status, role: dispatch.role, routeMode: dispatch.routeMode)
         }
         switch dispatch.invite?.status {
@@ -422,7 +432,8 @@ extension DispatchDetailView {
     @ViewBuilder
     private func actions(_ dispatch: DispatchDTO) -> some View {
         let buttons = dispatch.actions
-        if buttons.hasBarButtons {
+        // An item's steps are its own (the generic routes answer USE_GOODS_ROUTE on one).
+        if buttons.hasBarButtons, dispatch.dispatchKind != "item" {
             VStack(spacing: Spacing.s2) {
                 if buttons.quote, let target = DispatchQuoteTarget(dispatch: dispatch, actingBusinessId: model.businessId) {
                     PrimaryButton(title: dispatch.invite?.quoteId == nil ? "Send a quote" : "Change your quote") {

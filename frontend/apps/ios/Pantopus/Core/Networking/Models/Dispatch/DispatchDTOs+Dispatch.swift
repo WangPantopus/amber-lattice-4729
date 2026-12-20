@@ -302,6 +302,8 @@ public struct DispatchDTO: Decodable, Sendable, Hashable, Identifiable {
     public let actions: DispatchActionsDTO
     /// 2B: the person helping, the card hold, the Crew Day.
     public let help: DispatchHelpExtras?
+    /// 2C: the item, its offers, money, pickup and watch.
+    public let goods: DispatchGoodsExtras?
 
     private enum CodingKeys: String, CodingKey {
         case id, scope, status, attention, quotes, fulfiller, invite, address, access, customer, actions
@@ -360,11 +362,12 @@ public struct DispatchDTO: Decodable, Sendable, Hashable, Identifiable {
         distanceText = c.lenient(String.self, forKey: .distanceText)
         actions = c.lenient(DispatchActionsDTO.self, forKey: .actions) ?? .none
         help = (try? DispatchHelpExtras(from: decoder)).flatMap { $0.isEmpty ? nil : $0 }
+        goods = (try? DispatchGoodsExtras(from: decoder)).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// The words at the top: the job's category, else its words.
     var title: String {
-        let words = [scope?.categoryLabel, scope?.summary]
+        let words = [goods?.item?.itemSpecs?.title, goods?.item?.itemWant?.query, scope?.categoryLabel, scope?.summary]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }
         return words ?? "Your request"

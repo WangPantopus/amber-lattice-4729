@@ -79,6 +79,8 @@ final class DispatchNeedModel {
     private(set) var isOff = false
     /// Photos for the ask (optional), already sent and stripped of their location.
     let photos = DispatchPhotoTray()
+    /// The want made for something to buy or borrow, with what is near (2C).
+    private(set) var want: GoodsWantAnswer?
     /// 2B paid help: what the person offers, in dollars as typed.
     var offerText = ""
     /// 2B: one crew asked for a set day that others near them may join.
@@ -126,6 +128,8 @@ final class DispatchNeedModel {
             draft = answer
             showsOthers = answer.rebook == nil
             picked = Self.firstPicks(answer.rebook == nil ? answer.businesses : [])
+            want = nil
+            if answer.goods?.hasContent != true, answer.suggestedRoute == "wave_d_storefront" { await lookNearby(words) }
             step = .drafted
         } catch {
             step = .asking
@@ -330,5 +334,49 @@ extension DispatchNeedModel {
         let end = calendar.date(bySettingHour: 16, minute: 0, second: 0, of: day) ?? day
         let iso = ISO8601DateFormatter()
         return DispatchWindowDTO(startAt: iso.string(from: start), endAt: iso.string(from: end))
+    }
+
+    // MARK: - 2C: items
+
+    /// Something to buy or borrow: things people near them put up, matched privately (2C.13). A server whose draft
+    /// already answers with them, or has no goods, leaves the draft as it is.
+    private func lookNearby(_ words: String) async {
+        let body = GoodsWantBody(prompt: String(words.prefix(2000)), homeId: homeId, clientRequestId: UUID().uuidString.lowercased())
+        want = try? await api.request(DispatchGoodsEndpoints.want(body))
+    }
+
+    /// "Find one near me": the words go straight to the goods want (buy, rent or borrow), no job draft.
+    func findNearby() async {
+        let words = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard words.count >= 3, step != .drafting else { return }
+        problem = nil
+        draft = nil
+        step = .drafting
+        await lookNearby(words)
+        if want == nil {
+            step = .asking
+            problem = "Couldn't look right now. Try again."
+        } else {
+            step = .drafted
+        }
+    }
+
+    /// The goods part of the answer: the draft's own, else the want's.
+    var goods: DispatchDraftGoodsExtras? {
+        draft?.goods?.hasContent == true ? draft?.goods : want?.goods
+    }
+
+    /// A want with nothing near: Demand Watch, a quiet heads-up when one comes up (D2-INV-4).
+    func watchForOne() async {
+        guard let dispatch = want?.dispatch ?? draft?.dispatch, !isSending else { return }
+        problem = nil
+        isSending = true
+        defer { isSending = false }
+        do {
+            let answer: DispatchEnvelope = try await api.request(DispatchGoodsEndpoints.watch(wantId: dispatch.id))
+            step = .sent(answer.dispatch ?? dispatch)
+        } catch {
+            problem = DispatchFailure.message(error, fallback: "Couldn't set that up. Try again.")
+        }
     }
 }

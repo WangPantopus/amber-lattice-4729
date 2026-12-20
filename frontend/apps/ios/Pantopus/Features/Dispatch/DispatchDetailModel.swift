@@ -302,7 +302,7 @@ final class DispatchDetailModel {
     func reportDone(notes: String, mediaFileIds: [String] = []) async {
         let words = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         let proof = DispatchStatusBody.Proof(
-            mediaFileIds: mediaFileIds.isEmpty ? nil : Array(mediaFileIds.prefix(DispatchPhotoTray.most)),
+            mediaFileIds: mediaFileIds.isEmpty ? nil : Array(mediaFileIds.prefix(DispatchPhotoTray.usual)),
             notes: words.isEmpty ? nil : String(words.prefix(1000))
         )
         await perform("report_done", success: "Sent. They'll confirm it's done.") {
