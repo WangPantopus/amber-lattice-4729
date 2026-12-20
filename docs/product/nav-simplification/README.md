@@ -27,7 +27,7 @@ Top to bottom, the same on all three apps (web: the desktop sidebar's lower part
 - **`Settings | Help`** on one line. Help stays one tap from ☰ (Android keeps Google Play's child-safety "Send feedback"
   one tap inside Help).
 
-Rows that duplicated the bottom bar (Mailbox, Profile & Privacy, My Pulse) left the phone menus; Privacy is in Settings.
+Mailbox and Profile & Privacy left the phone menus (both are bottom tabs; Privacy is also in Settings); My Pulse is in More (and Profile → Posts).
 The desktop web sidebar keeps Place, Today, Pulse, Moments, Plans, Mail, Messages in their order.
 
 ## Two unified screens

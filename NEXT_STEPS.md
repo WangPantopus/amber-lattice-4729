@@ -2162,5 +2162,10 @@ These are yours:
 
 **Decide.** Each works as written today; say which you want changed.
 
+- [ ] **The new Pulse's +.** It kept your own + chooser (a Moment, a post, with how long each lasts) and gained "Start a Plan", "Find help or quotes" and the "Posting for <Business>?" line under them, instead of the spec's plain four-tile sheet. It has no second +, and a shopping-bag "Order, book & shop" button sits beside 💬 (two magnifiers would have sat side by side).
+- [ ] **Rows the spec did not name** (Search, My Pulse, Support Trains, Beacon, listings, tasks and bids where those are on) are in a collapsed **More** group, so nothing disappears. On the desktop web sidebar, Scheduling, Audience and My Beacon kept their place.
+- [ ] **Counter staff.** The spec's example shows Home · Orders · Catalog, but staff can open the punch card today, so they also get Customers (Reviews, Loyalty & Offers). They never see Money.
+- [ ] **One set of words on all three apps** where the docs differed: Catalog's sub-tabs "Items & stock · Hours & booking · Registers", and the exit "← Back to Personal".
+- [ ] **"Active now" counts waiting quotes:** bills to pay, ready pickup orders, bookings today and quotes waiting, on all three apps.
 - [ ] **Universal links on iPhone.** Emailed `pantopus.com/app/...` links (an invoice, My bookings) open Safari, not the app, because the iPhone link file never claimed `/app/*`. Unchanged by this build; claiming them is a small web change if you want the app to open.
 - [ ] **Large Text on iPhone.** The side menu's text keeps its size at Large Text, as before this build; the screens behind it grow. Say if the menu should grow too.
