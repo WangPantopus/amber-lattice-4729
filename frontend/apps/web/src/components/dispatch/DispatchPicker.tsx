@@ -70,7 +70,16 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
   const touched = useRef({ picks: false, list: false, summary: false });
   const candidatesKey = others.map((c) => c.business.id).join(',');
   useEffect(() => {
-    if (!touched.current.picks) setPicked(firstPicks());
+    if (!touched.current.picks) {
+      setPicked(firstPicks());
+    } else {
+      // Drop any previously checked business that disappeared on refetch so the count and send payload stay in step.
+      const valid = new Set(others.map((c) => c.business.id));
+      setPicked((now) => {
+        const kept = [...now].filter((id) => valid.has(id));
+        return kept.length === now.size ? now : new Set(kept);
+      });
+    }
     if (!touched.current.list) setShowOthers(!rebook && !shop);
   // firstPicks reads the same candidates the key names.
   // eslint-disable-next-line react-hooks/exhaustive-deps

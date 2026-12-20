@@ -139,7 +139,7 @@ export const SESSION_CHANGED_TEXT = 'This card is from an earlier sign-in. Ask a
 const REPEAT_NOT_SET = "The repeat wasn't set.";
 const DISPATCH_NOT_SENT = 'Nothing was sent yet. Try again.';
 
-type Sent = { ok: true; json: unknown } | { ok: false; outcome: ActionOutcome };
+type Sent = { ok: true; json: unknown } | { ok: false; outcome: ActionOutcome; code?: string };
 
 async function send(request: AIActionCardRequest): Promise<Sent> {
   const headers: Record<string, string> = {};
@@ -155,9 +155,9 @@ async function send(request: AIActionCardRequest): Promise<Sent> {
   } catch (err) {
     const failure = err as { statusCode?: number; code?: string; message?: string; data?: { code?: string; error?: string } } | null;
     const code = failure?.code || failure?.data?.code || failure?.data?.error;
-    if (failure?.statusCode === 409 && code === 'SESSION_SCOPE_CHANGED') return { ok: false, outcome: { kind: 'session_changed' } };
+    if (failure?.statusCode === 409 && code === 'SESSION_SCOPE_CHANGED') return { ok: false, outcome: { kind: 'session_changed' }, code };
     const message = failure?.message && !/^[A-Z][A-Z0-9_]*$/.test(failure.message) ? failure.message : "That didn't work. Try again.";
-    return { ok: false, outcome: { kind: 'failed', message } };
+    return { ok: false, outcome: { kind: 'failed', message }, code };
   }
 }
 
@@ -177,7 +177,11 @@ export async function runAction(action: AIActionCardAction): Promise<ActionOutco
     if (!filled || !allowsRequest(filled)) return { kind: 'failed', message: DISPATCH_NOT_SENT };
     const sent = await send(filled);
     if (!sent.ok) {
-      if (sent.outcome.kind === 'failed') return { kind: 'failed', message: `${sent.outcome.message} ${DISPATCH_NOT_SENT}` };
+      if (sent.outcome.kind === 'failed') {
+        if (sent.code === 'INVALID_STATE') return { kind: 'failed', message: sent.outcome.message };
+        const base = sent.outcome.message.replace(/\s*(?:Please\s+)?Try again\.?$/i, '').trim();
+        return { kind: 'failed', message: base ? `${base} ${DISPATCH_NOT_SENT}` : DISPATCH_NOT_SENT };
+      }
       return sent.outcome;
     }
     second = sent.json;

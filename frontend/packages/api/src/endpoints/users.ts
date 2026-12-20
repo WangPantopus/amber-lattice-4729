@@ -104,11 +104,17 @@ type DispatchGateListener = (gate: DispatchGate | null) => void;
 const dispatchGateListeners = new Set<DispatchGateListener>();
 let lastDispatchGate: DispatchGate | null = null;
 
-// Signed out (or the session ended): the last account's gate goes with it, before the next account's profile is read.
-onTokenChange((token) => {
-  if (token !== null || !lastDispatchGate) return;
+/** Clears the cached dispatch gate (sign-out, account switch, or cross-tab session change). */
+export function resetDispatchGate(): void {
+  if (!lastDispatchGate) return;
   lastDispatchGate = null;
   dispatchGateListeners.forEach((listener) => listener(null));
+}
+
+// Signed out, session ended, or a fresh web cookie login replaced the session: the last account's gate goes with it,
+// before the next account's profile is read.
+onTokenChange((token) => {
+  if (token === null || token === '__session__') resetDispatchGate();
 });
 
 /**

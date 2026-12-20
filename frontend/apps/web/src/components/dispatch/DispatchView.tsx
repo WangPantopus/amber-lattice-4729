@@ -275,7 +275,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
   // An open window is what lets the business read the address, whatever the access kind (a quote accepted in the chat
   // opens one with no kind and no note).
   const windowOpen = booked && accessWindowOpen(access);
-  if (!who && !when && !address && !value.price_text && !value.customer && !access?.kind) return null;
+  if (!who && !when && !address && !value.price_text && !value.customer && !access?.kind && !windowOpen && !canEditNote) return null;
   const from = dayTime(access?.valid_from);
   const until = dayTime(access?.expires_at);
   return (
@@ -317,6 +317,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
 
 /** Adding or changing the access note once the job is booked (POST /:id/access). */
 function AccessSheet({ value, name, onClose, onSaved }: { value: dispatch.DispatchDTO; name: string; onClose: () => void; onSaved: (next: dispatch.DispatchDTO) => void }) {
+  const queryClient = useQueryClient();
   const [kind, setKind] = useState<dispatch.DispatchAccessKind>(value.access?.kind || 'person_present');
   const [note, setNote] = useState(value.access?.instructions || '');
   const [busy, setBusy] = useState(false);
@@ -329,6 +330,7 @@ function AccessSheet({ value, name, onClose, onSaved }: { value: dispatch.Dispat
       toast.success('Saved.');
       onClose();
     } catch (error) {
+      putRefusalDispatch(queryClient, error);
       const e = apiError(error);
       setProblem(dispatchErrorText(e.code, e.message));
       setBusy(false);
