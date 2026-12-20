@@ -11,18 +11,18 @@ import { dispatchErrorText, putDispatch, putRefusalDispatch } from '@/lib/dispat
 
 const PayWithStripe = dynamic(() => import('@/components/money/PayWithStripe'), { ssr: false });
 
-const PARTS = [
+export const PARTS = [
   { key: 'morning', label: 'Morning', from: 9, to: 12 },
   { key: 'afternoon', label: 'Afternoon', from: 12, to: 17 },
   { key: 'evening', label: 'Evening', from: 17, to: 20 },
 ] as const;
 
 const pad = (n: number) => String(n).padStart(2, '0');
-function dayFromToday(days: number): string {
+export function dayFromToday(days: number): string {
   const at = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 }
-function windowOf(day: string, part: (typeof PARTS)[number]): dispatch.DispatchWindow {
+export function windowOf(day: string, part: (typeof PARTS)[number]): dispatch.DispatchWindow {
   const [y, m, d] = day.split('-').map(Number);
   const start = new Date(y, m - 1, d, part.from, 0, 0);
   const end = new Date(y, m - 1, d, part.to, 0, 0);
@@ -31,7 +31,7 @@ function windowOf(day: string, part: (typeof PARTS)[number]): dispatch.DispatchW
 }
 
 /** A day and part of the day, within the days a person pool allows (favor: 14; paid help: 5, a card hold's life). */
-function WhenPicker({ maxDays, day, part, onDay, onPart }: {
+export function WhenPicker({ maxDays, day, part, onDay, onPart }: {
   maxDays: number; day: string; part: (typeof PARTS)[number]['key']; onDay: (day: string) => void; onPart: (part: (typeof PARTS)[number]['key']) => void;
 }) {
   return (

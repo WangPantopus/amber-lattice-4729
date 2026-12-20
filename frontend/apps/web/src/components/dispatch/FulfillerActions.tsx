@@ -82,6 +82,19 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
   };
 
   const supportUrl = value.status === 'needs_attention' ? value.attention?.support_url ?? null : null;
+  const refund = async () => {
+    if (!(await confirmStore.open({
+      title: 'Give it all back?', description: 'The customer gets the whole payment back.', confirmLabel: 'Refund in full', cancelLabel: 'Back', variant: 'destructive',
+    }))) return;
+    await run('refund', () => api.dispatch.refund(value.id, businessId), 'Refunded in full.');
+  };
+
+  if (actions.refund && !actions.mark_in_motion && !actions.report_done && !actions.attention && !actions.cancel) {
+    return (
+      <button type="button" data-testid="dispatch.fulfiller.refund" disabled={!!busy} onClick={() => void refund()}
+        className="min-h-[44px] w-full rounded-xl border border-app-border px-4 text-[15px] font-semibold text-app-text hover:bg-app-hover disabled:opacity-60">Refund in full</button>
+    );
+  }
   if (!actions.mark_in_motion && !actions.report_done && !actions.attention && !actions.cancel) {
     return supportUrl ? <a href={supportUrl} target="_blank" rel="noreferrer noopener" data-testid="dispatch.fulfiller.support" className="text-sm font-semibold text-violet-700 hover:underline">Tell the Pantopus team what happened</a> : null;
   }
@@ -115,6 +128,10 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
             </button>
           ) : null}
         </div>
+      ) : null}
+      {actions.refund ? (
+        <button type="button" data-testid="dispatch.fulfiller.refund" disabled={!!busy} onClick={() => void refund()}
+          className="min-h-[40px] w-full text-center text-sm font-semibold text-app-text-secondary hover:text-app-text disabled:opacity-60">Refund in full</button>
       ) : null}
       {reporting ? (
         <BottomSheet open onClose={() => { if (!busy) setReporting(false); }} title="Job done" subhead="The customer sees this and confirms it.">

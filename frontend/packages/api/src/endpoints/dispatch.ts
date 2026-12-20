@@ -154,6 +154,12 @@ export interface DispatchActions {
   report_done?: boolean;
   quote?: boolean;
   decline?: boolean;
+  /** 2B: a person asked for a favor or paid help may take it. */
+  accept?: boolean;
+  /** 2B: a hold of the caller's wants its card (also when one lapsed on booked work): POST /:id/pay. */
+  pay?: boolean;
+  /** 2B: the one who was paid may give it all back while it isn't paid out. */
+  refund?: boolean;
 }
 
 /** What a business reads about its own invite (`InviteDTO`). */
@@ -219,10 +225,10 @@ export interface DispatchDTO {
 
   // 2B. The person who took a person-pool request (first name and last initial), once someone accepted:
   fulfiller_person?: { id: string; name: string; avatar_url?: string | null } | null;
-  /** The card hold or charge on the dispatch rail, for its payer and payee. */
-  payment?: DispatchPayment | null;
-  /** A Crew Day this home is part of: never anything about the other homes. */
-  crew_day?: { group_id: string; window?: DispatchWindow | null; text?: string | null } | null;
+  /** The card holds or charges on the dispatch rail, for payer and payee (as built: an array, one per role). */
+  payment?: DispatchPayment[] | DispatchPayment | null;
+  /** A Crew Day this home is part of: never anything about the other homes. `approve_by` while a moved day waits. */
+  crew_day?: { group_id: string; window?: DispatchWindow | null; text?: string | null; approve_by?: string | null } | null;
 
   // The requester always; the accepted business only while the job is on, inside its window:
   address?: DispatchAddress | null;
@@ -362,6 +368,10 @@ export interface PaymentSheet {
   publishable_key?: string | null;
 }
 
+/** The dispatch's price hold (as built `payment` is an array; older answers sent one object). */
+export const pricePayment = (payment: DispatchDTO['payment']): DispatchPayment | null =>
+  (Array.isArray(payment) ? payment.find((p) => !p?.role || p.role === 'price') ?? payment[0] ?? null : payment ?? null);
+
 export interface DispatchPayment {
   role?: 'price' | 'rent_fee' | 'deposit' | (string & {});
   state?: 'none' | 'pending' | 'authorized' | 'capture_pending' | 'captured' | 'released' | 'refunded_part' | 'refunded' | 'frozen' | 'disputed' | (string & {});
@@ -374,10 +384,15 @@ export interface DispatchPayment {
   fee_cents?: number;
   payee_gets_cents?: number;
   payee_gets_text?: string | null;
+  paid_out?: boolean;
 }
 
 /** The hold this dispatch waits on from the caller (`pay: null` when nothing is owed). */
 export const pay = (dispatchId: string) => post<{ dispatch: DispatchDTO; pay: PaymentSheet | null }>(`${one(dispatchId)}/pay`, {});
+/** The helper (or a crew with `finance.manage`) gives the whole payment back while it isn't paid out: `refunded`. */
+export const refund = (dispatchId: string, businessId?: string | null) =>
+  post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/refund`, asBusiness(businessId));
+
 /** Asks Stripe now (for a late webhook) and moves the dispatch on once the hold is authorized. */
 export const payConfirm = (dispatchId: string) => post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/pay/confirm`, {});
 

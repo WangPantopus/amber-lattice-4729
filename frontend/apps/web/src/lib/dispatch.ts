@@ -118,6 +118,10 @@ export function dispatchErrorText(code: string | undefined, fallback: string): s
     case 'DEPOSIT_PAID': return 'Your deposit is paid, so the business calls the job off and refunds it. Message them, or tell Pantopus something’s wrong.';
     case 'CANDIDATE_NOT_ELIGIBLE': return 'One of those businesses can’t be asked right now. Pick again.';
     case 'INVITE_CLOSED': return 'This request is closed.';
+    case 'NOBODY_AVAILABLE': return 'Nobody near you can take this one right now. You can ask a business, or post on Pulse.';
+    case 'PAYMENT_NOT_AUTHORIZED': return 'Your card hold isn’t in place. Add your card again to go on.';
+    case 'CREW_DAY_FULL': return 'That Crew Day is full now.';
+    case 'CREW_DAY_CLOSED': return 'That Crew Day has started.';
     default: return fallback;
   }
 }

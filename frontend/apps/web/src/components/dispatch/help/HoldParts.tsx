@@ -43,8 +43,10 @@ export function HoldOwed({ value }: { value: dispatch.DispatchDTO }) {
   const queryClient = useQueryClient();
   const [sheet, setSheet] = useState<dispatch.PaymentSheet | null>(null);
   const [busy, setBusy] = useState(false);
-  const state = value.payment?.state;
-  if (value.viewer_role !== 'requester' || (state !== 'pending' && state !== 'none') || !value.payment?.amount_cents) return null;
+  const payment = api.dispatch.pricePayment(value.payment);
+  // The server says when a hold of the caller's wants its card (2B.9), also when one lapsed on booked work (2B.11).
+  if (value.viewer_role !== 'requester' || !value.actions?.pay || value.status === 'drafting') return null;
+  const lapsed = payment?.state === 'released';
   const open = async () => {
     setBusy(true);
     try {
@@ -59,8 +61,10 @@ export function HoldOwed({ value }: { value: dispatch.DispatchDTO }) {
   };
   return (
     <section data-testid="dispatch.holdOwed" className="rounded-2xl border border-primary-300 bg-primary-50 p-5 dark:border-primary-700 dark:bg-primary-900/20">
-      <h2 className="text-[15px] font-bold text-app-text">{`Hold ${value.payment.amount_text || formatCents(value.payment.amount_cents)} on your card to book it`}</h2>
-      <p className="mt-1 text-[13px] text-app-text-secondary">Charged only after the work is done.</p>
+      <h2 className="text-[15px] font-bold text-app-text">
+        {payment?.amount_cents ? `${lapsed ? 'Hold' : 'Hold'} ${payment.amount_text || formatCents(payment.amount_cents)} on your card ${lapsed ? 'again' : 'to book it'}` : 'Your card is needed to book it'}
+      </h2>
+      <p className="mt-1 text-[13px] text-app-text-secondary">{lapsed ? 'The last hold ran out before the work was done. Charged only after it’s done.' : 'Charged only after the work is done.'}</p>
       <button type="button" data-testid="dispatch.holdOwed.pay" disabled={busy} onClick={() => void open()} className={`${PRIMARY} mt-3`}>{busy ? 'Opening…' : 'Continue'}</button>
       {sheet ? <HoldSheet dispatchId={value.id} sheet={sheet} onClose={() => setSheet(null)} /> : null}
     </section>
@@ -98,6 +102,11 @@ export function ReapproveChanged({ value }: { value: dispatch.DispatchDTO }) {
         {value.scheduled_window?.label ? <li className="flex items-center gap-2"><CalendarDays aria-hidden className="h-4 w-4 text-app-text-secondary" />{value.scheduled_window.label}</li> : null}
         {value.price_text ? <li className="font-semibold tabular-nums">{value.price_text}</li> : null}
       </ul>
+      {value.crew_day?.approve_by ? (
+        <p data-testid="dispatch.changed.approveBy" className="mt-1 text-[13px] font-semibold text-app-text">
+          {`Approve by ${new Date(value.crew_day.approve_by).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} to keep your spot.`}
+        </p>
+      ) : null}
       <p className="mt-1 text-[13px] text-app-text-secondary">Nothing changes unless you approve. You can also call it off below; any hold is released.</p>
       <button type="button" data-testid="dispatch.changed.approve" disabled={busy} onClick={() => void approve()} className={`${PRIMARY} mt-3`}>{busy ? 'Approving…' : 'Approve the new date'}</button>
       {sheet ? <HoldSheet dispatchId={value.id} sheet={sheet} onClose={() => setSheet(null)} /> : null}
@@ -114,7 +123,7 @@ export function PersonInvite({ value }: { value: dispatch.DispatchDTO }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const invite = value.invite ?? null;
-  const open = invite?.status === 'sent';
+  const open = value.actions?.accept ?? invite?.status === 'sent';
   const accept = async () => {
     if (!invite) return;
     setBusy(true);
@@ -125,7 +134,7 @@ export function PersonInvite({ value }: { value: dispatch.DispatchDTO }) {
       toast.success('It’s yours. Thank you!');
     } catch (error) {
       const e = apiError(error);
-      toast.error(e.code === 'INVITE_CLOSED' ? 'Someone else already took this one. Thank you!' : e.code === 'MONTHLY_CAP_REACHED' ? 'You’ve reached your limit for this month.' : e.message);
+      toast.error(e.code === 'INVITE_CLOSED' ? e.message || 'Someone else already took this one. Thank you!' : e.code === 'MONTHLY_CAP_REACHED' ? 'You’ve reached your limit for this month.' : e.message);
       void queryClient.invalidateQueries({ queryKey: ['dispatch'] });
     } finally {
       setBusy(false);
@@ -149,7 +158,7 @@ export function PersonInvite({ value }: { value: dispatch.DispatchDTO }) {
       <section className={CARD}>
         <h2 className="flex items-center gap-2 text-[15px] font-bold text-app-text"><HandHeart aria-hidden className="h-4 w-4 text-primary-600" />{invite?.status_text || (open ? 'Can you help?' : 'This one is taken care of.')}</h2>
         {value.price_text ? <p className="mt-1 text-lg font-bold tabular-nums text-app-text">{value.price_text}</p> : null}
-        {value.payment?.payee_gets_text ? <p className="text-[13px] text-app-text-secondary">{`You’d get ${value.payment.payee_gets_text}`}</p> : null}
+        {api.dispatch.pricePayment(value.payment)?.payee_gets_text ? <p className="text-[13px] text-app-text-secondary">{`You’d get ${api.dispatch.pricePayment(value.payment)?.payee_gets_text}`}</p> : null}
       </section>
       <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} distanceText={value.distance_text} testId="dispatch.personInvite.scope" /></div>
       {open ? (

@@ -296,6 +296,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
   const address = addressText(value.address);
   const closed = CLOSED_STATUSES.has(value.status ?? '');
   const access = value.access ?? null;
+  const payment = api.dispatch.pricePayment(value.payment);
   const name = value.fulfiller?.name || value.fulfiller_person?.name || 'the business';
   const booked = BOOKED.has(value.status ?? '');
   // The address and note can be shown or given again while the job is on (POST /:id/access), not only before it starts.
@@ -312,7 +313,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
       {fulfiller && value.customer ? <p className="flex items-center gap-2 text-[15px] font-semibold text-app-text"><User aria-hidden className="h-4 w-4 text-app-text-secondary" />{value.customer.name}</p> : null}
       <ul className="mt-3 space-y-2 text-[15px] text-app-text">
         {value.price_text ? <li className="font-semibold tabular-nums">{value.price_text}{value.deposit_text ? <span className="font-normal text-app-text-secondary">{` · ${value.deposit_text} deposit`}</span> : null}</li> : null}
-        {value.payment?.state && HOLD_WORDS[value.payment.state] ? <li data-testid="dispatch.paymentState" className="text-sm text-app-text-secondary">{HOLD_WORDS[value.payment.state]}{fulfiller && value.payment.payee_gets_text ? ` · you get ${value.payment.payee_gets_text}` : ''}</li> : null}
+        {payment?.state && HOLD_WORDS[payment.state] ? <li data-testid="dispatch.paymentState" className="text-sm text-app-text-secondary">{HOLD_WORDS[payment.state]}{fulfiller && payment.payee_gets_text ? ` · you get ${payment.payee_gets_text}` : ''}</li> : null}
         {when ? <li className="flex items-start gap-2"><CalendarDays aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{when}</li> : null}
         {address && !closed ? <li data-testid="dispatch.address" className="flex items-start gap-2"><MapPin aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{address}</li> : null}
         {access?.instructions && !closed ? <li data-testid="dispatch.accessNote" className="flex items-start gap-2"><KeyRound aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" /><span className="whitespace-pre-wrap break-words">{access.instructions}</span></li> : null}

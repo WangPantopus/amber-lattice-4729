@@ -137,6 +137,8 @@ function RescheduleSheet({ crew, businessId, onClose, onMoved }: { crew: dispatc
     const start = day ? new Date(`${day}T${from}:00`) : null;
     const end = day ? new Date(`${day}T${to}:00`) : null;
     if (!start || !end || !(end > start)) { setProblem('Pick a day and a time.'); return; }
+    if (end.getTime() - start.getTime() > 12 * 3600 * 1000) { setProblem('A Crew Day is 12 hours at most.'); return; }
+    if (start.getTime() < Date.now() || start.getTime() > Date.now() + 5 * 24 * 3600 * 1000) { setProblem('Pick a day within the next five days.'); return; }
     setBusy(true);
     setProblem(null);
     try {
@@ -153,7 +155,7 @@ function RescheduleSheet({ crew, businessId, onClose, onMoved }: { crew: dispatc
     <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Move the day" subhead="Every home is asked to approve the new day; one that doesn’t is released.">
       <div className="space-y-3" data-testid="crew.reschedule.sheet">
         <div className="flex flex-wrap gap-2">
-          <input type="date" aria-label="New day" value={day} onChange={(e) => setDay(e.target.value)} className={`${FIELD} w-auto`} />
+          <input type="date" aria-label="New day" value={day} min={new Date().toISOString().slice(0, 10)} max={new Date(Date.now() + 4 * 24 * 3600 * 1000).toISOString().slice(0, 10)} onChange={(e) => setDay(e.target.value)} className={`${FIELD} w-auto`} />
           <input type="time" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} className={`${FIELD} w-auto`} />
           <input type="time" aria-label="Until" value={to} onChange={(e) => setTo(e.target.value)} className={`${FIELD} w-auto`} />
         </div>
