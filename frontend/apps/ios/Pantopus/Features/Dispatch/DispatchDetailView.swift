@@ -34,7 +34,7 @@ struct DispatchDetailView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: model.dispatch?.isBusinessSide == true ? "Quote request" : "Request", onBack: onBack, action: nil)
+            ContentDetailTopBar(title: Self.title(model.dispatch), onBack: onBack, action: nil)
             content
         }
         .background(Theme.Color.appBg)
@@ -102,6 +102,14 @@ struct DispatchDetailView: View {
         }
         .dispatchToast($model.toast)
         .askPantopus($askTopic)
+    }
+
+    private static func title(_ dispatch: DispatchDTO?) -> String {
+        switch dispatch?.role {
+        case "fulfiller": "Job"
+        case "invited", "released": "Quote request"
+        default: "Request"
+        }
     }
 
     private var cancelWords: String {
@@ -189,7 +197,8 @@ struct DispatchDetailView: View {
                     .accessibilityIdentifier("dispatch.detail.payDeposit")
             }
         }
-        if dispatch.fulfiller != nil || dispatch.customer != nil || dispatch.address != nil || dispatch.scheduledWindow?.shown != nil {
+        // Booked: the requester once a business is chosen; the business doing it always.
+        if dispatch.role == "fulfiller" || dispatch.fulfiller != nil {
             booked(dispatch)
         }
         if let proof = dispatch.completionProof, !proof.isEmpty {
@@ -350,7 +359,10 @@ extension DispatchDetailView {
             } else if let kind = access.kind {
                 QuoteAmountRow(label: "Getting in", text: DispatchAccessKind(rawValue: kind)?.label ?? kind)
             }
-            if let window = DispatchAccessKind.windowWords(access, role: dispatch.role) {
+            if ["scheduled", "in_motion"].contains(dispatch.status ?? ""), let window = DispatchAccessKind.windowWords(
+                access,
+                role: dispatch.role
+            ) {
                 DispatchNote(text: window, icon: .keyRound)
             }
         }

@@ -78,10 +78,12 @@ struct DispatchQuotesSection: View {
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            ViewThatFits(in: .horizontal) {
+            if quotes.count <= 2 {
+                // Two fit side by side on a phone; their words wrap.
                 HStack(alignment: .top, spacing: Spacing.s2) {
-                    ForEach(quotes) { card($0).frame(minWidth: 160, maxWidth: .infinity) }
+                    ForEach(quotes) { card($0).frame(maxWidth: .infinity) }
                 }
+            } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: Spacing.s2) {
                         ForEach(quotes) { card($0).frame(width: 250) }
@@ -158,42 +160,51 @@ struct DispatchApproveSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    DispatchPanel(identifier: "dispatch.approve.terms") {
-                        if let business = quote.business {
-                            DispatchBusinessLine(
-                                business: business,
-                                rating: quote.rating,
-                                reviewCount: quote.reviewCount,
-                                licensed: quote.licenseVerified
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        DispatchPanel(identifier: "dispatch.approve.terms") {
+                            if let business = quote.business {
+                                DispatchBusinessLine(
+                                    business: business,
+                                    rating: quote.rating,
+                                    reviewCount: quote.reviewCount,
+                                    licensed: quote.licenseVerified
+                                )
+                            }
+                            if let card = quote.quoteCard {
+                                QuoteSummary(card: card, isFull: true)
+                            } else {
+                                if let total = quote.totalText { QuoteAmountRow(label: "Price", text: total, isTotal: true) }
+                                if quote.hasDeposit, let deposit = quote.depositText { QuoteAmountRow(label: "Deposit now", text: deposit) }
+                                if let when = quote.proposedWindow?.shown { QuoteAmountRow(label: "When", text: when) }
+                            }
+                            if let notes = quote.scopeNotes, !notes.isEmpty {
+                                Text(notes)
+                                    .scaledFont(14)
+                                    .foregroundStyle(Theme.Color.appText)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            DispatchNote(
+                                text: "You're agreeing to exactly these terms. If they change anything, you'll be asked again.",
+                                icon: .shieldCheck
                             )
                         }
-                        if let card = quote.quoteCard {
-                            QuoteSummary(card: card, isFull: true)
-                        } else {
-                            if let total = quote.totalText { QuoteAmountRow(label: "Price", text: total, isTotal: true) }
-                            if quote.hasDeposit, let deposit = quote.depositText { QuoteAmountRow(label: "Deposit now", text: deposit) }
-                            if let when = quote.proposedWindow?.shown { QuoteAmountRow(label: "When", text: when) }
+                        accessPanel
+                        if let problem {
+                            DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
+                                .accessibilityIdentifier("dispatch.approve.problem")
                         }
-                        if let notes = quote.scopeNotes, !notes.isEmpty {
-                            Text(notes)
-                                .scaledFont(14)
-                                .foregroundStyle(Theme.Color.appText)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        DispatchNote(
-                            text: "You're agreeing to exactly these terms. If they change anything, you'll be asked again.",
-                            icon: .shieldCheck
-                        )
+                        Color.clear.frame(height: 1).id("approve.end")
                     }
-                    accessPanel
-                    if let problem {
-                        DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
-                            .accessibilityIdentifier("dispatch.approve.problem")
-                    }
+                    .padding(Spacing.s4)
                 }
-                .padding(Spacing.s4)
+                // The note's field opens under the choice: bring it into view and start typing.
+                .onChange(of: kind) { _, picked in
+                    guard picked != nil else { return }
+                    withAnimation { proxy.scrollTo("approve.end", anchor: .bottom) }
+                    typing = true
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)

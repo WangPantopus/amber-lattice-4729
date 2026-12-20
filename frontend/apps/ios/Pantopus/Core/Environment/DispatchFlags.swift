@@ -9,9 +9,8 @@
 //
 //  The server says it in the profile the app already reads at start (`GET /api/users/profile`, read by
 //  `GuidanceCenter`): a `dispatch` key, present only while the switch is on for the person (addendum `ta-core` B),
-//  with the two later sub-gates beside it. Between profile reads (coming back to the app) the same per-caller
-//  answer is checked through `GET /api/feature-flags/real_world_dispatch`, as the app's other switches are; a server
-//  that has never heard of the switch answers off either way. The last answer is kept per account, so the entry is
+//  with the two later sub-gates beside it, and read again when the person comes back to the app (at most every 30
+//  seconds). A server without the key is off. The last answer is kept per account, so the entry is
 //  there on the first frame after a relaunch; a failed check keeps the last answer, and a new account starts from its
 //  own. A dispatch list answering 404 (the routes are off for this caller) turns it off at once.
 //
@@ -98,20 +97,14 @@ final class DispatchFlags {
         apply(false)
     }
 
+    /// The profile's `dispatch` key only (absent = off): a server without the dispatch routes never says on, even when
+    /// its database already has the switch's row.
     private func check(account checked: String) async {
         let api = injectedAPI ?? APIClient.shared
-        let answer: Bool? = await {
-            do {
-                let flag: FeatureFlagDTO = try await api.request(PlansEndpoints.flag(Self.flagName))
-                return flag.enabled
-            } catch {
-                return nil
-            }
-        }()
-        guard account == checked, let answer else { return }
+        guard let profile = try? await api.request(UsersEndpoints.profile(), as: ProfileResponse.self),
+              account == checked else { return }
         lastChecked = Date()
-        apply(answer)
-        defaults.set(answer, forKey: Self.key(checked))
+        set(profile.dispatch, account: checked)
     }
 
     private func apply(_ on: Bool) {
