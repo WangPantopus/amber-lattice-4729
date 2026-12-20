@@ -10,6 +10,18 @@ import { Check, Shield } from 'lucide-react';
 import { IdentityIcons } from '@/lib/icons';
 import { launchFeatures } from '@/lib/featureFlags';
 import type { BusinessOption, HomeOption, ProfessionalOption } from './ProfileToggle';
+import { useBusinessPendingOrders } from './nav/ownerBusinesses';
+
+/** A business's new orders waiting for a yes, beside its name (navigation simplification, spec 2.2); nothing for none. */
+function PendingBadge({ businessId }: { businessId: string }) {
+  const pending = useBusinessPendingOrders(businessId);
+  if (!pending) return null;
+  return (
+    <span className="shrink-0 rounded-full bg-violet-600 px-1.5 text-[11px] font-bold leading-5 text-white" data-testid={`switcher-pending-${businessId}`}>
+      {pending > 99 ? '99+' : pending} new
+    </span>
+  );
+}
 
 // Above the phone's side drawer it also opens from (AppShell: its backdrop z-[998], the drawer z-[999]),
 // as other layers over drawers are; toasts (z-[9999]) stay above it.
@@ -252,6 +264,7 @@ export default function ProfileMenu({
                         : `${(b.type || 'business').replace(/_/g, ' ')} · ${b.role}`}
                     </div>
                   </div>
+                  <PendingBadge businessId={b.id} />
                   {activeBusinessId === b.id && (
                     <Check className="w-4 h-4 text-violet-600" />
                   )}
@@ -267,7 +280,7 @@ export default function ProfileMenu({
               <div className="w-8 h-8 rounded-lg bg-app-surface-sunken flex items-center justify-center">
                 <IdentityIcons.add className="w-4 h-4 text-app-text-muted" />
               </div>
-              <div className="text-sm font-medium text-app-muted">Add a business</div>
+              <div className="text-sm font-medium text-app-muted">List a business</div>
             </button>
           </div>
         </>,
