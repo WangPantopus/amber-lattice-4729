@@ -254,6 +254,9 @@ public final class RootTabModel {
     public var businessMode: BusinessModeState?
     /// A sub-tab or screens asked for in a Business Mode tab, taken by that tab's stack.
     var businessRequest: BusinessTabRequest?
+    /// The person's businesses are read, or the wait for them is over (about 4 s). Until then a business's link (a push
+    /// or a link that opened the app) stays pending, so it can open in Business Mode once they are known (spec 3.1).
+    var businessesKnown = false
     /// What a "Create or ask" tile opens once the sheet has gone.
     var pendingCreate: CreateOrAskTile?
     /// "Post to Pulse": the composer every other "post" opens, above every tab.
@@ -562,7 +565,7 @@ public struct RootTabView: View {
     // swiftlint:disable:next cyclomatic_complexity
     private func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         guard let pending, pending == router.pending else { return }
-        guard isInThisBuild(pending), !opensInBusinessMode(pending) else { return }
+        guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
         // The profile cover sits above every tab: close it for a link that
         // lands in a tab (or presents its own cover), or the destination
         // opens hidden underneath.
@@ -949,6 +952,17 @@ extension RootTabView {
         enterBusiness(target)
     }
 
+    /// The person's businesses are known (read, or the wait is over): a business link held for them opens in Business
+    /// Mode where the person has a seat, before the tabs may take it the old way; any other then opens as before.
+    func businessesAreKnown() {
+        guard !model.businessesKnown else { return }
+        if let pending = router.pending, pending.isBusinessLink, isInThisBuild(pending) {
+            _ = opensInBusinessMode(pending)
+        }
+        model.businessesKnown = true
+        consumeInviteDeepLinkIfNeeded(pending: router.pending)
+    }
+
     /// A business's link (a push, a notice, a universal link) for a business the person has a seat in opens Business
     /// Mode on the tab and sub-tab it is about, with the screen it names on top (NAV-6); any other opens as before.
     func opensInBusinessMode(_ pending: DeepLinkRouter.Destination) -> Bool {
@@ -1128,7 +1142,19 @@ extension RootTabView {
             .toPayCount(drawer: drawerModel, menuOpen: model.showsNavigationMenu, account: signedInUserID)
             .rewardsOffer(menuOpen: model.showsNavigationMenu, account: signedInUserID)
             // Back in Business Mode after a relaunch, only while the person still has access (R6).
-            .onChange(of: drawerModel.businessesLoaded) { _, loaded in if loaded { Task { await restoreBusinessMode() } } }
+            .onChange(of: drawerModel.businessesLoaded) { _, loaded in
+                guard loaded else { return }
+                businessesAreKnown()
+                Task { await restoreBusinessMode() }
+            }
+            // A business's link that opened the app waits for the person's businesses, up to about 4 s; a failed or
+            // slow read lets it open as before.
+            .task(id: signedInUserID) {
+                model.businessesKnown = false
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                businessesAreKnown()
+            }
             // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab.
             .onChange(of: model.selected) { _, tab in
                 guard model.businessMode != nil, !tab.isBusinessTab, tab != .messages else { return }
