@@ -1069,7 +1069,7 @@ final class BusinessClaimModel: WizardModel {
         }
     }
 
-    static let maxCodeTries = 5
+    nonisolated static let maxCodeTries = 5
     private static let genericRefusal = "Something went wrong. Try again."
 
     static func refusal(from error: Error, fallback: String) -> ClaimRefusal {

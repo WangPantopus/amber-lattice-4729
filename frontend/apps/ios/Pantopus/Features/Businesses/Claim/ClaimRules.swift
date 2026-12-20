@@ -128,6 +128,11 @@ struct ClaimCountdownSchedule: TimelineSchedule {
         let end: Date?
         private var finished = false
 
+        init(current: Date, end: Date?) {
+            self.current = current
+            self.end = end
+        }
+
         mutating func next() -> Date? {
             guard !finished else { return nil }
             guard let end, current < end else {
