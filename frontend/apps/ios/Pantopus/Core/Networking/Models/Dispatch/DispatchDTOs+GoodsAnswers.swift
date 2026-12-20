@@ -148,6 +148,11 @@ public struct DispatchDraftGoodsExtras: Decodable, Sendable, Hashable {
         case watchOffer = "watch_offer"
     }
 
+    /// Anything to show (the keys decode from any answer, so an absent block reads as empty).
+    public var hasContent: Bool {
+        goodsNext != nil || !matches.isEmpty || watchOffer != nil
+    }
+
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         goodsNext = c.lenient(String.self, forKey: .goodsNext)

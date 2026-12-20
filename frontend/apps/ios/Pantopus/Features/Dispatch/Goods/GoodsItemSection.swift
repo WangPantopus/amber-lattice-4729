@@ -46,6 +46,7 @@ struct GoodsItemSection: View {
             if dispatch.role == "requester", !(goods?.offers ?? []).isEmpty { offersPanel }
             if dispatch.role != "requester", goods?.item?.side != "want" { prospectPanel }
             if dispatch.status == "scheduled" || dispatch.status == "in_motion" || dispatch.status == "reported_done" { handoffPanel }
+            if dispatch.actions.cancel { endButton }
             if let problem = actions.problem {
                 DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
                     .accessibilityIdentifier("goods.problem")
@@ -254,6 +255,18 @@ struct GoodsItemSection: View {
             GhostButton(title: "There's a problem", isLoading: actions.working == "attention") { await actions.attention(kind: "other") }
                 .accessibilityIdentifier("goods.attention")
         }
+    }
+
+    /// The goods routes end an item: the owner takes it down while it is up, either side calls off a booking.
+    private var endButton: some View {
+        let up = dispatch.role == "requester" && ["drafting", "routing", "offers_ready"].contains(dispatch.status ?? "")
+        return GhostButton(
+            title: up ? (goods?.item?.side == "want" ? "Stop looking" : "Take it down") : "Call it off",
+            isLoading: actions.working == "unpublish" || actions.working == "cancel"
+        ) {
+            if up { await actions.unpublish() } else { await actions.cancel(relist: nil) }
+        }
+        .accessibilityIdentifier("goods.end")
     }
 
     /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).

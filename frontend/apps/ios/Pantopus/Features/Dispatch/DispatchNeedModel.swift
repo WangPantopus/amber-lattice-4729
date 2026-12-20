@@ -129,7 +129,7 @@ final class DispatchNeedModel {
             showsOthers = answer.rebook == nil
             picked = Self.firstPicks(answer.rebook == nil ? answer.businesses : [])
             want = nil
-            if answer.goods == nil, answer.suggestedRoute == "wave_d_storefront" { await lookNearby(words) }
+            if answer.goods?.hasContent != true, answer.suggestedRoute == "wave_d_storefront" { await lookNearby(words) }
             step = .drafted
         } catch {
             step = .asking
@@ -347,7 +347,7 @@ extension DispatchNeedModel {
 
     /// The goods part of the answer: the draft's own, else the want's.
     var goods: DispatchDraftGoodsExtras? {
-        draft?.goods ?? want?.goods
+        draft?.goods?.hasContent == true ? draft?.goods : want?.goods
     }
 
     /// A want with nothing near: Demand Watch, a quiet heads-up when one comes up (D2-INV-4).

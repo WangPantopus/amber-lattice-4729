@@ -105,7 +105,11 @@ struct DispatchDetailView: View {
     }
 
     private static func title(_ dispatch: DispatchDTO?) -> String {
-        switch dispatch?.role {
+        if dispatch?.dispatchKind == "item" {
+            guard dispatch?.role == "requester" else { return "Item" }
+            return dispatch?.goods?.item?.side == "want" ? "Looking for" : "Your item"
+        }
+        return switch dispatch?.role {
         case "fulfiller": "Job"
         case "invited", "released": dispatch?.asksPeople == true ? "Asked of you" : "Quote request"
         default: "Request"
@@ -427,7 +431,8 @@ extension DispatchDetailView {
     @ViewBuilder
     private func actions(_ dispatch: DispatchDTO) -> some View {
         let buttons = dispatch.actions
-        if buttons.hasBarButtons {
+        // An item's steps are its own (the generic routes answer USE_GOODS_ROUTE on one).
+        if buttons.hasBarButtons, dispatch.dispatchKind != "item" {
             VStack(spacing: Spacing.s2) {
                 if buttons.quote, let target = DispatchQuoteTarget(dispatch: dispatch, actingBusinessId: model.businessId) {
                     PrimaryButton(title: dispatch.invite?.quoteId == nil ? "Send a quote" : "Change your quote") {

@@ -39,7 +39,15 @@ enum DispatchStatusLook {
         "unfilled": "Nobody free this time"
     ]
 
+    /// Something to sell, rent, lend or give (2C): up for offers, never "quotes".
+    private static let itemWords: [String: String] = [
+        "routing": "Up",
+        "offers_ready": "Offers in",
+        "unfilled": "Ended"
+    ]
+
     static func words(_ status: String, role: String?, routeMode: String? = nil) -> String {
+        if routeMode?.hasPrefix("item_") == true, let own = itemWords[status] { return own }
         if role == "fulfiller", let own = doerWords[status] { return own }
         if routeMode == "favor" || routeMode == "individual_paid", let own = peopleWords[status] { return own }
         return words[status] ?? "Request"
