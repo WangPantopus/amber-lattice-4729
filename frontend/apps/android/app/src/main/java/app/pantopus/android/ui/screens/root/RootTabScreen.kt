@@ -3931,7 +3931,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.ActivityHub -> {
-                navController.navigate(ChildRoutes.myOrders(ActivitySegment.of(pending.segment)))
+                navController.navigate(
+                    if (pending.segment == DeepLinkRouter.Destination.ActivityHub.ALL) {
+                        ChildRoutes.MY_ORDERS_ALL
+                    } else {
+                        ChildRoutes.myOrders(ActivitySegment.of(pending.segment))
+                    },
+                )
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.Dispatch -> {
