@@ -86,7 +86,8 @@ struct GoodsRunPanel: View {
     @State private var problem: String?
 
     var body: some View {
-        Group {
+        // Something is always drawn so the read runs (an empty Group never appears).
+        VStack(alignment: .leading, spacing: 0) {
             if let pickup {
                 DispatchPanel(identifier: "goods.run") {
                     DispatchHeading(text: "Collect it first")
@@ -113,6 +114,8 @@ struct GoodsRunPanel: View {
                     }
                     if let problem { DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error) }
                 }
+            } else {
+                Color.clear.frame(height: 0)
             }
         }
         .task { await read() }
