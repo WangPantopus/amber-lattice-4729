@@ -53,8 +53,11 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
   const people = (answer.candidates_preview ?? []).find(dispatchApi.isPeopleCount) ?? null;
   const peopleAsk = !!people && people.eligible_count >= 3 && (answer.suggested_route === 'favor' || answer.suggested_route === 'individual_paid');
   const rebook = answer.suggested_route === 'direct_rebook' && candidates[0]?.paid_before ? candidates[0] : null;
-  // The business they used before stays in the list, so it can be compared beside the others.
-  const others = candidates;
+  const crewGroup = answer.crew_day?.group_id ?? null;
+  const crewBusiness = crewGroup ? answer.crew_day?.business?.id ?? null : null;
+  // The business they used before stays in the list, so it can be compared beside the others; the crew of a Crew Day
+  // they can join is never the second choice (it is the first).
+  const others = useMemo(() => (crewBusiness ? candidates.filter((c) => c.business.id !== crewBusiness) : candidates), [candidates, crewBusiness]);
   const shop = answer.storefront_handoff?.username ? answer.storefront_handoff : null;
   const firstPicks = (): Set<string> => {
     const preselected = others.filter((c) => c.preselected).map((c) => c.business.id);
@@ -64,7 +67,9 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
   };
   const [picked, setPicked] = useState<Set<string>>(firstPicks);
   const [when, setWhen] = useState<Window>('any');
-  const [showOthers, setShowOthers] = useState(!rebook && !shop && !answer.crew_day?.group_id && !peopleAsk);
+  // The list opens at once unless something better comes first: one-tap rebook, a shop, a Crew Day to join, people near you.
+  const listFirst = !rebook && !shop && !crewGroup && !peopleAsk;
+  const [showOthers, setShowOthers] = useState(listFirst);
   // A Crew Day (2B): one business, one set day, and homes near you may join the same visit.
   const [crewDay, setCrewDay] = useState(false);
   // A Crew Day is one day, 12 hours at most, within five days (2B.11): a home's card hold lasts seven.
@@ -87,10 +92,10 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
         return kept.length === now.size ? now : new Set(kept);
       });
     }
-    if (!touched.current.list) setShowOthers(!rebook && !shop);
+    if (!touched.current.list) setShowOthers(listFirst);
   // firstPicks reads the same candidates the key names.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidatesKey, Boolean(rebook), Boolean(shop)]);
+  }, [candidatesKey, listFirst]);
   useEffect(() => {
     if (!touched.current.summary) setSummary(value.scope?.summary ?? '');
   }, [value.scope?.summary]);
@@ -167,7 +172,7 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
       {canRoute ? <CrewDayJoin value={value} answer={answer} /> : null}
       {canRoute && peopleAsk ? <PeopleAsk value={value} answer={answer} /> : null}
       {canRoute && (peopleAsk || answer.crew_day?.group_id) && !showOthers && others.length > 0 ? (
-        <button type="button" onClick={() => setShowOthers(true)} className="block min-h-[44px] text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300">
+        <button type="button" onClick={() => { touched.current.list = true; setShowOthers(true); }} className="block min-h-[44px] text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300">
           Or ask a business
         </button>
       ) : null}

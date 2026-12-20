@@ -11,6 +11,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, parseDollars, requestId } from '@/components/money/money';
 import { FIELD } from '@/components/quotes/formParts';
+import { dayFromToday } from './PeopleAsk';
 import { businessDispatchPath, dispatchErrorText } from '@/lib/dispatch';
 
 const SEND = 'h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50';
@@ -155,7 +156,7 @@ function RescheduleSheet({ crew, businessId, onClose, onMoved }: { crew: dispatc
     <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Move the day" subhead="Every home is asked to approve the new day; one that doesn’t is released.">
       <div className="space-y-3" data-testid="crew.reschedule.sheet">
         <div className="flex flex-wrap gap-2">
-          <input type="date" aria-label="New day" value={day} min={new Date().toISOString().slice(0, 10)} max={new Date(Date.now() + 4 * 24 * 3600 * 1000).toISOString().slice(0, 10)} onChange={(e) => setDay(e.target.value)} className={`${FIELD} w-auto`} />
+          <input type="date" aria-label="New day" value={day} min={dayFromToday(0)} max={dayFromToday(4)} onChange={(e) => setDay(e.target.value)} className={`${FIELD} w-auto`} />
           <input type="time" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} className={`${FIELD} w-auto`} />
           <input type="time" aria-label="Until" value={to} onChange={(e) => setTo(e.target.value)} className={`${FIELD} w-auto`} />
         </div>

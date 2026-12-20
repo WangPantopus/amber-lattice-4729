@@ -79,6 +79,11 @@ export default function QuoteCompare({ value }: { value: dispatch.DispatchDTO })
         setOpening(false);
       }
     };
+    // A card hold still to make (a Crew Day home, 2B): the "Hold … on your card" banner above asks for it, so only the
+    // card form opened from the approval is drawn here.
+    if (!pay && value.actions?.pay) {
+      return pendingHold ? <HoldSheet dispatchId={value.id} sheet={pendingHold} onClose={() => setPendingHold(null)} /> : null;
+    }
     return (
       <section data-testid="dispatch.deposit" className="rounded-2xl border border-primary-300 bg-primary-50 p-5 dark:border-primary-700 dark:bg-primary-900/20">
         <h2 className="text-[15px] font-bold text-app-text">{pay ? `Pay the ${pay.amount_text} deposit to book ${name}` : sheetPay ? `Hold ${sheetPay.amount_text || formatCents(sheetPay.amount_cents)} to book ${name}` : `Finish booking ${name}`}</h2>
@@ -121,7 +126,7 @@ export default function QuoteCompare({ value }: { value: dispatch.DispatchDTO })
           </li>
         ))}
       </ul>
-      {approving ? <ApproveSheet value={value} inviteId={approving} onClose={() => setApproving(null)} /> : null}
+      {approving ? <ApproveSheet value={value} inviteId={approving} onClose={() => setApproving(null)} onHold={(sheet) => { setPendingHold(sheet); setApproving(null); }} /> : null}
     </section>
   );
 }
@@ -176,7 +181,11 @@ export function AccessFields({ kind, note, onKind, onNote, name }: {
  * card where the quote asks one (Wave C's own deposit sheet). The address and note unlock for that business only
  * while the job is on (D2-INV-2).
  */
-function ApproveSheet({ value, inviteId, onClose }: { value: dispatch.DispatchDTO; inviteId: string; onClose: () => void }) {
+function ApproveSheet({ value, inviteId, onClose, onHold }: {
+  value: dispatch.DispatchDTO; inviteId: string; onClose: () => void;
+  /** A card hold to make for this approval: the page keeps its card form open after this sheet is gone. */
+  onHold: (sheet: api.dispatch.PaymentSheet) => void;
+}) {
   const queryClient = useQueryClient();
   const dialogs = useQuoteDialogs();
   // Always the newest copy: a changed quote shows its new terms here.
@@ -186,7 +195,6 @@ function ApproveSheet({ value, inviteId, onClose }: { value: dispatch.DispatchDT
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [hold, setHold] = useState<api.dispatch.PaymentSheet | null>(null);
   // One id for one set of terms: a retry after no answer is the same approval.
   const attempt = useRef<{ key: string; id: string } | null>(null);
 
@@ -219,13 +227,14 @@ function ApproveSheet({ value, inviteId, onClose }: { value: dispatch.DispatchDT
         ...(note.trim() ? { access_instructions: note.trim() } : {}),
         client_request_id: attempt.current.id,
       });
-      putDispatch(queryClient, answer.dispatch);
       if (api.dispatch.isPaymentSheet(answer.pay)) {
-        // A Crew Day home: the card hold for its own price (2B.7), not a Wave C deposit.
-        setHold(answer.pay);
-        setBusy(false);
+        // A Crew Day home: the card hold for its own price (2B.7), not a Wave C deposit. Handed up before the dispatch is
+        // put: once it reads approved this sheet is no longer drawn, and the card form must outlive it.
+        onHold(answer.pay);
+        putDispatch(queryClient, answer.dispatch);
         return;
       }
+      putDispatch(queryClient, answer.dispatch);
       onClose();
       if (answer.pay && 'invoice_id' in answer.pay && answer.pay.invoice_id) {
         await openDeposit(queryClient, dialogs, quote.quote_card, quote.quote_id || answer.dispatch?.linked_quote_id, answer.pay)
@@ -243,7 +252,6 @@ function ApproveSheet({ value, inviteId, onClose }: { value: dispatch.DispatchDT
   };
 
   const others = (live.quotes ?? []).filter((q) => q.invite_id !== inviteId && (q.state ?? 'quoted') === 'quoted').length;
-  if (hold) return <HoldSheet dispatchId={value.id} sheet={hold} onClose={onClose} />;
   return (
     <BottomSheet open onClose={() => { if (!busy) onClose(); }} title={`Go with ${name}?`} subhead="You agree to exactly these terms.">
       <div className="space-y-4" data-testid="dispatch.approve">
