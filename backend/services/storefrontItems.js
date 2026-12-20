@@ -47,8 +47,11 @@ function textRank(item, text) {
   return words.some((word) => tags.includes(stem(word))) ? 1 : 0;
 }
 
-/** The active items of these businesses that match the text. Throws when the catalog can't be read. */
-async function matchItems(businessIds, text, { kinds = null, orderableOnly = false } = {}) {
+/**
+ * The active items of these businesses that match the text. `orderableOnly` and `inStockOnly` are asked of the database.
+ * Throws when the catalog can't be read.
+ */
+async function matchItems(businessIds, text, { kinds = null, orderableOnly = false, inStockOnly = false } = {}) {
   if (!businessIds.length) return [];
   return readByIds(businessIds, (ids) => {
     let query = supabaseAdmin.from('BusinessCatalogItem').select(MATCH_COLUMNS)
@@ -57,6 +60,9 @@ async function matchItems(businessIds, text, { kinds = null, orderableOnly = fal
     if (kinds) query = query.in('kind', kinds);
     // Asked of the database, not sorted out afterwards: a chunk's row cap must not be spent on items nobody can order.
     if (orderableOnly) query = query.eq('is_orderable', true);
+    // The same for what is sold out, by the rule the storefront itself uses (businessCommerce/storefront.js inStock):
+    // not marked sold out, and where a count is kept, more than none left.
+    if (inStockOnly) query = query.not('in_stock', 'is', false).or('track_inventory.not.is.true,stock_quantity.is.null,stock_quantity.gt.0');
     return query.order('sort_order').limit(MAX_MATCHES_A_CHUNK);
   });
 }

@@ -683,12 +683,15 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   if (!activeMemberIds.length) return [];
 
   const mode = eventType.assignment_mode || 'one_on_one';
+  // What is busy is read a day wider than the range on each side: a booking that ends before the range, or starts
+  // after it, still blocks times inside it through its own buffer and this event type's (12 hours each at most).
+  // Without that, a range of one time (isSlotAvailable, a link that names a time) never saw the bookings beside it.
   const { busy, groupSeatCounts, groupTimes } = await fetchBusyByMember({
     memberIds: activeMemberIds,
     ownerType,
     ownerId,
-    fromMs,
-    toMs,
+    fromMs: fromMs - DAY_MS,
+    toMs: toMs + DAY_MS,
     excludeBookingId,
     groupEventTypeId: mode === 'group' ? eventType.id : null,
   });
@@ -703,8 +706,10 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
       .eq('event_type_id', eventType.id)
       .in('status', ['pending', 'confirmed'])
       .is('cohost_of_booking_id', null) // co-host shadows are the same meeting, not extra bookings
-      .gte('start_at', new Date(fromMs).toISOString())
-      .lt('start_at', new Date(toMs).toISOString());
+      // Whole UTC days, the days the cap is counted in: a range that starts mid-day (now, or one time) must still
+      // count the bookings earlier and later that day.
+      .gte('start_at', new Date(Math.floor(fromMs / DAY_MS) * DAY_MS).toISOString())
+      .lt('start_at', new Date(Math.ceil(toMs / DAY_MS) * DAY_MS).toISOString());
     if (excludeBookingId) dayQuery = dayQuery.neq('id', excludeBookingId);
     const { data: dayRows } = await dayQuery;
     const counts = new Map();

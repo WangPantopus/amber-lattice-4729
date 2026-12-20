@@ -26,7 +26,7 @@ import { emptyBag, linesFor, setCoupon, setPickup, setQuantity } from './bag';
 import CouponCard, { type BagCoupon } from './CouponCard';
 import { forgetCheckout, rememberCheckout, settleCheckout, unfinishedCheckout } from './lastCheckout';
 import Drawer from './Drawer';
-import PickupTime, { offeredSlot, usePickupSlots, withoutLost, type LostSlot } from './PickupTime';
+import PickupTime, { LOST_FOR_MS, offeredSlot, usePickupSlots, withoutLost, type LostSlot } from './PickupTime';
 import PriceLines from './PriceLines';
 import Stepper from './Stepper';
 import { needsVerifying, orderProblem, pausedNow, pickupText, problemText, storeLine } from './storeWords';
@@ -107,14 +107,22 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const closedNow = canSchedule && commerce?.open_for_orders_now === false;
   const [later, setLater] = useState<boolean | null>(null);
   const scheduling = canSchedule && (closedNow || (later ?? pickup !== null));
-  const slots = usePickupSlots(businessId, scheduling);
+  // What this bag takes to prepare, as the last preview said (below): the times listed are ones it can have.
+  const [bagPrep, setBagPrep] = useState<number | null>(null);
+  const slots = usePickupSlots(businessId, scheduling, bagPrep);
   const [lost, setLost] = useState<LostSlot[]>([]);
+  // A refusal is remembered only while the server's list could be older than it: a list read after that knows better.
+  const slotsReadAt = slots.dataUpdatedAt;
+  useEffect(() => {
+    setLost((before) => (before.some((one) => slotsReadAt - one.at > LOST_FOR_MS) ? before.filter((one) => slotsReadAt - one.at <= LOST_FOR_MS) : before));
+  }, [slotsReadAt]);
   const times = useMemo(() => withoutLost(slots.data, lost), [slots.data, lost]);
   const slot = scheduling ? offeredSlot(times, pickup)?.slot ?? null : null;
   const [slotProblem, setSlotProblem] = useState<string | null>(null);
   const refetchSlots = slots.refetch;
-  const loseSlot = useCallback((why: string, code = 'SLOT_UNAVAILABLE') => {
-    if (pickup) setLost((before) => [...before, { start: pickup.start, full: code === 'SLOT_FULL' }]);
+  // `code`: the server's refusal; null when its own list already says the time is gone.
+  const loseSlot = useCallback((why: string, code: string | null = 'SLOT_UNAVAILABLE') => {
+    if (pickup && code) setLost((before) => [...before, { start: pickup.start, full: code === 'SLOT_FULL', at: Date.now() }]);
     setSlotProblem(why);
     setLater(true);
     setPickup(businessId, null);
@@ -123,10 +131,11 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const slotGone = scheduling && pickup !== null && Boolean(slots.data) && !slots.isFetching && slot === null;
   useEffect(() => {
     if (!slotGone) return;
-    if (pickup?.end) loseSlot('That pickup time is no longer available. Choose another time.');
-    // A link asked for a time the business doesn't offer: the order is for now, as without it.
-    else { setLater(null); setPickup(businessId, null); }
-  }, [slotGone, pickup, loseSlot, businessId]);
+    // A time that came with a link (no end: ./prefill.ts) is told apart, and never quietly becomes an order for now:
+    // the person was expecting that time. (No refusal to remember: the server's own list already says it is gone.)
+    loseSlot(pickup?.end ? 'That pickup time is no longer available. Choose another time.'
+      : 'The pickup time from that link is no longer available. Choose another time, or order for as soon as possible.', null);
+  }, [slotGone, pickup, loseSlot]);
 
   const input = useMemo<OrderInput>(() => ({
     location_id: null,
@@ -158,8 +167,12 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const priced: OrderPreview | undefined = ready.length ? preview.data : undefined;
   const settled = asked === wanted && !preview.isFetching && !preview.isPlaceholderData;
   useEffect(() => {
-    if (priced && !preview.isPlaceholderData) setBase(priced.subtotal_cents - priced.discount_cents);
-  }, [priced, preview.isPlaceholderData]);
+    if (!priced || preview.isPlaceholderData) return;
+    setBase(priced.subtotal_cents - priced.discount_cents);
+    // The business's usual is what the list is worked out for when nothing is said: only another length is sent.
+    const prep = priced.estimated_prep_minutes;
+    setBagPrep(prep > 0 && prep !== commerce?.default_prep_minutes ? prep : null);
+  }, [priced, preview.isPlaceholderData, commerce?.default_prep_minutes]);
 
   // The server knows something the page doesn't yet (an item that just sold out): the page is read again, once for each.
   const soldOut = (priced?.warnings ?? []).some((warning) => warning.code === 'OUT_OF_STOCK');
@@ -200,7 +213,11 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   }, [settling, signedIn, businessId, openOrder]);
 
   // Paying at pickup takes a verified phone or a verified home. Which is offered first depends on whether they have a home.
-  const unproved = signedIn === true && mode === 'pay_at_pickup' && needsVerifying(priced?.payment_modes_available.pay_at_pickup_ineligible_reason);
+  // Asked for by the same words that draw the two ways to verify below, so neither waits on a read that was never made.
+  const available = priced?.payment_modes_available;
+  const pickupWarning = (priced?.warnings ?? []).find((warning) => warning.code.startsWith('PAY_AT_PICKUP_'));
+  const reason = mode === 'pay_at_pickup' && available && !available.pay_at_pickup_eligible ? available.pay_at_pickup_ineligible_reason : null;
+  const unproved = signedIn === true && mode === 'pay_at_pickup' && needsVerifying(pickupWarning?.code ?? reason);
   const phoneOk = priced?.payment_modes_available.pay_at_pickup_verify_with?.includes('phone') === true;
   const phone = usePhoneProof((unproved && phoneOk) || proving);
   const { hasHome, loading: homeLoading } = useViewerHome({ enabled: unproved });
@@ -208,16 +225,13 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   if (!store || !commerce) return null;
 
   const warnings: OrderWarning[] = priced?.warnings ?? [];
-  const pickupWarning = warnings.find((warning) => warning.code.startsWith('PAY_AT_PICKUP_'));
   const stockWarning = warnings.find((warning) => warning.code === 'OUT_OF_STOCK');
   const blocking = warnings.filter((warning) => warning !== pickupWarning && warning !== stockWarning && !warning.code.startsWith('SLOT_')
     // Closed now is no obstacle to a later time; until one is chosen the picker says what to do.
     && !(scheduling && warning.code === 'STORE_CLOSED'));
-  const available = priced?.payment_modes_available;
   const prepaidOk = available?.prepaid ?? commerce.prepaid_available;
   const pickupOk = available?.pay_at_pickup ?? commerce.pay_at_pickup_available;
   const capText = (available?.pay_at_pickup_cap_text ?? commerce.pay_at_pickup_cap_text).replace(/\.00$/, '');
-  const reason = mode === 'pay_at_pickup' && available && !available.pay_at_pickup_eligible ? available.pay_at_pickup_ineligible_reason : null;
   const pickupProblem = mode === 'pay_at_pickup' && (pickupWarning || reason) ? pickupText(pickupWarning?.code ?? reason, capText, prepaidOk, phoneOk) : null;
   const guest = signedIn === false;
   const needsSignIn = guest && mode === 'pay_at_pickup';

@@ -42,6 +42,7 @@ function DiscoverBusinessesPage() {
     // Search
     query,
     setQuery,
+    debouncedQuery,
     scope,
     setScope,
 
@@ -139,6 +140,7 @@ function DiscoverBusinessesPage() {
       {isListView && (
         <DiscoverListView
           query={query}
+          debouncedQuery={debouncedQuery}
           setQuery={setQuery}
           scope={scope}
           setScope={setScope}

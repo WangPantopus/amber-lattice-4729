@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, Clock } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { storefrontOrders } from '@pantopus/api';
 import type { PickupSlot, PickupSlots } from '@pantopus/api/endpoints/storefrontOrders';
 import type { BagPickup } from './bag';
@@ -12,12 +12,17 @@ const at = (iso: string) => Date.parse(iso);
 
 export const slotsKey = (businessId: string) => ['storefront', 'pickup-slots', businessId] as const;
 
-/** The times this business offers, read while someone is choosing one. */
-export function usePickupSlots(businessId: string, enabled: boolean) {
+/**
+ * The times this business offers, read while someone is choosing one. `prepMinutes`: what the bag takes to prepare,
+ * once a preview has said; the list then leaves out the times this bag would be refused as too soon.
+ */
+export function usePickupSlots(businessId: string, enabled: boolean, prepMinutes: number | null = null) {
   return useQuery({
-    queryKey: slotsKey(businessId),
-    queryFn: ({ signal }) => storefrontOrders.getPickupSlots(businessId, {}, { signal }),
+    queryKey: [...slotsKey(businessId), prepMinutes],
+    queryFn: ({ signal }) => storefrontOrders.getPickupSlots(businessId, prepMinutes ? { prep_minutes: prepMinutes } : {}, { signal }),
     enabled: enabled && Boolean(businessId),
+    // The list for the bag as it was stays up while the one for the bag as it is now is read.
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     retry: 1,
@@ -25,7 +30,10 @@ export function usePickupSlots(businessId: string, enabled: boolean) {
 }
 
 /** A time this bag was refused: the server's list, up to half a minute old, can still offer it. */
-export interface LostSlot { start: string; full: boolean }
+export interface LostSlot { start: string; full: boolean; /** When it was refused. */ at: number }
+
+/** How long a refusal outlives the server's list: its half minute, and a little. */
+export const LOST_FOR_MS = 35_000;
 
 /** The list without what was refused since: a full time is shown as full, one that passed isn't shown. */
 export function withoutLost(slots: PickupSlots | undefined, lost: LostSlot[]): PickupSlots | undefined {

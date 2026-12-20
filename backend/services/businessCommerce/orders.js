@@ -40,6 +40,7 @@ const payments = require('./orderPayments');
 const views = require('./orderViews');
 const events = require('./orderEvents');
 const slots = require('./pickupSlots');
+const { locationZone } = require('../scheduling/businessHours');
 const tender = require('./orderTender');
 const { patientRpc: orderRpc } = require('./patientRpc');
 
@@ -78,12 +79,17 @@ async function context(businessUserId) {
   return { business: { id: user.id, name: (user.name || user.username || 'A business').trim(), username: user.username || null }, ...read };
 }
 
-/** The location an order is picked up at: the one asked for (it must be this business's), else its primary. */
+/**
+ * The location an order is picked up at: the one asked for (it must be this business's), else its primary.
+ * { id, timezone, is_primary }, `timezone` being where its clock is: the one it keeps, else its map point's (the rule
+ * its hours are read by, scheduling/businessHours.locationZone), so a location that never saved a time zone is not
+ * "always open", told the time in another zone, or numbered by another place's day.
+ */
 async function pickupLocation(ctx, locationId) {
-  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, timezone, is_primary')
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, timezone, is_primary, location')
     .eq('business_user_id', ctx.business.id).eq('is_active', true).limit(50);
   if (error) throw unavailable();
-  const all = data || [];
+  const all = (data || []).map((l) => ({ id: l.id, timezone: locationZone(l), is_primary: l.is_primary }));
   if (locationId) {
     const asked = all.find((l) => l.id === locationId);
     if (!asked) throw invalid('location_id', "That pickup location isn't available.");
@@ -153,16 +159,17 @@ async function buyerRefusals(ctx, viewer) {
 
 /** Whether Pantopus can vouch for this person at a counter (D-INV-4): a verified home, or a phone number they proved. */
 async function vouchedFor(userId) {
+  // Either read may fail. One yes is enough; a no is only said when both were read.
   const [homes, phone] = await Promise.all([
-    views.verifiedHomes([userId]),
+    views.verifiedHomes([userId], { throwOnError: true }).catch(() => null),
     accountPhone.hasVerifiedPhone(userId).catch((err) => {
       logger.warn('businessOrders.phone_proof_unread', { error: err.message });
       return null;
     }),
   ]);
-  if (homes.has(userId)) return true;
-  if (phone === null) throw unavailable();
-  return phone;
+  if (homes?.has(userId) || phone === true) return true;
+  if (homes === null || phone === null) throw unavailable();
+  return false;
 }
 
 const PICKUP_REFUSALS = {
@@ -368,7 +375,9 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null) {
   const kept = lines.map((l) => key(l.catalog_item_id, l.quantity, (l.selected_modifiers || []).map((m) => m.option_id), l.item_note)).sort();
   const sameTotal = body.expected_total_cents === undefined || body.expected_total_cents === null || Number(body.expected_total_cents) === order.total_cents;
   const sameTip = mode !== 'prepaid' || Number(body.tip_cents || 0) === (order.tip_cents || 0);
-  const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null);
+  // The pickup window whole, as place_scheduled_business_order compares it: its end too, where the request sent one.
+  const sameTime = (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) : null) === (want ? want.startMs : null)
+    && (!want || want.endMs === null || (order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : null) === want.endMs);
   if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || JSON.stringify(sent) !== JSON.stringify(kept)) throw reused(order.id);
   // The same reward and the same gift card, too: either would make it another order.
   if (!tender.sameAsk(order, body) || !(await tender.sameCard(order, body))) throw reused(order.id);
@@ -379,7 +388,7 @@ async function earlierRequest(businessUserId, body, viewer, mode, want = null) {
  * Places an order (wire contract 5.2). `user`: the signed-in buyer or null (then `body` carries the guest).
  * Answers { status: 201|200, body: { order, payment, guest_receipt_token } }.
  */
-async function create(businessUserId, body, user, { network = null } = {}) {
+async function create(businessUserId, body, user, { network = null, attempt = 0 } = {}) {
   const mode = modeOf(body);
   if (!UUID.test(String(body.client_request_id || ''))) throw invalid('client_request_id', 'This order could not be started. Reload and try again.');
   const note = body.customer_note === undefined || body.customer_note === null ? null : String(body.customer_note).trim();
@@ -438,9 +447,15 @@ async function create(businessUserId, body, user, { network = null } = {}) {
         // Unless another try of this same request is setting the order up at this moment, and it is that one's own hold
         // that took the balance: the order is read again, and carries the gift card by then (its columns are written
         // before the hold). This try then goes on as any repeat of it does.
+        // An order that has ended meanwhile (that other try failed for real, and closed it) is not such a one: this try
+        // is refused as that one was, never answered 200 with a cancelled order.
         const now = await readOrder(earlier.id);
-        if (now && (now.gift_card_id || now.status !== 'pending_payment')) return create(businessUserId, body, user, { network });
-        await close(earlier, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
+        if (attempt < 2 && now && !views.RELEASED.includes(now.status) && (now.gift_card_id || now.status !== 'pending_payment')) {
+          return create(businessUserId, body, user, { network, attempt: attempt + 1 });
+        }
+        if (!now || !views.RELEASED.includes(now.status)) {
+          await close(earlier, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
+        }
         throw err;
       }
     }
@@ -477,7 +492,8 @@ async function create(businessUserId, body, user, { network = null } = {}) {
     tender.assertDueSeen(body, { giftCard: priced.giftCard, totalCents: priced.totalCents });
   } catch (err) {
     // Unless it went to this very request: another copy of it was placed since it was looked for above.
-    if (await earlierRequest(businessUserId, body, viewer, mode, want)) return create(businessUserId, body, user, { network });
+    const made = attempt < 2 ? await earlierRequest(businessUserId, body, viewer, mode, want) : null;
+    if (made && !views.RELEASED.includes(made.status)) return create(businessUserId, body, user, { network, attempt: attempt + 1 });
     throw err;
   }
   if (mode === 'prepaid' && !(ctx.settings.prepaid_enabled && ctx.payoutReady)) throw refusalError(CANNOT_RECEIVE);
@@ -786,11 +802,12 @@ async function afterAccepted(order, actorId, { auto = false } = {}) {
         basis: 'own', at: order.accepted_at,
       });
     }
-    // Paid in full without a card: the customer is on the business's record all the same.
+    // Paid in full without a card: the customer is on the business's record all the same, by who brought them (the
+    // order's own basis, as a card order's payment records it).
     if (tender.nothingDue(order) && order.customer_user_id) {
       await require('../businessCustomers').recordBusinessContact({
         businessUserId: order.business_user_id, userId: order.customer_user_id, feature: 'catalog_order', wayIn: order.way_in || 'business_page',
-        basis: 'own', at: order.accepted_at,
+        basis: order.fee_basis || 'own', at: order.accepted_at,
       });
     }
   } catch (err) {
@@ -798,7 +815,7 @@ async function afterAccepted(order, actorId, { auto = false } = {}) {
   }
   // The gift card's money is spent now, and the sale is credited to the buyer's punch card. Started here and not waited
   // for: an accept is never late or refused for either. Neither throws, and one that fails is tried again by the capture
-  // webhook (orderPayments.onCaptured) or the sweeper (orderTender.sweepAccepted).
+  // webhook (orderPayments.onCaptured) or the sweeper (orderTender.sweepAccepted, sweepStamps).
   void tender.afterAccepted(order);
   if (actorId) {
     await require('../businessActing').audit({ businessUserId: order.business_user_id, actorUserId: actorId, action: 'orders.accept',
@@ -1039,6 +1056,13 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     throw fail(422, 'VALIDATION', giftLeft + cardLeft > 0 ? `You can refund up to ${shared.money(giftLeft + cardLeft)} on this order.`
       : 'There is nothing left to refund on this order.', { field: 'amount_cents' });
   }
+  // This request already went back to the gift card and asked nothing of the buyer's card (the gift card is refunded
+  // first, and still has some of this order's money to take back): sent again with a larger amount it is another
+  // refund, and starts no card refund under the first one's id. (Once giftLeft is 0, a reuse cannot be distinguished
+  // from a retry of a split refund whose card step had not yet written PaymentRefundRequest.)
+  if (earlier.data && !prior.data && cardPart > 0 && giftLeft > 0) {
+    throw fail(409, 'REFUND_REQUEST_REUSED', `This refund was already made: ${shared.money(earlier.data.amount_cents)} went back to the gift card. To refund more, start a new refund.`);
+  }
   const refundCard = Boolean(prior.data) || cardPart > 0;
   if (!refundCard && giftPart <= 0) {
     throw fail(409, 'NOT_REFUNDABLE', voided ? "The gift card this order was paid with is no longer active, so nothing can go back to it."
@@ -1267,12 +1291,12 @@ async function viewForBuyer(order, { giftCards = false } = {}) {
  * The later pickup times a published business offers (wire contract 4.2), for anyone. A business that offers none
  * (its choice, ordering off, paused, or no opening hours) answers the same object with no days.
  */
-async function pickupSlots(businessUserId, { locationId = null, days = null } = {}) {
+async function pickupSlots(businessUserId, { locationId = null, days = null, prepMinutes = null } = {}) {
   if (locationId !== null && !UUID.test(String(locationId))) throw invalid('location_id', "That pickup location isn't available.");
   const ctx = await context(businessUserId);
   if (!ctx.profile.is_published) throw notFound();
   const location = await pickupLocation(ctx, locationId);
-  return slots.list({ businessUserId, settings: ctx.settings, location, days });
+  return slots.list({ businessUserId, settings: ctx.settings, location, days, prepMinutes });
 }
 
 // ── The dashboard and Insights ───────────────────────────────
@@ -1342,7 +1366,8 @@ async function sweepReminders({ limit = 50 } = {}) {
   for (const order of data || []) {
     try {
       if (order.scheduled_for_at) {
-        const from = await slots.answerableFrom(order).catch(() => null);
+        // Hours that couldn't be read just now are asked again on the next run: nobody is woken on a guess.
+        const from = await slots.answerableFrom(order);
         if (from !== null && now < from + REMIND_AFTER_MS) continue;
       }
       // Marked first, by one conditional write, so two runs never remind twice.
@@ -1420,6 +1445,8 @@ async function sweepUnsettled({ limit = 50 } = {}) {
   // Ended orders that carried a reward or a gift card are settled again too (a step that failed is finished now).
   await tender.sweepClosed().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
   await tender.sweepAccepted().catch((err) => logger.warn('businessOrders.tender_sweep_failed', { error: err.message }));
+  // And a sale that never reached the buyer's punch card (no gift card on the order, so nothing above finds it).
+  await tender.sweepStamps().catch((err) => logger.warn('businessOrders.stamp_sweep_failed', { error: err.message }));
   return open.length;
 }
 

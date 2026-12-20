@@ -58,10 +58,17 @@ function payoutAfter(booking) {
   return Number.isFinite(endMs) ? new Date(endMs + BOOKING_PAYOUT_AFTER_MS).toISOString() : null;
 }
 
-/** How the guest found the business: its own booking link, or Pantopus (booked in the app). */
+/**
+ * How the guest found the business: its own booking link, Pantopus (booked in the app), or a link Pantopus's MCP server
+ * gave an outside AI assistant (`?source=mcp_agent`, kept on the booking when it was made).
+ */
 function bookingWayIn(booking) {
+  if (booking.policy_snapshot?.way_in === 'mcp_agent') return 'mcp_agent';
   return booking.created_via === 'in_app' ? 'directory' : 'booking_link';
 }
+
+/** Whether Pantopus brought this guest, as it is for an order or a quote that came the same way (the fee's basis). */
+const bookingDiscovered = (booking) => ['directory', 'mcp_agent'].includes(bookingWayIn(booking));
 
 /**
  * Create a manual-capture PaymentIntent for a priced booking and link it to the Payment row.
@@ -97,7 +104,7 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
       return { success: false, error: businessMoney.CANNOT_RECEIVE.code, message: businessMoney.CANNOT_RECEIVE.error };
     }
     const basis = await businessMoney.feeBasisFor({ businessUserId: businessId, customerUserId: payerId,
-      discovered: bookingWayIn(booking) === 'directory' });
+      discovered: bookingDiscovered(booking) });
     sale = { ...sale, basis, payoutAfter: payoutAfter(booking) };
   }
 
@@ -625,6 +632,7 @@ module.exports = {
   chargeNowCents,
   payText,
   bookingWayIn,
+  bookingDiscovered,
   createPaymentForBooking,
   captureForBooking,
   settleCardFee,

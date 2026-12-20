@@ -43,6 +43,7 @@ const { actingForBusiness, audit } = require('../services/businessActing');
 const guestCheckout = require('../services/guestCheckout');
 const orders = require('../services/businessCommerce/orders');
 const settingsOf = require('../services/businessCommerce/settings');
+const pickupSlots = require('../services/businessCommerce/pickupSlots');
 const giftCards = require('../services/businessCommerce/giftCards');
 const { dueOf } = require('../services/businessCommerce/orderTender');
 
@@ -113,6 +114,9 @@ const guestTokenOf = (req) => {
 
 // ── Buyers, at a business ────────────────────────────────────
 
+// The longest an item may take to prepare (services/businessCommerce/storefront.js).
+const PREP_MINUTES_MAX = 240;
+
 const slotsLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 60,
@@ -122,25 +126,21 @@ const slotsLimiter = rateLimit({
   message: { error: 'Too many requests. Please try again shortly.', code: 'RATE_LIMITED' },
 });
 
-// The same answer for everyone, kept for 30 seconds here as in the caller's cache: a busy shop's page asks once.
-const SLOTS_KEPT_MS = 30 * 1000;
-const slotsKept = new Map();
-
+// The same answer for everyone who asks the same thing, kept for 30 seconds (services/businessCommerce/pickupSlots.js)
+// as in the caller's cache. `prep_minutes`: what the bag takes to prepare (a preview's estimated_prep_minutes), so
+// no time is offered that the order would be refused as too soon; without it, the business's usual.
 businessRouter.get('/:businessId/pickup-slots', slotsLimiter, async (req, res) => {
   try {
     const sentDays = Number(req.query.days);
     const days = Number.isSafeInteger(sentDays) && sentDays >= 1 && sentDays <= settingsOf.SCHEDULE_DAYS_MAX ? sentDays : null;
     const locationId = typeof req.query.location_id === 'string' && req.query.location_id ? req.query.location_id : null;
-    const key = `${String(req.params.businessId).toLowerCase()}:${String(locationId || '').toLowerCase()}:${days || ''}`;
-    let kept = slotsKept.get(key);
-    if (!kept || Date.now() - kept.at >= SLOTS_KEPT_MS) {
-      kept = { at: Date.now(), body: await orders.pickupSlots(req.params.businessId, { locationId, days }) };
-      if (slotsKept.size >= 500) slotsKept.clear();
-      slotsKept.set(key, kept);
-    }
+    const sentPrep = typeof req.query.prep_minutes === 'string' && /^\d{1,3}$/.test(req.query.prep_minutes) ? Number(req.query.prep_minutes) : 0;
+    const prepMinutes = sentPrep >= 1 && sentPrep <= PREP_MINUTES_MAX ? sentPrep : null;
+    const body = await pickupSlots.keptList(req.params.businessId, `${String(locationId || '').toLowerCase()}:${days || ''}:${prepMinutes || ''}`,
+      () => orders.pickupSlots(req.params.businessId, { locationId, days, prepMinutes }));
     res.set('X-Robots-Tag', 'noindex, nofollow');
     res.set('Cache-Control', 'public, max-age=30');
-    res.json(kept.body);
+    res.json(body);
   } catch (err) {
     res.set('Cache-Control', 'no-store');
     sendError(res, err, 'Pickup slots error');
@@ -287,8 +287,7 @@ businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToke
     const saved = await settingsOf.patch(req.params.businessId, req.body, perms.settings);
     if (saved.changed.length) {
       // The pickup times kept above were worked out from the settings as they were.
-      const mine = `${String(req.params.businessId).toLowerCase()}:`;
-      for (const key of slotsKept.keys()) if (key.startsWith(mine)) slotsKept.delete(key);
+      pickupSlots.forget(req.params.businessId);
       // The keys that changed, never their values: one of them is a phone number.
       await audit({ businessUserId: req.params.businessId, actorUserId: req.user.id, action: 'commerce.settings_update', targetType: 'BusinessProfile',
         targetId: req.params.businessId, metadata: { changed: saved.changed } }).catch(() => null);

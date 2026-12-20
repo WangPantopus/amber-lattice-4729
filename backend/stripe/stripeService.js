@@ -741,6 +741,12 @@ class StripeService {
     return customer.id;
   }
 
+  /** The email a guest paid with, as their own Stripe customer has it (it is kept nowhere else); null when there is none. */
+  async guestCustomerEmail(customerId) {
+    const customer = await stripe.customers.retrieve(customerId);
+    return customer && !customer.deleted && customer.email ? customer.email : null;
+  }
+
   /** A guest went back from paying to correct their email or name: their Stripe customer has the corrected ones. */
   async updateGuestCustomer(customerId, { email, name }) {
     await stripe.customers.update(customerId, { email, name: name || '' });

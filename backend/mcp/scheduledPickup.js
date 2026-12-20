@@ -11,6 +11,7 @@
 
 const { DateTime } = require('luxon');
 const pickupSlots = require('../services/businessCommerce/pickupSlots');
+const { hasOpenTimes, locationZone } = require('../services/scheduling/businessHours');
 const settingsOf = require('../services/businessCommerce/settings');
 const { toolError } = require('./results');
 
@@ -28,15 +29,22 @@ const WHY = {
   not_a_slot: "That isn't one of this business's pickup times.",
 };
 
-/** How many days ahead a pickup can be chosen at this business, or null where it can't be (`scheduled_pickup_days`). */
-function daysAhead(store) {
-  return store?.scheduled_pickup_enabled === true ? store.max_schedule_days : null;
+/**
+ * How many days ahead a pickup can be chosen at this business, or null where it can't be (`scheduled_pickup_days`).
+ * A time is a slot inside the pickup location's opening hours, in its time zone: a business that turned later pickups
+ * on but keeps no hours has no time to offer, and is not said to. `place`: business.mainLocation's answer.
+ */
+function daysAhead(store, place) {
+  if (store?.scheduled_pickup_enabled !== true || !place?.row) return null;
+  // The two things pickupSlots needs of a location (scheduling/businessHours.js loadBusinessHours).
+  const offers = hasOpenTimes({ hours: place.hours, special: place.special }) && Boolean(locationZone(place.row));
+  return offers ? store.max_schedule_days : null;
 }
 
-/** The offered times nearest to the one asked for, soonest first. None when they can't be read. */
-async function nearest({ businessUserId, settings, location, startMs }) {
+/** The offered times nearest to the one asked for, soonest first, that this bag can have. None when they can't be read. */
+async function nearest({ businessUserId, settings, location, startMs, prepMinutes }) {
   try {
-    const listed = await pickupSlots.list({ businessUserId, settings, location });
+    const listed = await pickupSlots.list({ businessUserId, settings, location, prepMinutes });
     return listed.days.flatMap((day) => day.slots).filter((slot) => slot.available)
       .map((slot) => ({ ms: Date.parse(slot.start_at), away: Math.abs(Date.parse(slot.start_at) - startMs) }))
       .sort((a, b) => a.away - b.away || a.ms - b.ms).slice(0, SUGGESTIONS)
@@ -62,7 +70,7 @@ async function checkTime({ value, businessUserId, settings, location, prepMinute
   }
   // A paused business takes no order at all, for now or for later; the tool says that in a warning of its own.
   const refuse = async (code, message, suggest) => {
-    const times = suggest ? await nearest({ businessUserId, settings, location, startMs }) : [];
+    const times = suggest ? await nearest({ businessUserId, settings, location, startMs, prepMinutes }) : [];
     return { warning: { code,
       message: `${message} The link is for pickup as soon as the order is ready.${times.length ? ' Try one of available_times.' : ''}`,
       ...(times.length ? { available_times: times } : {}) } };

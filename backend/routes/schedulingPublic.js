@@ -326,7 +326,12 @@ const createSchema = Joi.object({
   credit_id: Joi.string().uuid().allow(null),
   // Who they want to do it: an id from `hosts` (GET .../slots).
   requested_host_id: Joi.string().uuid().allow(null),
+  // The `?source=` of the link the customer came by. Only 'mcp_agent' means anything here (wayInOf).
+  source: Joi.string().max(40).allow('', null),
 }).or('email', 'guest_email');
+
+/** How a booking's customer found the business, when their link said: a link from Pantopus's MCP server, or nothing. */
+const wayInOf = (req) => (req.body.source === 'mcp_agent' ? 'mcp_agent' : null);
 
 /**
  * Someone paying for this without an account: { guest, receipt }; null for everyone else, who books as before. Throws
@@ -618,6 +623,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       offerRedemptionId: req.body.offer_redemption_id || null,
       chosenHost: host,
       creditId: req.body.credit_id || null,
+      wayIn: wayInOf(req),
     };
     const result = guest ? await bookingService.bookAsGuest({ ...args, guest: guest.guest }, guest.receipt) : await bookingService.bookOnce(args, req.user);
     res.status(result.again ? 200 : 201).json({

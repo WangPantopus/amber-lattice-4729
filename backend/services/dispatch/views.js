@@ -34,6 +34,17 @@ async function candidateIdFor(user, businessId, permission = 'quotes.manage') {
   throw notFound();
 }
 
+/**
+ * A dispatch brought into step with Wave C and the clock before anyone reads it (quoteLink.reconcile), and a confirmed
+ * one given its turn at the home's record (lifecycle.record). Never throws: unread, the row is answered as it is.
+ */
+async function upToDate(row) {
+  const now = await require('./quoteLink').reconcile(row);
+  // A confirmed job: a payout still held from "Something's wrong" is released, and the home's record gets its turn.
+  if (['confirmed', 'recorded'].includes(now.status)) await require('./lifecycle').releaseAfterConfirm(now);
+  return now.status === 'confirmed' ? require('./lifecycle').record(now) : now;
+}
+
 /** The dispatch as its requester reads it. `invites`: every invite of it. */
 async function requesterView(dispatch, user, invites = null) {
   const all = invites || await store.invitesOf([dispatch.id]);
@@ -72,10 +83,17 @@ async function roomOf(dispatch) {
  * @returns {Promise<{ dispatch: object, role: 'requester'|'candidate', row: object }>}
  */
 async function readForRole({ user, dispatchId, businessId = null }) {
-  const row = await store.readDispatch(dispatchId);
+  let row = await store.readDispatch(dispatchId);
   if (!row) throw notFound();
-  if (same(row.origin_user_id, user.id) && !businessId) return { dispatch: await requesterView(row, user), role: 'requester', row };
+  // Who is asking, before anything is brought up to date: an id in a stranger's hands causes nothing at all.
+  if (same(row.origin_user_id, user.id) && !businessId) {
+    row = await upToDate(row);
+    return { dispatch: await requesterView(row, user), role: 'requester', row };
+  }
   const candidateId = await candidateIdFor(user, businessId);
+  const asked = await store.inviteFor(row.id, candidateId);
+  if (!asked || asked.status === 'declined') throw notFound();
+  row = await upToDate(row);
   const view = await candidateView(row, await store.inviteFor(row.id, candidateId), user);
   if (!view) throw notFound();
   return { dispatch: view, role: 'candidate', row };
@@ -88,6 +106,8 @@ async function listMine({ user, status = 'active', cursor = null, limit = 20 }) 
   const { rows, next_cursor: next } = await store.page('Dispatch', 'created_at',
     (query) => query.eq('origin_user_id', user.id).in('status', statuses), { cursor, limit });
   if (!rows.length) return { dispatches: [], next_cursor: null };
+  // Each one as it stands now; one that just closed stays on this page (the next read lists it under closed).
+  for (let i = 0; i < rows.length; i += 1) rows[i] = await upToDate(rows[i]);
   const invites = await store.invitesOf(rows.map((row) => row.id));
   const context = await serializer.load(rows, { role: 'requester', userId: user.id }, invites);
   await serializer.loadLicences(context, invites);
@@ -141,4 +161,4 @@ async function listJobs({ user, businessId = null, status = 'active', cursor = n
   };
 }
 
-module.exports = { readForRole, requesterView, candidateView, candidateIdFor, listMine, listInvites, listJobs };
+module.exports = { readForRole, requesterView, candidateView, candidateIdFor, listMine, listInvites, listJobs, upToDate };

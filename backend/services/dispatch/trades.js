@@ -201,7 +201,8 @@ function classify(prompt, { asked = null, suggested = null } = {}) {
 function businessDoes(categoryKey, texts) {
   const trade = tradeOf(categoryKey);
   if (!trade?.business) return false;
-  return (texts || []).some((text) => trade.business.test(String(text || '')));
+  // A category kept as a key ("pressure_washing", "home-services") reads as its words.
+  return (texts || []).some((text) => trade.business.test(String(text || '').replace(/[_-]+/g, ' ')));
 }
 
 module.exports = { TRADES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, businessDoes };

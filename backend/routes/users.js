@@ -6613,8 +6613,16 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
     // So are the words, the name and the address on gift cards they bought or hold (Phase C1). The card and its balance
-    // stay good for whoever has its code; one whose email has not gone yet keeps its address until it has.
-    const { error: giftWordsError } = await supabaseAdmin.from('BusinessGiftCard').update({ personal_note: null, recipient_name: null, recipient_email: null })
+    // stay good for whoever has its code; one whose email has not gone yet is marked first so giftCards.sendCode erases
+    // them the moment its code goes (even if the email finishes in between the two updates).
+    const { error: giftMarkError } = await supabaseAdmin.from('BusinessGiftCard').update({ erase_words_after_send: true })
+      .or(`purchaser_user_id.eq.${userId},recipient_user_id.eq.${userId}`).not('code_sealed', 'is', null);
+    if (giftMarkError) {
+      logger.error('Account deletion: unsent gift cards not marked', { userId, error: giftMarkError.message });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
+    const { error: giftWordsError } = await supabaseAdmin.from('BusinessGiftCard')
+      .update({ personal_note: null, recipient_name: null, recipient_email: null, erase_words_after_send: false })
       .or(`purchaser_user_id.eq.${userId},recipient_user_id.eq.${userId}`).is('code_sealed', null);
     if (giftWordsError) {
       logger.error('Account deletion: gift card notes not cleared', { userId, error: giftWordsError.message });
