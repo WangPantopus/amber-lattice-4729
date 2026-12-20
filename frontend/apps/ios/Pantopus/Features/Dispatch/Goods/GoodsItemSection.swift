@@ -1,0 +1,284 @@
+//
+//  GoodsItemSection.swift
+//  Pantopus
+//
+//  An item on the request page (Track A Sub-Wave 2C): what it is, then by role. The owner: the offers (each from a
+//  verified resident about so far away, never a name before it is booked) with one-tap Approve and a quiet Decline,
+//  and once booked "Handed off" or "Returned fine", refund, call off or relist. A prospect: ask a question (answered
+//  from the item's own facts), pick a pickup window, offer, pay the card holds once approved, "Picked up" / "Returned"
+//  (rentals with photos), ask a helper to bring it. A want: matches, or Demand Watch. The address shows only where
+//  the server unlocks it.
+//
+
+import SwiftUI
+
+struct GoodsItemSection: View {
+    let dispatch: DispatchDTO
+    @State private var actions: GoodsItemActions
+    @State private var offerText = ""
+    @State private var window: DispatchWindowDTO?
+    @State private var question = ""
+    @State private var noteFor: GoodsOfferDTO?
+    @State private var note = ""
+    @State private var photos = DispatchPhotoTray()
+
+    init(dispatch: DispatchDTO, model: DispatchDetailModel) {
+        self.dispatch = dispatch
+        _actions = State(initialValue: GoodsItemActions(
+            dispatchId: dispatch.id,
+            reload: { await model.load() },
+            toast: { model.toast = $0 }
+        ))
+    }
+
+    private var goods: DispatchGoodsExtras? {
+        dispatch.goods
+    }
+
+    private var can: GoodsActionsDTO? {
+        goods?.actions
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            if let specs = goods?.item?.itemSpecs { itemPanel(specs) }
+            if goods?.item?.side == "want" { wantPanel }
+            if dispatch.role == "requester", !(goods?.offers ?? []).isEmpty { offersPanel }
+            if dispatch.role != "requester", goods?.item?.side != "want" { prospectPanel }
+            if dispatch.status == "scheduled" || dispatch.status == "in_motion" || dispatch.status == "reported_done" { handoffPanel }
+            if let problem = actions.problem {
+                DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
+                    .accessibilityIdentifier("goods.problem")
+            }
+        }
+        .alert("Approve this offer?", isPresented: Binding(get: { noteFor != nil }, set: { if !$0 { noteFor = nil } })) {
+            TextField("Where it will be (optional, shown only at pickup)", text: $note)
+            Button("Approve") {
+                if let offer = noteFor { Task { await actions.approve(offer, note: note) } }
+                noteFor = nil
+            }
+            Button("Not yet", role: .cancel) { noteFor = nil }
+        } message: {
+            Text("Their card is held first. Your street and note unlock for them only around pickup.")
+        }
+    }
+
+    private func itemPanel(_ specs: GoodsItemSpecsDTO) -> some View {
+        DispatchPanel(identifier: "goods.item") {
+            if !specs.photos.isEmpty { DispatchPhotoStrip(photos: specs.photos, size: 110) }
+            Text(specs.title ?? "An item")
+                .scaledFont(17, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+            if let terms = goods?.item?.terms { termsRows(terms) }
+            if let condition = specs.condition { QuoteAmountRow(
+                label: "Condition",
+                text: condition.replacingOccurrences(of: "_", with: " ").capitalized
+            ) }
+            if let words = specs.description, !words.isEmpty {
+                Text(words).scaledFont(14).foregroundStyle(Theme.Color.appText).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(specs.facts.enumerated()), id: \.offset) { _, fact in QuoteAmountRow(label: fact.label, text: fact.value) }
+            if dispatch.role == "requester", let floor = goods?.floorCents {
+                DispatchNote(
+                    text: "Offers under \(BusinessMoneyFormat.money(floor)) are turned away quietly. Only you see this.",
+                    icon: .shieldCheck
+                )
+            }
+            if let comps = specs.comps?.sentence, dispatch.role == "requester" { DispatchNote(text: comps, icon: .trendingUp) }
+            if let distance = goods?.distanceLabel, dispatch.role != "requester" {
+                QuoteAmountRow(label: "Where", text: [dispatch.areaLabel, distance].compactMap { $0 }.joined(separator: " \u{00B7} "))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func termsRows(_ terms: GoodsTermsDTO) -> some View {
+        switch dispatch.routeMode {
+        case "item_sale": if let ask = terms
+            .askCents { QuoteAmountRow(label: "Price", text: BusinessMoneyFormat.money(ask), isTotal: true) }
+        case "item_rent":
+            if let day = terms.rentDayCents { QuoteAmountRow(label: "Per day", text: BusinessMoneyFormat.money(day), isTotal: true) }
+            if let deposit = terms.depositCents, deposit > 0 { QuoteAmountRow(
+                label: "Refundable deposit",
+                text: BusinessMoneyFormat.money(deposit)
+            ) }
+        case "item_borrow": QuoteAmountRow(label: "To borrow", text: terms.maxDays.map { "up to \($0) days" } ?? "Free")
+        default: QuoteAmountRow(label: "Free", text: "$0")
+        }
+    }
+
+    /// The owner's offers: one tap to approve (their card is held first), a quiet decline.
+    private var offersPanel: some View {
+        DispatchPanel(identifier: "goods.offers") {
+            DispatchHeading(text: "Offers")
+            ForEach(goods?.offers ?? []) { offer in
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    HStack {
+                        Text(offer.amountText ?? (dispatch.routeMode == "item_sale" ? "" : "Wants it"))
+                            .scaledFont(17, weight: .bold)
+                        Spacer()
+                        Text([offer.fromName, offer.fromDistance].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                            .scaledFont(12.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                    if let when = offer.window?.shown { QuoteAmountRow(label: "Pickup", text: when) }
+                    if offer.state == "approved_pay_now" {
+                        DispatchNote(text: "Approved. Waiting for their card.", icon: .clock)
+                    }
+                    HStack(spacing: Spacing.s2) {
+                        if offer.can?.approve == true {
+                            PrimaryButton(title: "Approve", isLoading: actions.working == "approve.\(offer.id)") {
+                                note = ""
+                                noteFor = offer
+                            }
+                            .accessibilityIdentifier("goods.offer.approve.\(offer.id)")
+                        }
+                        if offer.can?.decline == true {
+                            GhostButton(title: "Decline", isLoading: actions.working == "decline.\(offer.id)") {
+                                await actions.decline(offer)
+                            }
+                            .accessibilityIdentifier("goods.offer.decline.\(offer.id)")
+                        }
+                    }
+                }
+                Divider()
+            }
+        }
+    }
+
+    /// A prospect or the accepted person: their offer, the holds, the questions.
+    private var prospectPanel: some View {
+        DispatchPanel(identifier: "goods.prospect") {
+            if let mine = goods?.myOffer {
+                DispatchHeading(text: "Your offer")
+                if let amount = mine.amountText { QuoteAmountRow(label: "Amount", text: amount) }
+                if let when = mine.window?.shown { QuoteAmountRow(label: "Pickup", text: when) }
+                if let message = mine.message { DispatchNote(text: message, icon: .info) }
+                if mine.state == "approved_pay_now" || can?.pay == true, let digest = mine.termsDigest {
+                    PrimaryButton(title: "Hold the amount on your card", isLoading: actions.working == "pay") {
+                        await actions.pay(digest: digest)
+                    }
+                    .accessibilityIdentifier("goods.pay")
+                }
+                if mine.can?.withdraw == true {
+                    GhostButton(title: "Take my offer back", isLoading: actions.working == "withdraw") { await actions.withdraw() }
+                        .accessibilityIdentifier("goods.withdraw")
+                }
+            } else if can?.offer == true {
+                offerForm
+            }
+            if can?.offer == true || goods?.myOffer == nil {
+                HStack {
+                    TextField("Ask about it", text: $question).textFieldStyle(.roundedBorder).accessibilityIdentifier("goods.question")
+                    GhostButton(title: "Ask", isLoading: actions.working == "ask") { await actions.ask(question) }.frame(width: 80)
+                }
+                if let answer = actions.answer { DispatchNote(text: answer, icon: .sparkles, tint: Theme.Color.magic) }
+            }
+            if can?.pickupRun == true, let slot = goods?.pickup?.window ?? goods?.slots.first {
+                GhostButton(title: "Ask a verified helper to bring it", isLoading: actions.working == "pickupRun") {
+                    await actions.pickupRun(window: slot)
+                }
+                .accessibilityIdentifier("goods.pickupRun")
+            }
+        }
+    }
+
+    private var offerForm: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            DispatchHeading(text: dispatch.routeMode == "item_sale" ? "Make an offer" : "Ask for it")
+            if dispatch.routeMode == "item_sale" {
+                HStack {
+                    Text("Your offer").scaledFont(14.5)
+                    Spacer()
+                    Text("$").foregroundStyle(Theme.Color.appTextSecondary)
+                    TextField("0", text: $offerText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 90)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("goods.offer.amount")
+                }
+            }
+            if let slots = goods?.slots, !slots.isEmpty {
+                Picker("Pickup", selection: $window) {
+                    Text("Pick a time").tag(DispatchWindowDTO?.none)
+                    ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in Text(slot.shown ?? "").tag(Optional(slot)) }
+                }
+                .accessibilityIdentifier("goods.offer.window")
+            }
+            PrimaryButton(title: "Send offer", isLoading: actions.working == "offer", isEnabled: window != nil) {
+                guard let window else { return }
+                await actions.offer(amountCents: BusinessMoneyFormat.cents(fromDollars: offerText), window: window)
+            }
+            .accessibilityIdentifier("goods.offer.send")
+            DispatchNote(
+                text: "The owner never sees your name until they pick you. Your card is held only after they say yes.",
+                icon: .lock
+            )
+        }
+    }
+
+    /// Handing it over: who taps what depends on the mode; rentals take photos both ways.
+    private var handoffPanel: some View {
+        DispatchPanel(identifier: "goods.handoff") {
+            if let name = goods?.otherPartyName { QuoteAmountRow(label: dispatch.role == "requester" ? "Picking up" : "From", text: name) }
+            if let when = goods?.pickup?.window?.shown { QuoteAmountRow(label: "Pickup", text: when) }
+            if let due = goods?.rental?.returnDueAt.flatMap({ DispatchWindowDTO(startAt: $0).shown }) {
+                QuoteAmountRow(label: "Back by", text: due)
+            }
+            if dispatch.routeMode == "item_rent", can?.pickedUp == true || can?.returned == true {
+                DispatchPhotoTrayView(tray: photos, label: can?.pickedUp == true ? "Photos before (required)" : "Photos after (required)")
+            }
+            if can?.handedOff == true {
+                PrimaryButton(title: "Handed off", isLoading: actions.working == "handed_off") { await actions.handoff("handed_off") }
+                    .accessibilityIdentifier("goods.handedOff")
+            }
+            if can?.pickedUp == true {
+                PrimaryButton(title: "Picked up", isLoading: actions.working == "picked_up") { await pickedUp() }
+                    .accessibilityIdentifier("goods.pickedUp")
+            }
+            if can?.returned == true {
+                PrimaryButton(title: "Returned", isLoading: actions.working == "returned") { await returned() }
+                    .accessibilityIdentifier("goods.returned")
+            }
+            if can?.confirmReturn == true {
+                PrimaryButton(title: "Returned fine", isLoading: actions.working == "return_confirmed") {
+                    await actions.handoff("return_confirmed")
+                }
+                .accessibilityIdentifier("goods.confirmReturn")
+            }
+            if can?.refund == true {
+                GhostButton(title: "Refund in full", isLoading: actions.working == "refund") { await actions.refund() }
+                    .accessibilityIdentifier("goods.refund")
+            }
+            GhostButton(title: "There's a problem", isLoading: actions.working == "attention") { await actions.attention(kind: "other") }
+                .accessibilityIdentifier("goods.attention")
+        }
+    }
+
+    /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
+    private var wantPanel: some View {
+        DispatchPanel(identifier: "goods.want") {
+            let watching = goods?.watch?.state == "watching"
+            DispatchNote(
+                text: watching ? "We'll tell you quietly when one comes up near you." :
+                    "Nothing like that nearby right now. Want a quiet heads-up when one comes up?",
+                icon: .bellRing
+            )
+            if can?.watch == true || goods?.watch != nil {
+                GhostButton(title: watching ? "Stop watching" : "Watch for one", isLoading: actions.working == "watch") {
+                    await actions.watch(!watching)
+                }
+                .accessibilityIdentifier("goods.watch")
+            }
+        }
+    }
+
+    private func pickedUp() async {
+        await actions.handoff("picked_up", photos: photos.fileIds)
+    }
+
+    private func returned() async {
+        await actions.handoff("returned", photos: photos.fileIds)
+    }
+}

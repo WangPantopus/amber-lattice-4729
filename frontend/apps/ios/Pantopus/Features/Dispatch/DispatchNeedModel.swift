@@ -331,4 +331,20 @@ extension DispatchNeedModel {
         let iso = ISO8601DateFormatter()
         return DispatchWindowDTO(startAt: iso.string(from: start), endAt: iso.string(from: end))
     }
+
+    // MARK: - 2C: items
+
+    /// A want with nothing near: Demand Watch, a quiet heads-up when one comes up (D2-INV-4).
+    func watchForOne() async {
+        guard let dispatch = draft?.dispatch, !isSending else { return }
+        problem = nil
+        isSending = true
+        defer { isSending = false }
+        do {
+            let answer: DispatchEnvelope = try await api.request(DispatchGoodsEndpoints.watch(wantId: dispatch.id))
+            step = .sent(answer.dispatch ?? dispatch)
+        } catch {
+            problem = DispatchFailure.message(error, fallback: "Couldn't set that up. Try again.")
+        }
+    }
 }

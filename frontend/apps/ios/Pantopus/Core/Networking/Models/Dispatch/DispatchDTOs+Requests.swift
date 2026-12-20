@@ -99,6 +99,8 @@ public struct DispatchDraftResponse: Decodable, Sendable {
     public let fallback: DispatchFallbackDTO?
     /// 2B: a price range for paid help, a Crew Day to join.
     public let help: DispatchDraftHelpExtras?
+    /// 2C: an item ask's next step, its matches or the watch offer.
+    public let goods: DispatchDraftGoodsExtras?
 
     private enum CodingKeys: String, CodingKey {
         case dispatch, fallback
@@ -117,6 +119,7 @@ public struct DispatchDraftResponse: Decodable, Sendable {
         storefrontHandoff = c.lenient(DispatchStorefrontHandoffDTO.self, forKey: .storefrontHandoff)
         fallback = c.lenient(DispatchFallbackDTO.self, forKey: .fallback)
         help = try? DispatchDraftHelpExtras(from: decoder)
+        goods = try? DispatchDraftGoodsExtras(from: decoder)
     }
 
     /// The businesses the person can pick from (never people: those are only ever a count).

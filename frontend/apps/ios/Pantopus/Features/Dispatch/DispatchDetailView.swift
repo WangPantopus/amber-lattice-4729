@@ -155,15 +155,20 @@ struct DispatchDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 header(dispatch)
-                switch dispatch.role {
-                case "invited", "released":
-                    invitePanel(dispatch)
-                default:
-                    requesterAndJob(dispatch)
-                }
-                DispatchHelpSection(dispatch: dispatch, model: model)
-                if let scope = dispatch.scope, dispatch.role != "released" {
-                    jobPanel(scope, dispatch: dispatch)
+                if dispatch.dispatchKind == "item" {
+                    // 2C: an item, a want or a rental, with its own steps.
+                    GoodsItemSection(dispatch: dispatch, model: model)
+                } else {
+                    switch dispatch.role {
+                    case "invited", "released":
+                        invitePanel(dispatch)
+                    default:
+                        requesterAndJob(dispatch)
+                    }
+                    DispatchHelpSection(dispatch: dispatch, model: model)
+                    if let scope = dispatch.scope, dispatch.role != "released" {
+                        jobPanel(scope, dispatch: dispatch)
+                    }
                 }
             }
             .padding(Spacing.s4)

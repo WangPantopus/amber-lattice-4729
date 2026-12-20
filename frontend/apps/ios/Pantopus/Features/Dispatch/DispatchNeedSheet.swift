@@ -20,6 +20,8 @@ struct DispatchNeedSheet: View {
 
     @State private var model: DispatchNeedModel
     @State private var path: [Route] = []
+    /// 2C: "Snap & Forget" selling, from the ask.
+    @State private var selling = false
     @FocusState private var typing: Bool
     let onClose: @MainActor () -> Void
 
@@ -70,6 +72,12 @@ struct DispatchNeedSheet: View {
         .interactiveDismissDisabled(model.step == .drafted || model.isSending)
         .accessibilityIdentifier("dispatch.need")
         .onChange(of: model.isOff) { _, off in if off { onClose() } }
+        .sheet(isPresented: $selling) {
+            GoodsSellSheet(homeId: model.homeId, onClose: { selling = false }, onOpenItem: { id in
+                selling = false
+                path.append(.request(id))
+            })
+        }
         .onAppear { if model.step == .asking { typing = true } }
     }
 
@@ -115,6 +123,10 @@ struct DispatchNeedSheet: View {
                 )
                 .accessibilityIdentifier("dispatch.need.prompt")
             DispatchPhotoTrayView(tray: model.photos, label: "Add photos (optional)")
+            if DispatchFlags.shared.isOn {
+                GhostButton(title: "Sell, lend or give away something") { selling = true }
+                    .accessibilityIdentifier("dispatch.need.sell")
+            }
             DispatchNote(text: "Businesses see your area and the job, never your street or your name, until you pick one.", icon: .lock)
         }
     }
@@ -131,6 +143,15 @@ extension DispatchNeedSheet {
             }
             if let crew = draft.help?.crewDay {
                 DispatchNeedCrewDayCard(crew: crew, model: model)
+            }
+            if let goods = draft.goods, goods.goodsNext != nil || !goods.matches.isEmpty || goods.watchOffer != nil {
+                DispatchNeedGoodsPanel(
+                    goods: goods,
+                    isSending: model.isSending,
+                    onPutUp: { selling = true },
+                    onOpen: { path.append(.request($0)) },
+                    onWatch: { await model.watchForOne() }
+                )
             }
             if model.asksPeople {
                 DispatchNeedPeoplePanel(model: model)
