@@ -11,7 +11,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import { BookOpen, ChevronDown, ChevronRight, LocateFixed, Map as MapGlyph, MapPin, Menu, Plus, Search, X } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, LocateFixed, Map as MapGlyph, MapPin, Menu, Plus, Search, X, ShoppingBag } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { Post } from '@pantopus/api';
 import type { Moment } from '@pantopus/api/endpoints/moments';
@@ -1940,6 +1940,21 @@ export default function ReinventedPulse() {
         <span className="rp-bell">
           <NotificationBell mode="all" />
         </span>
+      )}
+      {/* Order, book & shop (navigation simplification, lead's ruling on Q5): one doorway button beside 💬, drawn as a
+          shopping bag so it is never taken for the map's own lens; the lens and the + stay as they are. Below 340 px it
+          steps aside so the town's name stays readable (pulse.css); the lens's search and ☰ → Order, book & shop remain. */}
+      {phoneTop && (
+        <button
+          type="button"
+          className="rp-lens rp-shop"
+          aria-label="Order, book & shop"
+          title="Order, book & shop"
+          data-testid="pulse-order-book-shop"
+          onClick={() => router.push('/app/discover')}
+        >
+          <ShoppingBag size={18} aria-hidden />
+        </button>
       )}
       {phoneTop && (
         <button
