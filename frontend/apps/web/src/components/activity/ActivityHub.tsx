@@ -197,10 +197,16 @@ function ReceiptsSegment({ signedIn, view, onView, onReview }: { signedIn: boole
       {(view === 'all' || view === 'quotes') && <MyDispatches enabled={signedIn} onRows={setRequestRows} />}
       {view === 'all' && <MyThings enabled={signedIn} onRows={setThingRows} />}
       {body}
+      {/* "Claim a guest receipt" (spec 2.4; lead's answer to Q2): a quiet row at the end of Receipts. A receipt is saved from
+          its email's link; /claim-receipt without one says just that. */}
       {view === 'receipts' && (
-        <p className="mt-6 text-center text-xs text-app-text-secondary" data-testid="activity-guest-receipt">
-          Paid as a guest? Open “Save to Pantopus” in your receipt email to keep that receipt here too.
-        </p>
+        <Link href="/claim-receipt" className="mt-6 flex items-center gap-3 rounded-xl border border-dashed border-app-border px-4 py-3 text-left transition hover:bg-app-hover" data-testid="activity-guest-receipt">
+          <FileText className="h-5 w-5 shrink-0 text-app-text-muted" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-app-text">Claim a guest receipt</span>
+            <span className="block text-xs text-app-text-secondary">Open the “Save to Pantopus” link in your receipt email to save it to your account.</span>
+          </span>
+        </Link>
       )}
     </>
   );

@@ -3389,3 +3389,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Order, book & shop beside Messages (navigation simplification): on the narrowest phones the town's name keeps its room. */
+@media (max-width: 339px) {
+  .rp-top .rp-shop {
+    display: none;
+  }
+}
