@@ -335,18 +335,29 @@ async function forCrew(user, groupId, businessId) {
 /** GET /api/dispatch/crew-days/:groupId: the crew's own list of the homes of its day (an address only by each dispatch's own rule). */
 async function read({ user, groupId, businessId = null }) {
   const { rows, crewId } = await forCrew(user, groupId, businessId);
-  const distances = await require('./serializer').distancesFor(rows.map((dispatch) => ({ dispatch, businessId: crewId })));
+  const [distances, invites] = await Promise.all([
+    require('./serializer').distancesFor(rows.map((dispatch) => ({ dispatch, businessId: crewId }))),
+    store.invitesOf(rows.map((row) => row.id)),
+  ]);
+  // The crew's own price for each home (its invite): read from there until the home is booked, so a home the crew
+  // has priced reads as priced, with its price, and not as one still waiting for it.
+  const priced = new Map(invites.filter((invite) => same(invite.candidate_id, crewId) && invite.quote_cents != null)
+    .map((invite) => [String(invite.dispatch_id).toLowerCase(), invite.quote_cents]));
   const window = groupWindow(rows);
   return {
     crew_day: {
       group_id: groupId,
       window,
       category_label: rows[0]?.scope_packet?.category_label || null,
-      homes: rows.map((row) => ({
-        dispatch_id: row.id, area_label: row.area_label || null, status: same(row.accepted_fulfiller_id, crewId) ? row.status : 'routing',
-        price_text: row.price_cents ? money(row.price_cents) : null,
-        distance_text: distances.get(`${String(row.id).toLowerCase()}|${String(crewId).toLowerCase()}`)?.text || null,
-      })),
+      homes: rows.map((row) => {
+        const cents = row.price_cents || priced.get(String(row.id).toLowerCase()) || null;
+        return {
+          dispatch_id: row.id, area_label: row.area_label || null,
+          status: same(row.accepted_fulfiller_id, crewId) || FORMING.includes(row.status) ? row.status : 'routing',
+          price_text: cents ? money(cents) : null,
+          distance_text: distances.get(`${String(row.id).toLowerCase()}|${String(crewId).toLowerCase()}`)?.text || null,
+        };
+      }),
     },
   };
 }
