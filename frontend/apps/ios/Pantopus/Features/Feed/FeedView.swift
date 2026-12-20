@@ -708,6 +708,18 @@ public struct FeedView: View {
         .topBarSpansWindow()
     }
 
+    /// What sits beside the List | Map switch in the top row: its spacing, the menu and Messages buttons (44 pt each)
+    /// and 🔍 and + (38 pt each, 2026-12-20). Worked out once: inline, the row was too long for the compiler to check.
+    private static let mapSwitchBesides: CGFloat = 2 * Spacing.s2 + 2 * Spacing.s1 + 2 * 44 + 2 * 38
+
+    /// 🔍 and + beside the chat button (Navigation & UX Simplification, 2026-12-20), then the chat button.
+    private var trailingButtons: some View {
+        HStack(spacing: Spacing.s1) {
+            TopActionButtons(screen: "pulse")
+            MessagesButton(accessibilityIdentifier: "nearby.chat")
+        }
+    }
+
     /// The Pulse tab's top row (founder decision 2026-11-07): List | Map as
     /// the big switch, between the side menu and the chat button (founder
     /// decision 2026-11-08).
@@ -751,8 +763,8 @@ public struct FeedView: View {
             .accessibilityIdentifier("pulseViewModeToggle")
             // On an iPad the switch keeps the column's width while the row spans the window (the menu and Messages
             // buttons are 44 pt).
-            .keepsColumnWidthInSpanningBar(besides: 2 * Spacing.s2 + 2 * Spacing.s1 + 2 * 44)
-            MessagesButton(accessibilityIdentifier: "nearby.chat")
+            .keepsColumnWidthInSpanningBar(besides: Self.mapSwitchBesides)
+            trailingButtons
         }
         .padding(.horizontal, Spacing.s2)
         .padding(.vertical, Spacing.s1)

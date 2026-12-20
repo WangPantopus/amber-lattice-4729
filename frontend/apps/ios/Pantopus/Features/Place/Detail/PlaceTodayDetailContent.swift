@@ -313,6 +313,13 @@ extension PlaceTodayDetailContent {
         return SkyHome(shape: yourHome?.house, homeType: yourHome?.homeType)
     }
 
+    /// The alerts the advisory card at the top draws, as `advisories` draws it (its first two; the rest open from its
+    /// "Show all"): the hourly strip leaves out their bands on Today.
+    var alertsInAdvisory: Set<String> {
+        guard vm.section(.alerts, in: intel) != nil, !activeAlerts.isEmpty else { return [] }
+        return Set(TodayAlerts.ranked(activeAlerts).prefix(2).map(\.id))
+    }
+
     /// Active advisories at the top; nothing there when there are none (and an
     /// alerts check that couldn't run says so under Sources and full conditions).
     @ViewBuilder
@@ -343,14 +350,27 @@ extension PlaceTodayDetailContent {
                     house: skyHouse
                 )
                 .padding(.top, 12)
+                // Ask Pantopus, Order & Book, Pay and Post right under the house (spec 2.1, 2026-12-20).
+                if let tab { TodayQuickStrip(onAsk: tab.onAsk) }
                 if houseOn { houseUnderPicture(proxy: proxy) }
-                TodayHourlyStrip(weather: data, sun: sunData, alerts: activeAlerts, calendar: skyCalendar)
-                    .padding(.top, 8)
+                // On Today the strip leaves out the band of an alert the advisory card above already draws (spec 2.1's
+                // de-dupe); any other alert keeps its band, and every hour, the rain line and the spoken summary stay.
+                TodayHourlyStrip(
+                    weather: data,
+                    sun: sunData,
+                    alerts: activeAlerts,
+                    calendar: skyCalendar,
+                    alertsShownAbove: tab == nil ? [] : alertsInAdvisory
+                )
+                .padding(.top, 8)
                 skyFooter(weather, proxy: proxy)
             } else {
                 PlaceDetailSectionLabel(text: "Weather")
                 vm.fallbackCard(weather)
+                if let tab { TodayQuickStrip(onAsk: tab.onAsk) }
             }
+        } else if let tab {
+            TodayQuickStrip(onAsk: tab.onAsk)
         }
     }
 

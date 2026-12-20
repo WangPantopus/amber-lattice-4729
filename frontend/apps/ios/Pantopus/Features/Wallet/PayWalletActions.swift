@@ -170,6 +170,8 @@ struct PayWalletPersonPicker: View {
     let onPicked: (PersonMoneyViewModel) -> Void
     let onScan: () -> Void
     let onClose: () -> Void
+    /// Pay a business: "Order, book & shop" (lead, PR 6272 review); nil leaves the row out.
+    var onBusiness: (() -> Void)?
 
     @State private var people: [RelationshipDTO] = []
     @State private var loaded = false
@@ -183,6 +185,18 @@ struct PayWalletPersonPicker: View {
             List {
                 if mode == .pay {
                     Section {
+                        if let onBusiness {
+                            Button(action: onBusiness) {
+                                Label {
+                                    Text("A business: find it in Order, book & shop")
+                                        .scaledFont(14, weight: .semibold)
+                                        .foregroundStyle(Theme.Color.primaryInk)
+                                } icon: {
+                                    Icon(.store, size: 18, color: Theme.Color.primaryInk)
+                                }
+                            }
+                            .accessibilityIdentifier("payWallet.picker.business")
+                        }
                         Button(action: onScan) {
                             Label {
                                 Text("Paying a business at its counter? Scan its QR")

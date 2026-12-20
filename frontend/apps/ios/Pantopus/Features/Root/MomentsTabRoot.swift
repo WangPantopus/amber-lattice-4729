@@ -38,6 +38,8 @@ final class MomentsNavigator {
     /// A photo or video shared from another app, for the composer to open with once the Moments tab shows
     /// (`ShareInCoordinator`).
     var pendingShare: MomentsSharedMedia?
+    /// "Post a Moment" from "Create or ask" (spec 2.1): the composer opens once the Moments tab shows.
+    var pendingCompose = false
 
     private init() {}
 }
@@ -138,6 +140,14 @@ public struct MomentsTabRoot: View {
             composing = MomentsComposeRequest(
                 model: MomentsComposerModel(), studio: PulseReinventedFlags.shared.isOn, shared: shared
             )
+        }
+        // "Post a Moment" from "Create or ask": the composer, as the tab's own + opens it.
+        .onChange(of: navigator.pendingCompose, initial: true) { _, wanted in
+            guard wanted else { return }
+            navigator.pendingCompose = false
+            guard flags.moments, composing == nil else { return }
+            showsAreaPicker = false
+            composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: PulseReinventedFlags.shared.isOn)
         }
         // A link that came while a Moment was being written waits for the composer to close.
         .onChange(of: composing == nil) { _, _ in playLinked() }

@@ -19,6 +19,11 @@
 //  evening ("Pickup is tomorrow"), and for a person with a home one line
 //  instead of hiding: "Nothing needs you today."
 //
+//  Navigation & UX Simplification (2026-12-20, spec 2.1): live rows come first, each only while it has something —
+//  a business the person runs with new orders (its orders), a pickup order ready (its pass, with the code), bills to
+//  pay (Pay & Wallet), quotes waiting ("Orders, bookings & rewards"), an appointment today or tomorrow — from
+//  `ActiveNowStore`, beside everything the card showed before.
+//
 
 import Observation
 import SwiftUI
@@ -36,8 +41,9 @@ final class TodayNeedsYouModel {
         self.api = api
     }
 
-    /// The saved list at once, then the server's.
+    /// The saved list at once, then the server's; what is going on now (the live rows) is read beside it.
     func load() async {
+        async let live: Void = ActiveNowStore.shared.reload()
         let store = ScreenStore.store(for: api)
         let endpoint = AIEndpoints.needsYou()
         if items.isEmpty, let saved = store.peek(endpoint, as: AINeedsYouResponse.self) {
@@ -52,6 +58,7 @@ final class TodayNeedsYouModel {
         } catch {
             // Offline, a server error or a sign-in change: the last list stays (or nothing).
         }
+        await live
     }
 
     /// The rows the card shows: a household task already on "Coming up at home" is left out.
@@ -87,17 +94,20 @@ struct TodayNeedsYouCard: View {
     var house: TodayNeedsYouHouse?
     @State private var showsAll = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     private static let firstRows = 3
 
-    /// A row of the card: the mail row, one of the server's items, or the pickup row.
+    /// A row of the card: a live row, the mail row, one of the server's items, or the pickup row.
     private enum Entry: Identifiable {
+        case live(LiveRow)
         case mail(Int)
         case item(AINeedsYouItemDTO)
         case pickup(String)
 
         var id: String {
             switch self {
+            case let .live(row): row.id
             case .mail: "house.mail"
             case let .item(item): item.id
             case .pickup: "house.pickup"
@@ -105,11 +115,84 @@ struct TodayNeedsYouCard: View {
         }
     }
 
+    /// A live row (spec 2.1): what it says and what it opens.
+    private struct LiveRow {
+        let id: String
+        let look: Look
+        let title: String
+        let subtitle: String?
+        let identifier: String
+        let open: @MainActor () -> Void
+    }
+
     private var entries: [Entry] {
         var rows = model.shown(hidingTaskIds: hiddenTaskIds).map(Entry.item)
         if let house, house.unopenedMail > 0 { rows.insert(.mail(house.unopenedMail), at: 0) }
         if let kinds = house?.pickupKinds { rows.append(.pickup(kinds)) }
+        return liveRows.map(Entry.live) + rows
+    }
+
+    /// The live rows, only for what there is (spec 2.1): new orders at the person's businesses first.
+    private var liveRows: [LiveRow] {
+        let store = ActiveNowStore.shared
+        var rows: [LiveRow] = store.businesses.map { business in
+            let count = business.newOrders == 1 ? "1 new order" : "\(business.newOrders) new orders"
+            return LiveRow(
+                id: "live.business.\(business.id)",
+                look: Look(icon: .store, tint: Theme.Color.business, background: Theme.Color.businessBg),
+                title: "\(business.name) \u{00B7} \(count) waiting",
+                subtitle: "Open its orders",
+                identifier: "needsYou.live.businessOrders"
+            ) { DeepLinkRouter.shared.handle(path: "/businesses/\(business.id)/orders") }
+        }
+        rows += store.readyPickups.prefix(2).map { order in
+            LiveRow(
+                id: "live.pickup.\(order.id)",
+                look: Look(icon: .shoppingBag, tint: Theme.Color.success, background: Theme.Color.successBg),
+                title: "Pickup order \(order.orderNumber) ready",
+                subtitle: "\(order.business.name) \u{00B7} Show code",
+                identifier: "needsYou.live.pickup"
+            ) { DeepLinkRouter.shared.handle(path: "/order/\(order.id)") }
+        }
+        if !store.owed.isEmpty {
+            let total = InvoiceDetailViewModel.money(store.owed.reduce(0) { $0 + $1.totalCents })
+            rows.append(LiveRow(
+                id: "live.bills",
+                look: Look(icon: .receiptText, tint: Theme.Color.warning, background: Theme.Color.warningBg),
+                title: store.owed.count == 1 ? "1 bill to pay (\(total))" : "\(store.owed.count) bills to pay (\(total))",
+                subtitle: store.owed.first?.askerName,
+                identifier: "needsYou.live.bills"
+            ) { [rootTabs] in rootTabs?.openPayAndWallet() })
+        }
+        if !store.quotes.isEmpty {
+            rows.append(LiveRow(
+                id: "live.quotes",
+                look: Look(icon: .fileText, tint: Theme.Color.primaryInk, background: Theme.Color.primary50),
+                title: store.quotes.count == 1 ? "1 quote waiting from a local pro"
+                    : "\(store.quotes.count) quotes waiting from local pros",
+                subtitle: store.quotes.first?.business?.name,
+                identifier: "needsYou.live.quotes"
+            ) { DeepLinkRouter.shared.handle(path: "/activity?tab=active") })
+        }
+        if let booking = store.bookingsSoon.first, let when = Self.appointmentWords(booking) {
+            rows.append(LiveRow(
+                id: "live.booking.\(booking.id)",
+                look: Look(icon: .calendarCheck, tint: Theme.Color.business, background: Theme.Color.businessBg),
+                title: "Appointment \(when)",
+                subtitle: [booking.serviceName, booking.withName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "),
+                identifier: "needsYou.live.booking"
+            ) { DeepLinkRouter.shared.handle(path: "/activity?tab=bookings") })
+        }
         return rows
+    }
+
+    /// "today at 2:30 PM" / "tomorrow at 2:30 PM".
+    private static func appointmentWords(_ booking: BookingDTO) -> String? {
+        guard let start = booking.startAt.flatMap(SchedulingTime.parseUTC) else { return nil }
+        let calendar = Calendar.autoupdatingCurrent
+        let day = calendar.isDateInToday(start) ? "today" : calendar.isDateInTomorrow(start) ? "tomorrow" : nil
+        guard let day else { return nil }
+        return "\(day) at \(start.formatted(date: .omitted, time: .shortened))"
     }
 
     var body: some View {
@@ -163,6 +246,8 @@ struct TodayNeedsYouCard: View {
     @ViewBuilder
     private func row(_ entry: Entry) -> some View {
         switch entry {
+        case let .live(live):
+            row(look: live.look, title: live.title, subtitle: live.subtitle, identifier: live.identifier) { live.open() }
         case let .mail(count):
             row(
                 look: Look(icon: .mail, tint: Theme.Color.error, background: Theme.Color.errorBg),

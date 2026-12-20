@@ -489,6 +489,8 @@ public enum HubRoute: Hashable {
     case customerHub
     /// "Orders, bookings & rewards" (spec 2.4), on a segment; nil: Active, or Orders when only past orders are there.
     case activityHub(segment: ActivityHubSegment?)
+    /// "Order, book & shop" (spec 2.1b): search, the business map, intents, the person's shortcuts, and what matches.
+    case orderBookShop
 
     // MARK: - B1.6 batch-2 routing seam
 
@@ -734,6 +736,20 @@ public struct HubTabRoot: View {
             },
             onOpenPost: { postId in Task { @MainActor in push(.pulsePost(postId: postId)) } }
         )
+    }
+
+    /// "Order, book & shop" (spec 2.1b): its rows open their screens on this stack.
+    private func orderBookShop(push: @escaping @MainActor @Sendable (HubRoute) -> Void) -> some View {
+        // The business map while `business_map` is on for the person.
+        var openMap: (@MainActor () -> Void)?
+        if BusinessMapFlags.shared.isOn { openMap = { push(HubRoute.businessMap) } }
+        let actions = OrderBookShopActions(
+            openBusiness: { businessId in push(HubRoute.businessProfile(businessId: businessId)) },
+            openMap: openMap,
+            openSearch: { push(HubRoute.universalSearch) },
+            openRewards: { push(HubRoute.rewards) }
+        )
+        return OrderBookShopView(actions: actions)
     }
 
     /// "Orders, bookings & rewards" (spec 2.4) on `segment`: each segment's rows open their screens on this stack.
@@ -1437,6 +1453,7 @@ public struct HubTabRoot: View {
         case .offersAndBids: return .offers
         case .postTask: return .quickPostGig(category: GigsCategory.all.rawValue)
         case .walletAndPayments: return .wallet
+        case .orderBookShop: return .orderBookShop
         case .settings: return .menu
         case .helpSupport: return .helpCenter
         // The switcher's "Add a business".
@@ -4130,7 +4147,9 @@ public struct HubTabRoot: View {
                 onSeeAllActivity: { Task { @MainActor in push(.walletActivityList) } },
                 onOpenInvoices: { Task { @MainActor in push(.receivedInvoices) } },
                 // Pay & Wallet's To pay rows: the invoice or request, to pay it.
-                onOpenInvoice: { id in Task { @MainActor in push(.invoiceDetail(invoiceId: id)) } }
+                onOpenInvoice: { id in Task { @MainActor in push(.invoiceDetail(invoiceId: id)) } },
+                // Pay → "A business": Order, book & shop.
+                onOpenOrderBookShop: { Task { @MainActor in push(.orderBookShop) } }
             )
         case .walletActivityList:
             WalletActivityListView(
@@ -4141,6 +4160,8 @@ public struct HubTabRoot: View {
             ReceivedInvoicesView(viewModel: ReceivedInvoicesViewModel { invoiceId in
                 Task { @MainActor in push(.invoiceDetail(invoiceId: invoiceId)) }
             })
+        case .orderBookShop:
+            orderBookShop(push: push)
         case .customerHub:
             // The old "Orders & receipts" is the hub's Receipts segment on "All", the list it was.
             activityHub(segment: .receipts, receiptsStart: .all, push: push)
