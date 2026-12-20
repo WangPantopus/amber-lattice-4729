@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.PhoneVerificationApi
 import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.store.StoreTopics
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -54,7 +55,20 @@ open class PhoneVerificationRepository
                 // The profile's number is the proven one from here on.
                 .also { if (it is NetworkResult.Success) store.markEdited(StoreTopics.PROFILE_ME) }
 
+        /**
+         * After a check whose answer never came (it ran too long) or that says the code has expired (it was used up by
+         * that check): whether the account's proven number now ends in [lastFour], so a number the server did verify
+         * isn't asked for again. The profile shows only the last four digits.
+         */
+        open suspend fun provenEndingIn(lastFour: String): Boolean {
+            val phone = withTimeoutOrNull(ACCOUNT_WAIT_MS) { account() } ?: return false
+            val proven = phone.verified && phone.masked?.filter(Char::isDigit)?.endsWith(lastFour) == true
+            if (proven) store.markEdited(StoreTopics.PROFILE_ME)
+            return proven
+        }
+
         private companion object {
+            const val ACCOUNT_WAIT_MS = 10_000L
             const val VERIFIED_AT = "phone_verified_at"
             const val MASKED = "masked_phone"
             const val AVAILABLE = "phone_verify_available"
