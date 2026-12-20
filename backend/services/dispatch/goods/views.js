@@ -211,6 +211,9 @@ function depositOf(row, files) {
   return {
     cents: row.deposit_cents,
     text: money(row.deposit_cents),
+    // Whether the owner may ask to keep a part of it (else the whole, or leave it to the team).
+    // eslint-disable-next-line global-require
+    keep_part: require('./money').KEEPS_PART === true,
     proposal: asked ? {
       kept_cents: asked.kept_cents, kept_text: money(asked.kept_cents), back_text: money(Math.max(0, row.deposit_cents - asked.kept_cents)),
       notes: asked.notes || null, at: iso(asked.at), terms_digest: asked.terms_digest,

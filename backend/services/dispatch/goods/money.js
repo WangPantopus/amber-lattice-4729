@@ -37,6 +37,10 @@ const HOUR = 60 * 60 * 1000;
 // What a hold must outlive: the day a handoff or a return may wait to be confirmed.
 const AFTER_END_MS = 24 * HOUR;
 const HELD = ['authorized'];
+// Whether part of a deposit may be kept by agreement. Not yet: the rail's payout job passes over a part-refunded
+// payment, so a kept part would never reach the owner. The whole deposit (a plain capture) and none (a release) both
+// settle correctly. settleConfirmed's part branch stays for the day the rail pays a part out.
+const KEEPS_PART = false;
 const TAKEN = ['captured', 'capture_pending', 'frozen', 'refunded_part', 'refunded', 'disputed'];
 
 /** The engine's payment rail, or null while this server has none. */
@@ -393,6 +397,6 @@ async function payeeGets(routeMode, amountCents, payeeId) {
 }
 
 module.exports = {
-  rail, holdsFor, holdsOfRow, assertPayeeReady, holdsAuthorized, pay, payConfirm, finishDeal, onPaymentEvent, releaseDeal, releaseAll,
+  KEEPS_PART, rail, holdsFor, holdsOfRow, assertPayeeReady, holdsAuthorized, pay, payConfirm, finishDeal, onPaymentEvent, releaseDeal, releaseAll,
   captureMain, settleConfirmed, giveBackAll, refundByOwner, canFreezeAfterCapture, freeze, unfreeze, assertHoldsCover, viewFor, owed, payeeGets,
 };
