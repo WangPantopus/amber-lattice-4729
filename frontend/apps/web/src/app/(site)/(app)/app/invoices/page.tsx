@@ -198,7 +198,7 @@ function OrdersContent() {
       </div>
     );
   } else if (needs.length === 0 && items.length === 0 && !failed) {
-    body = requestRows > 0 ? null : (
+    body = (view === 'all' || view === 'quotes') && requestRows > 0 ? null : (
       <div className="py-16 text-center">
         <FileText className="mx-auto mb-3 h-12 w-12 text-app-text-muted" />
         <p className="text-sm font-semibold text-app-text">{shown.empty[0]}</p>

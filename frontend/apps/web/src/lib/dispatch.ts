@@ -54,9 +54,9 @@ export function useDispatchGate(enabled = true): users.DispatchGate | null {
   // The profile is read wherever it isn't yet; its answer carries the key.
   const me = useMe({ enabled: enabled && typeof window !== 'undefined' && !!getAuthToken() }).data;
   const value = useSyncExternalStore(subscribe, currentGate, () => null);
-  // Only the account it was read for: another account signed in since gets nothing until its own profile says.
+  // Only the account it was read for: while another account's profile is loading (or signed in), stay off until its own says.
   if (!enabled || !value) return null;
-  if (value.user_id && me?.id && value.user_id !== me.id) return null;
+  if (value.user_id && value.user_id !== me?.id) return null;
   return value;
 }
 
