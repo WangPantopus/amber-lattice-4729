@@ -7,6 +7,14 @@ import type { DiscoverySearchResult, CatalogPreviewItem } from '@pantopus/api';
 import { EndorsementBadge } from '@/components/endorsement';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 import { MatchedItems } from '@/components/storefront/ItemResults';
+import { leadAction, type DoorwayIntent } from './doorwayIntents';
+
+const ACTION_LOOK: Record<NonNullable<ReturnType<typeof leadAction>>, string> = {
+  Order: 'bg-violet-600 text-white hover:bg-violet-700',
+  Book: 'border border-violet-300 text-violet-700 hover:bg-violet-50 dark:border-violet-500/40 dark:text-violet-200 dark:hover:bg-violet-900/30',
+  'Ask quote': 'border border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200 dark:hover:bg-amber-500/10',
+  'Sold out': 'bg-surface-muted text-app-secondary',
+};
 
 function formatDistance(miles: number): string {
   if (miles < 0.1) return '< 0.1 mi';
@@ -39,11 +47,16 @@ function HoursBadge({ isOpen }: { isOpen: boolean | null }) {
 export default function BusinessResultCard({
   result,
   onContact,
+  intent = null,
 }: {
   result: DiscoverySearchResult;
   onContact?: (businessUserId: string) => void;
+  /** The intent picked over the results (Order, Book & Shop), which leads the card's action. */
+  intent?: DoorwayIntent | null;
 }) {
   const router = useRouter();
+  // The action the card leads with (spec 2.1b): it opens the business's page, where ordering, booking and quotes live.
+  const action = leadAction(result, intent);
 
   const rating = result.average_rating;
   const reviewCount = result.review_count;
@@ -99,6 +112,17 @@ export default function BusinessResultCard({
           </div>
         </div>
 
+        {action && (
+          <button
+            type="button"
+            onClick={() => router.push(businessPagePath(result.username, 'search'))}
+            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${ACTION_LOOK[action]}`}
+            aria-label={`${action}: ${result.name}`}
+            data-testid="business-lead-action"
+          >
+            {action}
+          </button>
+        )}
         <HoursBadge isOpen={result.is_open_now} />
       </div>
 

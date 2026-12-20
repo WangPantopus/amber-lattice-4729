@@ -14,7 +14,7 @@
 import { useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
-  AlarmClock, CalendarCheck, Check, ChevronRight, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, Sparkles, Trash2, UserPlus, Users,
+  AlarmClock, CalendarCheck, Check, ChevronRight, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, Receipt, ShoppingBag, Sparkles, Store, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import type { PlaceCalendarEvent, PickupCollection } from '@pantopus/types';
 
@@ -146,6 +146,12 @@ const LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   household_request: { icon: Home, tile: 'bg-app-home-bg text-app-home' },
   connection_request: { icon: UserPlus, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   question_answered: { icon: MessageSquare, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  // What waits with businesses (navigation simplification, spec 2.1: only while there is any).
+  commerce_order: { icon: ShoppingBag, tile: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' },
+  commerce_bill: { icon: Receipt, tile: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
+  commerce_quote: { icon: MessageSquareQuote, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  commerce_booking: { icon: CalendarCheck, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
+  business_orders: { icon: Store, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },
 };
 const OTHER = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' };
 // Every "What do you need?" row (quotes to compare, a job to confirm): one look, whatever its kind.
