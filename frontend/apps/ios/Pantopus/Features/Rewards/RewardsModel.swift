@@ -2,13 +2,15 @@
 //  RewardsModel.swift
 //  Pantopus
 //
-//  The person's punch cards (Phase C1), and whether this server keeps any: the side menu shows "Rewards" only then.
+//  The person's punch cards (Phase C1) and gift cards, and whether this server keeps either: the side menu shows
+//  "Rewards" only then.
 //
 
 import Observation
 import SwiftUI
 
-/// Whether "Rewards" is in the side menu: the server has punch cards. Read each time the menu opens, kept between.
+/// Whether "Rewards" is in the side menu: the server has punch cards or gift cards. Read each time the menu opens,
+/// kept between.
 @Observable
 @MainActor
 final class RewardsOffer {
@@ -26,13 +28,28 @@ final class RewardsOffer {
         if account != self.account { isOn = false }
         self.account = account
         guard account != nil else { return }
+        async let punchRead = has(LoyaltyEndpoints.mine(), as: MyLoyaltyCardsResponse.self)
+        async let giftRead = has(GiftCardEndpoints.mine(), as: MyGiftCardsResponse.self)
+        let (punch, gift) = await (punchRead, giftRead)
+        guard account == self.account else { return }
+        if punch == true || gift == true {
+            isOn = true
+        } else if punch == false, gift == false {
+            // Only an answer that there are none of either here hides it; no answer changes nothing.
+            isOn = false
+        }
+    }
+
+    /// True when the server keeps them, false when it answers that there are none here, nil with no answer.
+    private func has<Answer: Decodable>(_ endpoint: Endpoint, as _: Answer.Type) async -> Bool? {
         do {
-            _ = try await StorefrontAPI.send(LoyaltyEndpoints.mine(), as: MyLoyaltyCardsResponse.self, api: api)
-            if account == self.account { isOn = true }
+            _ = try await StorefrontAPI.send(endpoint, as: Answer.self, api: api)
+            return true
         } catch let failure as StorefrontFailure {
-            // Only an answer that there are none here hides it; no answer changes nothing.
-            if failure.refusal?.status == 404, account == self.account { isOn = false }
-        } catch {}
+            return failure.refusal?.status == 404 ? false : nil
+        } catch {
+            return nil
+        }
     }
 }
 
