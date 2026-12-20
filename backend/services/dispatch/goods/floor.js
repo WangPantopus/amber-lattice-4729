@@ -9,7 +9,7 @@
 
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
-const { fail } = require('../errors');
+const { fail, isUuid } = require('../errors');
 const { LIMITS } = require('./policy');
 
 const KIND = 'item_floor';
@@ -38,6 +38,8 @@ const summaryFor = (title, cents) => `Turn away offers under ${dollars(cents)} f
  * → the row. Throws the engine's refusal (400 VALIDATION, `floor_cents`) for a floor out of range.
  */
 async function setFloor({ dispatchId, ownerId, homeId, title, askCents, floorCentsWanted = null }) {
+  // A floor always names its item: the one-floor-an-item index cannot see a row that names none.
+  if (!isUuid(dispatchId)) throw new Error('A floor needs its item');
   const wanted = floorCentsWanted == null ? null : Number(floorCentsWanted);
   if (wanted != null && !(Number.isSafeInteger(wanted) && wanted >= LIMITS.min_price_cents && wanted <= askCents)) {
     throw fail(400, 'VALIDATION', 'The lowest price you would take is between $5 and your asking price.', { field: 'floor_cents' });
