@@ -893,12 +893,15 @@ final class DeepLinkRouter {
             if segments.count == 2, UUID(uuidString: segments[1]) != nil {
                 return .invoiceDetail(invoiceId: segments[1].lowercased())
             }
-            // The list (`/app/invoices`, the to-pay list among its tabs): "Orders, bookings & rewards", on Active.
-            if segments == ["invoices"] { return .activityHub(segment: "active") }
+            // The list (`/app/invoices`, the to-pay list among its tabs): "Orders, bookings & rewards", on Active, or on
+            // what its `view=` names (web's mapping, legacy-links W1a).
+            if segments == ["invoices"] {
+                return .activityHub(segment: Self.hubSegment(tab: "active", view: queryValue("view", in: comps)))
+            }
             return .unknown(url)
         case "activity":
             guard segments.count == 1 else { return .unknown(url) }
-            return .activityHub(segment: tabQuery)
+            return .activityHub(segment: Self.hubSegment(tab: tabQuery, view: queryValue("view", in: comps)))
         case "rewards":
             guard segments.count == 1 else { return .unknown(url) }
             return .activityHub(segment: "rewards")
@@ -1161,6 +1164,17 @@ final class DeepLinkRouter {
             return .businessOwnerSection(businessId: id, section: section)
         }
         return .businessOwner(businessId: id)
+    }
+
+    /// The hub's segment for the old list's `view=` (web's W1a): upcoming → Active, receipts → Receipts, all and quotes →
+    /// the whole list as it was ("everything": Receipts on its "All" filter); without one, the `tab` named.
+    static func hubSegment(tab: String?, view: String?) -> String? {
+        switch view?.lowercased() {
+        case "upcoming": "active"
+        case "receipts": "receipts"
+        case "all", "quotes": "everything"
+        default: tab
+        }
     }
 
     /// `…/:businessId/orders` and `…/:businessId/orders/:orderId`.

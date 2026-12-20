@@ -125,7 +125,8 @@ final class ActiveNowStore {
         if let rewards { rewardsReady = rewards.cards.reduce(0) { $0 + max($1.progress.rewards, 0) } }
     }
 
-    /// "1 pickup order ready · 1 bill to pay": the side menu's "Active now" line, its first two parts.
+    /// "1 pickup order ready · 1 bill to pay · 1 quote waiting": the side menu's "Active now" line, every part of it, as
+    /// web and Android say it (ux-verify's walk, 2026-12-20).
     var activeSummary: String {
         var parts: [String] = []
         let ready = readyPickups.count
@@ -138,7 +139,7 @@ final class ActiveNowStore {
         if bookingsToday > 0 { parts.append(bookingsToday == 1 ? "1 booking today" : "\(bookingsToday) bookings today") }
         let quoted = quotes.count + requestsWithQuotes
         if quoted > 0 { parts.append(quoted == 1 ? "1 quote waiting" : "\(quoted) quotes waiting") }
-        return parts.prefix(2).joined(separator: " \u{00B7} ")
+        return parts.joined(separator: " \u{00B7} ")
     }
 
     private func start(_ booking: BookingDTO) -> Date? {
