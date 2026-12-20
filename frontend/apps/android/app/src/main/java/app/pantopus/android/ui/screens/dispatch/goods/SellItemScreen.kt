@@ -51,11 +51,12 @@ import java.util.Locale
 
 /** The pickup times offered as one tap each: the day and a part of it, on the home's clock. */
 private val WEEKDAYS = listOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
-private val DAY_PARTS = listOf(
-    Triple("09:00", "12:00", "Morning"),
-    Triple("12:00", "17:00", "Afternoon"),
-    Triple("17:00", "20:00", "Evening"),
-)
+private val DAY_PARTS =
+    listOf(
+        Triple("09:00", "12:00", "Morning"),
+        Triple("12:00", "17:00", "Afternoon"),
+        Triple("17:00", "20:00", "Evening"),
+    )
 
 /** "Sell, rent out or give away": photos first, then the words and terms; [onDone] opens the item's page. */
 @Composable

@@ -337,10 +337,11 @@ class ItemViewModel
                         ItemSheet.PickedUp -> goods.handoff(itemId, GoodsRepository.STEP_PICKED_UP, ids, notes)
                         ItemSheet.Returned -> goods.handoff(itemId, GoodsRepository.STEP_RETURNED, ids, notes)
                         ItemSheet.Problem -> goods.attention(itemId, ui.attentionKind, notes)
-                        ItemSheet.KeepDeposit -> goods.deposit(
-                            itemId,
-                            DepositRequest(keptCents = cents(ui.keep), mediaFileIds = ids.ifEmpty { null }, notes = notes),
-                        )
+                        ItemSheet.KeepDeposit ->
+                            goods.deposit(
+                                itemId,
+                                DepositRequest(keptCents = cents(ui.keep), mediaFileIds = ids.ifEmpty { null }, notes = notes),
+                            )
                     }
                 when (result) {
                     is NetworkResult.Success -> {

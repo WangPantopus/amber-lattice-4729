@@ -102,9 +102,11 @@ class SellItemViewModel
                     is NetworkResult.Success ->
                         _ui.update {
                             val paidGoods = result.data.paidGoods == true
-                            val modes = result.data.modes.orEmpty().filter {
-                                m -> paidGoods || m.key == GoodsRepository.MODE_FREE || m.key == GoodsRepository.MODE_BORROW
-                            }
+                            val modes =
+                                result.data.modes.orEmpty().filter {
+                                        m ->
+                                    paidGoods || m.key == GoodsRepository.MODE_FREE || m.key == GoodsRepository.MODE_BORROW
+                                }
                             it.copy(
                                 modes = modes,
                                 categories = result.data.categories.orEmpty(),
@@ -198,9 +200,14 @@ class SellItemViewModel
             _ui.update { ui ->
                 val same = ui.windows.firstOrNull { it.weekday == window.weekday && it.startLocal == window.startLocal }
                 ui.copy(
-                    windows = if (same != null) ui.windows - same else (ui.windows + window).sortedWith(
-                        compareBy({ it.weekday }, { it.startLocal }),
-                    ),
+                    windows =
+                        if (same != null) {
+                            ui.windows - same
+                        } else {
+                            (ui.windows + window).sortedWith(
+                                compareBy({ it.weekday }, { it.startLocal }),
+                            )
+                        },
                 )
             }
 
@@ -231,9 +238,10 @@ class SellItemViewModel
                         _ui.update { it.copy(saving = false) }
                         _done.emit(item.id)
                     }
-                    is NetworkResult.Failure -> _ui.update {
-                        it.copy(saving = false, error = result.error.dispatchMessage("Saved, but couldn't put it up. Try again."))
-                    }
+                    is NetworkResult.Failure ->
+                        _ui.update {
+                            it.copy(saving = false, error = result.error.dispatchMessage("Saved, but couldn't put it up. Try again."))
+                        }
                 }
             }
         }

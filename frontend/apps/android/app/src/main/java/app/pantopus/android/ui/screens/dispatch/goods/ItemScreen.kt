@@ -87,13 +87,14 @@ private const val ROLE_RELEASED = "released"
 private const val ROLE_TAKER = "fulfiller"
 
 /** Problem kinds a person may report, in the order offered. */
-private val PROBLEMS = listOf(
-    "not_as_described" to "Not as described",
-    "no_show" to "No show",
-    "damaged" to "Damaged",
-    "not_returned" to "Not returned",
-    "other" to "Something else",
-)
+private val PROBLEMS =
+    listOf(
+        "not_as_described" to "Not as described",
+        "no_show" to "No show",
+        "damaged" to "Damaged",
+        "not_returned" to "Not returned",
+        "other" to "Something else",
+    )
 
 /** One item (or a want) on the dispatch engine (Track A 2C); [onOpenItem] opens a match. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -134,17 +135,19 @@ fun ItemScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             ContentDetailTopBar(title = if (item?.scope?.side == ItemViewModel.SIDE_WANT) "Looking for" else "Item", onBack = onBack)
             when {
-                ui.gone -> EmptyState(
-                    icon = PantopusIcon.Info,
-                    headline = "This isn't here",
-                    subcopy = "It may have closed, or it isn't yours to see.",
-                    ctaTitle = "Back",
-                    onCta = onBack,
-                )
+                ui.gone ->
+                    EmptyState(
+                        icon = PantopusIcon.Info,
+                        headline = "This isn't here",
+                        subcopy = "It may have closed, or it isn't yours to see.",
+                        ctaTitle = "Back",
+                        onCta = onBack,
+                    )
                 item == null && ui.error != null -> ErrorState(message = ui.error.orEmpty(), onRetry = viewModel::load)
-                item == null -> Column(Modifier.padding(Spacing.s4)) {
-                    Shimmer(width = 328.dp, height = 220.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth())
-                }
+                item == null ->
+                    Column(Modifier.padding(Spacing.s4)) {
+                        Shimmer(width = 328.dp, height = 220.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth())
+                    }
                 else ->
                     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
                         Column(
@@ -192,12 +195,14 @@ private fun ItemHeader(item: ItemDispatchDto) {
             item.depositText?.takeIf { it.isNotBlank() }?.let { "$it deposit" },
             item.maxDays?.let { if (it == 1) "up to 1 day" else "up to $it days" }.takeIf { item.routeMode != GoodsRepository.MODE_SALE },
         )
-    if (terms.isNotEmpty()) Text(
-        terms.joinToString(" · "),
-        fontSize = 17.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = PantopusColors.appText,
-    )
+    if (terms.isNotEmpty()) {
+        Text(
+            terms.joinToString(" · "),
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.appText,
+        )
+    }
     val where = listOfNotNull(item.areaLabel, item.distanceText).filter { it.isNotBlank() }
     if (where.isNotEmpty()) IconLine(PantopusIcon.MapPin, where.joinToString(" · "))
     specs?.condition?.takeIf { it.isNotBlank() }?.let {
@@ -234,42 +239,54 @@ private fun OwnerBody(
     Booked(item)
     PaymentLines(item.payments.orEmpty())
     val a = item.actions
-    if (a?.handedOff == true) PrimaryButton(
-        title = "I handed it over",
-        onClick = viewModel::handedOff,
-        isLoading = ui.busy,
-        modifier = Modifier.fillMaxWidth().testTag("item.handedOff"),
-    )
-    if (a?.confirmReturn == true) PrimaryButton(
-        title = "Returned fine",
-        onClick = viewModel::returnConfirmed,
-        isLoading = ui.busy,
-        modifier = Modifier.fillMaxWidth().testTag("item.returnConfirmed"),
-    )
-    if (a?.proposeDeposit == true) GhostButton(
-        title = "Keep part of the deposit",
-        onClick = { viewModel.openSheet(ItemSheet.KeepDeposit) },
-        modifier = Modifier.fillMaxWidth(),
-    )
+    if (a?.handedOff == true) {
+        PrimaryButton(
+            title = "I handed it over",
+            onClick = viewModel::handedOff,
+            isLoading = ui.busy,
+            modifier = Modifier.fillMaxWidth().testTag("item.handedOff"),
+        )
+    }
+    if (a?.confirmReturn == true) {
+        PrimaryButton(
+            title = "Returned fine",
+            onClick = viewModel::returnConfirmed,
+            isLoading = ui.busy,
+            modifier = Modifier.fillMaxWidth().testTag("item.returnConfirmed"),
+        )
+    }
+    if (a?.proposeDeposit == true) {
+        GhostButton(
+            title = "Keep part of the deposit",
+            onClick = { viewModel.openSheet(ItemSheet.KeepDeposit) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
     Problems(item, ui, viewModel)
-    if (a?.refund == true) GhostButton(
-        title = "Refund in full",
-        onClick = viewModel::refund,
-        isLoading = ui.busy,
-        modifier = Modifier.fillMaxWidth().testTag("item.refund"),
-    )
-    if (a?.unpublish == true) GhostButton(
-        title = "Take it down",
-        onClick = viewModel::takeDown,
-        isEnabled = !ui.busy,
-        modifier = Modifier.fillMaxWidth().testTag("item.takeDown"),
-    )
-    if (a?.cancel == true) GhostButton(
-        title = "Call it off and put it back up",
-        onClick = { viewModel.cancel(relist = true) },
-        isEnabled = !ui.busy,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    if (a?.refund == true) {
+        GhostButton(
+            title = "Refund in full",
+            onClick = viewModel::refund,
+            isLoading = ui.busy,
+            modifier = Modifier.fillMaxWidth().testTag("item.refund"),
+        )
+    }
+    if (a?.unpublish == true) {
+        GhostButton(
+            title = "Take it down",
+            onClick = viewModel::takeDown,
+            isEnabled = !ui.busy,
+            modifier = Modifier.fillMaxWidth().testTag("item.takeDown"),
+        )
+    }
+    if (a?.cancel == true) {
+        GhostButton(
+            title = "Call it off and put it back up",
+            onClick = { viewModel.cancel(relist = true) },
+            isEnabled = !ui.busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable
@@ -295,8 +312,8 @@ private fun OwnerOffer(
                 "Verified resident".takeIf { offer.from?.verifiedResident == true },
                 offer.from?.distanceText,
             ).joinToString(
-            " · ",
-        )
+                " · ",
+            )
         if (from.isNotBlank()) IconLine(PantopusIcon.ShieldCheck, from)
         offer.youGetText?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
         offer.stateText?.takeIf { it.isNotBlank() && offer.state != "waiting" }?.let {
@@ -410,11 +427,13 @@ private fun MyOffer(
         windowText(offer.window)?.let { IconLine(PantopusIcon.CalendarDays, it) }
         offer.message?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
         val toPay = item.toPay.orEmpty().mapNotNull { it.amountText }
-        if (toPay.isNotEmpty()) Text(
-            "To hold on your card: ${toPay.joinToString(" + ")}",
-            fontSize = 13.sp,
-            color = PantopusColors.appTextSecondary,
-        )
+        if (toPay.isNotEmpty()) {
+            Text(
+                "To hold on your card: ${toPay.joinToString(" + ")}",
+                fontSize = 13.sp,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
         if (offer.can?.pay == true || item.actions?.pay == true) {
             PrimaryButton(
                 title = "Pay to book it",
@@ -424,12 +443,14 @@ private fun MyOffer(
             )
             Text("It's held on your card and taken only when you have it.", fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
         }
-        if (offer.can?.withdraw == true) GhostButton(
-            title = "Take my offer back",
-            onClick = viewModel::withdraw,
-            isEnabled = !ui.busy,
-            modifier = Modifier.fillMaxWidth().testTag("item.withdraw"),
-        )
+        if (offer.can?.withdraw == true) {
+            GhostButton(
+                title = "Take my offer back",
+                onClick = viewModel::withdraw,
+                isEnabled = !ui.busy,
+                modifier = Modifier.fillMaxWidth().testTag("item.withdraw"),
+            )
+        }
     }
 }
 
@@ -453,12 +474,14 @@ private fun TakerBody(
             modifier = Modifier.fillMaxWidth().testTag("item.pickedUp"),
         )
     }
-    if (a?.returned == true) PrimaryButton(
-        title = "I returned it",
-        onClick = { viewModel.openSheet(ItemSheet.Returned) },
-        isEnabled = !ui.busy,
-        modifier = Modifier.fillMaxWidth().testTag("item.returned"),
-    )
+    if (a?.returned == true) {
+        PrimaryButton(
+            title = "I returned it",
+            onClick = { viewModel.openSheet(ItemSheet.Returned) },
+            isEnabled = !ui.busy,
+            modifier = Modifier.fillMaxWidth().testTag("item.returned"),
+        )
+    }
     item.rental?.deposit?.proposal?.takeIf { a?.answerDeposit == true }?.let { proposal ->
         Note(
             listOfNotNull(
@@ -483,19 +506,23 @@ private fun TakerBody(
             )
         }
     }
-    if (a?.pickupRun == true) GhostButton(
-        title = "Ask a helper to collect it",
-        onClick = viewModel::pickupRun,
-        isEnabled = !ui.busy,
-        modifier = Modifier.fillMaxWidth().testTag("item.pickupRun"),
-    )
+    if (a?.pickupRun == true) {
+        GhostButton(
+            title = "Ask a helper to collect it",
+            onClick = viewModel::pickupRun,
+            isEnabled = !ui.busy,
+            modifier = Modifier.fillMaxWidth().testTag("item.pickupRun"),
+        )
+    }
     Problems(item, ui, viewModel)
-    if (a?.cancel == true) GhostButton(
-        title = "Call it off",
-        onClick = { viewModel.cancel(relist = false) },
-        isEnabled = !ui.busy,
-        modifier = Modifier.fillMaxWidth().testTag("item.cancel"),
-    )
+    if (a?.cancel == true) {
+        GhostButton(
+            title = "Call it off",
+            onClick = { viewModel.cancel(relist = false) },
+            isEnabled = !ui.busy,
+            modifier = Modifier.fillMaxWidth().testTag("item.cancel"),
+        )
+    }
 }
 
 /** The booking: the other person, the pickup time, when the address opens, and the address inside its window. */
@@ -531,30 +558,37 @@ private fun Problems(
     viewModel: ItemViewModel,
 ) {
     val a = item.actions ?: return
-    if (a.resolveSorted == true) GhostButton(
-        title = "It's fine after all",
-        onClick = { viewModel.resolve(ItemViewModel.OUTCOME_SORTED) },
-        isEnabled = !ui.busy,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    if (a.resolveGiveBack == true) GhostButton(
-        title = "Call it off and give the money back",
-        onClick = { viewModel.resolve(ItemViewModel.OUTCOME_GIVE_BACK) },
-        isEnabled = !ui.busy,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    if (a.attention == true) GhostButton(
-        title = "There's a problem",
-        onClick = { viewModel.openSheet(ItemSheet.Problem) },
-        isEnabled = !ui.busy,
-        modifier = Modifier.fillMaxWidth().testTag("item.problem"),
-    )
+    if (a.resolveSorted == true) {
+        GhostButton(
+            title = "It's fine after all",
+            onClick = { viewModel.resolve(ItemViewModel.OUTCOME_SORTED) },
+            isEnabled = !ui.busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    if (a.resolveGiveBack == true) {
+        GhostButton(
+            title = "Call it off and give the money back",
+            onClick = { viewModel.resolve(ItemViewModel.OUTCOME_GIVE_BACK) },
+            isEnabled = !ui.busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    if (a.attention == true) {
+        GhostButton(
+            title = "There's a problem",
+            onClick = { viewModel.openSheet(ItemSheet.Problem) },
+            isEnabled = !ui.busy,
+            modifier = Modifier.fillMaxWidth().testTag("item.problem"),
+        )
+    }
 }
 
 @Composable
-private fun ReleasedNote(item: ItemDispatchDto) = Note(
-    item.myOffer?.message?.takeIf { it.isNotBlank() } ?: "This one went to someone else. Thanks for asking.",
-)
+private fun ReleasedNote(item: ItemDispatchDto) =
+    Note(
+        item.myOffer?.message?.takeIf { it.isNotBlank() } ?: "This one went to someone else. Thanks for asking.",
+    )
 
 // ─── A want ───────────────────────────────────────────────────────
 
@@ -573,18 +607,22 @@ private fun WantBody(
         "watching" -> Note("Watching quietly. We'll tell you when one comes up.")
         "found" -> Note("Found one.")
     }
-    if (item.actions?.watch == true) PrimaryButton(
-        title = "Let me know",
-        onClick = viewModel::watch,
-        isLoading = ui.busy,
-        modifier = Modifier.fillMaxWidth().testTag("item.watch"),
-    )
-    if (item.actions?.unwatch == true) GhostButton(
-        title = "Stop watching",
-        onClick = viewModel::unwatch,
-        isEnabled = !ui.busy,
-        modifier = Modifier.fillMaxWidth().testTag("item.unwatch"),
-    )
+    if (item.actions?.watch == true) {
+        PrimaryButton(
+            title = "Let me know",
+            onClick = viewModel::watch,
+            isLoading = ui.busy,
+            modifier = Modifier.fillMaxWidth().testTag("item.watch"),
+        )
+    }
+    if (item.actions?.unwatch == true) {
+        GhostButton(
+            title = "Stop watching",
+            onClick = viewModel::unwatch,
+            isEnabled = !ui.busy,
+            modifier = Modifier.fillMaxWidth().testTag("item.unwatch"),
+        )
+    }
 }
 
 /** Items that match, each opening its page: never a board, and never a "0 results" (the caller says the calm line). */

@@ -230,7 +230,8 @@ internal fun GoodsDoors(
     if (onSell == null && onLookFor == null) return
     Column(modifier = Modifier.fillMaxWidth().placeSurface().padding(horizontal = 14.dp).testTag("dispatchAsk.goodsDoors")) {
         onSell?.let {
-            open -> DoorRow(
+                open ->
+            DoorRow(
                 PantopusIcon.Tag,
                 "Sell, rent out or give away something",
                 "Snap a photo; people nearby who want one are told privately.",
@@ -240,7 +241,8 @@ internal fun GoodsDoors(
         }
         if (onSell != null && onLookFor != null) app.pantopus.android.ui.screens.place.detail.TodayHairline()
         onLookFor?.let {
-            open -> DoorRow(
+                open ->
+            DoorRow(
                 PantopusIcon.Search,
                 "Looking for something?",
                 "To buy, rent or borrow from someone near you.",
@@ -267,8 +269,8 @@ private fun DoorRow(
                 .clickable(role = Role.Button, onClick = onOpen)
                 .padding(vertical = 12.dp)
                 .testTag(
-            tag,
-        ),
+                    tag,
+                ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

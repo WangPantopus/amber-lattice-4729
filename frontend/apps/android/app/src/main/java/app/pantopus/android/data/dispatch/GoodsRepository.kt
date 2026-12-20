@@ -59,9 +59,10 @@ class GoodsRepository
         suspend fun draftFromPhotos(request: DraftFromPhotosRequest): NetworkResult<DraftFromPhotosResponse> =
             safeApiCall { api.draftFromPhotos(request) }
 
-        suspend fun createItem(request: CreateItemRequest): NetworkResult<ItemDispatchDto?> = safeApiCall {
-            api.createItem(request).dispatch
-        }
+        suspend fun createItem(request: CreateItemRequest): NetworkResult<ItemDispatchDto?> =
+            safeApiCall {
+                api.createItem(request).dispatch
+            }
 
         suspend fun publish(
             id: String,
@@ -115,7 +116,11 @@ class GoodsRepository
         ): NetworkResult<ItemDispatchDto?> =
             safeApiCall {
                 api
-                    .approveOffer(id, offerId, ApproveOfferRequest(termsDigest, accessKind, accessInstructions, UUID.randomUUID().toString()))
+                    .approveOffer(
+                        id,
+                        offerId,
+                        ApproveOfferRequest(termsDigest, accessKind, accessInstructions, UUID.randomUUID().toString()),
+                    )
                     .dispatch
             }
 
@@ -145,9 +150,10 @@ class GoodsRepository
         suspend fun cancel(
             id: String,
             relist: Boolean?,
-        ): NetworkResult<ItemDispatchDto?> = safeApiCall {
-            api.cancel(id, ItemCancelRequest(relist, UUID.randomUUID().toString())).dispatch
-        }
+        ): NetworkResult<ItemDispatchDto?> =
+            safeApiCall {
+                api.cancel(id, ItemCancelRequest(relist, UUID.randomUUID().toString())).dispatch
+            }
 
         suspend fun attention(
             id: String,
