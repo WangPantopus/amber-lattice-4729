@@ -29,6 +29,7 @@
  *     PUT  /helper-preferences
  *   A business, or a person who was asked
  *     GET  /invites/mine?business_id=          its open quote requests
+ *     POST /invites/:inviteId/preview          what it would get for a price, before sending (priced for the requester, who is not named)
  *     POST /invites/:inviteId/respond          pass (silently) or send a quote (a real Wave C quote)
  *     GET  /jobs/mine?business_id=&status=     the dispatches it was chosen for
  *     POST /:id/status                         on the way, done (with proof)
@@ -214,6 +215,26 @@ router.get('/jobs/mine', member, async (req, res) => {
     }));
   } catch (err) {
     await sendError(req, res, err, "Couldn't load the jobs");
+  }
+});
+
+router.post('/invites/:inviteId/preview', member, contentCreationLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    res.json(await v1.previewQuote({
+      user: req.user,
+      inviteId: req.params.inviteId,
+      businessId: uuid(body.business_id, 'business_id'),
+      body: {
+        quote_cents: body.quote_cents,
+        deposit_cents: body.deposit_cents,
+        tax_cents: body.tax_cents,
+        title: text(body.title, 'title', { max: 120 }),
+        line_items: body.line_items == null ? null : (Array.isArray(body.line_items) ? body.line_items : [null]),
+      },
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't price this");
   }
 });
 

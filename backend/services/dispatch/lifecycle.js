@@ -123,6 +123,41 @@ function waveCBody(dispatch, invite, body, requestId, unlinked = null) {
  * this same customer can be linked instead (`quote_id`). Sent again on an invite already quoted, it replaces the quote.
  * @returns {Promise<{ made: boolean, quoteId: string, dispatchId: string, inviteId: string }>}
  */
+/**
+ * POST /api/dispatch/invites/:inviteId/preview. What the invited business would get for a price on this invite,
+ * before it sends anything: Wave C's own preview and fee rule, priced for the requester the quote would go to. The
+ * business never learns who that is: the server fills the customer in and the answer names nobody (it says only
+ * whose customer the fee rule takes them for, as the quote itself will once it is sent). Nothing is written.
+ * A Crew Day's price is on the dispatch rail: priced there.
+ * @returns {Promise<object>} `{ quote, payouts_ready, ... }` as Wave C's preview answers it
+ */
+async function preview({ user, inviteId, businessId = null, body }) {
+  const { invite, dispatch } = await inviteForCaller(user, inviteId, businessId);
+  if (invite.candidate_type !== 'business') throw notAvailable();
+  const open = store.OPEN_FOR_QUOTES.includes(dispatch.status) && !dispatch.accepted_fulfiller_id;
+  const expired = invite.expires_at && Date.parse(invite.expires_at) <= Date.now();
+  if (!open || !['sent', 'quoted'].includes(invite.status) || expired) throw inviteClosed(dispatch.id);
+  if (dispatch.route_mode === 'crew_day') {
+    const total = Number(body.quote_cents);
+    if (!Number.isInteger(total) || total < payments().MIN_CENTS || total > payments().MAX_CENTS) throw validation('quote_cents', "That price isn't right.");
+    const priced = await payments().priceFor({ role: 'price', amountCents: total, payeeId: invite.candidate_id });
+    return {
+      quote: {
+        customer_pays_cents: total, customer_pays_text: money(total),
+        fee_pct: Number(priced.fee_pct), pantopus_fee_cents: priced.fee_cents, pantopus_fee_text: money(priced.fee_cents),
+        card_fee_cents: 0, card_fee_text: money(0), card_fee_note: 'Pantopus pays the card fee',
+        you_get_cents: priced.payee_gets_cents, you_get_text: money(priced.payee_gets_cents),
+        deposit_cents: 0, deposit_text: null,
+      },
+      payouts_ready: await payments().payeeReady(invite.candidate_id),
+    };
+  }
+  const shaped = waveCBody(dispatch, invite, body, null);
+  return quotes().preview(invite.candidate_id, {
+    customer_user_id: dispatch.origin_user_id, line_items: shaped.line_items, tax_cents: shaped.tax_cents, deposit_cents: shaped.deposit_cents,
+  });
+}
+
 async function quote({ user, inviteId, businessId = null, body }) {
   let { invite, dispatch } = await inviteForCaller(user, inviteId, businessId);
   if (invite.candidate_type !== 'business') throw notAvailable();
@@ -837,7 +872,7 @@ async function payConfirm({ user, dispatchId }) {
 }
 
 module.exports = {
-  decline, quote, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, refund, pay, payConfirm, releaseHolds,
+  decline, quote, preview, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, refund, pay, payConfirm, releaseHolds,
   captureFor, onRail, landConfirm, captureConfirmed, RAIL_MODES,
   ACCESS_KINDS, trades,
 };
