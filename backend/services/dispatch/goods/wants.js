@@ -118,7 +118,7 @@ async function createWant({ user, prompt = null, query = null, category = null, 
   // a watch for nothing they could ever be matched to is refused, never kept silently.
   const asked = Array.isArray(modes) && modes.length ? modes : read.modes;
   const allowed = (await modesFor(user, asked.filter((mode) => MODES.includes(mode))));
-  if (Array.isArray(modes) && modes.length && !allowed.length) {
+  if (!allowed.length) {
     throw fail(400, 'VALIDATION', 'That way of getting something is not available to you yet.', { field: 'item_want.modes' });
   }
   const cleaned = scope.cleanWant({

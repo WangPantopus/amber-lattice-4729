@@ -187,7 +187,9 @@ async function collected({ user, runId }) {
     const holdsOk = !isPaid(item.route_mode) || await require('./money').holdsAuthorized(item);
     // eslint-disable-next-line global-require
     if (!require('./views').unlockedFor(item, { holdsOk })) {
-      throw invalidState(item.id, holdsOk ? 'The pickup time has not started yet.' : "The card payment hasn't gone through, so this can't be collected yet.");
+      const notYet = item.access_valid_from && Date.now() < Date.parse(item.access_valid_from);
+      throw invalidState(item.id, !holdsOk ? "The card payment hasn't gone through, so this can't be collected yet."
+        : notYet ? 'The pickup time has not started yet.' : 'The pickup time is over. Ask the person who is getting it what to do.');
     }
     // eslint-disable-next-line global-require
     const handoff = require('./handoff');
@@ -228,10 +230,23 @@ async function confirmRuns(itemRow, user) {
   }
 }
 
-/** The item was marked done by the clock: a run its runner reported done is closed by the engine's own confirm by the clock. Never throws. */
+/**
+ * The item was marked done by the clock: its run is closed with it. One its runner reported done goes through the
+ * engine's own confirm by the clock; one still on its way (collected, never marked done) is closed the same way the
+ * engine closes a free favor nobody confirmed (a run never carries money). Never throws.
+ */
 async function confirmRunsBySystem(itemRow) {
   try {
-    for (const run of await runsOf(itemRow.id, ['reported_done'])) await require('../lifecycle').completeBySystem(run);
+    // eslint-disable-next-line global-require
+    const lifecycle = require('../lifecycle');
+    for (const run of await runsOf(itemRow.id, ['in_motion', 'reported_done'])) {
+      if (run.status === 'reported_done') {
+        await lifecycle.completeBySystem(run);
+      } else if (run.route_mode === 'favor' && !run.payment_id && !run.linked_quote_id) {
+        const done = await store.transition(run.id, ['in_motion'], 'confirmed', { actor: 'system' });
+        await lifecycle.record(done.dispatch);
+      }
+    }
   } catch (err) {
     logger.warn('dispatch.goods.run_not_confirmed', { dispatchId: itemRow.id, error: err.message });
   }

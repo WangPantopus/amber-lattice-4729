@@ -171,8 +171,12 @@ function accessOf(row, withNote) {
  * is due; the pickup slot's end is kept on the accepted offer.
  */
 function pickupWindow(row, acceptedInvite) {
-  // The pickup's own end: the one agreed at a change of time, else the accepted offer's.
-  const end = comesBack(row.route_mode) ? row.scope_packet?.pickup_end_at || acceptedInvite?.proposed_window?.pickup_end_at || row.scheduled_end_at : row.scheduled_end_at;
+  // The pickup's own end: the one asked for while another time waits for the owner (the row already holds that
+  // time), else the one agreed at a change of time, else the accepted offer's.
+  // (A "keep the old time" that stopped between its two moves has the old times back on the row: its old end, then.)
+  const ask = row.status === 'changed' ? row.scope_packet?.window_ask : null;
+  const asked = ask ? (ask.kept_old ? ask.previous?.pickup_end_at : ask.proposed?.pickup_end_at) : null;
+  const end = comesBack(row.route_mode) ? asked || row.scope_packet?.pickup_end_at || acceptedInvite?.proposed_window?.pickup_end_at || row.scheduled_end_at : row.scheduled_end_at;
   return windowOf(row.scheduled_start_at, end);
 }
 
@@ -518,7 +522,8 @@ async function runnerView(row, run) {
     },
     ...(address ? { address } : {}),
     ...(UNLOCKED.includes(row.status) ? { access: accessOf(row, unlocked) } : {}),
-    actions: { ...NO_ACTIONS, collected: live && row.status === 'scheduled' && !row.completion_proof?.handoff },
+    // The same unlock "Collected" is checked against: the window open and, for a paid item, its holds standing.
+    actions: { ...NO_ACTIONS, collected: unlocked && row.status === 'scheduled' && !row.completion_proof?.handoff },
   };
 }
 

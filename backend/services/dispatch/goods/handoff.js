@@ -451,11 +451,28 @@ async function attention({ user, dispatchId, kind = 'other', notes = null, media
 async function disputed(row) {
   try {
     await money().freeze(row);
-    const from = ['scheduled', 'changed', 'in_motion', 'reported_done', 'confirmed', 'recorded'];
-    if (!from.includes(row.status)) return;
-    const proof = { ...(row.completion_proof || {}), problem: { by: 'system', kind: 'dispute', from: row.status, at: new Date().toISOString(), media_file_ids: [] } };
-    const moved = await store.transition(row.id, from, 'needs_attention', { actor: 'system', completion_proof: proof });
-    if (moved.replayed) return;
+    if (row.status === 'needs_attention') {
+      // Already paused over a problem of the two (a damage report, say): the bank's dispute takes it over, so neither
+      // a "Sorted" nor a deposit agreement can end it from here. Where it stood is kept; the earlier problem too.
+      let now = row;
+      for (let attempt = 0; attempt < 3 && now.status === 'needs_attention' && now.completion_proof?.problem?.kind !== 'dispute'; attempt += 1) {
+        const earlier = now.completion_proof?.problem || null;
+        const problem = { by: 'system', kind: 'dispute', from: stoodAt(now), at: new Date().toISOString(), media_file_ids: [], ...(earlier ? { earlier } : {}) };
+        try {
+          now = await saveProof(now, { ...(now.completion_proof || {}), problem });
+        } catch (err) {
+          if (err?.code !== 'INVALID_STATE') throw err;
+          now = (await store.readDispatch(row.id)) || now;
+        }
+      }
+      if (now.completion_proof?.problem?.kind !== 'dispute') return;
+    } else {
+      const from = ['scheduled', 'changed', 'in_motion', 'reported_done', 'confirmed', 'recorded'];
+      if (!from.includes(row.status)) return;
+      const proof = { ...(row.completion_proof || {}), problem: { by: 'system', kind: 'dispute', from: row.status, at: new Date().toISOString(), media_file_ids: [] } };
+      const moved = await store.transition(row.id, from, 'needs_attention', { actor: 'system', completion_proof: proof });
+      if (moved.replayed) return;
+    }
     // eslint-disable-next-line global-require
     void require('../../alertingService').sendAlert({
       severity: 'warning', title: 'A payment of an item dispatch is disputed',
