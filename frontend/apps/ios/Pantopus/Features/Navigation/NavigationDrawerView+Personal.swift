@@ -79,7 +79,7 @@ extension NavigationDrawerView {
                     Text(store.activeSummary)
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(2)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: Spacing.s2)
                     Icon(.chevronRight, size: 15, strokeWidth: 2.4, color: Theme.Color.warningStrong)
