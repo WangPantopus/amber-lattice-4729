@@ -30,7 +30,10 @@ export function usePickupSlots(businessId: string, enabled: boolean, prepMinutes
 }
 
 /** A time this bag was refused: the server's list, up to half a minute old, can still offer it. */
-export interface LostSlot { start: string; full: boolean }
+export interface LostSlot { start: string; full: boolean; /** When it was refused. */ at: number }
+
+/** How long a refusal outlives the server's list: its half minute, and a little. */
+export const LOST_FOR_MS = 35_000;
 
 /** The list without what was refused since: a full time is shown as full, one that passed isn't shown. */
 export function withoutLost(slots: PickupSlots | undefined, lost: LostSlot[]): PickupSlots | undefined {

@@ -51,5 +51,6 @@ export function linesFromPrefill(value: string | null | undefined, catalog: Publ
 export function pickupFromLink(value: string | null | undefined): BagPickup | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?Z$/.test(value)) return null;
   const at = Date.parse(value);
-  return Number.isFinite(at) && at > Date.now() ? { start: new Date(at).toISOString(), end: null } : null;
+  // Keep a readable time even once passed, so the bag stays on Schedule and says so instead of quietly becoming ASAP.
+  return Number.isFinite(at) ? { start: new Date(at).toISOString(), end: null } : null;
 }

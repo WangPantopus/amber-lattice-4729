@@ -53,8 +53,11 @@ function parse(text: string | null): Bag {
       key: String(line.key), itemId: line.itemId, name: String(line.name ?? ''), quantity: Math.min(line.quantity, MAX_QUANTITY),
       optionIds: Array.isArray(line.optionIds) ? line.optionIds.map(String) : [], note: String(line.note ?? ''),
     }));
-    const start = kept.pickup?.start;
-    const pickup = typeof start === 'string' && Date.parse(start) > Date.now() ? { start, end: typeof kept.pickup?.end === 'string' ? kept.pickup.end : null } : null;
+    const start = typeof kept.pickup?.start === 'string' ? kept.pickup.start : null;
+    const end = typeof kept.pickup?.end === 'string' ? kept.pickup.end : null;
+    const startMs = start ? Date.parse(start) : Number.NaN;
+    // A time from a handed-over link (`end === null`) is kept even once passed so the bag stays on Schedule and says so.
+    const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: kept.wayIn ?? null, pickup };
   } catch {
     return EMPTY;

@@ -25,7 +25,7 @@ import { emptyBag, linesFor, setCoupon, setPickup, setQuantity } from './bag';
 import CouponCard, { type BagCoupon } from './CouponCard';
 import { forgetCheckout, rememberCheckout, settleCheckout, unfinishedCheckout } from './lastCheckout';
 import Drawer from './Drawer';
-import PickupTime, { offeredSlot, usePickupSlots, withoutLost, type LostSlot } from './PickupTime';
+import PickupTime, { LOST_FOR_MS, offeredSlot, usePickupSlots, withoutLost, type LostSlot } from './PickupTime';
 import PriceLines from './PriceLines';
 import Stepper from './Stepper';
 import { needsVerifying, orderProblem, pausedNow, pickupText, problemText, storeLine } from './storeWords';
@@ -110,12 +110,18 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   const [bagPrep, setBagPrep] = useState<number | null>(null);
   const slots = usePickupSlots(businessId, scheduling, bagPrep);
   const [lost, setLost] = useState<LostSlot[]>([]);
+  // A refusal is remembered only while the server's list could be older than it: a list read after that knows better.
+  const slotsReadAt = slots.dataUpdatedAt;
+  useEffect(() => {
+    setLost((before) => (before.some((one) => slotsReadAt - one.at > LOST_FOR_MS) ? before.filter((one) => slotsReadAt - one.at <= LOST_FOR_MS) : before));
+  }, [slotsReadAt]);
   const times = useMemo(() => withoutLost(slots.data, lost), [slots.data, lost]);
   const slot = scheduling ? offeredSlot(times, pickup)?.slot ?? null : null;
   const [slotProblem, setSlotProblem] = useState<string | null>(null);
   const refetchSlots = slots.refetch;
-  const loseSlot = useCallback((why: string, code = 'SLOT_UNAVAILABLE') => {
-    if (pickup) setLost((before) => [...before, { start: pickup.start, full: code === 'SLOT_FULL' }]);
+  // `code`: the server's refusal; null when its own list already says the time is gone.
+  const loseSlot = useCallback((why: string, code: string | null = 'SLOT_UNAVAILABLE') => {
+    if (pickup && code) setLost((before) => [...before, { start: pickup.start, full: code === 'SLOT_FULL', at: Date.now() }]);
     setSlotProblem(why);
     setLater(true);
     setPickup(businessId, null);
@@ -125,9 +131,9 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   useEffect(() => {
     if (!slotGone) return;
     // A time that came with a link (no end: ./prefill.ts) is told apart, and never quietly becomes an order for now:
-    // the person was expecting that time.
+    // the person was expecting that time. (No refusal to remember: the server's own list already says it is gone.)
     loseSlot(pickup?.end ? 'That pickup time is no longer available. Choose another time.'
-      : 'The pickup time from that link is no longer available. Choose another time, or order for as soon as possible.');
+      : 'The pickup time from that link is no longer available. Choose another time, or order for as soon as possible.', null);
   }, [slotGone, pickup, loseSlot]);
 
   const input = useMemo<OrderInput>(() => ({
