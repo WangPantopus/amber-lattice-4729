@@ -225,6 +225,15 @@ function Board({ account }: { account: string }) {
     setAiDraft(draft);
     setEditor(true);
   }, []);
+  // "Post a Moment" in Create or ask (`?create=1`): the composer opens once, and the word leaves the address.
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('create') !== '1') return;
+    query.delete('create');
+    const rest = query.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+    setEditor(true);
+  }, []);
   const [focus, setFocus] = useState<{ rings: string[]; title: string; previous: MapTarget } | null>(null);
   const [time, setTime] = useState(0),
     [live, setLive] = useState(false),

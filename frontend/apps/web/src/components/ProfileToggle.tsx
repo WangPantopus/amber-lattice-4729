@@ -12,6 +12,8 @@ import { ChevronDown } from 'lucide-react';
 import type { MySeat } from '@pantopus/types';
 import { launchFeatures } from '@/lib/featureFlags';
 import { afterInboxRows, useShellReadsReleased } from '@/lib/shellReads';
+import { useMe } from '@/lib/me';
+import { chosenUsername } from '@pantopus/utils';
 
 export type HomeOption = {
   id: string;
@@ -111,12 +113,15 @@ export default function ProfileToggle({
   const preloadMenu = () => { void loadMenu().catch(() => {}); };
   const [loading, setLoading] = useState(true);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  // The name under "Personal" on the card (navigation simplification, spec 2.2): the shared profile entry.
+  const { data: me } = useMe({ enabled: !compact && Boolean(api.getAuthToken()) });
 
   useEffect(() => afterInboxRows(() => {
     (async () => {
       try {
         const [bizRes, proRes, seatsRes] = await Promise.allSettled([
-          api.businesses.getMyBusinesses(),
+          // Through the shared entry, so the menu's business chip (components/nav/ownerBusinesses.ts) and this read are one.
+          queryClient.fetchQuery({ queryKey: queryKeys.myBusinesses(), queryFn: () => api.businesses.getMyBusinesses(), staleTime: 30_000 }),
           // Professional mode is a launch cut (#2 + #4): no profile to read while it's off.
           launchFeatures.personas && launchFeatures.openGigs ? api.professional.getMyProfile() : Promise.resolve(null),
           api.businessSeats.getMySeats(),
@@ -204,6 +209,23 @@ export default function ProfileToggle({
     ? 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-700 hover:border-emerald-300 dark:hover:border-emerald-500'
     : 'bg-surface-muted border-app hover-bg-app';
 
+  // The card's second line: who you are acting as.
+  const personName = me?.firstName && me?.lastName ? `${me.firstName} ${me.lastName}` : me?.name || me?.firstName || chosenUsername(me?.username) || '';
+  const currentSub = isProfessionalMode
+    ? 'Your pro profile'
+    : isBusinessMode
+    ? 'Business workspace'
+    : isHomeMode
+    ? activeHome.city || 'Your home'
+    : personName;
+  const subColor = isProfessionalMode
+    ? 'text-amber-700 dark:text-amber-300'
+    : isBusinessMode
+    ? 'text-violet-700 dark:text-violet-300'
+    : isHomeMode
+    ? 'text-emerald-700 dark:text-emerald-300'
+    : 'text-primary-700 dark:text-primary-300';
+
   // Compact icon-only button color
   const compactIconColor = isProfessionalMode
     ? 'text-amber-600'
@@ -236,18 +258,29 @@ export default function ProfileToggle({
           <CurrentIcon className={`w-5 h-5 ${compactIconColor}`} />
         </button>
       ) : (
+        // Who you are acting as, with an explicit "Switch ⌄" (navigation simplification, spec 2.2 / NAV-4).
         <button
           ref={buttonRef}
           onClick={toggleOpen}
           onPointerEnter={preloadMenu}
           onFocus={preloadMenu}
-          className={`flex items-center gap-2 px-3 py-1.5 rounded-full border transition text-left ${currentColor}`}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          aria-label={`${currentLabel}${currentSub ? `, ${currentSub}` : ''}. Switch`}
+          data-testid="context-switcher"
+          className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition ${currentColor}`}
         >
-          <CurrentIcon className="w-4 h-4 flex-shrink-0" />
-          <span className="text-sm font-semibold text-app truncate max-w-[120px]">
-            {currentLabel}
+          <span className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full ${compactBgColor}`}>
+            <CurrentIcon className={`h-4 w-4 ${compactIconColor}`} />
           </span>
-          <ChevronDown className={`w-3.5 h-3.5 text-app-muted flex-shrink-0 transition ${open ? 'rotate-180' : ''}`} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-app">{currentLabel}</span>
+            {currentSub && <span className={`block truncate text-xs ${subColor}`}>{currentSub}</span>}
+          </span>
+          <span className="inline-flex flex-shrink-0 items-center gap-0.5 rounded-full border border-app bg-surface px-2 py-0.5 text-xs font-semibold text-app-muted">
+            Switch
+            <ChevronDown className={`h-3.5 w-3.5 transition ${open ? 'rotate-180' : ''}`} aria-hidden />
+          </span>
         </button>
       )}
 

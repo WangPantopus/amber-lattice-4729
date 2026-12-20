@@ -399,6 +399,16 @@ export default function ReinventedPulse() {
     if (kind === 'post') openFeedComposer({ momentSwitch: true });
     else setCreating(true);
   }, []);
+  // "Post a Moment" in Create or ask, from another page (`?studio=1`): the Studio opens once, and the word leaves the address.
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('studio') !== '1') return;
+    query.delete('studio');
+    const rest = query.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+    setStudioStart(null);
+    setCreating(true);
+  }, []);
   useEffect(() => {
     const toStudio = (event: Event) => {
       setStudioStart((event as CustomEvent<FeedComposerDraft | null>).detail ?? null);

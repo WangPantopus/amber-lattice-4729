@@ -37,6 +37,9 @@ import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
 import { useRewardsRow } from '@/components/loyalty/useRewards';
 import { ACTIVITY_PATH, activityHref } from '@/lib/activityHub';
+import CreateSheetHost, { openCreateSheet } from '@/components/nav/CreateSheet';
+import { ActiveNowPill, OwnerChip, SeasonalPromo } from '@/components/nav/MenuExtras';
+import { rememberBusiness, useMyBusinessList } from '@/components/nav/ownerBusinesses';
 import { loyaltyThere, useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
 import { withFreshFix } from '@/lib/freshPostFix';
@@ -80,7 +83,7 @@ import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
 import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
-import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, UserRound, type LucideIcon } from 'lucide-react';
+import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, UserRound, Store, PlusCircle, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { chosenUsername } from '@pantopus/utils';
@@ -341,6 +344,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   useEffect(() => {
     sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
   }, [pathname]);
+  const closeMobileMenu = useCallback(() => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false }), []);
 
   // ── You: the shared profile entry (lib/me.ts) ─────────────
   const { data: me } = useMe({ enabled: mounted && !!getAuthToken() });
@@ -425,17 +429,24 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isSettingsRoute = pathname.startsWith('/app/profile/settings') || pathname.startsWith('/app/settings');
   const isMyPostsRoute = pathname.startsWith('/app/my-pulse');
   const isConnectionsRoute = pathname.startsWith('/app/connections');
-  // "Orders & payments" (Phase A; "To pay" until then, money loop, founder 2026-12-03): everything the person has with
-  // businesses, at the top of the menu, with the number owed.
-  // The three are segments of "Orders, bookings & rewards" now (/app/activity, lib/activityHub.ts).
-  const activityTab = pathname === ACTIVITY_PATH ? searchParams.get('tab') : null;
-  const isToPayRoute = pathname === '/app/invoices' || pathname.startsWith('/app/invoice/') || (pathname === ACTIVITY_PATH && activityTab !== 'orders' && activityTab !== 'rewards');
+  // "Orders, bookings & rewards" (navigation simplification, 2026-12-20): one row for everything the person has with
+  // businesses (it took over "Orders & payments", "My orders" and "Rewards", whose old addresses open its segments), lit
+  // on an invoice's or an order's own page too, with the orders on their way and the rewards ready as its count. The
+  // bills to pay (money loop, founder 2026-12-03) count on "Pay & Wallet".
+  const isActivityRoute = pathname === ACTIVITY_PATH || pathname === '/app/invoices' || pathname.startsWith('/app/invoice/')
+    || pathname === '/app/orders' || pathname.startsWith('/app/orders/') || pathname === '/app/rewards';
   const toPayCount = useToPayCount(Boolean(user?.id));
-  // "My orders" (Wave D): what they ordered from businesses' pages, with how many are on their way.
-  const isMyOrdersRoute = pathname === '/app/orders' || pathname.startsWith('/app/orders/') || activityTab === 'orders';
+  // "My orders" (Wave D): how many are on their way. "Rewards" (Phase C1): how many are ready.
   const myOrders = useMyOrdersRow(Boolean(user?.id));
-  const isRewardsRoute = pathname === '/app/rewards' || activityTab === 'rewards';
   const rewards = useRewardsRow(Boolean(user?.id));
+  const activityCount = myOrders.active + rewards.ready;
+  const isPersonalContext = !isBusinessContext && !isHomeContext;
+  // The business whose workspace was opened last: the menu's "Open <Business>" chip opens it.
+  useEffect(() => { if (businessId) rememberBusiness(businessId); }, [businessId]);
+  const menuRows: PersonalMenuRows = {
+    currentPath: pathname, toPayCount, activityCount, isActivityRoute, showIdentityNavigation, isIdentityRoute,
+    isConnectionsRoute, isMyPostsRoute, readsReleased: shellReadsReleased, chatUnread, mailUnread,
+  };
 
   // ── Memoized inline style objects (avoid new identity per render) ──
   const topBarStyle = useMemo(() => ({ left: sidebarWidth }), [sidebarWidth]);
@@ -674,28 +685,29 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           {/* ── Context Switcher ── */}
           <div className="border-b border-app flex-shrink-0 overflow-hidden" style={sidebarSectionPadStyle}>
             {showLabels ? <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} /> : <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} compact />}
+            {/* Personal: 1-tap into your business (NAV-4), and "Active now" only while something is active (spec 2.2). */}
+            {isPersonalContext && <OwnerChip collapsed={!showLabels} />}
+            {isPersonalContext && <ActiveNowPill collapsed={!showLabels} enabled={shellReadsReleased} />}
           </div>
 
           {/* ── Navigation ── */}
           <nav className="flex-1 overflow-y-auto overflow-x-hidden py-2" style={sidebarNavPadStyle}>
-            {isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : <PersonalSidebarContent currentPath={pathname} showLabels={showLabels} chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => {}} />}
+            {isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : (
+              <>
+                {/* The tabs keep their place and order on desktop; DO · ACTIVITY · MY PLACES · More follow (spec 2.2). */}
+                <PersonalSidebarContent currentPath={pathname} showLabels={showLabels} chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => {}} />
+                <PersonalMenuSections rows={menuRows} showLabels={showLabels} phone={false} onNavigate={() => {}} />
+              </>
+            )}
           </nav>
 
           {/* ── Bottom Section ── */}
           <div className="border-t border-app flex-shrink-0">
-            <SidebarItem icon={NavIcons.toPay} label="Orders & payments" active={isToPayRoute} onClick={() => router.push(activityHref('active'))} showLabel={showLabels} count={toPayCount} countLabel="to pay" testId="sidebar-to-pay" />
-            {myOrders.known && <SidebarItem icon={NavIcons.myOrders} label="My orders" active={isMyOrdersRoute} onClick={() => router.push(activityHref('orders'))} showLabel={showLabels} count={myOrders.active} countLabel="on the way" testId="sidebar-my-orders" />}
-            {rewards.known && <SidebarItem icon={NavIcons.rewards} label="Rewards" active={isRewardsRoute} onClick={() => router.push(activityHref('rewards'))} showLabel={showLabels} count={rewards.ready} countLabel="ready" testId="sidebar-rewards" />}
-            {showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={isIdentityRoute} onClick={() => router.push('/app/identity')} showLabel={showLabels} />}
+            {/* A Home's or a business's menu keeps the person's own shortcuts here (their Personal menu has them above). */}
+            {!isPersonalContext && <ContextShortcuts rows={menuRows} showLabels={showLabels} onNavigate={() => {}} />}
 
-            {/* Connections: in the menu, as in the apps' side menu (it left the Nearby page, founder decision 2026-10-20) */}
-            <SidebarItem icon={NavIcons.connections} label="Connections" active={isConnectionsRoute} onClick={() => router.push('/app/connections')} showLabel={showLabels} testId="sidebar-connections" />
-
-            {/* Your posts and the ones you saved (the my-x screens left the main nav; native: drawer "My Pulse", You → "My posts") */}
-            <SidebarItem icon={NavIcons.myPulse} label="My posts" active={isMyPostsRoute} onClick={() => router.push('/app/my-pulse')} showLabel={showLabels} testId="sidebar-my-posts" />
-
-            {/* Settings */}
-            <SidebarItem icon={NavIcons.settings} label="Settings" active={isSettingsRoute} onClick={() => router.push('/app/profile/settings')} showLabel={showLabels} />
+            {/* Settings | Help (spec 2.2 footer, R7): Help stays one tap from the menu. */}
+            <MenuFooter showLabels={showLabels} settingsActive={isSettingsRoute} onNavigate={() => {}} />
 
             {/* User row */}
             <button onClick={() => router.push('/app/profile')} className={`w-full flex items-center hover-bg-app transition ${showLabels ? 'gap-3 px-4 py-2.5' : 'justify-center py-2.5'}`} title={!showLabels ? userName || 'Profile' : undefined}>
@@ -732,101 +744,26 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         <>
           <button type="button" aria-label="Close menu" className="fixed inset-0 z-[998] bg-black/30 animate-fade-in" onClick={() => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false })} />
           <aside id="mobile-navigation" aria-label="Navigation" className="fixed top-14 left-0 bottom-0 w-72 max-w-[calc(100vw-16px)] bg-surface border-r border-app z-[999] flex flex-col overflow-hidden shadow-xl animate-slide-in-left">
-            {/* Context switcher */}
+            {/* Context switcher, then (Personal) the business chip, the seasonal card and "Active now" (spec 2.2) */}
             <div className="px-3 py-3 border-b border-app">
               <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} />
+              {isPersonalContext && <OwnerChip onNavigate={closeMobileMenu} />}
+              {isPersonalContext && <SeasonalPromo onNavigate={closeMobileMenu} />}
+              {isPersonalContext && <ActiveNowPill onNavigate={closeMobileMenu} />}
             </div>
 
-            {/* Nav */}
-            <nav className="flex-1 overflow-y-auto px-2 py-2">{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={() => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false })} /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={() => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false })} /> : <PersonalSidebarContent currentPath={pathname} showLabels chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false })} />}</nav>
+            {/* Nav. Personal: the bottom bar's tabs are not repeated here (NAV-3); they show only on a page that hides the bar. */}
+            <nav className="flex-1 overflow-y-auto px-2 py-2">{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : (
+              <>
+                {!showMobileTabs && <PersonalSidebarContent part="tabs" currentPath={pathname} showLabels chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={closeMobileMenu} />}
+                <PersonalMenuSections rows={menuRows} showLabels phone onNavigate={closeMobileMenu} />
+              </>
+            )}</nav>
 
             {/* Bottom */}
             <div className="border-t border-app px-2 py-1">
-              <SidebarItem
-                icon={NavIcons.toPay}
-                label="Orders & payments"
-                active={isToPayRoute}
-                onClick={() => {
-                  router.push(activityHref('active'));
-                  sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
-                }}
-                showLabel
-                count={toPayCount}
-                countLabel="to pay"
-                testId="mobile-menu-to-pay"
-              />
-              {myOrders.known && (
-                <SidebarItem
-                  icon={NavIcons.myOrders}
-                  label="My orders"
-                  active={isMyOrdersRoute}
-                  onClick={() => {
-                    router.push(activityHref('orders'));
-                    sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
-                  }}
-                  showLabel
-                  count={myOrders.active}
-                  countLabel="on the way"
-                  testId="mobile-menu-my-orders"
-                />
-              )}
-              {rewards.known && (
-                <SidebarItem
-                  icon={NavIcons.rewards}
-                  label="Rewards"
-                  active={isRewardsRoute}
-                  onClick={() => {
-                    router.push(activityHref('rewards'));
-                    sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
-                  }}
-                  showLabel
-                  count={rewards.ready}
-                  countLabel="ready"
-                  testId="mobile-menu-rewards"
-                />
-              )}
-              {showIdentityNavigation && (
-                <SidebarItem
-                  icon={NavIcons.identity}
-                  label={identityCopy.profilesPrivacyTitle}
-                  active={isIdentityRoute}
-                  onClick={() => {
-                    router.push('/app/identity');
-                    sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
-                  }}
-                  showLabel
-                />
-              )}
-              <SidebarItem
-                icon={NavIcons.connections}
-                label="Connections"
-                active={isConnectionsRoute}
-                onClick={() => {
-                  router.push('/app/connections');
-                  sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
-                }}
-                showLabel
-              />
-              <SidebarItem
-                icon={NavIcons.myPulse}
-                label="My posts"
-                active={isMyPostsRoute}
-                onClick={() => {
-                  router.push('/app/my-pulse');
-                  sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
-                }}
-                showLabel
-              />
-              <SidebarItem
-                icon={NavIcons.settings}
-                label="Settings"
-                active={isSettingsRoute}
-                onClick={() => {
-                  router.push('/app/profile/settings');
-                  sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: false });
-                }}
-                showLabel
-              />
+              {!isPersonalContext && <ContextShortcuts rows={menuRows} showLabels onNavigate={closeMobileMenu} />}
+              <MenuFooter showLabels settingsActive={isSettingsRoute} onNavigate={closeMobileMenu} />
               <button
                 onClick={() => {
                   router.push('/app/profile');
@@ -864,6 +801,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       {showMobileTabs && <MobileTabBar unreadMail={mailUnread} accountId={user?.id} />}
       {/* "Set your Home once" (2026-11-30): offered once, after a post near where the person posted before. */}
       <HomePrompt accountId={user?.id} />
+      {/* "Create or ask" (navigation simplification): the menu's "Post or ask", and Today's and Pulse's +. */}
+      {user?.id && <CreateSheetHost />}
 
       {/* ═══════════════════════════════════════════════════════
        *  UNIFIED FAB + COMPOSER
@@ -993,7 +932,12 @@ export default function AppShell({ children, publicPage = false }: {
 /* ─────────────────────────────────────────────────────────────
  * Personal Sidebar Content
  * ───────────────────────────────────────────────────────────── */
-export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, mailUnread = 0, onNavigate }: { currentPath: string; showLabels: boolean; chatUnread: number; mailUnread?: number; onNavigate: () => void }) {
+export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, mailUnread = 0, onNavigate, part = 'all' }: {
+  currentPath: string; showLabels: boolean; chatUnread: number; mailUnread?: number; onNavigate: () => void;
+  /** `all`: every entry in its order (the desktop sidebar). `tabs`: the bottom bar's tabs (Place … Mail), for a phone page
+   *  that hides the bar. `extras`: Messages, Scheduling, Audience and My Beacon, for the phone menu's More group. */
+  part?: 'all' | 'tabs' | 'extras';
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const go = (path: string) => {
@@ -1010,9 +954,6 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   const newMoments = useMomentBadge(!!momentsOn);
   // Pulse, reinvented (phase 1): every Moment is in Pulse while its switch is on, so the sidebar drops only Moments.
   const reinventedOn = useReinventedOn(!!momentsOn);
-  // The business map (founder, December 9): Discover is in the sidebar while `business_map` is on for the person, whatever
-  // the build key `business_directory` says. Off, the sidebar is today's.
-  const businessMapOn = useBusinessMapOn();
   const onCards = currentPath === '/app/mailbox/cards';
 
   // ── Prefetch on hover/focus of primary nav items ──────────
@@ -1074,6 +1015,8 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
     });
   }, [router, queryClient]);
 
+  const tabs = part !== 'extras';
+  const extras = part !== 'tabs';
   return (
     <div className="space-y-0.5">
       {/* The tabs (wedge Phase 1.5): Place · Today · Pulse · Messages —
@@ -1083,6 +1026,7 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
           Place; Messages is the conversation list at /app/chat. Launch cut #10: while Mailbox is on, Mail is its own entry
           before Messages (founder, 2026-10-26). The my-x screens keep their
           routes (deep links resolve) but leave the nav; /app/hub opens Place. */}
+      {tabs && <>
       <SidebarItem icon={NavIcons.place} label="Place" active={startsWith('/app/place') || startsWith('/app/nearby') || startsWith('/app/neighborhood')} onClick={() => go('/app/place')} onPrefetch={prefetchPlace} showLabel={showLabels} accent="home" testId="sidebar-place" />
       <SidebarItem icon={NavIcons.today} label="Today" active={startsWith('/app/today') || startsWith('/app/hub/today')} onClick={() => go('/app/today')} onPrefetch={prefetchToday} showLabel={showLabels} testId="sidebar-today" />
       {/* The Pulse tab, named Nearby until the founder's November 7 decision (its test id stays). */}
@@ -1092,14 +1036,145 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
       {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(cardsOpen && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
       {/* While Christmas cards are open (Mail's "Send a Christmas card" row shows), the send flow is one step away,
           right under Mail (TABCARD 2d, founder 2026-11-13). */}
-      {cardsOpen ? <SidebarItem icon={NavIcons.christmasMail} label={cardsOpen} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" /> : null}
+      </>}
+      {/* The phone menu shows the card under the switcher instead (components/nav/MenuExtras SeasonalPromo). */}
+      {part === 'all' && cardsOpen ? <SidebarItem icon={NavIcons.christmasMail} label={cardsOpen} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" /> : null}
+      {extras && <>
       <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />
-      {businessMapOn ? <SidebarItem icon={NavIcons.discover} label="Discover" active={currentPath === '/app/discover'} onClick={() => go('/app/discover')} onPrefetch={() => router.prefetch('/app/discover')} showLabel={showLabels} testId="sidebar-discover" /> : null}
+      {/* Discover (the business map while `business_map` is on) is DO → "Order, book & shop" now (spec 2.2). */}
       {/* Launch cut #5 (Public scheduling): the Scheduling entry is hidden. */}
       {webFeatureFlags.scheduling && launchFeatures.publicScheduling ? <SidebarItem icon={NavIcons.scheduling} label="Scheduling" active={startsWith('/app/scheduling')} onClick={() => go('/app/scheduling')} onPrefetch={prefetchScheduling} showLabel={showLabels} testId="sidebar-scheduling" /> : null}
       {/* Launch cut #1 (Beacon): Audience and My Beacon are hidden (My Beacon is also #2). */}
       {audienceFlag.enabled && launchFeatures.beacon ? <SidebarItem icon={NavIcons.audience} label="Audience" active={startsWith('/app/audience')} onClick={() => go('/app/audience')} onPrefetch={prefetchAudience} showLabel={showLabels} accent="teal" testId="sidebar-audience" /> : null}
       {webFeatureFlags.persona && launchFeatures.beacon && launchFeatures.personas ? <SidebarItem icon={NavIcons.beacon} label="My Beacon" active={isActive('/app/persona') || startsWith('/app/persona/')} onClick={() => go('/app/persona')} showLabel={showLabels} /> : null}
+      </>}
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────
+ * Personal menu sections (navigation simplification, spec 2.2):
+ * DO · ACTIVITY · MY PLACES · More, then the Settings | Help footer
+ * ───────────────────────────────────────────────────────────── */
+type PersonalMenuRows = {
+  currentPath: string;
+  toPayCount: number;
+  activityCount: number;
+  isActivityRoute: boolean;
+  showIdentityNavigation: boolean;
+  isIdentityRoute: boolean;
+  isConnectionsRoute: boolean;
+  isMyPostsRoute: boolean;
+  /** A cold Messages inbox paints its rows first (lib/shellReads.ts): the menu's own reads wait for it. */
+  readsReleased: boolean;
+  chatUnread: number;
+  mailUnread: number;
+};
+
+function SidebarSectionLabel({ label, showLabel }: { label: string; showLabel: boolean }) {
+  if (!showLabel) return <SidebarDivider showLabel={false} />;
+  return <div className="px-4 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-app-muted" role="presentation">{label}</div>;
+}
+
+function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: PersonalMenuRows; showLabels: boolean; phone: boolean; onNavigate: () => void }) {
+  const router = useRouter();
+  const go = (path: string) => {
+    router.push(path);
+    onNavigate();
+  };
+  const { currentPath } = rows;
+  // My Homes / My Businesses read "Add your home" / "List your business" while there is none (R7).
+  const homes = useQuery({ ...myHomesQuery(), enabled: rows.readsReleased }).data?.homes;
+  const noHome = Array.isArray(homes) && homes.length === 0;
+  const businesses = useMyBusinessList(rows.readsReleased);
+  const noBusiness = businesses.known && businesses.list.length === 0;
+  const onDoorway = currentPath === '/app/discover' || currentPath.startsWith('/app/discover/');
+  const onWallet = currentPath === '/app/wallet';
+  const onHomes = currentPath === '/app/homes' || currentPath === '/app/homes/new';
+  const onBusinesses = currentPath === '/app/businesses' || currentPath === '/app/businesses/new' || currentPath === '/app/business/new';
+  // More (R3): what the spec doesn't name keeps its gate, collapsed until opened or until one of its pages is open.
+  const extrasOpen = phone && (currentPath.startsWith('/app/chat') || currentPath.startsWith('/app/scheduling') || currentPath.startsWith('/app/audience') || currentPath.startsWith('/app/persona'));
+  const inMore = rows.isMyPostsRoute || rows.isIdentityRoute || extrasOpen;
+  const [moreOpen, setMoreOpen] = useState(inMore);
+  useEffect(() => { if (inMore) setMoreOpen(true); }, [inMore]);
+
+  return (
+    <div className="space-y-0.5" data-testid="personal-menu-sections">
+      <SidebarSectionLabel label="Do" showLabel={showLabels} />
+      <SidebarItem icon={Store} label="Order, book & shop" active={onDoorway} onClick={() => go('/app/discover')} onPrefetch={() => router.prefetch('/app/discover')} showLabel={showLabels} testId="menu-order-book-shop" />
+      <SidebarItem icon={PlusCircle} label="Post or ask" onClick={() => { onNavigate(); openCreateSheet(); }} showLabel={showLabels} testId="menu-post-or-ask" />
+      <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet')} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
+
+      <SidebarSectionLabel label="Activity" showLabel={showLabels} />
+      <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref())} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
+
+      <SidebarSectionLabel label="My places" showLabel={showLabels} />
+      <SidebarItem icon={House} label={noHome ? 'Add your home' : 'My Homes'} active={onHomes} onClick={() => go(noHome ? '/app/homes/new' : '/app/homes')} showLabel={showLabels} testId="menu-my-homes" />
+      <SidebarItem icon={Building2} label={noBusiness ? 'List your business' : 'My Businesses'} active={onBusinesses} onClick={() => go(noBusiness ? '/app/businesses/new' : '/app/businesses')} showLabel={showLabels} testId="menu-my-businesses" />
+      {/* Connections: in the menu, as in the apps' side menu (it left the Nearby page, founder decision 2026-10-20) */}
+      <SidebarItem icon={NavIcons.connections} label="Connections" active={rows.isConnectionsRoute} onClick={() => go('/app/connections')} showLabel={showLabels} testId="sidebar-connections" />
+
+      <SidebarDivider showLabel={showLabels} />
+      <SidebarItem icon={MoreHorizontal} label="More" onClick={() => setMoreOpen((open) => !open)} showLabel={showLabels} expanded={moreOpen}
+        accessory={showLabels ? <ChevronDown className={`h-4 w-4 shrink-0 transition ${moreOpen ? 'rotate-180' : ''}`} aria-hidden /> : undefined} testId="menu-more" />
+      {moreOpen && (
+        <div className="space-y-0.5" data-testid="menu-more-group">
+          {/* On a phone, what the desktop sidebar lists with the tabs: Messages (also the top bar's 💬), and the entries of
+              features behind launch cuts, each under its own gate. */}
+          {phone && <PersonalSidebarContent part="extras" currentPath={currentPath} showLabels={showLabels} chatUnread={rows.chatUnread} mailUnread={rows.mailUnread} onNavigate={onNavigate} />}
+          {/* Your posts and the ones you saved (the my-x screens left the main nav; native: drawer "My Pulse", You → "My posts") */}
+          <SidebarItem icon={NavIcons.myPulse} label="My posts" active={rows.isMyPostsRoute} onClick={() => go('/app/my-pulse')} showLabel={showLabels} testId="sidebar-my-posts" />
+          {rows.showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={rows.isIdentityRoute} onClick={() => { router.push('/app/identity'); onNavigate(); }} showLabel={showLabels} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A Home's or a business's menu: the person's own entries, below its rows (the Personal menu has them in its sections). */
+function ContextShortcuts({ rows, showLabels, onNavigate }: { rows: PersonalMenuRows; showLabels: boolean; onNavigate: () => void }) {
+  const router = useRouter();
+  const go = (path: string) => {
+    router.push(path);
+    onNavigate();
+  };
+  return (
+    <>
+      <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="sidebar-activity" />
+      <SidebarItem icon={Wallet} label="Pay & Wallet" active={rows.currentPath === '/app/wallet'} onClick={() => go('/app/wallet')} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="sidebar-pay-wallet" />
+      {rows.showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={rows.isIdentityRoute} onClick={() => go('/app/identity')} showLabel={showLabels} />}
+      <SidebarItem icon={NavIcons.connections} label="Connections" active={rows.isConnectionsRoute} onClick={() => go('/app/connections')} showLabel={showLabels} />
+      <SidebarItem icon={NavIcons.myPulse} label="My posts" active={rows.isMyPostsRoute} onClick={() => go('/app/my-pulse')} showLabel={showLabels} />
+    </>
+  );
+}
+
+/** "[⚙ Settings] [? Help]" on one line (spec 2.2's recommended footer, R7); stacked icons in the narrow sidebar. */
+function MenuFooter({ showLabels, settingsActive, onNavigate }: { showLabels: boolean; settingsActive: boolean; onNavigate: () => void }) {
+  const router = useRouter();
+  const go = (path: string) => {
+    router.push(path);
+    onNavigate();
+  };
+  if (!showLabels) {
+    return (
+      <>
+        <SidebarItem icon={NavIcons.settings} label="Settings" active={settingsActive} onClick={() => go('/app/profile/settings')} showLabel={false} testId="menu-settings" />
+        <SidebarItem icon={HelpCircle} label="Help" onClick={() => go('/help')} showLabel={false} testId="menu-help" />
+      </>
+    );
+  }
+  const half = 'flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition';
+  return (
+    <div className="flex items-stretch gap-1 px-2 py-1" data-testid="menu-footer">
+      <button type="button" onClick={() => go('/app/profile/settings')} aria-current={settingsActive ? 'page' : undefined} data-testid="menu-settings"
+        className={`${half} ${settingsActive ? 'bg-blue-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-200' : 'text-app-muted hover-bg-app'}`}>
+        <NavIcons.settings className="h-5 w-5 flex-shrink-0" aria-hidden /> Settings
+      </button>
+      <span className="my-2 w-px bg-app-border" aria-hidden />
+      <button type="button" onClick={() => go('/help')} data-testid="menu-help" className={`${half} text-app-muted hover-bg-app`}>
+        <HelpCircle className="h-5 w-5 flex-shrink-0" aria-hidden /> Help
+      </button>
     </div>
   );
 }
@@ -1307,6 +1382,8 @@ function SidebarItem({
   showLabel = true,
   accessory,
   testId,
+  wrap = false,
+  expanded,
 }: {
   icon: LucideIcon;
   label: string;
@@ -1322,6 +1399,10 @@ function SidebarItem({
   accessory?: React.ReactNode;
   /** Optional data-testid for targeted assertions in component tests. */
   testId?: string;
+  /** A long label wraps to a second line instead of being cut ("Orders, bookings & rewards" in the 240 px sidebar). */
+  wrap?: boolean;
+  /** For a row that opens a group (More): whether it is open. */
+  expanded?: boolean;
 }) {
   const activeClasses =
     accent === 'home'
@@ -1343,7 +1424,7 @@ function SidebarItem({
   if (!showLabel) {
     // Icon-only mode
     return (
-      <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center justify-center py-2.5 rounded-lg transition relative group ${active ? activeClasses : inactiveClasses}`} title={label} aria-label={ariaLabel} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
+      <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center justify-center py-2.5 rounded-lg transition relative group ${active ? activeClasses : inactiveClasses}`} title={label} aria-label={ariaLabel ?? label} aria-expanded={expanded} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
         <Icon className="w-5 h-5 flex-shrink-0" />
         {accessory ? <span className="absolute bottom-0.5 right-0.5">{accessory}</span> : null}
         {count != null && count > 0 && <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 text-[9px] font-bold rounded-full flex items-center justify-center bg-red-600 text-white">{count > 99 ? '99+' : count}</span>}
@@ -1355,9 +1436,9 @@ function SidebarItem({
 
   // Full mode with label
   return (
-    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition whitespace-nowrap ${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
+    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
       <Icon className="w-5 h-5 flex-shrink-0" />
-      <span className="flex-1 text-left truncate">{label}</span>
+      <span className={`flex-1 text-left ${wrap ? 'break-words leading-snug' : 'truncate'}`}>{label}</span>
       {accessory}
       {count != null && count > 0 && <span className="min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full flex items-center justify-center bg-red-600 text-white">{count > 99 ? '99+' : count}</span>}
     </button>
