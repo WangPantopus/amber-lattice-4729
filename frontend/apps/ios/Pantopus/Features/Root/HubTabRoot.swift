@@ -1454,6 +1454,8 @@ public struct HubTabRoot: View {
         case .postTask: return .quickPostGig(category: GigsCategory.all.rawValue)
         case .walletAndPayments: return .wallet
         case .orderBookShop: return .orderBookShop
+        case .activityHub: return .activityHub(segment: nil)
+        case .activeNow: return .activityHub(segment: .active)
         case .settings: return .menu
         case .helpSupport: return .helpCenter
         // The switcher's "Add a business".

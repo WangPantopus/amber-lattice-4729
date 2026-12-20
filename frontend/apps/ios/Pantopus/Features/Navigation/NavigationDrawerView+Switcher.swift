@@ -31,10 +31,17 @@ extension NavigationDrawerView {
             }
             switchLabel("Your businesses")
             ForEach(viewModel.businesses) { business in
-                switchRow(.business(business), pillar: .business, title: business.title, subtitle: business.subtitle)
+                switchRow(
+                    .business(business),
+                    pillar: .business,
+                    title: business.title,
+                    subtitle: business.subtitle,
+                    badge: ActiveNowStore.shared.newOrders(businessId: business.id)
+                )
             }
             if viewModel.businessesLoaded {
-                addRow(.addBusiness, title: "Add a business")
+                // "+ List a business" (spec 2.2).
+                addRow(.addBusiness, title: "List a business")
             }
         }
         .padding(.bottom, Spacing.s3)
@@ -56,7 +63,8 @@ extension NavigationDrawerView {
         _ choice: NavigationDrawerSwitchChoice,
         pillar: NavigationDrawerPillar,
         title: String,
-        subtitle: String
+        subtitle: String,
+        badge: Int = 0
     ) -> some View {
         let picked = viewModel.isPicked(choice)
         return Button {
@@ -78,6 +86,15 @@ extension NavigationDrawerView {
                         .lineLimit(1)
                 }
                 Spacer(minLength: Spacing.s2)
+                // A business's new orders (spec 2.2: "with live pending-order badge").
+                if badge > 0 {
+                    Text("\(badge) new")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(Theme.Color.appTextInverse)
+                        .padding(.horizontal, 7)
+                        .frame(minHeight: 20)
+                        .background(Theme.Color.errorSolid, in: Capsule())
+                }
                 if picked {
                     Circle()
                         .fill(Theme.Color.primary600)

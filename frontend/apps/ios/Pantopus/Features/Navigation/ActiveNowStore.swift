@@ -36,6 +36,8 @@ final class ActiveNowStore {
     private(set) var requestsWithQuotes = 0
     /// The person's businesses with new orders, most first.
     private(set) var businesses: [BusinessOrders] = []
+    /// Punch-card rewards ready to use (the side menu's "Orders, bookings & rewards" badge).
+    private(set) var rewardsReady = 0
 
     private var account: String?
     private var generation = 0
@@ -84,6 +86,7 @@ final class ActiveNowStore {
         bookingsSoon = []
         requestsWithQuotes = 0
         businesses = []
+        rewardsReady = 0
     }
 
     /// Reads everything again; a newer read replaces one still in flight.
@@ -109,8 +112,9 @@ final class ActiveNowStore {
         async let bookingsRead = Self.bookingsSoon()
         async let requestsRead = DispatchRequestRows.load(filter: "action_needed", api: client)
         async let businessesRead = Self.businesses(api: client)
+        async let rewardsRead: MyLoyaltyCardsResponse? = try? await StorefrontAPI.send(LoyaltyEndpoints.mine(), api: client)
         let (pickups, owed, quotes, bookings) = await (pickupsRead, owedRead, quotesRead, bookingsRead)
-        let (requests, businesses) = await (requestsRead, businessesRead)
+        let (requests, businesses, rewards) = await (requestsRead, businessesRead, rewardsRead)
         guard !Task.isCancelled, read == generation else { return }
         if let pickups { self.pickups = pickups }
         if let owed { self.owed = owed }
@@ -118,6 +122,23 @@ final class ActiveNowStore {
         if let bookings { bookingsSoon = bookings }
         requestsWithQuotes = requests.count
         if let businesses { self.businesses = businesses }
+        if let rewards { rewardsReady = rewards.cards.reduce(0) { $0 + max($1.progress.rewards, 0) } }
+    }
+
+    /// "1 pickup order ready · 1 bill to pay": the side menu's "Active now" line, its first two parts.
+    var activeSummary: String {
+        var parts: [String] = []
+        let ready = readyPickups.count
+        if ready > 0 {
+            parts.append(ready == 1 ? "1 pickup order ready" : "\(ready) pickup orders ready")
+        } else if !pickups.isEmpty {
+            parts.append(pickups.count == 1 ? "1 order on its way" : "\(pickups.count) orders on their way")
+        }
+        if !owed.isEmpty { parts.append(owed.count == 1 ? "1 bill to pay" : "\(owed.count) bills to pay") }
+        if bookingsToday > 0 { parts.append(bookingsToday == 1 ? "1 booking today" : "\(bookingsToday) bookings today") }
+        let quoted = quotes.count + requestsWithQuotes
+        if quoted > 0 { parts.append(quoted == 1 ? "1 quote waiting" : "\(quoted) quotes waiting") }
+        return parts.prefix(2).joined(separator: " \u{00B7} ")
     }
 
     private func start(_ booking: BookingDTO) -> Date? {

@@ -48,6 +48,12 @@ enum NavigationDrawerDestination: Hashable {
     case walletAndPayments
     /// "Order, book & shop" (spec 2.1b, 2026-12-20): the doorway to local commerce, as 🔍 and Today's Order & Book open it.
     case orderBookShop
+    /// "Post or ask" (spec 2.2): the same "Create or ask" sheet as + on Today and Pulse.
+    case postOrAsk
+    /// "Orders, bookings & rewards" (spec 2.4), on its own first segment.
+    case activityHub
+    /// "Active now" (spec 2.2): "Orders, bookings & rewards" on Active.
+    case activeNow
     case settings
     case helpSupport
 
@@ -114,8 +120,10 @@ enum NavigationDrawerDestination: Hashable {
     /// The page editor: the profile's fields, publishing and closing the business.
     case businessSettings
 
-    /// The switcher's "Add a business": the create-a-business flow.
+    /// The switcher's "Add a business": the create-a-business flow (also "List your business" with none yet).
     case createBusiness
+    /// "Add your home" (My Places with no home yet, spec 2.2): the Add Home flow, as the switcher's "Add a home" starts it.
+    case addHome
 
     /// First-launch scope: false when the row opens a feature hidden for the
     /// first launch. A row serving two cut features needs both switched on.

@@ -43,16 +43,20 @@ final class NavigationDrawerViewModelTests: XCTestCase {
         XCTAssertFalse(vm.showsBackToHub)
         XCTAssertEqual(vm.headerTitle, "Personal")
         XCTAssertEqual(vm.headerSubtitle, "Maria Lopez")
-        XCTAssertEqual(vm.sections.map(\.overline), [nil, "Manage", "Discover", "Your Stuff", "Settings"])
+        // Navigation & UX Simplification (2026-12-20, spec 2.2): DO, ACTIVITY and MY PLACES; Settings | Help are the
+        // view's foot; every other row is in the collapsed More group.
+        XCTAssertEqual(vm.sections.map(\.overline), ["Do", "Activity", "My Places"])
 
         let slugs = vm.sections.flatMap { $0.items.map(\.slug) }
         XCTAssertEqual(slugs, [
-            "to-pay", "my-orders", "orders-and-receipts", "my-bookings",
-            "my-homes", "my-businesses", "connections", "mailbox", "profile-and-privacy",
+            "order-book-and-shop", "post-or-ask", "pay-and-wallet",
+            "orders-bookings-and-rewards",
+            "my-homes", "my-businesses", "connections"
+        ])
+        XCTAssertEqual(vm.moreItems.map(\.slug), [
             "beacon-updates", "search", "discover-people",
             "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",
-            "offers-and-bids", "post-task", "wallet-and-payments",
-            "settings", "help-and-support"
+            "offers-and-bids", "post-task"
         ])
     }
 
