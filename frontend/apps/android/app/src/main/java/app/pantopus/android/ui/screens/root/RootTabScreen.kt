@@ -680,6 +680,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import app.pantopus.android.ui.screens.scheduling.invoices.InvoiceDetailScreen as SchedulingInvoiceDetailScreen
 import app.pantopus.android.ui.screens.scheduling.packages.PackagesListScreen as SchedulingPackagesListScreen
 
@@ -3437,6 +3438,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             null
         }
     LaunchedEffect(pendingDeepLink) {
+        // A personal link or push from outside the app leaves Business Mode first, as `← Back to Personal` does (spec
+        // 3.1, lead ruling 2026-12-20); a business link opens in Business Mode below. A tap inside the app stays put.
+        if (DeepLinkRouter.pendingFromOutside && pendingDeepLink?.leavesBusinessMode() == true) bizLinks.leave?.invoke()
         // Launch cut (2026-09-27): a link into a feature hidden for the first
         // launch opens the existing not-yet-available placeholder instead.
         val cutLink = pendingDeepLink?.takeUnless(DeepLinkRouter::isLaunchAvailable)
@@ -3832,7 +3836,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             is DeepLinkRouter.Destination.BusinessOwner -> {
                 // Business Mode (NAV-6): a business the person works in opens in its mode, on the tab and sub-tab the
                 // link's section names; anything else opens as it always has.
-                val inMode = bizLinks.businesses.firstOrNull { it.id == pending.businessId }
+                val inMode = bizLinks.business(pending.businessId)
                 val landing = inMode?.let { bizLanding(pending.section) }
                 if (inMode != null && landing != null && bizLinks.open != null) {
                     bizLinks.open?.invoke(inMode, landing.tab, landing.sub, null)
@@ -3880,7 +3884,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             is DeepLinkRouter.Destination.BusinessConversation -> {
                 // A business inbox notice: the owner view underneath, so Back
                 // lands on the business, then the thread acting as the business. In Business Mode: its Inbox tab.
-                val inMode = bizLinks.businesses.firstOrNull { it.id == pending.businessId }
+                val inMode = bizLinks.business(pending.businessId)
                 if (inMode != null) {
                     bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.Inbox, null)
                 } else {
@@ -3947,7 +3951,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             is DeepLinkRouter.Destination.BusinessOrder -> {
                 // "New order #P-104" (NAV-6): Business Mode → Orders → Orders, on that order.
-                val inMode = bizLinks.businesses.firstOrNull { it.id == pending.businessId }
+                val inMode = bizLinks.business(pending.businessId)
                 if (inMode != null) {
                     bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.Orders, pending.orderId)
                 } else {
@@ -4168,9 +4172,21 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // A cold launch reopens Business Mode only once the existing access read says the person still may (R6); while
     // it loads, or on any failure, the app is Personal. A link that is opening goes first.
     var bizReopened by rememberSaveable { mutableStateOf(false) }
+    // A personal link or push opened before the kept business was read again: that business comes back as Personal.
+    var personalLinkFirst by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(switcherState.businessesLoaded, bizContext?.id) {
+        if (switcherState.businessesLoaded && bizContext == null) personalLinkFirst = false
+    }
     LaunchedEffect(bizContext?.id, bizAccess?.hasAccess) {
         val id = bizContext?.id ?: return@LaunchedEffect
-        if (bizReopened || bizAccess?.hasAccess != true) return@LaunchedEffect
+        if (bizReopened) return@LaunchedEffect
+        if (personalLinkFirst) {
+            personalLinkFirst = false
+            bizReopened = true
+            switcher.pick(NavigationDrawerSwitchChoice.Personal)
+            return@LaunchedEffect
+        }
+        if (bizAccess?.hasAccess != true) return@LaunchedEffect
         bizReopened = true
         if (DeepLinkRouter.pending.value != null || navController.isOnBackStack(ChildRoutes.BIZ_HOME)) return@LaunchedEffect
         navController.currentBackStackEntryFlow.first()
@@ -4188,9 +4204,20 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             navController.navigate(ChildRoutes.bizTab(id, tab, sub)) { popUpTo(ChildRoutes.BIZ_HOME) { inclusive = false } }
         }
     }
+    val leaveForLink: () -> Unit = {
+        when {
+            bizContext != null -> {
+                bizReopened = true
+                leaveBusiness()
+            }
+            !switcherState.businessesLoaded -> personalLinkFirst = true
+        }
+    }
     SideEffect {
         bizLinks.businesses = switcherState.businesses
+        bizLinks.loaded = switcherState.businessesLoaded
         bizLinks.open = openBusinessTab
+        bizLinks.leave = leaveForLink
     }
     // The tab lit on the business bar: the last tab root under whatever is on top.
     var litBizTab by rememberSaveable { mutableStateOf(BusinessTab.Home) }
@@ -11430,5 +11457,39 @@ private fun BusinessModeHome(
 /** What a business link needs from Business Mode, read when the link is handled (it is declared before the switcher). */
 private class BizLinkHolder {
     var businesses: List<NavigationDrawerSwitchTarget> = emptyList()
+    var loaded by mutableStateOf(false)
     var open: ((NavigationDrawerSwitchTarget, BusinessTab, BusinessSub?, String?) -> Unit)? = null
+
+    /**
+     * The person's business [id] for a business link. On a cold start (a "New order" push) the link waits a moment for
+     * their businesses to be read, so it opens in Business Mode; past that, or on a failed read, it opens as before.
+     */
+    suspend fun business(id: String): NavigationDrawerSwitchTarget? {
+        if (!loaded) withTimeoutOrNull(BIZ_LINK_WAIT_MS) { snapshotFlow { loaded }.first { it } }
+        return businesses.firstOrNull { it.id == id }
+    }
+
+    /** Out of Business Mode for a personal link or push from outside the app. */
+    var leave: (() -> Unit)? = null
 }
+
+private const val BIZ_LINK_WAIT_MS = 4_000L
+
+/**
+ * True for a personal link: everything but a business's own screens (they open in Business Mode) and the sign-in
+ * stack's links (reset, verify, join), which never open a screen here.
+ */
+private fun DeepLinkRouter.Destination.leavesBusinessMode(): Boolean =
+    when (this) {
+        is DeepLinkRouter.Destination.BusinessOwner,
+        is DeepLinkRouter.Destination.BusinessOrder,
+        is DeepLinkRouter.Destination.BusinessConversation,
+        is DeepLinkRouter.Destination.PosConnected,
+        is DeepLinkRouter.Destination.EditBusinessPage,
+        is DeepLinkRouter.Destination.ResetPassword,
+        is DeepLinkRouter.Destination.VerifyEmail,
+        is DeepLinkRouter.Destination.JoinInvite,
+        -> false
+        is DeepLinkRouter.Destination.Dispatch -> businessId == null
+        else -> true
+    }
