@@ -1581,6 +1581,17 @@ public struct HubTabRoot: View {
         case .file: [owner, .businessFile(businessId: businessId)]
         case .mail: [.businessOwnerAt(businessId: businessId, opening: .mailOffers)]
         case .reviews: [.businessOwnerAt(businessId: businessId, opening: .reviews)]
+        // The web dashboard's other tabs (2026-12-20): their screen over the owner view.
+        case .bookings: [owner, .scheduling(.bookingsInbox(owner: .business(id: businessId)))]
+        case .inbox: [owner, .businessInbox(businessId: businessId)]
+        case .catalog: [owner, .businessCatalog(businessId: businessId)]
+        case .customers: [owner, .businessCustomers(businessId: businessId, filter: "all")]
+        case .loyalty: [owner, .businessPunchCard(businessId: businessId)]
+        case .insights: [.businessOwnerAt(businessId: businessId, opening: .insights)]
+        case .team: [owner, .businessTeam(businessId: businessId)]
+        case .activity: [owner, .businessActivity(businessId: businessId)]
+        case .profile, .settings: [owner, .editBusinessPage(businessId: businessId)]
+        case .pages: [owner, .businessPages(businessId: businessId)]
         }
     }
 

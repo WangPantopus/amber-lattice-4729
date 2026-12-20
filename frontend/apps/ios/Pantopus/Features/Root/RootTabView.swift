@@ -987,7 +987,8 @@ extension RootTabView {
         }
     }
 
-    /// `?tab=` on a business's dashboard link: its tab, sub-tab and screen.
+    // `?tab=` on a business's dashboard link: its tab, sub-tab and screen.
+    // swiftlint:disable:next cyclomatic_complexity
     private static func businessSection(_ id: String, _ section: DeepLinkRouter.BusinessOwnerSection) -> BusinessLink {
         switch section {
         case .payments: BusinessLink(businessId: id, tab: .businessMoney, routes: [.businessPaymentsOwner(businessId: id)])
@@ -1004,6 +1005,16 @@ extension RootTabView {
             BusinessLink(businessId: id, tab: .businessCustomers, subTab: .reviews, routes: [
                 .businessOwnerAt(businessId: id, opening: .reviews)
             ])
+        case .bookings: BusinessLink(businessId: id, tab: .businessOrders, subTab: .bookings)
+        case .inbox: BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox)
+        case .catalog: BusinessLink(businessId: id, tab: .businessCatalog, subTab: .items)
+        case .customers: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .customers)
+        case .loyalty: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty)
+        case .insights: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .insights)
+        case .team: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessTeam(businessId: id)])
+        case .activity: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessActivity(businessId: id)])
+        case .profile, .settings: BusinessLink(businessId: id, tab: .businessHome, routes: [.editBusinessPage(businessId: id)])
+        case .pages: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessPages(businessId: id)])
         }
     }
 }
