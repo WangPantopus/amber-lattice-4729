@@ -31,11 +31,12 @@ const URGENCIES = new Set(['emergency', 'soon', 'flexible']);
 
 // Never kept in a summary a business reads before it is booked (the server scrubs too).
 const PRIVATE_BITS = [
-  /\b\d{1,6}\s+(?:[a-z0-9.'-]+\s+){0,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|pl|place|pkwy|parkway|hwy|highway|ter|terrace|cir|circle|way|loop|trl|trail)\b/i,
+  /\b\d{1,6}[a-z]?\s+(?:[a-z0-9.'-]+\s+){0,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|pl|place|pkwy|parkway|hwy|highway|ter|terrace|cir|circle|way|loop|trl|trail|run|crossing|xing|square|sq)\b/i,
+  /\b(?:apt|apartment|unit|suite|ste)\.?\s*[a-z]?\d+[a-z]?\b/i,
   /[\w.+-]+@[\w-]+\.[\w.]+/,
   /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/,
   /https?:\/\/|www\./i,
-  /\b(?:gate|door|garage|lock ?box|alarm|keypad)\s*(?:code|pin)\b/i,
+  /\b(?:gate|door|garage|lock ?box|alarm|key ?pad|entry|access)\s*(?:code|pin|combo|combination)\b|\b(?:code|pin|combo|combination)\s*(?:is|:|=)\s*[#*\w-]{2,12}\b/i,
 ];
 
 const SYSTEM = `You help Pantopus turn a person's request for work at their home into a short brief that local businesses read before they quote.

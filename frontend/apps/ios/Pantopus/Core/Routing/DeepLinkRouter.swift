@@ -243,6 +243,12 @@ final class DeepLinkRouter {
         case businessOrders(businessId: String, orderId: String?)
         /// `pantopus://homes/:id/waiting-room` — A18.4 persistent waiting room.
         case waitingRoom(id: String)
+        /// `/app/dispatch/:id` (`pantopus://dispatch/:id`): a "What do you need?" request, for the person who asked (its
+        /// quotes, status and buttons). Track A dispatch, addendum `ta-core` K/L.
+        case dispatch(id: String)
+        /// `/app/businesses/:businessId/dispatch/:id` (`pantopus://business/:businessId/dispatch/:id`): a quote request
+        /// or a job, for that business's team. Opens the owner view, then the request acting as the business.
+        case businessDispatch(businessId: String, dispatchId: String)
         case homeResidency(id: String)
         /// `pantopus://hub-today?deliveryId=&kind=morning|evening` — the Hub
         /// "Today" briefing opened from a Morning/Evening Briefing push. The
@@ -772,6 +778,9 @@ final class DeepLinkRouter {
             return .homeDetail(id: segments[2])
         case "businesses":
             return businessesDestination(url: url, segments: segments)
+        case "dispatch":
+            guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
+            return .dispatch(id: segments[1].lowercased())
         case "order", "orders":
             // A guest's receipt (`/order/<43-character token>`) is the web's page: only an order's id opens here.
             guard let id = segments.dropFirst().first else { return segments == ["orders"] ? .myOrders : .unknown(url) }
@@ -782,6 +791,7 @@ final class DeepLinkRouter {
             // `?pageSlug=` is RN's redirect target for `/b/:username/:slug`.
             guard let id = segments.dropFirst().first else { return .unknown(url) }
             if let orders = businessOrdersDestination(segments) { return orders }
+            if let request = businessDispatchDestination(segments) { return request }
             if let slug = idValue("pageSlug", in: comps), !slug.isEmpty {
                 return .businessPage(businessId: id, pageSlug: slug)
             }
@@ -1111,6 +1121,7 @@ final class DeepLinkRouter {
         }
         let trailing = Array(segments.dropFirst(2))
         if let orders = businessOrdersDestination(segments) { return orders }
+        if let request = businessDispatchDestination(segments) { return request }
         if trailing.first == "page-editor" || trailing.first == "page_editor" {
             return .editBusinessPage(businessId: id)
         }
@@ -1138,6 +1149,13 @@ final class DeepLinkRouter {
         guard segments.count > 3 else { return .businessOrders(businessId: segments[1].lowercased(), orderId: nil) }
         guard segments.count == 4, UUID(uuidString: segments[3]) != nil else { return nil }
         return .businessOrders(businessId: segments[1].lowercased(), orderId: segments[3].lowercased())
+    }
+
+    /// `…/:businessId/dispatch/:dispatchId`: a quote request or a job, for the business's team (Track A dispatch).
+    private func businessDispatchDestination(_ segments: [String]) -> Destination? {
+        guard segments.count == 4, segments[2] == "dispatch",
+              UUID(uuidString: segments[1]) != nil, UUID(uuidString: segments[3]) != nil else { return nil }
+        return .businessDispatch(businessId: segments[1].lowercased(), dispatchId: segments[3].lowercased())
     }
 
     /// Paying a business and booking with one: the web's `/pay/*`, `/book/*` and `/booking/*` pages.

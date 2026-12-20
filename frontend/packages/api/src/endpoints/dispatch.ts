@@ -1,0 +1,390 @@
+// ============================================================
+// "WHAT DO YOU NEED?" (Track A, Real-World Dispatch Stage 2): one ask, sent privately to the right people.
+// backend/routes/dispatch.js, under /api/dispatch. Spec §5 (the frozen wire contract) plus the Wave 2 contract
+// addendum (ta-core A–O).
+//
+//  - Off unless the server has it on for the caller (users.onProfileDispatch): every route then answers 404 and no
+//    key of it appears anywhere. Nothing of it is drawn.
+//  - Every field below is read as optional: production and the store apps run older servers than this client, and a
+//    later server may send a state, a route or a key this client doesn't know. What is absent is not drawn.
+//  - Every amount, state and sentence is the server's; clients never add amounts up, work a state out or compute a
+//    terms digest (they send back the one they were shown).
+//  - Before a business quotes it sees the area, an approximate distance, the facts the server allows and photos
+//    without their location; never a name, a street or a home. A requester never learns who declined.
+// ============================================================
+
+import { get, post, uploadFile } from '../client';
+import type { BusinessQuoteCard } from './businessQuotes';
+import type { LineItem } from './businessMoney';
+
+const base = '/api/dispatch';
+const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
+const asBusiness = (businessId?: string | null) => (businessId ? { business_id: businessId } : {});
+
+/** Spec §3 `Dispatch.status`; a later server may send one this client doesn't know. */
+export type DispatchStatus =
+  | 'drafting' | 'routing' | 'offers_ready' | 'scheduled' | 'changed' | 'in_motion' | 'reported_done'
+  | 'confirmed' | 'recorded' | 'needs_attention' | 'unfilled' | 'cancelled' | 'refunded'
+  | (string & {});
+
+/** What "What do you need?" thinks fits (spec §5.1 `suggested_route`). */
+export type DispatchSuggestedRoute =
+  | 'business_quote' | 'direct_rebook' | 'wave_d_storefront' | 'favor' | 'individual_paid' | 'item_sale'
+  | (string & {});
+
+export type DispatchAccessKind = 'exterior_only' | 'porch_pickup' | 'gate_code' | 'smart_lock_token' | 'person_present' | (string & {});
+
+/** A wanted time, or one a business proposes (`WindowDTO`). */
+export interface DispatchWindow {
+  start_at?: string | null;
+  end_at?: string | null;
+  /** "This week", "Sat Dec 26, 9 to 11 AM": the server's words. */
+  label?: string | null;
+}
+
+export interface DispatchPhoto {
+  id?: string;
+  /** Location data already stripped at upload. */
+  url: string;
+}
+
+/** The job as a business reads it before it quotes (`ScopePacket`, whitelisted keys only). */
+export interface ScopePacket {
+  schema_version?: number;
+  category?: string | null;
+  category_label?: string | null;
+  /** What invited businesses read; the requester may edit it before sending. */
+  summary?: string | null;
+  urgency?: 'emergency' | 'soon' | 'flexible' | (string & {}) | null;
+  /** The requester's own view: `year_built`, `sqft`. A business's view is banded: `built_decade` ("1970s"), `sqft_about`. */
+  home_facts?: {
+    home_type?: string | null; year_built?: number | null; stories?: number | null; sqft?: number | null;
+    built_decade?: string | null; sqft_about?: number | null;
+  } | null;
+  photos?: DispatchPhoto[];
+  preferred_window?: DispatchWindow | null;
+  /** Requester only: the words they typed. */
+  prompt?: string | null;
+}
+
+export interface BusinessRef {
+  id: string;
+  name: string;
+  username?: string | null;
+  avatar_url?: string | null;
+}
+
+/** A business the person could ask (spec §5.1 `candidates_preview`, Pool C). */
+export interface BusinessCandidate {
+  kind: 'business';
+  business: BusinessRef;
+  rating?: number | null;
+  review_count?: number | null;
+  license_verified?: boolean;
+  distance_miles?: number | null;
+  /** "about 2.5 mi" */
+  distance_text?: string | null;
+  /** Filled only for a business this person paid before: the 1-tap rebook. */
+  paid_before?: { last_paid_cents?: number; last_paid_text?: string | null; last_paid_at?: string | null; job_title?: string | null } | null;
+  reason?: 'paid_before' | 'licensed' | 'nearby' | (string & {});
+  /** One of the server's suggested 2 or 3. */
+  preselected?: boolean;
+}
+
+/** People who could help (Pools A/B, 2B): a count only, never anyone's name or profile (D2-INV-3). */
+export interface PeopleCount {
+  kind: 'people';
+  eligible_count: number;
+}
+
+export type CandidatePreview = BusinessCandidate | PeopleCount | { kind?: string };
+
+export const isBusinessCandidate = (c: CandidatePreview | null | undefined): c is BusinessCandidate =>
+  !!c && c.kind === 'business' && !!(c as BusinessCandidate).business?.id && !!(c as BusinessCandidate).business?.name;
+export const isPeopleCount = (c: CandidatePreview | null | undefined): c is PeopleCount =>
+  !!c && c.kind === 'people' && typeof (c as PeopleCount).eligible_count === 'number';
+
+/** One quote that arrived, for the side-by-side comparison (`DispatchQuoteDTO`). Declines never appear (D2-INV-3). */
+export interface DispatchQuote {
+  invite_id: string;
+  business?: BusinessRef | null;
+  rating?: number | null;
+  review_count?: number | null;
+  license_verified?: boolean;
+  quote_id?: string | null;
+  /** Wave C's own quote card for the customer (as GET /api/quotes/:id answers `card`). */
+  quote_card?: BusinessQuoteCard | null;
+  total_cents?: number | null;
+  total_text?: string | null;
+  deposit_cents?: number | null;
+  deposit_text?: string | null;
+  scope_notes?: string | null;
+  proposed_window?: DispatchWindow | null;
+  /** Sent back on approve exactly as received. */
+  terms_digest?: string | null;
+  room_id?: string | null;
+  state?: 'quoted' | 'accepted' | (string & {});
+}
+
+export interface DispatchAccess {
+  kind?: DispatchAccessKind | null;
+  has_instructions?: boolean;
+  /** Plain text: the requester always (until wiped), the accepted business only inside its window. */
+  instructions?: string | null;
+  valid_from?: string | null;
+  expires_at?: string | null;
+}
+
+export interface DispatchAddress {
+  line1?: string | null;
+  line2?: string | null;
+  city?: string | null;
+  state?: string | null;
+  postal_code?: string | null;
+}
+
+/** What this viewer may do now; draw buttons from these, never from the status. */
+export interface DispatchActions {
+  route?: boolean;
+  approve?: boolean;
+  cancel?: boolean;
+  confirm?: boolean;
+  attention?: boolean;
+  mark_in_motion?: boolean;
+  report_done?: boolean;
+  quote?: boolean;
+  decline?: boolean;
+}
+
+/** What a business reads about its own invite (`InviteDTO`). */
+export interface DispatchInvite {
+  id: string;
+  dispatch_id: string;
+  business_id?: string | null;
+  status: 'sent' | 'quoted' | 'accepted' | 'released' | 'expired' | (string & {});
+  /** "Waiting for your quote", "Quote sent", "This request was filled. Thanks for looking at it." */
+  status_text?: string | null;
+  sent_at?: string | null;
+  expires_at?: string | null;
+  responded_at?: string | null;
+  quote_id?: string | null;
+  quote_cents?: number | null;
+  quote_text?: string | null;
+  deposit_cents?: number | null;
+  proposed_window?: DispatchWindow | null;
+}
+
+/** One dispatch, serialized for the caller's role (spec §5.1 GET /:id, D2-INV-2). */
+export interface DispatchDTO {
+  id: string;
+  viewer_role?: 'requester' | 'invited' | 'fulfiller' | 'released' | (string & {});
+  dispatch_kind?: 'service' | 'item' | (string & {});
+  route_mode?: string | null;
+  license_required?: boolean;
+  /** "Camas, WA": all an invited business ever sees of where. */
+  area_label?: string | null;
+  scope?: ScopePacket | null;
+  created_at?: string;
+  updated_at?: string;
+
+  // The requester and the accepted business:
+  status?: DispatchStatus;
+  /** One calm line for this viewer ("Waiting for quotes", "Scheduled for Sat Dec 26"). */
+  status_text?: string | null;
+  scheduled_window?: DispatchWindow | null;
+  price_cents?: number | null;
+  price_text?: string | null;
+  deposit_cents?: number | null;
+  deposit_text?: string | null;
+  linked_quote_id?: string | null;
+  room_id?: string | null;
+  completion_proof?: { notes?: string | null; media?: DispatchPhoto[]; reported_at?: string | null } | null;
+  attention?: { opened_at?: string | null; support_url?: string | null } | null;
+
+  // The requester only:
+  home_id?: string | null;
+  routing_expires_at?: string | null;
+  /** Whom they chose to ask, exactly as sent: static, with no status. */
+  invited_businesses?: BusinessRef[];
+  /** Only quotes that arrived and still stand. */
+  quotes?: DispatchQuote[];
+  fulfiller?: BusinessRef | null;
+  /** Approved, the deposit still to pay (Wave C's deposit sheet for `pay.invoice_id`). */
+  pending_approval?: { invite_id: string; pay?: { invoice_id: string; amount_cents: number; amount_text: string } | null } | null;
+  home_log_id?: string | null;
+  terms_digest?: string | null;
+
+  // An invited or released business only:
+  invite?: DispatchInvite | null;
+
+  // The requester always; the accepted business only while the job is on, inside its window:
+  address?: DispatchAddress | null;
+  access?: DispatchAccess | null;
+  // The accepted business, from scheduled on:
+  customer?: { id: string; name: string; avatar_url?: string | null } | null;
+  distance_miles?: number | null;
+  distance_text?: string | null;
+
+  actions?: DispatchActions;
+}
+
+export interface StorefrontHandoff {
+  username: string;
+  business?: BusinessRef | null;
+  items?: { id: string; name: string; price_cents?: number | null; price_text?: string | null; image_url?: string | null; deep_link?: string | null }[];
+  /** "/b/<username>?order=1&source=dispatch": Wave D's own page. */
+  deep_link?: string | null;
+}
+
+/** POST /draft, and GET /:id for the requester while it is still a draft. */
+export interface DispatchDraftAnswer {
+  dispatch: DispatchDTO;
+  suggested_route?: DispatchSuggestedRoute;
+  license_required?: boolean;
+  candidates_preview?: CandidatePreview[];
+  storefront_handoff?: StorefrontHandoff | null;
+  classification?: { category?: string; category_label?: string; dispatch_kind?: string; confidence?: string; source?: string } | null;
+  /** Nobody to suggest: a calm, ready-to-post ask for Pulse (D2-INV-4). */
+  fallback?: { kind: 'pulse_ask' | (string & {}); text?: string | null } | null;
+}
+
+/**
+ * One photo for a draft or a job's proof: the existing upload (POST /api/files/upload) as a `dispatch_photo`, stored
+ * under a name that says nobody, its location and camera data stripped. Its `file.id` goes in `photo_file_ids` /
+ * `media_file_ids` (any other upload is refused: 422 FILE_NOT_USABLE).
+ */
+export const uploadPhoto = (file: File) =>
+  uploadFile<{ file: { id: string; url: string } }>('/api/files/upload', file, { file_type: 'dispatch_photo' });
+
+// ---- The requester ----
+
+/**
+ * Turns words (and photos) into a draft the person checks before anything is sent. The same `client_request_id` is
+ * the same draft. 403 VERIFIED_HOME_REQUIRED, 409 REQUEST_REUSED, 404 while off.
+ */
+export const draft = (data: {
+  prompt: string;
+  dispatch_kind?: 'service' | 'item';
+  home_id?: string | null;
+  /** files.upload ids (POST /api/files/upload): the caller's own images, ≤ 6. */
+  photo_file_ids?: string[];
+  rebook_business_id?: string | null;
+  client_request_id: string;
+}) => post<DispatchDraftAnswer>(`${base}/draft`, data);
+
+/** Sends the draft to the 1–3 businesses the person approved. Nothing is sent before this. 422 CANDIDATE_NOT_ELIGIBLE. */
+export const route = (dispatchId: string, data: {
+  selected_business_ids: string[];
+  scope_edits?: { summary?: string; urgency?: string | null; category?: string };
+  preferred_window?: DispatchWindow | null;
+}) => post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/route`, data);
+
+export interface DispatchPage {
+  dispatches: DispatchDTO[];
+  next_cursor?: string | null;
+}
+
+/** Drafts are never listed. */
+export const listMine = (params: { status?: 'active' | 'closed'; cursor?: string | null; limit?: number } = {}) =>
+  get<DispatchPage>(`${base}/mine`, { ...params, cursor: params.cursor || undefined });
+
+/** The whole draft answer again while it is a draft; `{ dispatch }` after. `businessId` for a team member. */
+export const getDispatch = (dispatchId: string, businessId?: string | null) =>
+  get<Partial<DispatchDraftAnswer> & { dispatch: DispatchDTO }>(one(dispatchId), asBusiness(businessId));
+
+/**
+ * Picks one quote. `pay` set: the quote asks a deposit, paid with Wave C's own deposit sheet for `pay.invoice_id`;
+ * the dispatch is scheduled once it lands. Safe to repeat with the same body. 409 TERMS_CHANGED / ALREADY_APPROVED
+ * (with the dispatch as it now is), 503 ACCESS_KEY_MISSING (send it without the note).
+ */
+export const approve = (dispatchId: string, data: {
+  invite_id: string;
+  terms_digest: string;
+  access_kind?: DispatchAccessKind | null;
+  access_instructions?: string | null;
+  client_request_id: string;
+}) => post<{ dispatch: DispatchDTO; pay?: { invoice_id: string; amount_cents: number; amount_text: string } | null }>(`${one(dispatchId)}/approve`, data);
+
+/**
+ * Sets or replaces the access note once a quote is approved (503 ACCESS_KEY_MISSING), or `{ revoke: true }`: the note
+ * is wiped and the access window ends now, so the address locks for the business too, without cancelling anything.
+ */
+export const setAccess = (dispatchId: string, data: { access_kind: DispatchAccessKind; access_instructions?: string | null } | { revoke: true }) =>
+  post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/access`, data);
+
+/** "Confirm complete": recorded on the home. The final bill is the business's (Wave C), not this. */
+export const confirm = (dispatchId: string) => post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/confirm`, {});
+
+/** "Something's wrong", one tap: the team is told and what can be held is held; `attention.support_url` takes the words. */
+export const attention = (dispatchId: string, businessId?: string | null) =>
+  post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/attention`, asBusiness(businessId));
+
+/** 409 DEPOSIT_PAID (with `room_id`): the business refunds a paid deposit; message it, or use attention. */
+export const cancel = (dispatchId: string, businessId?: string | null) =>
+  post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/cancel`, asBusiness(businessId));
+
+// ---- A business: its private invites and its jobs ----
+
+/** An invite in the business's list (`DispatchInviteCard`): the area and the allowed facts only. */
+export interface DispatchInviteCard extends DispatchInvite {
+  category?: string | null;
+  category_label?: string | null;
+  summary?: string | null;
+  area_label?: string | null;
+  distance_text?: string | null;
+  urgency?: ScopePacket['urgency'];
+  preferred_window?: DispatchWindow | null;
+  photo_count?: number | null;
+  license_required?: boolean;
+  /** "/app/dispatch/<dispatch_id>?business_id=<business_id>" */
+  deep_link?: string | null;
+}
+
+/** `sent` and `quoted` only, newest first. */
+export const listMyInvites = (params: { business_id?: string | null; cursor?: string | null; limit?: number } = {}) =>
+  get<{ invites: DispatchInviteCard[]; next_cursor?: string | null }>(`${base}/invites/mine`, {
+    ...asBusiness(params.business_id),
+    ...(params.cursor ? { cursor: params.cursor } : {}),
+    ...(params.limit ? { limit: params.limit } : {}),
+  });
+
+/** The jobs this business was chosen for (the `fulfiller` role): where On my way and Done live. */
+export const listMyJobs = (params: { business_id?: string | null; status?: 'active' | 'closed'; cursor?: string | null; limit?: number } = {}) =>
+  get<DispatchPage>(`${base}/jobs/mine`, {
+    ...asBusiness(params.business_id),
+    ...(params.status ? { status: params.status } : {}),
+    ...(params.cursor ? { cursor: params.cursor } : {}),
+    ...(params.limit ? { limit: params.limit } : {}),
+  });
+
+/** A quote for an invite: spec §5.2's keys, and the Wave C quote form's own beside them. */
+export interface InviteQuote {
+  action: 'quote';
+  /** The whole price; with `line_items`, their sum plus `tax_cents`. */
+  quote_cents: number;
+  deposit_cents?: number;
+  quote_scope_notes?: string | null;
+  proposed_window?: { start_at: string; end_at: string } | null;
+  title?: string;
+  line_items?: LineItem[];
+  tax_cents?: number;
+  expires_at?: string | null;
+  client_request_id?: string;
+  quote_id?: string;
+}
+
+/** Decline is one tap and asks nothing; nothing the requester can read changes. 409 INVITE_CLOSED. */
+export const declineInvite = (inviteId: string, businessId?: string | null) =>
+  post<{ ok: true }>(`${base}/invites/${encodeURIComponent(inviteId)}/respond`, { action: 'decline', ...asBusiness(businessId) });
+
+/** Sends a real Wave C quote to the requester (sent again on a quoted invite, it replaces it). */
+export const quoteInvite = (inviteId: string, data: Omit<InviteQuote, 'action'>, businessId?: string | null) =>
+  post<{ dispatch: DispatchDTO; invite: DispatchInvite; quote_card?: BusinessQuoteCard | null }>(
+    `${base}/invites/${encodeURIComponent(inviteId)}/respond`, { action: 'quote', ...data, ...asBusiness(businessId) });
+
+/** The business doing the job: on its way, then done with proof (`media_file_ids` from POST /api/files/upload). */
+export const setStatus = (dispatchId: string, data: {
+  status: 'in_motion' | 'reported_done';
+  completion_proof?: { media_file_ids?: string[]; notes?: string | null };
+}, businessId?: string | null) =>
+  post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/status`, { ...data, ...asBusiness(businessId) });

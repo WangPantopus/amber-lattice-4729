@@ -16,6 +16,7 @@ import StarPicker from '@/components/reviews/StarPicker';
 import { useSocketEvent } from '@/hooks/useSocket';
 import { toast } from '@/components/ui/toast-store';
 import { isLaunchCutPath } from '@/lib/featureFlags';
+import MyDispatches from '@/components/dispatch/MyDispatches';
 
 const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
 
@@ -144,6 +145,8 @@ function OrdersContent() {
   const router = useRouter();
   const asked = useSearchParams().get('view');
   const [view, setView] = useState<View>(() => VIEWS.find((v) => v.key === asked)?.key ?? 'all');
+  // "Your requests" ("What do you need?", Track A) above the list: with any there, the list's "nothing yet" line goes.
+  const [requestRows, setRequestRows] = useState(0);
   const signedIn = Boolean(getAuthToken());
   useEffect(() => { if (!signedIn) router.push('/login?redirectTo=%2Fapp%2Finvoices'); }, [router, signedIn]);
 
@@ -195,7 +198,7 @@ function OrdersContent() {
       </div>
     );
   } else if (needs.length === 0 && items.length === 0 && !failed) {
-    body = (
+    body = (view === 'all' || view === 'quotes') && requestRows > 0 ? null : (
       <div className="py-16 text-center">
         <FileText className="mx-auto mb-3 h-12 w-12 text-app-text-muted" />
         <p className="text-sm font-semibold text-app-text">{shown.empty[0]}</p>
@@ -244,6 +247,8 @@ function OrdersContent() {
         ))}
         {giftCards.data && <Link href="/app/rewards#gift-cards" data-testid="orders-gift-cards" className="inline-flex h-9 shrink-0 items-center rounded-full border border-app-border bg-app-surface px-4 text-sm font-semibold text-app-text transition hover:bg-app-hover">Gift cards</Link>}
       </div>
+      {/* "What do you need?" requests (Track A): their quotes side by side open from here; nothing while off or none. */}
+      {(view === 'all' || view === 'quotes') && <MyDispatches enabled={signedIn} onRows={setRequestRows} />}
       {body}
       {reviewing?.item.review && (
         <ReviewSheet businessId={reviewing.item.business.id} stars={reviewing.stars} onClose={() => setReviewing(null)}

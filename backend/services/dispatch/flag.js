@@ -14,9 +14,11 @@ const PAID_HELP_FLAG = 'real_world_dispatch_paid_help';
 const PAID_GOODS_FLAG = 'real_world_dispatch_paid_goods';
 
 async function on(flag, user) {
-  if (!user?.id) return false;
+  // A signed-in person as `{ id, role }`, or their id alone (the flag service then reads the role itself).
+  const who = typeof user === 'string' && user ? user : user?.id ? user : null;
+  if (!who) return false;
   try {
-    return Boolean(await isFeatureEnabled(flag, user));
+    return Boolean(await isFeatureEnabled(flag, who));
   } catch (err) {
     logger.warn('dispatch.flag_unread', { flag, error: err.message });
     return false;

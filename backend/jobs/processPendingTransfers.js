@@ -90,6 +90,7 @@ function saleWords(payment) {
   if (payment.sold_type === 'pay_link') return 'A pay-link payment';
   if (payment.sold_type === 'catalog_order') return 'A storefront order';
   if (payment.sold_type === 'gift_card') return 'A gift card sale';
+  if (payment.sold_type === 'dispatch') return 'A request payment';
   return 'An invoice payment';
 }
 
@@ -209,6 +210,12 @@ function isOrderPayment(payment) {
 // task behind it. It is paid out only for a card that was issued and not voided (giftCards.releasable).
 function isGiftCardPayment(payment) {
   return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'gift_card';
+}
+
+// A dispatch's own payment (Real-World Dispatch, services/dispatch/payments.js): also a gig_payment with no task behind
+// it. It is paid out only once its dispatch is confirmed or recorded, never while it is frozen (payments.releasable).
+function isDispatchPayment(payment) {
+  return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'dispatch';
 }
 
 // A marketplace listing paid for by card (routes/pays.js): also a gig_payment with no task behind it.
@@ -488,12 +495,17 @@ async function processPendingTransfers() {
         const listingPayment = isListingPayment(payment);
         const orderPayment = isOrderPayment(payment);
         const giftCardPayment = isGiftCardPayment(payment);
+        const dispatchPayment = isDispatchPayment(payment);
         const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment && !listingPayment && !orderPayment
-          && !giftCardPayment;
+          && !giftCardPayment && !dispatchPayment;
         const partialBusinessPayment = isPartiallyRefundedBusinessPayment(payment, fresh?.payment_status);
+        // A dispatch payment refunded in part (a deposit kept in part) is paid out for what is left, by its own
+        // database function (services/dispatch/payments.releaseAfterPartRefund).
+        const partialDispatchPayment = dispatchPayment && fresh?.payment_status === PAYMENT_STATES.REFUNDED_PARTIAL;
         const admittedStates = protectedWalletPayment ? ['captured_hold', 'refunded_partial', 'refunded_full']
-          : partialBusinessPayment ? ['refunded_partial'] : ['captured_hold'];
-        const disputeSettled = !fresh?.dispute_id || fresh.dispute_status === 'won' || (partialBusinessPayment && fresh.dispute_status === 'lost');
+          : (partialBusinessPayment || partialDispatchPayment) ? ['refunded_partial'] : ['captured_hold'];
+        const disputeSettled = !fresh?.dispute_id || fresh.dispute_status === 'won'
+          || ((partialBusinessPayment || partialDispatchPayment) && fresh.dispute_status === 'lost');
         if (!fresh || !admittedStates.includes(fresh.payment_status) || !disputeSettled) {
           logger.info('processPendingTransfers: skipping (state changed)', {
             paymentId: payment.id,
@@ -529,6 +541,16 @@ async function processPendingTransfers() {
           continue;
         }
 
+        if (partialDispatchPayment) {
+          const paid = await require('../services/dispatch/payments').releaseAfterPartRefund(payment.id);
+          if (!paid) { skipCount++; continue; }
+          successCount++;
+          await collectDebtsAfterIncome(paid.payee_id, paid.id);
+          // A crew is a business: what it is paid goes straight on to its own payout account, as any business payment.
+          if ((await businessMoney.isBusinessAccount(paid.payee_id)) === true) await sendBusinessWalletToPayoutAccount(paid.payee_id);
+          continue;
+        }
+
         if (partialBusinessPayment) {
           // An invoice, pay-link or counter payment is paid out only for its own paid invoice, as below.
           if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
@@ -553,6 +575,7 @@ async function processPendingTransfers() {
           if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
           if (orderPayment && !(await orderPayments.releasable(payment))) { skipCount++; continue; }
           if (giftCardPayment && !(await require('../services/businessCommerce/giftCards').releasable(payment))) { skipCount++; continue; }
+          if (dispatchPayment && !(await require('../services/dispatch/payments').releasable(payment))) { skipCount++; continue; }
           if (listingPayment) {
             payment.listing = await soldListingOf(payment);
             if (!payment.listing) { skipCount++; continue; }
@@ -637,6 +660,15 @@ async function processPendingTransfers() {
               payment.id,
               payment.payer_id,
               { description: 'Marketplace sale' },
+            );
+          } else if (dispatchPayment) {
+            await walletService.creditGigIncome(
+              payment.payee_id,
+              transferAmount,
+              payment.gig_id,
+              payment.id,
+              payment.payer_id,
+              { description: 'Paid for a request' },
             );
           } else {
             await walletService.creditGigIncome(

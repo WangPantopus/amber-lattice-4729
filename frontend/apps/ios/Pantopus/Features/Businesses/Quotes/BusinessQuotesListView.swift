@@ -11,8 +11,16 @@ import SwiftUI
 public struct BusinessQuotesListView: View {
     @State private var viewModel: BusinessQuotesListViewModel
 
-    public init(businessId: String, onOpenChat: @escaping @MainActor (InboxConversationDestination) -> Void) {
-        _viewModel = State(initialValue: BusinessQuotesListViewModel(businessId: businessId, onOpenChat: onOpenChat))
+    public init(
+        businessId: String,
+        onOpenChat: @escaping @MainActor (InboxConversationDestination) -> Void,
+        onOpenRequest: @escaping @MainActor @Sendable (String) -> Void = { _ in }
+    ) {
+        _viewModel = State(initialValue: BusinessQuotesListViewModel(
+            businessId: businessId,
+            onOpenChat: onOpenChat,
+            onOpenRequest: onOpenRequest
+        ))
     }
 
     public var body: some View {
@@ -21,6 +29,10 @@ public struct BusinessQuotesListView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             // Every arrival: a quote moves while nobody is looking (an accept, a deposit, its last day).
             .task { await viewModel.refresh() }
+            // A quote request answered or passed on (Track A dispatch).
+            .onReceive(NotificationCenter.default.publisher(for: .dispatchInvitesChanged)) { _ in
+                Task { await viewModel.refresh() }
+            }
             .overlay(alignment: .bottom) {
                 if let toast = viewModel.toast {
                     ToastView(message: toast)

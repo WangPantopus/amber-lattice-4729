@@ -75,6 +75,7 @@ import app.pantopus.android.data.api.services.CatalogImportApi
 import app.pantopus.android.data.api.services.ChatApi
 import app.pantopus.android.data.api.services.ConnectApi
 import app.pantopus.android.data.api.services.ConnectionsApi
+import app.pantopus.android.data.api.services.DispatchApi
 import app.pantopus.android.data.api.services.EarnOffersApi
 import app.pantopus.android.data.api.services.FeedActionsApi
 import app.pantopus.android.data.api.services.FilesApi
@@ -604,6 +605,10 @@ object NetworkModule {
     /** Wave C: a business's quotes in chat. */
     @Provides @Singleton
     fun provideBusinessQuotesApi(retrofit: Retrofit): BusinessQuotesApi = retrofit.create(BusinessQuotesApi::class.java)
+
+    /** "What do you need?" (Track A, Real-World Dispatch Stage 2): private quotes and rebooks. */
+    @Provides @Singleton
+    fun provideDispatchApi(retrofit: Retrofit): DispatchApi = retrofit.create(DispatchApi::class.java)
 
     @Provides @Singleton
     fun provideBusinessTeamApi(retrofit: Retrofit): BusinessTeamApi = retrofit.create(BusinessTeamApi::class.java)

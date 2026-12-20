@@ -58,12 +58,28 @@ const released = (dispatch, invite) => toTeam(invite.candidate_id, {
   sendPush: false,
 });
 
-/** Nobody quoted in time. */
-const unfilled = (dispatch) => toRequester(dispatch, {
-  type: 'dispatch_unfilled',
-  title: 'No quotes came in',
-  body: 'Nobody could take this one in time. You can ask others or post an ask.',
-  idempotencyKey: `dispatch-unfilled:${dispatch.id}`,
-});
+/** Nobody quoted (or, a favor or paid help, nobody said yes) in time. */
+const unfilled = (dispatch) => {
+  const people = ['favor', 'individual_paid'].includes(dispatch.route_mode);
+  return toRequester(dispatch, {
+    type: 'dispatch_unfilled',
+    title: people ? 'Nobody could take this one' : 'No quotes came in',
+    body: people
+      ? `Nobody nearby could take it in time.${dispatch.route_mode === 'individual_paid' ? ' Your card hold was released.' : ''} You can ask a business or post an ask.`
+      : 'Nobody could take this one in time. You can ask others or post an ask.',
+    idempotencyKey: `dispatch-unfilled:${dispatch.id}`,
+  });
+};
 
-module.exports = { requesterLink, businessLink, inviteSent, released, unfilled, toTeam, toRequester, what, where };
+/** A notice to one person about a dispatch they help with (a favor, paid help): its link opens the dispatch. */
+async function toPerson(userId, dispatch, notice) {
+  try {
+    await require('../notificationService').createNotification({
+      userId, icon: '🤝', context: 'personal', link: requesterLink(dispatch.id), metadata: { dispatch_id: dispatch.id }, ...notice,
+    });
+  } catch (err) {
+    logger.warn('dispatch.notice_skipped', { type: notice.type, error: err.message });
+  }
+}
+
+module.exports = { requesterLink, businessLink, inviteSent, released, unfilled, toTeam, toRequester, toPerson, what, where };

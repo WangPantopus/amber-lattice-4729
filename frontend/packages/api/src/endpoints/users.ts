@@ -3,7 +3,7 @@
 // User profile, skills, and social features
 // ============================================================
 
-import { get, post, put, patch, del } from '../client';
+import { get, post, put, patch, del, onTokenChange } from '../client';
 import type { ApiRequestConfig } from '../client';
 import type { User, UserProfile, ProfileUpdateForm, ApiResponse, MonthlyReceipt, InviteProgress, GuidanceState } from '@pantopus/types';
 
@@ -82,7 +82,49 @@ export async function getMyProfile(config?: ApiRequestConfig): Promise<UserProfi
   // The house on Today's switch, another top-level key: a missing key (an older server) is off.
   lastTodayHouse = response.today_house === true;
   todayHouseListeners.forEach((listener) => listener(lastTodayHouse));
+  // "What do you need?" (Track A): `dispatch` beside `user` only while the server has it on for this person.
+  const gate = response.dispatch;
+  lastDispatchGate = gate && typeof gate === 'object' && gate.enabled === true
+    ? { enabled: true, paid_help: gate.paid_help === true, paid_goods: gate.paid_goods === true, user_id: user?.id ?? null }
+    : null;
+  dispatchGateListeners.forEach((listener) => listener(lastDispatchGate));
   return user;
+}
+
+/** The profile's `dispatch` key: present only while dispatch is on for the caller (the two sub-gates already ANDed). */
+export interface DispatchGate {
+  enabled: true;
+  paid_help: boolean;
+  paid_goods: boolean;
+  /** The account whose profile said so: the gate counts for that account only. */
+  user_id?: string | null;
+}
+
+type DispatchGateListener = (gate: DispatchGate | null) => void;
+const dispatchGateListeners = new Set<DispatchGateListener>();
+let lastDispatchGate: DispatchGate | null = null;
+
+/** Clears the cached dispatch gate (sign-out, account switch, or cross-tab session change). */
+export function resetDispatchGate(): void {
+  if (!lastDispatchGate) return;
+  lastDispatchGate = null;
+  dispatchGateListeners.forEach((listener) => listener(null));
+}
+
+// Signed out, session ended, or a fresh web cookie login replaced the session: the last account's gate goes with it,
+// before the next account's profile is read.
+onTokenChange((token) => {
+  if (token === null || token === '__session__') resetDispatchGate();
+});
+
+/**
+ * Hears `dispatch` of every GET /api/users/profile that getMyProfile reads (the latest one at once): null while
+ * dispatch is off for this person or the server is older. Answers the unsubscribe.
+ */
+export function onProfileDispatch(listener: DispatchGateListener): () => void {
+  dispatchGateListeners.add(listener);
+  listener(lastDispatchGate);
+  return () => { dispatchGateListeners.delete(listener); };
 }
 
 type TodayHouseListener = (on: boolean) => void;

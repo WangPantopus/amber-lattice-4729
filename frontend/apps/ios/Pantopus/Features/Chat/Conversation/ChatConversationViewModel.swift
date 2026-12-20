@@ -55,8 +55,10 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// `identity_ask`: this app runs the identity check for Mail and the Wallet
     /// from the thread ("Verify it's me" under a reply whose lookup needed it),
     /// then sends the question again.
+    /// `dispatch`: "What do you need?" cards (Track A, addendum `ta-ai` B), offered by the server only while it is on
+    /// for the person; their taps are the draft and route requests in `AIActionAllowlist`.
     public static let supportedCards = [
-        "pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask"
+        "pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch"
     ]
     /// Added to `cards` when this phone's identity check for Mail and the
     /// Wallet (Face ID or the passcode) would pass right now. The server reads

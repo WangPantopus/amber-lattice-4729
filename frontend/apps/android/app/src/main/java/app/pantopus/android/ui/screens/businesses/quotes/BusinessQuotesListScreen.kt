@@ -21,15 +21,20 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
+import app.pantopus.android.data.api.models.dispatch.DispatchDto
+import app.pantopus.android.data.api.models.dispatch.DispatchInviteCardDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.chats.ChatRepository
+import app.pantopus.android.data.dispatch.DispatchRepository
+import app.pantopus.android.data.guidance.GuidanceRepository
 import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.dispatch.windowText
 import app.pantopus.android.ui.screens.shared.list_of_rows.ChipStripConfig
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
@@ -43,6 +48,8 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +62,9 @@ import javax.inject.Inject
 
 private const val QUOTES_BUSINESS_ID_KEY = "businessId"
 private const val NOTICE_MS = 3_000L
+
+/** The jobs from requests that are still to do (`GET /api/dispatch/jobs/mine?status=active`). */
+private const val JOBS_ACTIVE = "active"
 
 /** Where a business's quotes stand, in its own words; [status] is the server's, null for all of them. */
 enum class BusinessQuoteFilter(
@@ -69,13 +79,20 @@ enum class BusinessQuoteFilter(
     All("All", null, "No quotes yet"),
 }
 
-/** Every quote the business sent, by where it stands. A quote opens in its conversation, where it is answered to. */
+/**
+ * Every quote the business sent, by where it stands. A quote opens in its conversation, where it is answered to. While
+ * the server has "What do you need?" on for the person (Track A 2A), the business's private quote requests and the jobs
+ * it got from them come first, each opening its request's page; with none, nothing of them shows.
+ */
 @HiltViewModel
+@Suppress("TooManyFunctions")
 class BusinessQuotesListViewModel
     @Inject
     constructor(
         private val quotes: BusinessQuotesRepository,
         private val chats: ChatRepository,
+        private val dispatch: DispatchRepository,
+        private val guidance: GuidanceRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String = savedStateHandle[QUOTES_BUSINESS_ID_KEY] ?: ""
@@ -93,6 +110,14 @@ class BusinessQuotesListViewModel
 
         private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 1)
         val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+        private val _requests = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+        /** A private quote request or a job from one, to open by its dispatch id (as this business). */
+        val requests: SharedFlow<String> = _requests.asSharedFlow()
+
+        private var invites: List<DispatchInviteCardDto> = emptyList()
+        private var jobs: List<DispatchDto> = emptyList()
 
         private var cards: List<BusinessQuoteCardDto> = emptyList()
         private var cursor: String? = null
@@ -120,6 +145,7 @@ class BusinessQuotesListViewModel
 
         /** The next page; or, from the [first], as many as are shown, so coming back to a long list keeps its place. */
         private suspend fun read(first: Boolean) {
+            if (first) readRequests()
             val wanted = if (first) cards.size else cards.size + 1
             var found = if (first) emptyList() else cards
             var next = cursor.takeUnless { first }
@@ -135,6 +161,27 @@ class BusinessQuotesListViewModel
             cards = found
             cursor = next
             show(null)
+        }
+
+        /** The private requests and their jobs, when the server has them on; a failure keeps what was shown. */
+        private suspend fun readRequests() {
+            if (guidance.state.value?.dispatch != true) {
+                invites = emptyList()
+                jobs = emptyList()
+                return
+            }
+            coroutineScope {
+                val open = async { dispatch.invites(businessId) }
+                val doing = async { dispatch.jobs(businessId, JOBS_ACTIVE) }
+                when (val result = open.await()) {
+                    is NetworkResult.Success -> invites = result.data.invites.orEmpty().filter { !it.dispatchId.isNullOrBlank() }
+                    is NetworkResult.Failure -> if (result.error is NetworkError.NotFound) invites = emptyList()
+                }
+                when (val result = doing.await()) {
+                    is NetworkResult.Success -> jobs = result.data.dispatches.orEmpty().filter { it.id.isNotBlank() }
+                    is NetworkResult.Failure -> if (result.error is NetworkError.NotFound) jobs = emptyList()
+                }
+            }
         }
 
         private fun failed(
@@ -156,8 +203,11 @@ class BusinessQuotesListViewModel
         }
 
         private fun show(moreError: String?) {
+            val requestSections = requestSections()
             _state.value =
-                if (cards.isEmpty()) {
+                if (cards.isEmpty() && requestSections.isNotEmpty()) {
+                    ListOfRowsUiState.Loaded(sections = requestSections, hasMore = false)
+                } else if (cards.isEmpty()) {
                     ListOfRowsUiState.Empty(
                         icon = PantopusIcon.FileText,
                         headline = _filter.value.empty,
@@ -167,13 +217,81 @@ class BusinessQuotesListViewModel
                     )
                 } else {
                     ListOfRowsUiState.Loaded(
-                        sections = listOf(RowSection(id = "quotes", rows = cards.map(::row))),
+                        sections =
+                            requestSections +
+                                RowSection(
+                                    id = "quotes",
+                                    header = "Quotes".takeIf { requestSections.isNotEmpty() },
+                                    rows = cards.map(::row),
+                                ),
                         hasMore = cursor != null && moreError == null,
                         loadMoreError = moreError,
                         onRetryLoadMore = ::more,
                     )
                 }
         }
+
+        /** "Quote requests" on Pending and All, "Jobs from requests" on Pending, Accepted and All; none when empty. */
+        private fun requestSections(): List<RowSection> {
+            val filter = _filter.value
+            val asks =
+                invites.takeIf { filter == BusinessQuoteFilter.Pending || filter == BusinessQuoteFilter.All }.orEmpty().map(::inviteRow)
+            val work =
+                jobs.takeIf { filter != BusinessQuoteFilter.Done && filter != BusinessQuoteFilter.Expired }.orEmpty().map(::jobRow)
+            return listOfNotNull(
+                RowSection(id = "jobs", header = "Jobs from requests", rows = work).takeIf { work.isNotEmpty() },
+                RowSection(id = "requests", header = "Quote requests", rows = asks).takeIf { asks.isNotEmpty() },
+            )
+        }
+
+        /** A private request: the job and the area, never a name or a street. */
+        private fun inviteRow(invite: DispatchInviteCardDto): RowModel {
+            val quoted = invite.status == "quoted"
+            return RowModel(
+                id = "invite-${invite.id ?: invite.dispatchId}",
+                title = invite.categoryLabel?.takeIf { it.isNotBlank() } ?: "Quote request",
+                subtitle = listOfNotNull(invite.areaLabel, invite.distanceText).filter { it.isNotBlank() }.joinToString(" · "),
+                body = invite.summary?.takeIf { it.isNotBlank() },
+                template = RowTemplate.FileChevron,
+                leading =
+                    RowLeading.TypeIcon(
+                        icon = PantopusIcon.Briefcase,
+                        background = PantopusColors.businessBg,
+                        foreground = PantopusColors.business,
+                    ),
+                trailing =
+                    RowTrailing.AmountWithChip(
+                        amount = invite.quoteText.orEmpty().takeIf { quoted }.orEmpty(),
+                        chipText = if (quoted) "Quoted" else "New",
+                        chipVariant = if (quoted) StatusChipVariant.Neutral else StatusChipVariant.Warning,
+                    ),
+                onTap = { invite.dispatchId?.let { id -> _requests.tryEmit(id) } },
+            )
+        }
+
+        /** A job this business got from a request: the customer and when, with the server's line. */
+        private fun jobRow(job: DispatchDto): RowModel =
+            RowModel(
+                id = "job-${job.id}",
+                title = job.scope?.categoryLabel?.takeIf { it.isNotBlank() } ?: "Job",
+                subtitle =
+                    listOfNotNull(job.customer?.name, windowText(job.scheduledWindow)).filter { it.isNotBlank() }.joinToString(" · "),
+                body = job.statusText?.takeIf { it.isNotBlank() },
+                template = RowTemplate.FileChevron,
+                leading =
+                    RowLeading.TypeIcon(
+                        icon = PantopusIcon.Wrench,
+                        background = PantopusColors.businessBg,
+                        foreground = PantopusColors.business,
+                    ),
+                trailing =
+                    RowTrailing.AmountWithChip(
+                        amount = job.priceText.orEmpty(),
+                        chipText = "Job",
+                        chipVariant = StatusChipVariant.Success,
+                    ),
+                onTap = { _requests.tryEmit(job.id) },
+            )
 
         private fun row(card: BusinessQuoteCardDto): RowModel {
             val customer = card.customer?.name?.takeIf { it.isNotBlank() } ?: "Your customer"
@@ -232,6 +350,8 @@ class BusinessQuotesListViewModel
 fun BusinessQuotesListScreen(
     onBack: () -> Unit,
     onOpenRoom: (roomId: String, name: String) -> Unit,
+    /** A private quote request or a job from one (Track A 2A), by its dispatch id, as this business. */
+    onOpenRequest: (dispatchId: String) -> Unit = {},
     viewModel: BusinessQuotesListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -243,6 +363,7 @@ fun BusinessQuotesListScreen(
     }
     LaunchedEffect(Unit) { viewModel.rooms.collect { (room, name) -> onOpenRoom(room, name) } }
     LaunchedEffect(Unit) { viewModel.notices.collect { notice = it } }
+    LaunchedEffect(Unit) { viewModel.requests.collect(onOpenRequest) }
     LaunchedEffect(notice) {
         if (notice != null) {
             delay(NOTICE_MS)

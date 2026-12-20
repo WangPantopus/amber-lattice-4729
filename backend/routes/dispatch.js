@@ -21,7 +21,13 @@
  *   Either side
  *     POST /:id/attention                      something is wrong: payouts held, the Pantopus team told
  *     POST /:id/cancel
- *   A business
+ *     POST /:id/pay, /:id/pay/confirm          the card hold a dispatch waits on (paid help, a Crew Day)
+ *     POST /:id/refund                         the one who was paid gives it back in full, before it is paid out
+ *   (every write on /:id answers 409 USE_GOODS_ROUTE for an item between two people: those have their own routes)
+ *   "Ways I Can Help" (a person's own, private choice to be asked)
+ *     GET  /helper-preferences
+ *     PUT  /helper-preferences
+ *   A business, or a person who was asked
  *     GET  /invites/mine?business_id=          its open quote requests
  *     POST /invites/:inviteId/respond          pass (silently) or send a quote (a real Wave C quote)
  *     GET  /jobs/mine?business_id=&status=     the dispatches it was chosen for
@@ -58,7 +64,7 @@ async function sendError(req, res, err, fallback) {
     return res.status(err.statusCode).json({
       error: err.message, code: err.code || 'VALIDATION', ...(err.field ? { field: err.field } : {}), ...(now ? { dispatch: now } : {}),
       ...(err.room_id ? { room_id: err.room_id } : {}), ...(err.paid_text ? { paid_text: err.paid_text } : {}), ...(err.doors ? { doors: err.doors } : {}),
-      ...(err.support_url ? { support_url: err.support_url } : {}),
+      ...(err.support_url ? { support_url: err.support_url } : {}), ...(err.pay ? { pay: err.pay } : {}), ...(err.needs ? { needs: err.needs } : {}),
     });
   }
   logger.error(fallback, { error: err?.message, code: err?.code });
@@ -103,6 +109,21 @@ const businessIdOf = (req) => {
   return given == null || given === '' ? null : String(given);
 };
 
+/**
+ * An item between two people (Sub-Wave 2C) is written only through its own routes, which keep its own order of money
+ * and status. Someone who is part of it is told so; for anyone else the route goes on to its usual 404.
+ */
+async function itemsElsewhere(req, res, next) {
+  try {
+    if (UUID.test(req.params.id) && await v1.isGoodsParty({ user: req.user, dispatchId: req.params.id })) {
+      return res.status(409).json({ error: 'This is done from the item itself.', code: 'USE_GOODS_ROUTE' });
+    }
+    return next();
+  } catch (err) {
+    return sendError(req, res, err, "Couldn't check this request");
+  }
+}
+
 // ── The requester ────────────────────────────────────────────
 
 router.get('/categories', member, (req, res) => {
@@ -133,6 +154,46 @@ router.get('/mine', member, async (req, res) => {
     res.json(await v1.listMine({ user: req.user, status: req.query.status || 'active', cursor: req.query.cursor || null, limit: req.query.limit }));
   } catch (err) {
     await sendError(req, res, err, "Couldn't load your requests");
+  }
+});
+
+// ── "Ways I Can Help" ─────────────────────────────────────────
+
+router.get('/helper-preferences', member, async (req, res) => {
+  try {
+    res.json(await v1.helperPreferences({ user: req.user }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't load this");
+  }
+});
+
+router.put('/helper-preferences', member, contentCreationLimiter, async (req, res) => {
+  try {
+    res.json(await v1.setHelperPreferences({ user: req.user, body: bodyOf(req) }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't save this");
+  }
+});
+
+// ── Crew Days (a crew's own view of one, and moving its date) ─
+
+router.get('/crew-days/:groupId', member, async (req, res) => {
+  try {
+    res.json(await v1.crewDay({ user: req.user, groupId: req.params.groupId, businessId: businessIdOf(req) }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't load this crew day");
+  }
+});
+
+router.post('/crew-days/:groupId/reschedule', member, contentCreationLimiter, async (req, res) => {
+  try {
+    const body = bodyOf(req);
+    res.json(await v1.rescheduleCrewDay({
+      user: req.user, groupId: req.params.groupId, businessId: businessIdOf(req),
+      window: objectOrNull(body.window, 'window'), reason: text(body.reason, 'reason', { max: 200 }),
+    }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't move this crew day");
   }
 });
 
@@ -188,7 +249,7 @@ router.post('/invites/:inviteId/respond', member, financialWriteLimiter, async (
 
 // ── By id (after the fixed paths above) ──────────────────────
 
-router.post('/:id/route', member, contentCreationLimiter, async (req, res) => {
+router.post('/:id/route', member, itemsElsewhere, contentCreationLimiter, async (req, res) => {
   try {
     const body = bodyOf(req);
     const edits = objectOrNull(body.scope_edits, 'scope_edits');
@@ -202,19 +263,49 @@ router.post('/:id/route', member, contentCreationLimiter, async (req, res) => {
         ...(edits.category !== undefined ? { category: text(edits.category, 'scope_edits.category', { max: 40, required: true }) } : {}),
       } : null,
       preferredWindow: objectOrNull(body.preferred_window, 'preferred_window'),
+      // Sub-Wave 2B: ask people (the server chooses whom), or start or join a Crew Day.
+      routeMode: text(body.route_mode, 'route_mode', { max: 20 }),
+      offerCents: body.offer_cents == null ? null : body.offer_cents,
+      crewDay: body.crew_day === true,
+      crewDayGroupId: uuid(body.crew_day_group_id, 'crew_day_group_id'),
     }));
   } catch (err) {
     await sendError(req, res, err, "Couldn't send this request");
   }
 });
 
-router.post('/:id/approve', member, financialWriteLimiter, async (req, res) => {
+router.post('/:id/refund', member, itemsElsewhere, financialWriteLimiter, async (req, res) => {
+  try {
+    res.json(await v1.refund({ user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req) }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't give this back");
+  }
+});
+
+router.post('/:id/pay', member, itemsElsewhere, financialWriteLimiter, async (req, res) => {
+  try {
+    res.json(await v1.pay({ user: req.user, dispatchId: req.params.id }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't start this payment");
+  }
+});
+
+router.post('/:id/pay/confirm', member, itemsElsewhere, financialWriteLimiter, async (req, res) => {
+  try {
+    res.json(await v1.payConfirm({ user: req.user, dispatchId: req.params.id }));
+  } catch (err) {
+    await sendError(req, res, err, "Couldn't check this payment");
+  }
+});
+
+router.post('/:id/approve', member, itemsElsewhere, financialWriteLimiter, async (req, res) => {
   try {
     const body = bodyOf(req);
     res.json(await v1.approve({
       user: req.user,
       dispatchId: req.params.id,
-      inviteId: uuid(body.invite_id, 'invite_id', { required: true }),
+      // Left out only to approve a moved Crew Day again (a `changed` dispatch): the service asks for it otherwise.
+      inviteId: uuid(body.invite_id, 'invite_id'),
       termsDigest: text(body.terms_digest, 'terms_digest', { max: 64, required: true }),
       accessKind: text(body.access_kind, 'access_kind', { max: 40 }),
       accessInstructions: text(body.access_instructions, 'access_instructions', { max: 500 }),
@@ -224,7 +315,7 @@ router.post('/:id/approve', member, financialWriteLimiter, async (req, res) => {
   }
 });
 
-router.post('/:id/access', member, contentCreationLimiter, async (req, res) => {
+router.post('/:id/access', member, itemsElsewhere, contentCreationLimiter, async (req, res) => {
   try {
     const body = bodyOf(req);
     res.json(await v1.setAccess({
@@ -239,7 +330,7 @@ router.post('/:id/access', member, contentCreationLimiter, async (req, res) => {
   }
 });
 
-router.post('/:id/status', member, contentCreationLimiter, async (req, res) => {
+router.post('/:id/status', member, itemsElsewhere, contentCreationLimiter, async (req, res) => {
   try {
     const body = bodyOf(req);
     const proof = objectOrNull(body.completion_proof, 'completion_proof');
@@ -258,7 +349,7 @@ router.post('/:id/status', member, contentCreationLimiter, async (req, res) => {
   }
 });
 
-router.post('/:id/confirm', member, financialWriteLimiter, async (req, res) => {
+router.post('/:id/confirm', member, itemsElsewhere, financialWriteLimiter, async (req, res) => {
   try {
     res.json(await v1.complete({ user: req.user, dispatchId: req.params.id }));
   } catch (err) {
@@ -266,7 +357,7 @@ router.post('/:id/confirm', member, financialWriteLimiter, async (req, res) => {
   }
 });
 
-router.post('/:id/attention', member, financialWriteLimiter, async (req, res) => {
+router.post('/:id/attention', member, itemsElsewhere, financialWriteLimiter, async (req, res) => {
   try {
     // No words are taken here: what is wrong is written to the team at the answer's `attention.support_url`.
     res.json(await v1.attention({ user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req) }));
@@ -275,7 +366,7 @@ router.post('/:id/attention', member, financialWriteLimiter, async (req, res) =>
   }
 });
 
-router.post('/:id/cancel', member, financialWriteLimiter, async (req, res) => {
+router.post('/:id/cancel', member, itemsElsewhere, financialWriteLimiter, async (req, res) => {
   try {
     res.json(await v1.cancel({ user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req) }));
   } catch (err) {

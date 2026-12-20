@@ -61,6 +61,9 @@ internal object AIActionAllowlist {
             // A standing rule is turned on from its card, or switched by a rule_change card (§18.3, §18.5).
             "POST" to "/api/ai/rules",
             "PATCH" to "/api/ai/rules/:id",
+            // "What do you need?": a dispatch card drafts, then sends to the businesses it shows (Track A 2A).
+            "POST" to "/api/dispatch/draft",
+            "POST" to "/api/dispatch/:id/route",
         ).map { (method, path) -> method to Regex("^" + path.replace(":id", UUID).replace(":system", SYSTEM_KEY) + "$") }
 
     fun allows(request: ChatAICardRequest): Boolean =

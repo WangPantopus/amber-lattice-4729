@@ -198,6 +198,8 @@ data class TodayTabParts(
     val needsYou: (@Composable (agendaTaskIds: Set<String>) -> Unit)? = null,
     /** Share's "Or share in Pantopus": the Pulse composer or a chat with today's sky; null leaves them out. */
     val skyShare: SkySharePantopus? = null,
+    /** "What do you need?" (Track A 2A), right after Needs you; null while the server has it off for the person. */
+    val whatDoYouNeed: (@Composable () -> Unit)? = null,
     /** The Christmas countdown (TABCARD §2a), after the sun card and Needs you, above "Coming up at home"; null: none. */
     val christmas: (@Composable () -> Unit)? = null,
     /** Last on the page: a city kept before an address shows "Add your address for the rest" (TABCARD §4a); null: none. */
@@ -362,6 +364,7 @@ fun PlaceTodayDetailContent(
     )
     // What waits on the person, before what is coming up at home; with the house on Today it is under the picture.
     if (tab.house == null) tab.needsYou?.invoke(agendaTasks)
+    tab.whatDoYouNeed?.invoke()
     tab.christmas?.invoke()
     var governments by remember { mutableStateOf<BallotGovernments?>(null) }
     // A place with no address calendar (a saved place) and nothing else coming shows no agenda; its plan cards stay.

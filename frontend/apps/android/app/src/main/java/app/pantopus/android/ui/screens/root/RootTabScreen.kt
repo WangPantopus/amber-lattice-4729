@@ -199,6 +199,10 @@ import app.pantopus.android.ui.screens.discoverbusinesses.DiscoverBusinessesScre
 import app.pantopus.android.ui.screens.discoverbusinesses.DiscoverBusinessesTarget
 import app.pantopus.android.ui.screens.discoverhub.DiscoverHubScreen
 import app.pantopus.android.ui.screens.discoverhub.DiscoverHubTarget
+import app.pantopus.android.ui.screens.dispatch.DispatchAskScreen
+import app.pantopus.android.ui.screens.dispatch.DispatchAskViewModel
+import app.pantopus.android.ui.screens.dispatch.DispatchScreen
+import app.pantopus.android.ui.screens.dispatch.DispatchViewModel
 import app.pantopus.android.ui.screens.explore.ExploreEntity
 import app.pantopus.android.ui.screens.explore.ExploreKind
 import app.pantopus.android.ui.screens.explore.ExploreMapFocus
@@ -2439,6 +2443,20 @@ private object ChildRoutes {
     /** Orders, bookings, quotes and receipts, all in one place. */
     const val MY_ORDERS = "my-orders"
 
+    /** "What do you need?" (Track A 2A): the ask, for the Home Today shows (or none). */
+    const val DISPATCH_ASK = "dispatch/ask?${DispatchAskViewModel.HOME_ID_KEY}={${DispatchAskViewModel.HOME_ID_KEY}}"
+
+    fun dispatchAsk(homeId: String?): String = "dispatch/ask" + (homeId?.let { "?${DispatchAskViewModel.HOME_ID_KEY}=$it" } ?: "")
+
+    /** One "What do you need?" request, for the requester or, with [businessId], as that business (Track A 2A). */
+    const val DISPATCH =
+        "dispatch/{${DispatchViewModel.DISPATCH_ID_KEY}}?${DispatchViewModel.BUSINESS_ID_KEY}={${DispatchViewModel.BUSINESS_ID_KEY}}"
+
+    fun dispatch(
+        dispatchId: String,
+        businessId: String? = null,
+    ): String = "dispatch/$dispatchId" + (businessId?.let { "?${DispatchViewModel.BUSINESS_ID_KEY}=$it" } ?: "")
+
     /** Wave D: the person's pickup orders ("My Orders"), and one of them as its pickup pass. */
     const val PICKUP_ORDERS = "pickup-orders"
     const val ORDER_TRACKER = "order/{$ORDER_TRACKER_ID_KEY}"
@@ -3747,6 +3765,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(ChildRoutes.PICKUP_ORDERS)
                 DeepLinkRouter.consume()
             }
+            is DeepLinkRouter.Destination.Dispatch -> {
+                // "What do you need?" (Track A 2A): the server answers it for whoever opens it.
+                navController.navigate(ChildRoutes.dispatch(pending.dispatchId, pending.businessId))
+                DeepLinkRouter.consume()
+            }
             is DeepLinkRouter.Destination.BusinessOrder -> {
                 navController.navigate(ChildRoutes.businessOrders(pending.businessId, pending.orderId))
                 DeepLinkRouter.consume()
@@ -4153,6 +4176,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         // The house on Today's flag and "You have mail" row: the Mail tab, as tapping it does.
                         onOpenMail = { navController.navigateToRootTab(PantopusRoute.Mail) },
                         onAsk = { context -> navController.navigate(ChildRoutes.askPantopus(context)) },
+                        onAskWhatYouNeed = { homeId -> navController.navigate(ChildRoutes.dispatchAsk(homeId)) },
                         onOpenMenu = openMenu,
                         skyShare = skyShare,
                         // The Christmas countdown's button: the card flow on the Mail tab.
@@ -8915,6 +8939,47 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBack = { navController.popBackStack() },
                         onOpenLink = { link -> DeepLinkRouter.handle(link) },
                         onOpenBooking = { token -> navController.navigate(SchedulingRoutes.manageBooking(token)) },
+                        onOpenDispatch = { id -> navController.navigate(ChildRoutes.dispatch(id)) },
+                    )
+                }
+                // "What do you need?" (Track A 2A): the ask, then the request's own page in its place.
+                composable(
+                    route = ChildRoutes.DISPATCH_ASK,
+                    arguments = listOf(optionalStringNavArg(DispatchAskViewModel.HOME_ID_KEY)),
+                ) {
+                    DispatchAskScreen(
+                        onBack = { navController.popBackStack() },
+                        onSent = { id ->
+                            navController.navigate(ChildRoutes.dispatch(id)) {
+                                popUpTo(ChildRoutes.DISPATCH_ASK) { inclusive = true }
+                            }
+                        },
+                        onOpenLink = { link -> DeepLinkRouter.handle(link) },
+                        onPostAsk = { text -> navController.navigate(ChildRoutes.composePost(PulseIntent.All.key, prefillBody = text)) },
+                        onVerifyHome = { navController.openTabRoot(PantopusRoute.Place) },
+                    )
+                }
+                composable(
+                    route = ChildRoutes.DISPATCH,
+                    arguments =
+                        listOf(
+                            navArgument(DispatchViewModel.DISPATCH_ID_KEY) { type = NavType.StringType },
+                            optionalStringNavArg(DispatchViewModel.BUSINESS_ID_KEY),
+                        ),
+                ) {
+                    DispatchScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenRoom = { roomId, name, asBusiness ->
+                            navController.navigate(
+                                ChildRoutes.chatConversationRoom(
+                                    roomId = roomId,
+                                    displayName = name,
+                                    initials = initialsFromName(name),
+                                    verified = false,
+                                    asBusinessUserId = asBusiness,
+                                ),
+                            )
+                        },
                     )
                 }
                 // Wave D: the person's pickup orders, one of them as its pass, and the business's queue.
@@ -8996,6 +9061,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     val businessId = entry.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty()
                     BusinessQuotesListScreen(
                         onBack = { navController.popBackStack() },
+                        onOpenRequest = { id -> navController.navigate(ChildRoutes.dispatch(id, businessId)) },
                         onOpenRoom = { roomId, name ->
                             navController.navigate(
                                 ChildRoutes.chatConversationRoom(

@@ -33,6 +33,13 @@ const requests = require('./requests');
 const { fail, notFound, unavailable, invalidState, notAvailable, validation, isUuid, same } = require('./errors');
 
 const quotes = () => require('../quotes/quotes');
+const payments = () => require('./payments');
+// A dispatch whose money is on the dispatch rail (paid help, a Crew Day; Sub-Wave 2B), not a Wave C quote's.
+// Only the modes that carry money there: a free favor or a request put to businesses is never on it, whatever a
+// draft held before it was sent that way.
+const RAIL_MODES = ['individual_paid', 'crew_day'];
+const onRail = (dispatch) => !dispatch.linked_quote_id && Boolean(dispatch.payment_id || dispatch.deposit_payment_id)
+  && (RAIL_MODES.includes(dispatch.route_mode) || dispatch.dispatch_kind === 'item');
 const invoicePayments = () => require('../businessMoney/invoicePayments');
 
 const ACCESS_KINDS = ['exterior_only', 'porch_pickup', 'gate_code', 'smart_lock_token', 'person_present'];
@@ -41,10 +48,12 @@ const ACCESS_KINDS = ['exterior_only', 'porch_pickup', 'gate_code', 'smart_lock_
 
 /** The invite and its dispatch, for someone who may answer it; the 404 otherwise (also for one already declined). */
 async function inviteForCaller(user, inviteId, businessId) {
+  // Acting for a business: settle team permission before looking up the invite so a wrong role cannot probe ids.
+  const actingAs = businessId ? await views.candidateIdFor(user, businessId) : null;
   const invite = await store.readInvite(inviteId);
   if (!invite || invite.status === 'declined') throw notFound();
-  if (businessId && !same(businessId, invite.candidate_id)) throw notFound();
-  const candidateId = await views.candidateIdFor(user, invite.candidate_type === 'business' ? invite.candidate_id : null);
+  if (businessId && !same(actingAs, invite.candidate_id)) throw notFound();
+  const candidateId = actingAs || await views.candidateIdFor(user, invite.candidate_type === 'business' ? invite.candidate_id : null);
   if (!same(candidateId, invite.candidate_id)) throw notFound();
   const dispatch = await store.readDispatch(invite.dispatch_id);
   if (!dispatch) throw notFound();
@@ -67,7 +76,7 @@ async function decline({ user, inviteId, businessId = null }) {
 }
 
 /** Wave C's send body from what the business answered: spec §5.2's keys, with the quote form's own beside them. */
-function waveCBody(dispatch, invite, body, requestId) {
+function waveCBody(dispatch, invite, body, requestId, unlinked = null) {
   const total = Number(body.quote_cents);
   if (!Number.isInteger(total) || total < 100 || total > 2_500_000) throw validation('quote_cents', 'A quote can be $1.00 to $25,000.00.');
   const tax = Number(body.tax_cents || 0);
@@ -88,7 +97,9 @@ function waveCBody(dispatch, invite, body, requestId) {
   if (minutes != null && (minutes < 15 || minutes > 10_080)) throw validation('proposed_window', 'A visit can be 15 minutes to 7 days.');
   const deposit = Number(body.deposit_cents || 0);
   if (!Number.isInteger(deposit) || deposit < 0) throw validation('deposit_cents', "That deposit isn't right.");
-  const replaces = invite.status === 'quoted' ? invite.quote_id : null;
+  // A changed answer replaces the quote the invite holds; or, for an invite not linked yet, the quote an earlier try
+  // sent for it that is still open (its link was never written): never a second open quote for one invite.
+  const replaces = invite.status === 'quoted' ? invite.quote_id : (unlinked?.id || null);
   return {
     customer_user_id: dispatch.origin_user_id,
     // The same answer sent twice is one quote; a changed answer is a new one that replaces the last. Always derived
@@ -121,9 +132,12 @@ async function quote({ user, inviteId, businessId = null, body }) {
   const expired = invite.expires_at && Date.parse(invite.expires_at) <= Date.now();
   if (!open || !['sent', 'quoted'].includes(invite.status) || expired) throw inviteClosed(dispatch.id);
   // The firewall once more, at the moment of the quote: a licence that lapsed since the invite doesn't quote.
-  if (dispatch.license_required && !(await candidates.licenceOf(invite.candidate_id)).active) {
+  if (dispatch.license_required && !(await candidates.licenceOf(invite.candidate_id, dispatch.scope_packet?.category || null)).active) {
     throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business with an active licence.');
   }
+
+  // A Crew Day is priced on the invite itself and paid through the dispatch rail: no Wave C quote.
+  if (dispatch.route_mode === 'crew_day') return { ...(await require('./crewDays').quote({ dispatch, invite, body })), quoteId: null };
 
   let sent;
   let made = true;
@@ -134,19 +148,28 @@ async function quote({ user, inviteId, businessId = null, body }) {
     if (!sent || !same(sent.business_user_id, invite.candidate_id) || !same(sent.customer_user_id, dispatch.origin_user_id)
       || sent.status !== 'sent' || Date.parse(sent.expires_at) <= Date.now()) throw notFound();
     // One quote answers one request: a quote another open invite already holds is "not here" for this one.
+    // (Also one let go with it: an undone approval puts that invite back with its quote.)
     const { data: held, error: heldError } = await supabaseAdmin.from('DispatchInvite').select('id').eq('quote_id', sent.id)
-      .in('status', ['quoted', 'accepted']).neq('id', invite.id).limit(1);
+      .in('status', ['quoted', 'accepted', 'released']).neq('id', invite.id).limit(1);
     if (heldError) throw unavailable();
     if (held.length) throw notFound();
+    // An invite already answered keeps its quote: to change the answer the quote itself is changed (a new price sent
+    // here, or in the conversation), never swapped for another, which would leave the first open outside the request.
+    if (invite.status === 'quoted' && invite.quote_id && !same(invite.quote_id, sent.id)) {
+      throw fail(409, 'INVALID_STATE', 'You already answered this request with another quote. Change that quote, or take it back first.', { dispatchId: dispatch.id });
+    }
     made = !same(invite.quote_id, sent.id);
   } else {
+    // For an invite not answered yet: the request id this answer goes out under, and the open quote an earlier try
+    // may have sent for it without its link being written.
+    const pending = invite.status === 'quoted' ? null : await quoteLink.openRequestId(invite);
     const result = await quotes().send({
       businessId: invite.candidate_id,
       businessName: await invoicePayments().businessNameOf(invite.candidate_id),
       actorId: user.id,
       // A first answer goes out under the invite's own request id, or the next one when an earlier try's quote was
       // taken back (quoteLink.openRequestId): the business can always answer again.
-      body: waveCBody(dispatch, invite, body, invite.status === 'quoted' ? null : (await quoteLink.openRequestId(invite)).id),
+      body: waveCBody(dispatch, invite, body, pending?.id || null, pending?.quote || null),
       // The requester chose to ask this business: it may quote a customer it has not met. Every other rule stands.
       invited: true,
     });
@@ -158,11 +181,17 @@ async function quote({ user, inviteId, businessId = null, body }) {
       actor: 'candidate', actor_id: invite.candidate_id, invite: quoteLink.inviteTerms(dispatch.id, invite, sent),
     });
   } catch (err) {
-    // The quote went out and the invite doesn't point at it (the request moved on while it was being sent; or the
-    // link's write failed): left open in the conversation it could be accepted outside its dispatch. The quote this
-    // call sent is taken back before the error is answered. If even that fails, the next read of the dispatch (and
-    // any accept of the quote) finds it by its request id and links it (quoteLink.adopt).
-    if (!body.quote_id) {
+    // The move may have gone through with only its answer lost: then the invite points at the quote, and that is that.
+    const now = await store.readInvite(invite.id).catch(() => null);
+    if (now && now.status === 'quoted' && same(now.quote_id, sent.id)) return { made, quoteId: sent.id, dispatchId: dispatch.id, inviteId: invite.id };
+    // The quote went out and the invite doesn't point at it. Left open in the conversation it is still the request's:
+    // an accept of it there, and the next read of the dispatch, link it first (by its request id, or through the
+    // quote it replaced), and it is refused there if it can no longer join. So:
+    //  - the request has moved on for good (a refusal, not a failure): the quote this call sent is taken back now;
+    //  - anything else (a timeout, the database away): nothing is taken back. Taking back a quote that replaced the
+    //    invite's own would leave both dead and cost the business its place; the next read follows or links it.
+    const refused = Boolean(err.statusCode) && err.statusCode < 500;
+    if (!body.quote_id && refused) {
       await quotes().withdraw({
         businessId: invite.candidate_id, businessName: await invoicePayments().businessNameOf(invite.candidate_id),
         quoteId: sent.id, actorId: user.id, expectedState: 'sent', fromDispatch: true,
@@ -190,9 +219,11 @@ function accessColumns(dispatch, { accessKind = null, accessInstructions = null 
 }
 
 /** Saves the access columns (never the status; the database allows these on a dispatch that is not closed). */
-async function saveAccess(dispatch, columns) {
+async function saveAccess(dispatch, columns, { open = false } = {}) {
+  // Always for a dispatch somebody is chosen for; `open`: only while it is not booked yet (the approve path).
   const { data, error } = await supabaseAdmin.from('Dispatch').update(columns).eq('id', dispatch.id).eq('origin_user_id', dispatch.origin_user_id)
-    .in('status', ['routing', 'offers_ready', 'scheduled', 'changed', 'in_motion']).select('*');
+    .not('accepted_fulfiller_id', 'is', null)
+    .in('status', open ? ['routing', 'offers_ready'] : ['offers_ready', 'scheduled', 'changed', 'in_motion']).select('*');
   if (error) {
     logger.error('dispatch.access_not_saved', { dispatchId: dispatch.id, error: error.message, code: error.code });
     throw unavailable();
@@ -209,8 +240,16 @@ async function saveAccess(dispatch, columns) {
 async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = null, accessInstructions = null }) {
   let dispatch = await quoteLink.reconcile(await requests.own(dispatchId, user.id));
   if (dispatch.dispatch_kind !== 'service') throw notAvailable();
-  if (!isUuid(inviteId)) throw notFound();
   if (typeof termsDigest !== 'string' || !/^[0-9a-f]{64}$/.test(termsDigest)) throw validation('terms_digest', 'Send the terms you were shown.');
+  // A Crew Day home approves its own price (or a moved day) and holds its own card: crewDays.js.
+  if (dispatch.route_mode === 'crew_day') {
+    const crewInvite = isUuid(inviteId) ? await store.readInvite(inviteId) : null;
+    const booked = ['scheduled', 'in_motion', 'reported_done'].includes(dispatch.status) && dispatch.terms_digest === termsDigest;
+    if (dispatch.status !== 'changed' && !booked && (!crewInvite || !same(crewInvite.dispatch_id, dispatch.id) || !['quoted', 'accepted'].includes(crewInvite.status))) throw notFound();
+    const access = dispatch.status === 'changed' ? null : accessColumns(dispatch, { accessKind, accessInstructions });
+    return require('./crewDays').approve({ user, dispatch, invite: crewInvite, termsDigest, access: accessKind ? access : null });
+  }
+  if (!isUuid(inviteId)) throw notFound();
   const invite = await store.readInvite(inviteId);
   // One answer for an invite that isn't this dispatch's, was declined, or was never quoted.
   if (!invite || !same(invite.dispatch_id, dispatch.id) || !['quoted', 'accepted'].includes(invite.status) || !invite.quote_id) {
@@ -220,6 +259,12 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
   const access = accessColumns(dispatch, { accessKind, accessInstructions });
   const alreadyOurs = invite.status === 'accepted' && same(dispatch.accepted_fulfiller_id, invite.candidate_id);
   if (!alreadyOurs && !store.OPEN_FOR_QUOTES.includes(dispatch.status)) throw invalidState(dispatch.id);
+  // Asked again once the job is booked: it is booked, and nothing is written (never a note or a window, which the
+  // requester may have taken back since). Asked again on a dispatch that has moved past that, or is over: not here.
+  if (alreadyOurs && dispatch.status !== 'offers_ready') {
+    if (dispatch.status === 'scheduled' && invite.terms_digest === termsDigest) return { dispatchId: dispatch.id, pay: null };
+    throw invalidState(dispatch.id);
+  }
   if (invite.terms_digest !== termsDigest) throw fail(409, 'TERMS_CHANGED', 'The terms changed since you looked. Check them and approve again.', { dispatchId: dispatch.id });
 
   const quote = (await quoteLink.readQuotes([invite.quote_id])).get(String(invite.quote_id).toLowerCase());
@@ -229,8 +274,9 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
     throw fail(409, 'CANNOT_RECEIVE', "This business can't take card payments right now, so its deposit can't be paid. Choose another quote, or ask them to set up payouts.", { dispatchId: dispatch.id });
   }
 
-  // Asked before anything is bound, too: a time somebody else just took (Wave C tells the business to send another).
-  if (!alreadyOurs && quote.status === 'sent' && quote.start_at) {
+  // Asked before anything is bound, too: for a deposit quote, a time somebody else just took (Wave C tells the business
+  // to send another; a no-deposit quote accepts and books its visit on Wave C's own rule without a deposit notice).
+  if (!alreadyOurs && quote.status === 'sent' && quote.deposit_cents > 0 && quote.start_at) {
     await quotes().checkVisitFree(quote).catch((err) => { throw Object.assign(err, { dispatchId: dispatch.id }); });
   }
 
@@ -238,10 +284,15 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
   const approved = await quoteLink.approveInDatabase(dispatch, invite, termsDigest);
   dispatch = approved.dispatch;
   // The note, sealed, and the window it opens in: saved before any money moves, so a deposit that finishes with the
-  // app closed still ends in a scheduled dispatch that has its note. A repeat without a note keeps the one saved.
-  if (accessKind || (['routing', 'offers_ready'].includes(dispatch.status) && !dispatch.access_expires_at)) {
-    const keep = !accessKind && dispatch.access_kind;
-    dispatch = (await saveAccess(dispatch, { ...(keep ? {} : access), ...accessWindow(dispatch) })) || dispatch;
+  // app closed still ends in a scheduled dispatch that has its note. Only while the job is not booked yet.
+  //  - A new approval (not a repeat) always gets its own note and its own window, from this call alone: whatever was
+  //    saved for an earlier choice (another business, another day) is never carried over to this one (D2-INV-2).
+  //  - A repeat only fills access when no window was written yet (a first try stopped before saveAccess, or an approval
+  //    started from chat): once set (including revoked via setAccess, which sets access_expires_at = now), never re-sealed.
+  if (['routing', 'offers_ready'].includes(dispatch.status)) {
+    if (!approved.replayed || !dispatch.access_expires_at) {
+      dispatch = (await saveAccess(dispatch, { ...access, ...accessWindow(dispatch) }, { open: true })) || dispatch;
+    }
   }
 
   // Step 2: Wave C's accept (its own lock, its own check of the total). With a deposit, the invoice to pay.
@@ -270,8 +321,11 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
 async function setAccess({ user, dispatchId, accessKind = null, accessInstructions = null, revoke = false }) {
   const dispatch = await quoteLink.reconcile(await requests.own(dispatchId, user.id));
   if (!['offers_ready', 'scheduled', 'changed', 'in_motion'].includes(dispatch.status) || !dispatch.accepted_fulfiller_id) throw invalidState(dispatch.id);
+  // Nothing saved (the dispatch moved on in the same moment): said so, never answered as done. A note that was
+  // meant to be taken back and wasn't must not read as taken back.
+  const moved = () => invalidState(dispatch.id);
   if (revoke) {
-    await saveAccess(dispatch, { access_kind: null, access_grant_encrypted: null, access_expires_at: new Date().toISOString() });
+    if (!(await saveAccess(dispatch, { access_kind: null, access_grant_encrypted: null, access_expires_at: new Date().toISOString() }))) throw moved();
     return { dispatchId: dispatch.id };
   }
   if (!accessKind) throw validation('access_kind', 'Choose how they get in.');
@@ -281,18 +335,24 @@ async function setAccess({ user, dispatchId, accessKind = null, accessInstructio
     window = { access_valid_from: new Date().toISOString(), access_expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() };
   }
   // A window that was ended on purpose is opened again by giving access again.
-  await saveAccess(dispatch, { ...accessColumns(dispatch, { accessKind, accessInstructions }), ...window });
+  if (!(await saveAccess(dispatch, { ...accessColumns(dispatch, { accessKind, accessInstructions }), ...window }))) throw moved();
   return { dispatchId: dispatch.id };
 }
 
 // ── The work ─────────────────────────────────────────────────
 
 /** The dispatch, for the caller acting as its accepted fulfiller; the 404 otherwise. */
-async function asFulfiller(user, dispatchId, businessId, permission = 'quotes.manage') {
-  const dispatch = await store.readDispatch(dispatchId);
+/** The business a caller acted for as the accepted fulfiller (for the answer's read); null for a person. */
+const actedFor = (dispatch) => (dispatch.accepted_fulfiller_type === 'business' ? dispatch.accepted_fulfiller_id : null);
+
+async function asFulfiller(user, dispatchId, businessId, permission = 'quotes.manage', { row = null, actingAs = null } = {}) {
+  // Acting for a business: settle team permission before reading the dispatch so a wrong role gets 403 uniformly, never
+  // an existence oracle (403 on a real id vs 404 on a missing one).
+  const resolved = actingAs || (businessId ? await views.candidateIdFor(user, businessId, permission) : null);
+  const dispatch = row || await store.readDispatch(dispatchId);
   if (!dispatch || !dispatch.accepted_fulfiller_id) throw notFound();
-  if (businessId && !same(businessId, dispatch.accepted_fulfiller_id)) throw notFound();
-  const candidateId = await views.candidateIdFor(user, dispatch.accepted_fulfiller_type === 'business' ? dispatch.accepted_fulfiller_id : null, permission);
+  if (businessId && !same(resolved, dispatch.accepted_fulfiller_id)) throw notFound();
+  const candidateId = resolved || await views.candidateIdFor(user, dispatch.accepted_fulfiller_type === 'business' ? dispatch.accepted_fulfiller_id : null, permission);
   if (!same(candidateId, dispatch.accepted_fulfiller_id)) throw notFound();
   return dispatch;
 }
@@ -309,7 +369,7 @@ async function status({ user, dispatchId, businessId = null, status: to, complet
       await notices.toRequester(dispatch, { type: 'dispatch_status', title: 'On the way', body: `${notices.what(dispatch)}: they are on the way.`,
         metadata: { dispatch_id: dispatch.id, status: 'in_motion' }, idempotencyKey: `dispatch-in-motion:${dispatch.id}` });
     }
-    return { dispatchId: dispatch.id };
+    return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
   }
   const notes = completionProof?.notes == null ? null : String(completionProof.notes).trim().slice(0, 1000) || null;
   const media = await scope.ownPhotos(completionProof?.media_file_ids || [], user.id, 'completion_proof.media_file_ids');
@@ -321,7 +381,7 @@ async function status({ user, dispatchId, businessId = null, status: to, complet
     await notices.toRequester(moved.dispatch, { type: 'dispatch_status', title: 'Marked done', body: `${notices.what(dispatch)}: confirm when you've looked.`,
       metadata: { dispatch_id: dispatch.id, status: 'reported_done' }, idempotencyKey: `dispatch-done:${dispatch.id}` });
   }
-  return { dispatchId: dispatch.id };
+  return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
 }
 
 /**
@@ -364,6 +424,27 @@ async function releaseAfterConfirm(dispatch) {
 }
 
 /**
+ * Takes the money of a dispatch on the dispatch rail (its price; a deposit is never taken here). Throws when the card
+ * can't be charged yet, with the dispatch where it was; safe to ask again.
+ */
+async function captureFor(dispatch, options = {}) {
+  if (!dispatch.payment_id) return;
+  let state;
+  try {
+    state = await payments().capture(dispatch.payment_id, options);
+  } catch (err) {
+    // Refused by Stripe: when the hold is simply gone there (it lapsed, the bank took it back) and nothing has told
+    // this server yet, it is marked so now, and the payer is asked for the card again (`actions.pay`).
+    if (['INVALID_STATE', 'TERMS_CHANGED', 'NOT_FOUND'].includes(err.code) || !(await payments().goneAtStripe(dispatch.payment_id))) throw err;
+    state = 'released';
+  }
+  // Taken (also when part or all of it has since gone back, or a dispute is open on it): nothing more to take.
+  if (['captured', 'refunded_part', 'refunded', 'disputed'].includes(state) || (options.frozen && state === 'frozen')) return;
+  if (state === 'capture_pending') throw fail(503, 'UNAVAILABLE', 'The payment is still going through. Try again in a moment.');
+  throw fail(409, 'PAYMENT_NOT_AUTHORIZED', "The card hold for this isn't there any more. Pay again to finish.", { dispatchId: dispatch.id });
+}
+
+/**
  * POST /api/dispatch/:id/confirm. The requester confirms the work. No money moves here in 2A: the final bill is Wave
  * C's and arrives as any bill does. Confirming a dispatch that needed attention ends the hold on its payouts.
  */
@@ -371,16 +452,41 @@ async function complete({ user, dispatchId }) {
   let dispatch = await quoteLink.reconcile(await requests.own(dispatchId, user.id));
   if (dispatch.dispatch_kind !== 'service') throw notAvailable();
   if (['confirmed', 'recorded'].includes(dispatch.status)) {
-    // Confirmed already: what a first try left undone is done now (a payout still held; the home's record).
+    // Confirmed already: what a first try left undone is done now (a payout still held, a capture that didn't
+    // finish, the home's record). Nothing is ever taken or released twice.
     await releaseAfterConfirm(dispatch);
+    if (onRail(dispatch)) {
+      await payments().unfreeze(dispatch.id);
+      await captureFor(dispatch);
+    }
     return { dispatchId: (await record(dispatch)).id };
   }
   const held = dispatch.status === 'needs_attention';
-  // The status first, then the release: the other order would let money move while the dispatch still says paused.
-  const moved = await store.transition(dispatch.id, held ? ['needs_attention'] : ['scheduled', 'in_motion', 'reported_done'], 'confirmed', { actor: 'origin', actor_id: user.id });
+  const from = held ? ['needs_attention'] : ['scheduled', 'in_motion', 'reported_done'];
+  // Checked before any money: a dispatch that can't be confirmed as it stands (terms waiting to be approved again,
+  // an offer not yet booked, one that is over) is never charged for.
+  if (!from.includes(dispatch.status)) throw invalidState(dispatch.id);
+  // On the dispatch rail the money is taken when the work is confirmed (D2-INV-5): before the status moves, so a
+  // dispatch is never confirmed over a card that couldn't be charged. One paused for a problem is taken and kept
+  // back (`frozen`); the confirm then ends the pause.
+  if (onRail(dispatch)) await captureFor(dispatch, held ? { frozen: true } : {});
+  let moved;
+  try {
+    moved = await store.transition(dispatch.id, from, 'confirmed', { actor: 'origin', actor_id: user.id });
+  } catch (err) {
+    // Taken, and the dispatch was called off in the same moment: nothing of a closed dispatch stays taken.
+    if (onRail(dispatch)) await voidIfClosed(dispatch.id);
+    throw err;
+  }
   dispatch = moved.dispatch;
+  // The status first, then the release: the other order would let money move while the dispatch still says paused.
   await releaseAfterConfirm(dispatch);
-  if (!moved.replayed && dispatch.accepted_fulfiller_id) {
+  if (onRail(dispatch)) await payments().unfreeze(dispatch.id);
+  if (!moved.replayed && dispatch.accepted_fulfiller_type === 'person') {
+    await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { type: 'dispatch_status', title: 'Confirmed. Thank you!',
+      body: onRail(dispatch) ? `${notices.what(dispatch)} is confirmed. Your payment is on its way to your wallet.` : `${notices.what(dispatch)} is confirmed.`,
+      idempotencyKey: `dispatch-confirmed:${dispatch.id}` });
+  } else if (!moved.replayed && dispatch.accepted_fulfiller_id) {
     await notices.toTeam(dispatch.accepted_fulfiller_id, {
       type: 'dispatch_status', title: 'The customer confirmed the work', body: `${notices.what(dispatch)}${notices.where(dispatch)} is confirmed.`,
       link: notices.businessLink(dispatch.accepted_fulfiller_id, dispatch.id), metadata: { dispatch_id: dispatch.id, business_id: dispatch.accepted_fulfiller_id, status: 'confirmed' },
@@ -395,10 +501,11 @@ async function complete({ user, dispatchId }) {
 
 /** Who the caller is to a dispatch that has a fulfiller: its requester, or (acting for) its accepted business. */
 async function partyOf(user, dispatchId, businessId, permission = 'quotes.manage') {
+  const actingAs = businessId ? await views.candidateIdFor(user, businessId, permission) : null;
   const row = await store.readDispatch(dispatchId);
   if (!row) throw notFound();
   if (same(row.origin_user_id, user.id) && !businessId) return { dispatch: row, side: 'requester' };
-  return { dispatch: await asFulfiller(user, dispatchId, businessId, permission), side: 'business' };
+  return { dispatch: await asFulfiller(user, dispatchId, businessId, permission, { row, actingAs }), side: 'business' };
 }
 
 /**
@@ -417,7 +524,9 @@ async function attention({ user, dispatchId, businessId = null }) {
   // went through with its answer lost is put right by the second.
   const hold = dispatch.linked_quote_id ? await quotes().holdPayouts(dispatch.linked_quote_id) : { ok: true, previous: [] };
   if (!hold.ok) throw unavailable("We couldn't pause this job. Please try again.");
-  if (dispatch.status === 'needs_attention') return { dispatchId: dispatch.id };
+  // On the dispatch rail: captured money not yet paid out is held; a card hold is frozen by the status itself.
+  if (onRail(dispatch)) await payments().freeze(dispatch.id);
+  if (dispatch.status === 'needs_attention') return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
   let moved;
   try {
     moved = await store.transition(dispatch.id, from, 'needs_attention', party.side === 'requester'
@@ -425,10 +534,13 @@ async function attention({ user, dispatchId, businessId = null }) {
   } catch (err) {
     // Given back only when the dispatch really isn't paused: a move that went through with its answer lost keeps the hold.
     const now = await store.readDispatch(dispatch.id).catch(() => null);
-    if (now && now.status !== 'needs_attention') await quotes().restorePayouts(hold.previous);
+    if (now && now.status !== 'needs_attention') {
+      await quotes().restorePayouts(hold.previous);
+      if (onRail(dispatch)) await payments().unfreeze(dispatch.id).catch(() => {});
+    }
     throw err;
   }
-  if (moved.replayed) return { dispatchId: dispatch.id };
+  if (moved.replayed) return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
   // The team hears ids and the side that asked: never an address, a name or what was typed.
   void require('../alertingService').sendAlert({
     severity: 'warning',
@@ -438,13 +550,15 @@ async function attention({ user, dispatchId, businessId = null }) {
     dedup_key: `dispatch-attention:${dispatch.id}`,
   }).catch((err) => logger.warn('dispatch.attention_alert_failed', { dispatchId: dispatch.id, error: err.message }));
   const text = { type: 'dispatch_attention', title: 'A problem was reported', body: "We've paused this job and told the Pantopus team." };
-  if (party.side === 'requester' && dispatch.accepted_fulfiller_id) {
+  if (party.side === 'requester' && dispatch.accepted_fulfiller_type === 'person') {
+    await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { ...text, idempotencyKey: `dispatch-attention:${dispatch.id}` });
+  } else if (party.side === 'requester' && dispatch.accepted_fulfiller_id) {
     await notices.toTeam(dispatch.accepted_fulfiller_id, { ...text, link: notices.businessLink(dispatch.accepted_fulfiller_id, dispatch.id),
       metadata: { dispatch_id: dispatch.id, business_id: dispatch.accepted_fulfiller_id }, idempotencyKeyPrefix: `dispatch-attention:${dispatch.id}` });
   } else if (party.side === 'business') {
     await notices.toRequester(dispatch, { ...text, idempotencyKey: `dispatch-attention:${dispatch.id}` });
   }
-  return { dispatchId: dispatch.id };
+  return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
 }
 
 // ── Calling it off ───────────────────────────────────────────
@@ -465,7 +579,10 @@ async function cancel({ user, dispatchId, businessId = null }) {
     return { dispatch: await requests.own(dispatchId, user.id), side: 'requester' };
   });
   let dispatch = await quoteLink.reconcile(party.dispatch);
-  if (dispatch.status === 'cancelled') return { dispatchId: dispatch.id };
+  if (dispatch.status === 'cancelled') return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
+  // With no Wave C quote behind it (a favor, paid help, a Crew Day): called off freely by either side until the work
+  // is reported done, and any card hold is let go in full.
+  if (!dispatch.linked_quote_id && ['favor', 'individual_paid', 'crew_day'].includes(dispatch.route_mode)) return cancelOnRail(dispatch, party, user);
   const quote = dispatch.linked_quote_id ? (await quoteLink.readQuotes([dispatch.linked_quote_id])).get(String(dispatch.linked_quote_id).toLowerCase()) : null;
 
   if (party.side === 'business') {
@@ -482,7 +599,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
     const moved = await store.transition(dispatch.id, ['scheduled', 'changed', 'in_motion'], 'cancelled', { actor: 'fulfiller', actor_id: dispatch.accepted_fulfiller_id });
     // Wave C told the customer that the job is off (and what came back); with no quote, the dispatch tells them.
     if (!moved.replayed && !quote) await quoteLink.cancelledNotices(moved.dispatch, { by: 'business' });
-    return { dispatchId: dispatch.id };
+    return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
   }
 
   if (['drafting', 'routing', 'offers_ready'].includes(dispatch.status)) {
@@ -520,15 +637,207 @@ async function cancel({ user, dispatchId, businessId = null }) {
       }
       // A deposit recorded between Wave C's read and its close is refused there ("Refund the deposit first"): the same answer.
       if (!['DEPOSIT_PAID', 'QUOTE_ALREADY_ACCEPTED'].includes(err.code)) throw Object.assign(err, { dispatchId: err.statusCode === 409 ? dispatch.id : undefined });
-      const paid = job.status === 'done' ? quote.total_cents : quote.deposit_cents;
+      const paid = job.status === 'done' ? job.total_cents : job.deposit_cents;
       throw fail(409, 'DEPOSIT_PAID',
         `You paid ${money(paid)} for this job, so the business cancels it and refunds you. Message them, or tell us there's a problem.`,
         { dispatchId: dispatch.id, room_id: job.room_id || null, paid_text: money(paid), doors: ['message_business', 'attention'] });
     }
   }
   const moved = await store.transition(dispatch.id, ['scheduled', 'changed', 'in_motion'], 'cancelled', { actor: 'origin', actor_id: user.id });
-  if (!moved.replayed && !quote) await quoteLink.cancelledNotices(moved.dispatch, { by: 'requester' });
+  if (!moved.replayed && !job) await quoteLink.cancelledNotices(moved.dispatch, { by: 'requester' });
   return { dispatchId: dispatch.id };
 }
 
-module.exports = { decline, quote, approve, setAccess, status, complete, record, releaseAfterConfirm, attention, cancel, ACCESS_KINDS, trades };
+/**
+ * The work was reported done and neither confirmed nor questioned in its time (jobs/dispatchSweep.js): the money is
+ * taken and the dispatch confirmed by the server, as the requester's own confirm does. Only for a dispatch on the
+ * dispatch rail; never one that needs attention.
+ */
+async function completeBySystem(dispatch) {
+  if (dispatch.status !== 'reported_done') return;
+  // A free favor nobody confirmed: closed by the clock too, so it doesn't stay in the helper's list for good.
+  if (dispatch.route_mode === 'favor' && !dispatch.linked_quote_id && !dispatch.payment_id) {
+    const done = await store.transition(dispatch.id, ['reported_done'], 'confirmed', { actor: 'system' });
+    await record(done.dispatch);
+    return;
+  }
+  if (!onRail(dispatch)) return;
+  await captureFor(dispatch);
+  let moved;
+  try {
+    moved = await store.transition(dispatch.id, ['reported_done'], 'confirmed', { actor: 'system' });
+  } catch (err) {
+    await voidIfClosed(dispatch.id);
+    throw err;
+  }
+  await payments().unfreeze(dispatch.id);
+  if (!moved.replayed) {
+    await notices.toRequester(moved.dispatch, { type: 'dispatch_payment', title: `Paid: ${money(dispatch.price_cents)}`,
+      body: `${notices.what(dispatch)} was marked done and nothing was reported, so your card was charged.`, idempotencyKey: `dispatch-auto-paid:${dispatch.id}` });
+  }
+  await record(moved.dispatch);
+}
+
+/**
+ * Cancel for a dispatch on the dispatch rail or with no money at all. The status moves first; the hold is let go
+ * right after, and again by the sweep if that fails (a hold on a cancelled dispatch is never taken).
+ */
+async function cancelOnRail(dispatch, party, user) {
+  const before = ['drafting', 'routing', 'offers_ready'];
+  const during = ['scheduled', 'changed', 'in_motion'];
+  if (party.side === 'business' && !during.includes(dispatch.status)) throw invalidState(dispatch.id);
+  if (![...before, ...during].includes(dispatch.status)) throw invalidState(dispatch.id);
+  const actor = party.side === 'requester' ? { actor: 'origin', actor_id: user.id } : { actor: 'fulfiller', actor_id: dispatch.accepted_fulfiller_id };
+  // A confirm may be in flight, or may have taken the money and stopped before the dispatch was marked: that is a
+  // confirmed job, not one to call off. (Money taken only to keep a hold from lapsing is given back by the cancel.)
+  for (const payment of await payments().paymentsOf(dispatch)) {
+    if (payment.payment_status === 'capture_pending') throw fail(409, 'PAYMENT_IN_PROGRESS', 'A payment for this is going through. Try again in a moment.', { dispatchId: dispatch.id });
+    if (payments().CAPTURED_STATES.includes(payment.payment_status) && !payment.metadata?.captured_to_hold) {
+      await landConfirm(dispatch);
+      throw invalidState(dispatch.id);
+    }
+  }
+  const moved = await store.transition(dispatch.id, before.includes(dispatch.status) ? before : during, 'cancelled', actor);
+  await releaseHolds(moved.dispatch);
+  if (!moved.replayed && dispatch.accepted_fulfiller_id) {
+    if (party.side === 'requester' && dispatch.accepted_fulfiller_type === 'person') {
+      await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { type: 'dispatch_cancelled', title: 'Request cancelled', body: `${notices.what(dispatch)} was called off. Thank you for saying yes.`, idempotencyKey: `dispatch-cancelled:${dispatch.id}` });
+    } else {
+      await quoteLink.cancelledNotices(moved.dispatch, { by: party.side });
+    }
+  }
+  return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
+}
+
+/**
+ * POST /api/dispatch/:id/refund. The one who was paid gives all of it back by their own tap, while it has not been
+ * paid out yet: a person themself, or for a business whoever handles its money. The same request never refunds twice.
+ * The dispatch then reads `refunded`. Part refunds, and anything after a payout, are the Pantopus team's.
+ */
+async function refund({ user, dispatchId, businessId = null }) {
+  const dispatch = await asFulfiller(user, dispatchId, businessId, 'finance.manage');
+  if (dispatch.status === 'refunded') return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
+  if (!onRail(dispatch) || !dispatch.payment_id || !['confirmed', 'recorded'].includes(dispatch.status)) throw invalidState(dispatch.id);
+  try {
+    await payments().refund(dispatch.payment_id, {
+      actor: 'payee', reason: 'requested_by_customer', requestId: invoicePayments().uuidFrom(`dispatch-refund:${dispatch.id}`),
+    });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) throw fail(409, 'INVALID_STATE', "This can't be given back here any more. Write to Pantopus support.", { dispatchId: dispatch.id });
+    throw err;
+  }
+  const moved = await store.transition(dispatch.id, ['confirmed', 'recorded'], 'refunded', { actor: 'system' });
+  if (!moved.replayed) {
+    await notices.toRequester(moved.dispatch, { type: 'dispatch_payment', title: `Refunded: ${money(dispatch.price_cents)}`,
+      body: `${notices.what(dispatch)}: your payment was given back in full.`, idempotencyKey: `dispatch-refunded:${dispatch.id}` });
+  }
+  return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
+}
+
+/** Lets every uncaptured hold of a dispatch go. Never throws: the sweep tries again. */
+async function releaseHolds(dispatch) {
+  return payments().voidAll(dispatch);
+}
+
+/** After a move that failed: if the dispatch is over by now, nothing of it stays taken. Never throws. */
+async function voidIfClosed(dispatchId) {
+  try {
+    const now = await store.readDispatch(dispatchId);
+    if (now && ['cancelled', 'unfilled'].includes(now.status)) await payments().voidAll(now);
+  } catch (err) {
+    logger.warn('dispatch.void_check_failed', { dispatchId, error: err.message });
+  }
+}
+
+/**
+ * The money of a booked dispatch was taken by a confirm and the dispatch was never marked (the process stopped, or
+ * the move timed out): it is marked now, by the system, and recorded. Money taken only to keep a hold from lapsing
+ * is not a confirm. Safe to repeat; answers whether it confirmed.
+ */
+async function landConfirm(dispatch) {
+  if (!onRail(dispatch) || !['scheduled', 'in_motion', 'reported_done'].includes(dispatch.status)) return false;
+  const taken = (await payments().paymentsOf(dispatch)).filter((payment) => payments().CAPTURED_STATES.includes(payment.payment_status));
+  if (!taken.length || taken.some((payment) => payment.metadata?.captured_to_hold)) return false;
+  const moved = await store.transition(dispatch.id, ['scheduled', 'in_motion', 'reported_done'], 'confirmed', { actor: 'system' });
+  await payments().unfreeze(dispatch.id);
+  await record(moved.dispatch);
+  return true;
+}
+
+/**
+ * A confirmed dispatch whose card hold was never taken (a stop between the two): taken now. Safe to repeat; answers
+ * whether it took anything.
+ */
+async function captureConfirmed(dispatch) {
+  if (!onRail(dispatch) || !['confirmed', 'recorded'].includes(dispatch.status)) return false;
+  const waiting = (await payments().paymentsOf(dispatch)).filter((payment) => payment.payment_status === 'authorized' && (payment.metadata?.role || 'price') !== 'deposit');
+  if (!waiting.length) return false;
+  await captureFor(dispatch);
+  await payments().unfreeze(dispatch.id);
+  await record(dispatch);
+  return true;
+}
+
+/** The dispatch payment a caller still owes a card for, or null. */
+async function owedBy(dispatch, userId) {
+  // A hold that lapsed or failed on a dispatch that still needs it (not sent yet, or booked and not yet paid for) is
+  // owed again: the same amount and terms, on a new hold.
+  const open = ['drafting', 'offers_ready', 'changed', 'scheduled', 'in_motion', 'reported_done'].includes(dispatch.status);
+  for (const payment of await payments().paymentsOf(dispatch)) {
+    if (!same(payment.payer_id, userId)) continue;
+    if (['authorize_pending', 'setup_pending', 'ready_to_authorize', 'authorization_failed'].includes(payment.payment_status)) return payment;
+    if (open && payment.payment_status === 'canceled' && payments().matchesTerms(payment, dispatch)) return payment;
+  }
+  return null;
+}
+
+/** The dispatch, for someone who pays on it: its requester, or (an item, Sub-Wave 2C) whoever holds a payment on it. */
+async function forPayer(user, dispatchId) {
+  const dispatch = await store.readDispatch(dispatchId);
+  if (!dispatch) throw notFound();
+  if (same(dispatch.origin_user_id, user.id)) return dispatch;
+  const mine = (await payments().paymentsOf(dispatch)).some((payment) => same(payment.payer_id, user.id));
+  if (!mine) throw notFound();
+  return dispatch;
+}
+
+/** POST /api/dispatch/:id/pay: the payment sheet of the hold this dispatch waits on from the caller, or null. */
+async function pay({ user, dispatchId }) {
+  const dispatch = await forPayer(user, dispatchId);
+  const owed = await owedBy(dispatch, user.id);
+  if (!owed) return { dispatchId: dispatch.id, pay: null };
+  const now = await payments().sync(owed.id).catch(() => owed);
+  if (now.payment_status === 'authorized') {
+    await payments().onPaymentEvent(now, 'authorized');
+    return { dispatchId: dispatch.id, pay: null };
+  }
+  // A hold whose card failed for good is made again; one still waiting is the same intent.
+  const again = await payments().hold({
+    dispatchId: dispatch.id, role: owed.metadata?.role || 'price', payerId: user.id,
+    payeeId: owed.metadata?.payee_pending ? null : owed.payee_id, amountCents: owed.amount_total, termsDigest: owed.metadata?.terms_digest || null,
+  });
+  return { dispatchId: dispatch.id, pay: again.sheet };
+}
+
+/** POST /api/dispatch/:id/pay/confirm: asks Stripe now (the webhook may be late) and moves the dispatch on. */
+async function payConfirm({ user, dispatchId }) {
+  const dispatch = await forPayer(user, dispatchId);
+  for (const payment of await payments().paymentsOf(dispatch)) {
+    if (!same(payment.payer_id, user.id)) continue;
+    const now = await payments().sync(payment.id).catch(() => payment);
+    if (now.payment_status === 'authorized') await payments().onPaymentEvent(now, 'authorized');
+  }
+  // The card went through and nobody could be asked after all (either during this call or by the Stripe webhook moments
+  // earlier): the hold was let go, and the answer says so (never a plain "done" on a request that was not sent).
+  const after = await store.readDispatch(dispatch.id);
+  if (after && after.status === 'drafting' && after.route_mode === 'individual_paid' && !after.payment_id) {
+    throw fail(409, 'NOBODY_AVAILABLE', "Nobody nearby can take this at that amount right now. You weren't charged. Try another amount, or ask a business.", { dispatchId: dispatch.id });
+  }
+  return { dispatchId: dispatch.id };
+}
+
+module.exports = {
+  decline, quote, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, refund, pay, payConfirm, releaseHolds,
+  captureFor, onRail, landConfirm, captureConfirmed, RAIL_MODES,
+  ACCESS_KINDS, trades,
+};

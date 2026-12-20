@@ -55,9 +55,13 @@ const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:
 const encodeCursor = (row, column) => Buffer.from(`${row[column]}|${row.id}`).toString('base64url');
 function decodeCursor(value) {
   if (!value) return null;
-  const [at, id] = Buffer.from(String(value), 'base64url').toString('utf8').split('|');
-  // As the database writes a time: it goes into the query's text.
-  if (!TIMESTAMP.test(at || '') || !isUuid(id)) throw fail(400, 'VALIDATION', 'Start this list again.', { field: 'cursor' });
+  const parts = Buffer.from(String(value), 'base64url').toString('utf8').split('|');
+  const [at, id] = parts;
+  // As the database writes a time: it goes into the query's text. A real time, too: the shape alone lets through a
+  // thirteenth month, which the database refuses (an error where a "start again" belongs).
+  if (parts.length !== 2 || !TIMESTAMP.test(at || '') || !Number.isFinite(Date.parse(at)) || !isUuid(id)) {
+    throw fail(400, 'VALIDATION', 'Start this list again.', { field: 'cursor' });
+  }
   return { at, id };
 }
 const pageSize = (limit) => Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
@@ -113,6 +117,8 @@ function refusalOf(answer, dispatchId) {
     case 'QUOTED_INVITES_REMAIN':
     case 'NOT_ROUTING':
     case 'QUOTE_ACCEPTED':
+    // An approval can't be undone while its quote is still open in Wave C (it is closed there first, then asked again).
+    case 'QUOTE_STILL_OPEN':
       return Object.assign(invalidState(dispatchId), extra);
     case 'ACTOR_NOT_ALLOWED':
       return Object.assign(notFound(), { refusal: answer });
@@ -124,6 +130,10 @@ function refusalOf(answer, dispatchId) {
     case 'INVITE_EXPIRED':
     case 'ROUTING_EXPIRED':
     case 'ALREADY_CLAIMED':
+    // Paid help with no card hold standing behind it can't be taken.
+    case 'PAYMENT_REQUIRED':
+    // A request that is taken, not quoted (a favor, paid help), or the reverse.
+    case 'WRONG_ROUTE_MODE':
       return fail(409, 'INVITE_CLOSED', 'This request is no longer open.', extra);
     case 'QUOTE_NOT_OPEN':
       return fail(409, 'TERMS_CHANGED', "That quote isn't open any more. Check what is.", extra);

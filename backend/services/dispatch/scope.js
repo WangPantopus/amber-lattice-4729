@@ -18,6 +18,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { fail, unavailable, isUuid } = require('./errors');
+const { timezoneFromCoordinates, validTimezone } = require('../../utils/timezone');
 
 const SCHEMA_VERSION = 1;
 const MAX_PROMPT = 1000;
@@ -25,6 +26,8 @@ const MAX_SUMMARY = 500;
 const MAX_PHOTOS = 6;
 // The upload purpose of a request's photos (POST /api/files/upload `file_type`): stored under a name that says nothing.
 const PHOTO_PURPOSE = 'dispatch_photo';
+// Where the standalone upload keeps them (routes/files.js): an opaque key under this folder.
+const PHOTO_FOLDER = 'dispatch-photos/';
 const URGENCIES = ['emergency', 'soon', 'flexible'];
 
 const STREET_WORDS = 'street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|circle|cir|boulevard|blvd|way|place|pl|terrace|ter|trail|trl|parkway|pkwy|highway|hwy|loop|run|crossing|xing|square|sq';
@@ -33,7 +36,7 @@ const SCRUBS = [
   [/\b(?:https?:\/\/|www\.)\S+/gi, ' '],                                              // links
   [/(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g, ' '],                  // phone numbers
   [new RegExp(`\\b\\d{1,6}[a-z]?\\s+(?:[nsew]\\.?\\s+|north\\s+|south\\s+|east\\s+|west\\s+)?(?:[a-z0-9'.-]+\\s+){0,3}(?:${STREET_WORDS})\\b\\.?(?:\\s+(?:[nsew]{1,2}|north|south|east|west|northeast|northwest|southeast|southwest))?`, 'gi'), ' '],
-  [/\b(?:apt|apartment|unit|suite|ste|#)\s*\.?\s*[a-z]?\d+[a-z]?\b/gi, ' '],          // unit numbers
+  [/(?:\b(?:apt|apartment|unit|suite|ste)\.?|(?<!\w)#)\s*[a-z]?\d+[a-z]?\b/gi, ' '],    // unit numbers ("#4B" too: no word edge before a #)
   [/\b(?:gate|door|garage|lock ?box|alarm|entry|access|key ?pad)\s*(?:code|pin|combo|combination)\s*(?:is|:|=)?\s*[#*\w-]{2,12}/gi, ' '],
   [/\b(?:code|pin|combo|combination)\s*(?:is|:|=)\s*[#*\w-]{2,12}/gi, ' '],
   [/\b\d{5}(?:-\d{4})?\b/g, ' '],                                                     // postal codes
@@ -63,7 +66,44 @@ function urgencyOf(text) {
   return null;
 }
 
-const labelFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+// ── Days, as the home's own clock has them ───────────────────
+// A day the server writes ("Tue, Dec 22", in a window's label or a status line) is the day at the home the work is
+// for, never the server's own (UTC: an evening on the west coast is already tomorrow there). The home's time zone is
+// kept in the packet when the scope is made (`tz`, found from the home's point, offline); a packet without one reads
+// as the pilot's.
+const DEFAULT_ZONE = 'America/Los_Angeles';
+const dayFormats = new Map();
+function dayFormatFor(zone) {
+  if (!dayFormats.has(zone)) dayFormats.set(zone, new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: zone }));
+  return dayFormats.get(zone);
+}
+
+/** The time zone a packet's days are written in. */
+const zoneOf = (packet) => validTimezone(packet?.tz) || DEFAULT_ZONE;
+
+/** The time zone of a home, from its point ({ lat, lon } as homes.resolve answers it). */
+// The coordinates as they are: a missing one is no point at all (as a number it would read as zero, another continent).
+const zoneOfHome = (home) => timezoneFromCoordinates(home?.lat, home?.lon, DEFAULT_ZONE) || DEFAULT_ZONE;
+
+/** "Tue, Dec 22" for a time, in a zone. */
+const isTime = (value) => value != null && Number.isFinite(Date.parse(value));
+/** Empty for a time that can't be read (a stored value gone wrong never fails a read). */
+const dayLabel = (time, zone = DEFAULT_ZONE) => (isTime(time) ? dayFormatFor(validTimezone(zone) || DEFAULT_ZONE).format(new Date(time)) : '');
+
+// The day label the server used to store with a window, written in UTC: recognised so it is written again rightly.
+const utcDay = (time) => (isTime(time) ? dayFormatFor('UTC').format(new Date(time)) : '');
+
+/**
+ * A stored window as it is answered: its times, and a label that is the sender's own words when they gave some, else
+ * the day of its start at the home.
+ */
+function labelled(window, zone = DEFAULT_ZONE) {
+  if (!window) return null;
+  // A start that can't be read as a time is no time: the label alone, if there is one.
+  if (!isTime(window.start_at)) return window.label ? { start_at: null, end_at: null, label: window.label } : null;
+  const own = window.label && window.label !== utcDay(window.start_at) ? window.label : null;
+  return { start_at: new Date(window.start_at).toISOString(), end_at: isTime(window.end_at) ? new Date(window.end_at).toISOString() : null, label: own || dayLabel(window.start_at, zone) };
+}
 
 /**
  * A window as it is kept ({ start_at, end_at, label }), from what a client sent; null for none. A time that has
@@ -81,12 +121,14 @@ function windowFrom(value, field = 'preferred_window') {
   const start = at(value.start_at);
   const end = at(value.end_at);
   if ((start == null) !== (end == null)) throw fail(400, 'VALIDATION', 'Choose when it starts and when it ends.', { field });
-  const label = clean(value.label).slice(0, 60) || null;
+  // A label is the sender's own words and is sent to the businesses asked: scrubbed like the summary.
+  const label = scrub(value.label, 60) || null;
   if (start == null) return label ? { start_at: null, end_at: null, label } : null;
   if (end <= start) throw fail(400, 'VALIDATION', 'The end must be after the start.', { field });
   if (end <= Date.now()) throw fail(400, 'VALIDATION', "Choose a time that hasn't passed.", { field });
   if (end - start > 60 * 24 * 60 * 60 * 1000) throw fail(400, 'VALIDATION', 'Choose a window of 60 days or less.', { field });
-  return { start_at: new Date(start).toISOString(), end_at: new Date(end).toISOString(), label: label || labelFormat.format(new Date(start)) };
+  // No label is made up here: the day is written when the window is read, in the home's own time zone.
+  return { start_at: new Date(start).toISOString(), end_at: new Date(end).toISOString(), label };
 }
 
 /** A home's plain facts for a scope: nothing that places it. `home` is its row (home_type, year_built, sq_ft, niche_data). */
@@ -114,15 +156,19 @@ async function ownPhotos(fileIds, userId, field = 'photo_file_ids') {
   if (!ids.length) return [];
   const refuse = () => fail(422, 'FILE_NOT_USABLE', "One of those photos can't be used. Add it again.", { field });
   if (ids.length > MAX_PHOTOS || ids.some((id) => !isUuid(id))) throw refuse();
-  const { data, error } = await supabaseAdmin.from('File').select('id, user_id, file_url, mime_type, is_deleted, file_context').in('id', ids);
+  const { data, error } = await supabaseAdmin.from('File').select('id, user_id, file_url, file_path, file_type, mime_type, is_deleted, file_context').in('id', ids);
   if (error) throw unavailable();
   const rows = new Map((data || []).map((row) => [String(row.id).toLowerCase(), row]));
   return ids.map((id) => {
     const row = rows.get(id);
     // Only a photo uploaded for a request (`file_type=dispatch_photo`): its address names nobody. Any other upload's
     // address carries its uploader's id, which a business must never read.
+    // The purpose alone is not proof: other upload routes let a person name a category of their own, and keep files
+    // under an address that carries a user's or a home's id. So also where it was put and as what: only the standalone
+    // upload writes kind `other` into the request-photo folder, under a key that names nobody.
     if (!row || String(row.user_id).toLowerCase() !== String(userId).toLowerCase() || row.is_deleted
-      || row.file_context !== PHOTO_PURPOSE || !String(row.mime_type || '').startsWith('image/') || !row.file_url) throw refuse();
+      || row.file_context !== PHOTO_PURPOSE || row.file_type !== 'other' || !String(row.file_path || '').startsWith(PHOTO_FOLDER)
+      || !String(row.mime_type || '').startsWith('image/') || !row.file_url) throw refuse();
     return { id: row.id, url: row.file_url };
   });
 }
@@ -138,7 +184,7 @@ async function photosOf(fileIds) {
 }
 
 /** A new scope packet, as it is stored. */
-function build({ prompt, classification, home, photoIds = [], preferredWindow = null }) {
+function build({ prompt, classification, home, photoIds = [], preferredWindow = null, zone = null }) {
   const words = clean(prompt).slice(0, MAX_PROMPT);
   return {
     schema_version: SCHEMA_VERSION,
@@ -151,6 +197,8 @@ function build({ prompt, classification, home, photoIds = [], preferredWindow = 
     photo_file_ids: photoIds,
     preferred_window: preferredWindow,
     prompt: words,
+    // The home's time zone, for the days the server writes. Never a place: every home in a region shares it.
+    tz: validTimezone(zone) || DEFAULT_ZONE,
   };
 }
 
@@ -198,9 +246,12 @@ function forViewer(packet, role, photos = []) {
     // Exact for the requester (their own home); banded for anyone else.
     home_facts: role === 'requester' ? stored.home_facts || null : bandedFacts(stored.home_facts),
     photos,
-    preferred_window: stored.preferred_window || null,
+    preferred_window: labelled(stored.preferred_window, zoneOf(stored)),
   };
   return role === 'requester' ? { ...shared, prompt: stored.prompt || '' } : shared;
 }
 
-module.exports = { SCHEMA_VERSION, MAX_PROMPT, MAX_SUMMARY, MAX_PHOTOS, PHOTO_PURPOSE, URGENCIES, scrub, urgencyOf, windowFrom, homeFacts, ownPhotos, photosOf, build, edited, forViewer };
+module.exports = {
+  SCHEMA_VERSION, MAX_PROMPT, MAX_SUMMARY, MAX_PHOTOS, PHOTO_PURPOSE, URGENCIES, scrub, urgencyOf, windowFrom, homeFacts, ownPhotos, photosOf, build, edited, forViewer,
+  zoneOf, zoneOfHome, dayLabel, labelled,
+};

@@ -11,14 +11,28 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { checkHomePermission, isVerifiedResident } = require('../../utils/homePermissions');
+const { currentOccupancy, NON_RESIDENT_ROLES } = require('../../utils/homeAccessPolicy');
 const { fail, unavailable, isUuid } = require('./errors');
 
 const HOME_COLUMNS = 'id, city, state, location, map_center_lat, map_center_lng, home_type, year_built, sq_ft, niche_data';
 const homeRequired = () => fail(403, 'VERIFIED_HOME_REQUIRED', 'Add and verify your home first, so we know where the work is.');
+// Caregivers (`restricted_member`) share access to a home but are not residents who commit household money and open doors.
+const DISPATCH_NON_RESIDENT_ROLES = new Set([...NON_RESIDENT_ROLES, 'restricted_member']);
 
+/**
+ * A verified resident who lives there NOW: the home lets them in today (an occupancy that ended, has not started or
+ * was switched off still carries its old "verified" and is no entry), they are verified by more than an invite or an
+ * unproven claim, they are a resident (never a guest or someone who works there), and not a child or a teen by the
+ * home's own record (a request commits the household's money and opens its door).
+ */
 async function verifiedAt(homeId, userId) {
   try {
-    return isVerifiedResident(await checkHomePermission(homeId, userId));
+    const access = await checkHomePermission(homeId, userId);
+    const occupancy = access?.occupancy || null;
+    return Boolean(access?.hasAccess) && isVerifiedResident(access)
+      && (!occupancy || currentOccupancy(occupancy))
+      && !DISPATCH_NON_RESIDENT_ROLES.has(access.role_base || occupancy?.role_base)
+      && !['child', 'teen'].includes(occupancy?.age_band);
   } catch (err) {
     logger.warn('dispatch.home_check_failed', { error: err.message });
     throw unavailable();
@@ -27,11 +41,12 @@ async function verifiedAt(homeId, userId) {
 
 /** The homes this person lives at, the ones they own or run first, oldest first. */
 async function homeIdsOf(userId) {
-  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('home_id, role_base, created_at')
+  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('home_id, role_base, created_at, is_active, start_at, access_start_at, end_at, access_end_at')
     .eq('user_id', userId).eq('is_active', true).order('created_at', { ascending: true }).limit(20);
   if (error) throw unavailable();
   const first = (row) => (['owner', 'admin'].includes(row.role_base) ? 0 : 1);
-  return (data || []).sort((a, b) => first(a) - first(b)).map((row) => row.home_id);
+  // Only where they live today: not a stay that is over or has not begun.
+  return (data || []).filter((row) => currentOccupancy(row)).sort((a, b) => first(a) - first(b)).map((row) => row.home_id);
 }
 
 /**
@@ -62,4 +77,19 @@ async function resolve(userId, homeId = null) {
   return { id: row.id, lat, lon, areaLabel: [row.city, row.state].filter(Boolean).join(', ') || null, row };
 }
 
-module.exports = { resolve };
+/** The homes this person is a verified resident of, their own or run homes first. */
+async function verifiedHomeIds(userId) {
+  const out = [];
+  for (const id of await homeIdsOf(userId)) if (await verifiedAt(id, userId)) out.push(id);
+  return out;
+}
+
+/** Whether any home's record lists this person as a child or a teen (then they are not an adult here, whatever else says). */
+async function listedAsMinor(userId) {
+  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('id').eq('user_id', userId).eq('is_active', true)
+    .in('age_band', ['child', 'teen']).limit(1);
+  if (error) throw unavailable();
+  return (data || []).length > 0;
+}
+
+module.exports = { resolve, verifiedHomeIds, listedAsMinor };

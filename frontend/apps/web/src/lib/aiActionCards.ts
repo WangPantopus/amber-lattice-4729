@@ -38,12 +38,17 @@ const ALLOWED: [string, RegExp][] = ([
   ['DELETE', '/api/ai/follow-ups/:id'],
   ['POST', '/api/ai/rules'],
   ['PATCH', '/api/ai/rules/:id'],
+  // "What do you need?" (Track A): drafting an ask and sending it to the businesses the person approved on the card.
+  ['POST', '/api/dispatch/draft'],
+  ['POST', '/api/dispatch/:id/route'],
 ] as [string, string][]).map(([method, path]) => [
   method,
   new RegExp(`^${path.replace(/:id/g, UUID).replace(':system', SYSTEM_KEY)}$`),
 ]);
 
 const FEWER_LIKE_THIS = new RegExp(`^/api/ai/nudges/${UUID}/fewer$`);
+// A "What do you need?" card's follow-up (Track A): sending the draft is the card's whole point, not an extra.
+const DISPATCH_ROUTE = new RegExp(`^/api/dispatch/(?:${UUID}|\\{\\{[^}]+\\}\\})/route$`);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === 'object' && !Array.isArray(value);
@@ -132,8 +137,9 @@ export type ActionOutcome =
 export const NOT_ALLOWED_TEXT = "This card can't be used in this version of Pantopus.";
 export const SESSION_CHANGED_TEXT = 'This card is from an earlier sign-in. Ask again.';
 const REPEAT_NOT_SET = "The repeat wasn't set.";
+const DISPATCH_NOT_SENT = 'Nothing was sent yet. Try again.';
 
-type Sent = { ok: true; json: unknown } | { ok: false; outcome: ActionOutcome };
+type Sent = { ok: true; json: unknown } | { ok: false; outcome: ActionOutcome; code?: string };
 
 async function send(request: AIActionCardRequest): Promise<Sent> {
   const headers: Record<string, string> = {};
@@ -149,9 +155,9 @@ async function send(request: AIActionCardRequest): Promise<Sent> {
   } catch (err) {
     const failure = err as { statusCode?: number; code?: string; message?: string; data?: { code?: string; error?: string } } | null;
     const code = failure?.code || failure?.data?.code || failure?.data?.error;
-    if (failure?.statusCode === 409 && code === 'SESSION_SCOPE_CHANGED') return { ok: false, outcome: { kind: 'session_changed' } };
+    if (failure?.statusCode === 409 && code === 'SESSION_SCOPE_CHANGED') return { ok: false, outcome: { kind: 'session_changed' }, code };
     const message = failure?.message && !/^[A-Z][A-Z0-9_]*$/.test(failure.message) ? failure.message : "That didn't work. Try again.";
-    return { ok: false, outcome: { kind: 'failed', message } };
+    return { ok: false, outcome: { kind: 'failed', message }, code };
   }
 }
 
@@ -164,7 +170,22 @@ export async function runAction(action: AIActionCardAction): Promise<ActionOutco
   if (!first.ok) return first.outcome;
   let second: unknown = null;
   let note: string | null = null;
-  if (then) {
+  if (then && DISPATCH_ROUTE.test(then.path)) {
+    // The draft is saved but nobody has been asked until the route goes through: a failure here is the card's failure,
+    // and the card stays usable (the draft answers the same dispatch again for the card's own request id).
+    const filled = fillRequest(then, first.json);
+    if (!filled || !allowsRequest(filled)) return { kind: 'failed', message: DISPATCH_NOT_SENT };
+    const sent = await send(filled);
+    if (!sent.ok) {
+      if (sent.outcome.kind === 'failed') {
+        if (sent.code === 'INVALID_STATE') return { kind: 'failed', message: sent.outcome.message };
+        const base = sent.outcome.message.replace(/\s*(?:Please\s+)?Try again\.?$/i, '').trim();
+        return { kind: 'failed', message: base ? `${base} ${DISPATCH_NOT_SENT}` : DISPATCH_NOT_SENT };
+      }
+      return sent.outcome;
+    }
+    second = sent.json;
+  } else if (then) {
     const filled = fillRequest(then, first.json);
     if (!filled || !allowsRequest(filled)) {
       note = REPEAT_NOT_SET;

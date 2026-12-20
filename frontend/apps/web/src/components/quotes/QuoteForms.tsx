@@ -13,9 +13,30 @@ import { quoteProblem, setQuoteCard, useBusinessQuoteDetail } from './useBusines
 import LineItemRows, { emptyLine, type LineDraft } from '@/components/money/LineItemRows';
 import { AddChip, checkLines, dollarsText, FIELD, focusField, isBlank, OptionalField, PayoutsFirst, pricedLines, SenderLines } from './formParts';
 import { dateFromToday, shortDate, wallTime, zonedIso } from './zonedTime';
+import { putRefusalDispatch } from '@/lib/dispatch';
+
+/** A private request a business answers with this same form ("What do you need?", Track A): no customer yet. */
+export interface InviteTarget {
+  id: string;
+  /** "Gutter cleaning · Camas, WA": the sheet's subhead. */
+  subhead: string;
+  /** Its Wave C quote, once sent: the form opens filled in with it, and sending replaces it. */
+  quoteId?: string | null;
+  /** The time they asked for, in words ("This week", "Sat Dec 26, 9 to 11 AM"): shown beside the form, never typed in. */
+  wantedText?: string | null;
+}
+
+// A private request's refusals that end the form: the request is closed (taken, expired, or the person moved on).
+const INVITE_OVER = new Set(['INVITE_CLOSED', 'NOT_FOUND']);
+// The request's own body keys, under the form's fields.
+const INVITE_FIELDS: Record<string, string> = {
+  quote_cents: 'line-0-price', line_items: 'line-0-what', deposit_cents: 'deposit', tax_cents: 'tax',
+  proposed_window: 'when', expires_at: 'goodUntil', quote_scope_notes: 'note',
+};
 
 export type QuoteFormDialog =
   | { kind: 'new'; businessId: string; customer: { id: string; name: string } }
+  | { kind: 'invite'; businessId: string; invite: InviteTarget }
   | Extract<QuoteDialog, { kind: 'change' | 'bill' | 'visit' }>;
 
 interface FormProps {
@@ -27,6 +48,7 @@ interface FormProps {
 /** The business's forms: a new quote, a changed one, and an accepted quote's final bill. */
 export default function QuoteForms({ dialog, ...rest }: FormProps & { dialog: QuoteFormDialog }) {
   if (dialog.kind === 'new') return <QuoteForm businessId={dialog.businessId} customer={dialog.customer} {...rest} />;
+  if (dialog.kind === 'invite') return <InviteQuote businessId={dialog.businessId} invite={dialog.invite} {...rest} />;
   if (dialog.kind === 'bill') return <FinalBill card={dialog.card} {...rest} />;
   if (dialog.kind === 'visit') return <BookVisit card={dialog.card} {...rest} />;
   return <ChangeQuote card={dialog.card} {...rest} />;
@@ -85,12 +107,8 @@ function durationText(minutes: number): string {
   return [hours ? `${hours} hr` : '', rest ? `${rest} min` : ''].filter(Boolean).join(' ');
 }
 
-/** Reads the quote being changed, then opens the form filled in with it. */
-function ChangeQuote({ card, ...rest }: FormProps & { card: businessQuotes.BusinessQuoteCard }) {
-  const detail = useBusinessQuoteDetail(card.id);
-  const initial = useMemo<Draft | null>(() => {
-    const data = detail.data;
-    if (!data) return null;
+/** The form filled in with a quote that was sent: what "Change quote" opens with. */
+function draftFromDetail(data: businessQuotes.BusinessQuoteDetail): Draft {
     const startAt = data.change ? data.change.start_at : data.card.start_at;
     const start = startAt ? wallTime(new Date(startAt), data.card.time_zone) : null;
     // A quote never outlasts its time, so the last day of one with a time may be only that time's own day, which
@@ -107,7 +125,12 @@ function ChangeQuote({ card, ...rest }: FormProps & { card: businessQuotes.Busin
       goodUntil: endsWithItsTime ? null : data.change?.expires_at ?? null,
       tax: data.tax_cents > 0 ? dollarsText(data.tax_cents) : null,
     };
-  }, [detail.data]);
+}
+
+/** Reads the quote being changed, then opens the form filled in with it. */
+function ChangeQuote({ card, ...rest }: FormProps & { card: businessQuotes.BusinessQuoteCard }) {
+  const detail = useBusinessQuoteDetail(card.id);
+  const initial = useMemo<Draft | null>(() => (detail.data ? draftFromDetail(detail.data) : null), [detail.data]);
   // Read once: a refetch behind the form must not undo what is being typed.
   const first = useRef<Draft | null>(null);
   if (!first.current && initial && !detail.isFetching) first.current = initial;
@@ -127,16 +150,50 @@ function ChangeQuote({ card, ...rest }: FormProps & { card: businessQuotes.Busin
   return <QuoteForm businessId={card.business.id} customer={card.customer} replacing={card} initial={first.current} {...rest} />;
 }
 
-function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }: FormProps & {
+/**
+ * A private request answered with this same form: a new quote, or the one already sent filled in (sending replaces
+ * it). The quote goes through the request (`respond`), which sends the real Wave C quote to the person who asked.
+ */
+function InviteQuote({ businessId, invite, ...rest }: FormProps & { businessId: string; invite: InviteTarget }) {
+  const detail = useQuery({
+    queryKey: ['business-quote-detail-for-invite', invite.quoteId || ''],
+    queryFn: () => api.businessQuotes.getQuote(invite.quoteId as string),
+    enabled: Boolean(invite.quoteId),
+    staleTime: 0,
+    retry: false,
+  });
+  // Read once: a refetch behind the form must not undo what is being typed.
+  const first = useRef<Draft | null>(null);
+  if (!first.current && detail.data && !detail.isFetching) first.current = draftFromDetail(detail.data);
+  // The quote already sent is changed from what it says, never from a blank form: until it is read, say so.
+  if (invite.quoteId && !first.current) {
+    return (
+      <BottomSheet open onClose={rest.onClose} title="Change quote" subhead={invite.subhead}>
+        {detail.isError ? (
+          <div role="alert" className="py-6 text-center" data-testid="invite-quote-load-error">
+            <p className="text-sm text-app-text-secondary">We couldn&apos;t load this quote. Check your connection.</p>
+            <button type="button" onClick={() => void detail.refetch()} className="mt-2 text-sm font-semibold text-violet-700 hover:underline">Try again</button>
+          </div>
+        ) : <div className="h-40 animate-pulse rounded-xl bg-app-surface-sunken" role="status" aria-label="Loading quote" />}
+      </BottomSheet>
+    );
+  }
+  return <QuoteForm businessId={businessId} customer={{ id: null, name: '' }} invite={invite} initial={first.current || undefined} {...rest} />;
+}
+
+function QuoteForm({ businessId, customer, replacing, initial, invite, onClose, onSent }: FormProps & {
   businessId: string;
-  customer: { id: string; name: string };
+  /** No customer (`id` null) while answering a private request: the person who asked stays unnamed until it is sent. */
+  customer: { id: string | null; name: string };
   replacing?: businessQuotes.BusinessQuoteCard;
   initial?: Draft;
+  invite?: InviteTarget;
 }) {
   const queryClient = useQueryClient();
   const kept = keptDrafts(queryClient);
   const hub = useMoneyHub(businessId).data;
-  const keepKey = `${businessId}:${customer.id}:${replacing?.id || ''}`;
+  // A request's draft belongs to the quote it changes: one changed in the chat since starts again from that one.
+  const keepKey = invite ? `${businessId}:invite:${invite.id}:${invite.quoteId || ''}` : `${businessId}:${customer.id}:${replacing?.id || ''}`;
   const [draft, setDraft] = useState<Draft>(() => kept.get(keepKey)?.draft || initial || newDraft());
   // One id per draft: a retry of the same draft is the same quote, never a second one.
   const pending = useRef(kept.get(keepKey)?.pending || null);
@@ -161,7 +218,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
     queryKey: ['business-quote-services', businessId],
     queryFn: async () => (await api.businesses.getCatalogItems(businessId, { status: 'active', limit: 50 })).items
       .filter((item) => ['service', 'class', 'rental', 'event'].includes(item.kind)).slice(0, 8),
-    enabled: !replacing,
+    enabled: !replacing && !invite?.quoteId,
     staleTime: 5 * 60_000,
     retry: false,
   }).data;
@@ -250,8 +307,52 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
     if (draft.goodUntil !== null && draft.goodUntil < dateFromToday(0, where)) return fail('goodUntil', 'Pick a day from today on, or remove it.');
     // The service of the first line that still has one.
     const serviceId = draft.lines.find((line) => !isBlank(line) && line.serviceId)?.serviceId;
+    if (invite) {
+      // A private request: the same quote, sent through the request so it reaches the person who asked.
+      const minutesTaken = draft.when?.minutes ? Number(draft.when.minutes) : 60;
+      const inviteBody = {
+        quote_cents: checked.lines.reduce((sum, line) => sum + line.amount_cents * (line.quantity ?? 1), 0) + tax,
+        line_items: checked.lines,
+        ...(draft.title ? { title: draft.title } : {}),
+        ...(tax ? { tax_cents: tax } : {}),
+        ...(deposit ? { deposit_cents: deposit } : {}),
+        ...(startAt ? { proposed_window: { start_at: startAt, end_at: new Date(Date.parse(startAt) + minutesTaken * 60_000).toISOString() } } : {}),
+        ...(draft.note?.trim() ? { quote_scope_notes: draft.note.trim() } : {}),
+        ...(draft.goodUntil ? { expires_at: draft.goodUntil } : {}),
+      };
+      const inviteSignature = JSON.stringify(inviteBody);
+      if (pending.current?.draft !== inviteSignature) pending.current = { draft: inviteSignature, id: requestId() };
+      kept.set(keepKey, { draft, pending: pending.current });
+      setBusy(true);
+      try {
+        const sent = await api.dispatch.quoteInvite(invite.id, { ...inviteBody, client_request_id: pending.current.id }, businessId);
+        finished.current = true;
+        kept.delete(keepKey);
+        if (sent.quote_card) setQuoteCard(queryClient, sent.quote_card);
+        onSent?.();
+        toast.success('Quote sent.');
+        onClose();
+      } catch (error) {
+        const refused = quoteProblem(queryClient, error);
+        if (refused.code && INVITE_OVER.has(refused.code)) {
+          // The request closed meanwhile: draw it as it is now, drop what was typed for it, and say so.
+          putRefusalDispatch(queryClient, error, businessId);
+          void queryClient.invalidateQueries({ queryKey: ['dispatch'] });
+          finished.current = true;
+          kept.delete(keepKey);
+          toast.error(refused.message);
+          onClose();
+          return undefined;
+        }
+        if (refused.code === 'PAYOUTS_NOT_READY') setPayoutsRefused(true);
+        else setProblem({ message: refused.message, code: refused.code, field: (refused.field && INVITE_FIELDS[refused.field]) || refused.field });
+      } finally {
+        setBusy(false);
+      }
+      return undefined;
+    }
     const body = {
-      customer_user_id: customer.id,
+      customer_user_id: customer.id as string,
       line_items: checked.lines,
       ...(draft.title ? { title: draft.title } : {}),
       ...(tax ? { tax_cents: tax } : {}),
@@ -302,12 +403,12 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
   const minutes = Number(draft.when?.minutes || 0);
 
   return (
-    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title={replacing ? 'Change quote' : 'New quote'} subhead={`For ${customer.name}`}
+    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title={replacing || invite?.quoteId ? 'Change quote' : 'New quote'} subhead={invite ? invite.subhead : `For ${customer.name}`}
       footer={(
         <div className="space-y-2">
           {problem && problem.field !== 'deposit' && <p role="alert" className="text-sm text-red-600" data-testid="quote-error">{problem.message}</p>}
           <button type="button" onClick={() => void send()} disabled={busy || payoutsMissing || refused} data-testid="quote-send" className={SEND}>
-            {busy ? 'Sending…' : replacing ? 'Send new quote' : 'Send quote'}
+            {busy ? 'Sending…' : replacing || invite?.quoteId ? 'Send new quote' : 'Send quote'}
           </button>
         </div>
       )}>
@@ -329,7 +430,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
         </div>
 
         {draft.deposit !== null && (
-          <OptionalField label="Deposit" htmlFor="quote-deposit" onRemove={() => patch({ deposit: null })} error={depositError} hint={`${customer.name} pays this to accept.`}>
+          <OptionalField label="Deposit" htmlFor="quote-deposit" onRemove={() => patch({ deposit: null })} error={depositError} hint={invite ? 'They pay this to accept.' : `${customer.name} pays this to accept.`}>
             <div className="flex flex-wrap items-center gap-2">
               <input id="quote-deposit" data-field="deposit" type="text" inputMode="decimal" autoComplete="off" value={draft.deposit} placeholder="$0.00"
                 onChange={(e) => patch({ deposit: e.target.value })} aria-invalid={Boolean(depositError)} className={`${FIELD} sm:max-w-40`} />
@@ -382,6 +483,7 @@ function QuoteForm({ businessId, customer, replacing, initial, onClose, onSent }
           {draft.tax === null && hub?.switches.invoice_tips && <AddChip label="Sales tax" testId="quote-add-tax" onClick={() => openField('tax', { tax: '' })} />}
         </div>
 
+        {invite?.wantedText ? <p className="text-xs text-app-text-muted" data-testid="invite-quote-wanted">{`They asked for: ${invite.wantedText}`}</p> : null}
         {payoutsMissing && <PayoutsFirst businessId={businessId} text="A deposit is paid by card, and Stripe pays the business. You can also send this quote without one." />}
         {hasPrice && preview?.quote && !payoutsMissing && (
           <SenderLines quote={preview.quote} stale={previewing}

@@ -255,5 +255,12 @@ private fun needsYouIcon(type: String): PantopusIcon =
         "household_request", "connection_request" -> PantopusIcon.UserPlus
         "nudge_card" -> PantopusIcon.Sparkles
         "question_answered" -> PantopusIcon.MessageCircle
+        // "What do you need?" (Track A 2A): quotes to compare, new terms, a job to confirm, a deposit, a request, a job.
+        "dispatch_offers", "dispatch_quotes" -> PantopusIcon.FileText
+        "dispatch_changed" -> PantopusIcon.FileWarning
+        "dispatch_confirm", "dispatch_done" -> PantopusIcon.CheckCircle
+        "dispatch_pay_deposit" -> PantopusIcon.CreditCard
+        "dispatch_invite" -> PantopusIcon.Briefcase
+        "dispatch_job" -> PantopusIcon.Wrench
         else -> PantopusIcon.Bell
     }

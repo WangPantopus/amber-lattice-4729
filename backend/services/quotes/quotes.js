@@ -648,6 +648,9 @@ async function customerCancel({ quoteId, customerId, fromDispatch = false }) {
   if (fromDispatch) {
     // A dispatch its requester cancels: free while no deposit is paid. A paid one is the business's to give back.
     if (row.deposit?.status === 'paid') throw fail(409, 'DEPOSIT_PAID', 'The deposit for this job is paid. Message the business.', { quoteId });
+    // The final bill is out: taking that back isn't the customer's to do (the close below asks the same again under
+    // the quote's lock, 'accepted_unbilled', so a bill sent since this read refuses it too).
+    if (row.balance && UNPAID.includes(row.balance.status)) throw fail(403, 'not_allowed', "The business has sent its bill for this job.");
   } else {
     const visit = await visitOf(row.quote);
     if (visit && OPEN_VISIT.includes(visit.status)) {
@@ -657,7 +660,7 @@ async function customerCancel({ quoteId, customerId, fromDispatch = false }) {
   }
   await settlePayments(row.quote, 'customer');
   const back = fromDispatch ? 0 : await refundDeposit(row, { side: 'customer' });
-  const done = await close(row.quote, 'withdrawn', { side: 'customer', from: 'accepted', fromDispatch });
+  const done = await close(row.quote, 'withdrawn', { side: 'customer', from: fromDispatch ? 'accepted_unbilled' : 'accepted', fromDispatch });
   if (done.closed !== 'accepted') return;
   // One booked while the refund ran goes with the job.
   void cancelVisit(done.quote, customerId);
@@ -697,7 +700,19 @@ async function accept({ quoteId, customerId, expectedTotalCents, fromDispatch = 
   await checkCustomer(quote);
   // A quote that answers a private dispatch invite is approved by its dispatch first, under the dispatch's lock: of
   // two quotes for one request only one can ever be accepted (the dispatch's own approve has done this already).
-  if (!fromDispatch && quote.status === 'sent') await dispatchLink().beforeAccept(quote);
+  // The pre-checks run inside beforeAccept ONLY when a live dispatch invite points at this quote, so ordinary Wave C
+  // accepts stay completely unchanged.
+  if (!fromDispatch && quote.status === 'sent') {
+    await dispatchLink().beforeAccept(quote, {
+      precheck: async ({ alreadyApproved = false } = {}) => {
+        if (Number(expectedTotalCents) !== Number(quote.total_cents)) {
+          throw fail(409, 'QUOTE_CHANGED', "This quote's price isn't the one you saw. Check it and accept again.", { quoteId });
+        }
+        if (Date.parse(quote.expires_at) <= Date.now()) throw closedError('expired', quoteId, 'customer');
+        if (!alreadyApproved && quote.deposit_cents > 0 && quote.start_at) await checkVisitFree(quote);
+      },
+    });
+  }
   let fee = 0;
   let basis = null;
   if (quote.deposit_cents > 0 && quote.status === 'sent') {
@@ -1255,8 +1270,10 @@ async function cancelAtDeadline(row, clock) {
 async function stillDropped(quoteId) {
   const quote = await readQuote(quoteId);
   if (quote?.status === 'accepted' && quote.visit_dropped_at) return true;
-  if (quote?.status === 'done') await releaseHeld([await depositPaymentOf(quoteId), await billPaymentOf(quoteId)]);
-  else if (quote?.status === 'accepted') {
+  if (quote?.status === 'done') {
+    // Not while a problem reported on its dispatch holds them (services/dispatch: needs_attention).
+    if (!(await dispatchLink().payoutsPaused(quoteId))) await releaseHeld([await depositPaymentOf(quoteId), await billPaymentOf(quoteId)]);
+  } else if (quote?.status === 'accepted') {
     const visit = await visitOf(quote);
     if (OPEN_VISIT.includes(visit?.status)) await holdForVisit(quoteId, visit);
   }
@@ -1372,10 +1389,16 @@ async function jobForCustomer(booking, viewerId) {
 /** A job's payments not paid out yet wait for its visit: paid out 48 hours after it. Never throws. */
 async function holdForVisit(quoteId, booking) {
   try {
+    // Paused by a problem reported on its dispatch: the hold stays as it is (services/dispatch: needs_attention).
+    const pause = await dispatchLink().pauseState(quoteId);
+    if (pause === 'paused') return;
     const ids = (await Promise.all([depositPaymentOf(quoteId), billPaymentOf(quoteId)])).filter(Boolean);
     if (!ids.length) return;
-    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: require('../scheduling/schedulingPaymentsService').payoutAfter(booking) })
+    let move = supabaseAdmin.from('Payment').update({ payout_after: require('../scheduling/schedulingPaymentsService').payoutAfter(booking) })
       .in('id', ids).is('transfer_completed_at', null);
+    // The pause could not be read: a payment that is held stays held, and the rest still move with the visit.
+    if (pause === 'unread') move = move.or('payout_after.is.null,payout_after.neq.infinity');
+    const { error } = await move;
     if (error) throw error;
   } catch (err) {
     logger.error('quotes.payout_not_moved', { quoteId, error: err.message });
@@ -1549,6 +1572,14 @@ async function onInvoicePaid(invoice) {
       if (error) throw error;
       // A deposit held while the job had no visit (holdPayouts) goes with the final bill: the customer paid for the job.
       // So does the bill's own payment, held too when its pay sheet was opened before the visit was unscheduled.
+      // A problem reported on its dispatch holds every payment of the job, this bill's included, until that ends.
+      const pause = await dispatchLink().pauseState(invoice.quote_id);
+      if (pause === 'paused') {
+        const held = await holdPayouts(invoice.quote_id);
+        return Boolean(held.ok);
+      }
+      // Not read: nothing is held and nothing is let go on a guess. Not done yet, so the invoice rail asks again.
+      if (pause === 'unread') return false;
       await releaseHeld([await depositPaymentOf(invoice.quote_id), invoice.payment_id || await billPaymentOf(invoice.quote_id)]);
       return true;
     }

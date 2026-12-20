@@ -12,6 +12,8 @@ import { launchFeatures } from '@/lib/featureFlags';
 // "link": buttons under a reply that open a screen (lib/appLinks.ts).
 // "moment", "letter", "christmas_card": drafts this app's own composers open filled in: the Moments composer, Mail's
 // letter compose and the Christmas card screen. The last two only while this build has those screens.
+// "dispatch": "What do you need?" cards (Track A): draft an ask and send it to the businesses the person picks on the
+// card. The server offers them only while dispatch is on for the person; the card itself is an "action" card.
 // "identity": the phones show Mail and the Wallet only after Face ID or the
 // passcode, and tell the assistant when that check has passed. On the web those
 // pages open with the sign-in alone, so the sign-in is the check.
@@ -24,6 +26,7 @@ const AI_CARDS = [
   ...(launchFeatures.mailbox && launchFeatures.mailExtras ? ['letter'] : []),
   ...(launchFeatures.mailbox && launchFeatures.holidayCards ? ['christmas_card'] : []),
   'identity',
+  'dispatch',
 ];
 
 /** A message of the person's from history: their words, or a line for photos or documents sent alone. */

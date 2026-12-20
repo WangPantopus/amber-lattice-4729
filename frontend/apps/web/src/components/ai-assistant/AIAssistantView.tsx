@@ -16,6 +16,8 @@ import { AIMessageBubble } from './AIMessageBubble';
 import { launchFeatures } from '@/lib/featureFlags';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
+import WhatDoYouNeed from '@/components/dispatch/WhatDoYouNeed';
+import { useDispatchOn } from '@/lib/dispatch';
 
 /** "posts, Moments and letters": the things the assistant writes for this person, as their app has them. */
 function writes(momentsOn: boolean, plansOn: boolean): string {
@@ -55,6 +57,9 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
   const [deleting, setDeleting] = useState(false);
   const plansOn = useFeatureFlagState('plans').enabled;
   const momentsOn = !!useMomentsAccess().data?.enabled;
+  // "What do you need?" (Track A): its card opens the welcome while dispatch is on for this person.
+  const dispatchOn = useDispatchOn();
+  const [dispatchGone, setDispatchGone] = useState(false);
 
   const [input, setInput] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -182,6 +187,9 @@ export function AIAssistantView({ initialMessage, onBack, context = null }: AIAs
             <p className="text-sm text-app-text-muted mb-6 max-w-sm">
               {`I can find things anywhere in Pantopus, and write ${writes(momentsOn, plansOn)} for you to look over before anything goes out. Just say what you need.`}
             </p>
+            {dispatchOn && !dispatchGone ? (
+              <div className="mb-5 flex w-full justify-center"><WhatDoYouNeed variant="assistant" onGone={() => setDispatchGone(true)} /></div>
+            ) : null}
             <div className="flex flex-wrap gap-2 justify-center">
               {QUICK_PROMPTS.map((prompt) => (
                 <button

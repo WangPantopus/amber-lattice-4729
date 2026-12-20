@@ -412,6 +412,13 @@ object DeepLinkRouter {
         data class BusinessOrder(val businessId: String, val orderId: String) : Destination
 
         /**
+         * A "What do you need?" request (Track A 2A): `/app/dispatch/:id` (the requester's, or with `?business_id=` a
+         * business's) and `/app/businesses/:businessId/dispatch/:id` (a quote request or a job, for the business's team).
+         * The server serializes it for whoever asks: its quotes side by side, the request to quote, or the job.
+         */
+        data class Dispatch(val dispatchId: String, val businessId: String? = null) : Destination
+
+        /**
          * `pantopus://pos-connected?business_id=&provider=&result=&ticket=&code=` — Square's or Shopify's page came back
          * (Wave D). The ticket works once, only for the person who began it, and never goes to a log. Any page can open
          * such a link, so its `message` is not read: the app has its own words for each `code`.
@@ -1104,6 +1111,18 @@ object DeepLinkRouter {
         }
     }
 
+    /** `business(es)/:id/dispatch/:dispatchId` (Track A 2A); null for any other page of a business. */
+    private fun businessDispatch(segments: List<String>): Destination? {
+        val businessId = segments.getOrNull(1)?.takeIf(MAIL_UUID::matches)
+        val dispatchId = segments.getOrNull(BUSINESS_ORDER_ID_AT)?.takeIf(MAIL_UUID::matches)
+        val isDispatch = segments.size == BUSINESS_ORDER_ID_AT + 1 && segments[2] == "dispatch"
+        return if (isDispatch && businessId != null && dispatchId != null) {
+            Destination.Dispatch(dispatchId.lowercase(), businessId.lowercase())
+        } else {
+            null
+        }
+    }
+
     private fun posConnected(query: String): Destination? {
         val businessId = Paths.queryParam(query, "business_id")?.takeIf(MAIL_UUID::matches) ?: return null
         val provider = Paths.queryParam(query, "provider")?.takeIf { it == "square" || it == "shopify" } ?: return null
@@ -1259,6 +1278,14 @@ object DeepLinkRouter {
                     ?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }
                     ?.let { Destination.Order(it.lowercase()) } ?: Destination.Unknown(raw)
             "orders" -> if (segments.size == 1) Destination.MyOrders else Destination.Unknown(raw)
+            // "What do you need?" (Track A 2A): one of the person's requests, or the job for the business doing it.
+            "dispatch" ->
+                segments.getOrNull(1)
+                    ?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }
+                    ?.let { id ->
+                        val business = Paths.queryParam(queryPart, "business_id")?.takeIf(MAIL_UUID::matches)
+                        Destination.Dispatch(id.lowercase(), business?.lowercase())
+                    } ?: Destination.Unknown(raw)
             "pos-connected" -> posConnected(queryPart) ?: Destination.Unknown(raw)
             "connections" -> Destination.Connections(Paths.queryParam(queryPart, "tab"))
             "beacons", "beacon-updates", "beacon_updates" -> Destination.Beacons
@@ -1440,7 +1467,7 @@ object DeepLinkRouter {
                         Destination.EditBusinessPage(id)
                     trailing == "chat" && segments.size == BUSINESS_CONVERSATION_SEGMENTS && roomId != null && MAIL_UUID.matches(roomId) ->
                         Destination.BusinessConversation(id, roomId.lowercase())
-                    else -> businessOrder(segments) ?: businessSection(id, trailing, queryPart)
+                    else -> businessOrder(segments) ?: businessDispatch(segments) ?: businessSection(id, trailing, queryPart)
                 }
             }
             "business" -> {
@@ -1453,7 +1480,7 @@ object DeepLinkRouter {
                     !pageSlug.isNullOrBlank() -> Destination.BusinessPage(id, pageSlug)
                     // The web's owner pages are `/app/business/<id>/insights` and the like, by the business's id.
                     segments.size > 2 && MAIL_UUID.matches(id) ->
-                        businessOrder(segments) ?: businessSection(id, segments[2], queryPart)
+                        businessOrder(segments) ?: businessDispatch(segments) ?: businessSection(id, segments[2], queryPart)
                     else -> Destination.BusinessProfile(id)
                 }
             }

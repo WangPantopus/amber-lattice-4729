@@ -117,6 +117,19 @@ data class ProfileResponse(
     val guidance: GuidanceDto? = null,
     /** The house on Today's switch (`TODAY_HOUSE`); absent from older servers, which means off. */
     @Json(name = "today_house") val todayHouse: Boolean? = null,
+    /**
+     * "What do you need?" is on for this person (Track A, Real-World Dispatch Stage 2): the key is there only while the
+     * server has it on for them, so an older server, or one with it off, means off and nothing of it is drawn.
+     */
+    val dispatch: ProfileDispatchDto? = null,
+)
+
+/** The profile's `dispatch`: on for this person, and its two later parts (paid help, paid goods), each off until set. */
+@JsonClass(generateAdapter = true)
+data class ProfileDispatchDto(
+    val enabled: Boolean? = null,
+    @Json(name = "paid_help") val paidHelp: Boolean? = null,
+    @Json(name = "paid_goods") val paidGoods: Boolean? = null,
 )
 
 /**

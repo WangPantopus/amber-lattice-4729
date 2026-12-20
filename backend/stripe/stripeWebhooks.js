@@ -1178,6 +1178,11 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
       paymentId: payment.id,
       currentStatus: payment.payment_status,
     });
+    // A dispatch's hold already marked authorized (by the payer's own confirm call, or an earlier delivery of this
+    // event that stopped): its dispatch still moves on. Safe to repeat; never throws.
+    if (payment.metadata?.type === 'dispatch' && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
+      await require('../services/dispatch/payments').onPaymentEvent(payment, 'authorized');
+    }
     return;
   }
 
@@ -1205,6 +1210,13 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
       paymentId: payment.id,
       error: transErr.message,
     });
+  }
+  // A dispatch's card hold (Real-World Dispatch): the hold only stands; the dispatch that waited on it moves on, as
+  // the payer's own confirm call does. It is never charged here. Outside the try, and safe to repeat, so an event
+  // sent again after a stop still moves the dispatch. Never throws.
+  if (payment.metadata?.type === 'dispatch') {
+    const held = await findPaymentByField('id', payment.id);
+    if (held?.payment_status === PAYMENT_STATES.AUTHORIZED) await require('../services/dispatch/payments').onPaymentEvent(held, 'authorized');
   }
   // Outside the try above, so a capture that fails fails the event and is tried again.
   if (isGiftFund) await captureAtOnce();
@@ -1478,6 +1490,11 @@ async function handleDisputeCreated(dispute) {
       .from('Payment')
       .update(disputeUpdates)
       .eq('id', payment.id), 'Dispute record failed', { paymentId: payment.id });
+  }
+
+  // A dispatch's payment (Real-World Dispatch): its dispatch is paused with it. Never throws.
+  if (payment.metadata?.type === 'dispatch') {
+    await require('../services/dispatch/payments').onPaymentEvent(payment, 'disputed');
   }
 
   // Check if we already transferred funds to the provider

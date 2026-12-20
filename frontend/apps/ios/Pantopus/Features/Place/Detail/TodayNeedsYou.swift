@@ -237,7 +237,8 @@ struct TodayNeedsYouCard: View {
     }
 
     private static func look(_ type: String) -> Look {
-        switch type {
+        if type.hasPrefix("dispatch_") { return dispatchLook(type) }
+        return switch type {
         case "still_coming": Look(icon: .calendarCheck, tint: Theme.Color.primaryInk, background: Theme.Color.primary50)
         case "plan_requests": Look(icon: .users, tint: Theme.Color.primaryInk, background: Theme.Color.primary50)
         case "task_overdue": Look(icon: .clockAlert, tint: Theme.Color.warning, background: Theme.Color.warningBg)
@@ -246,6 +247,18 @@ struct TodayNeedsYouCard: View {
         case "connection_request": Look(icon: .userPlus, tint: Theme.Color.primaryInk, background: Theme.Color.primary50)
         case "question_answered": Look(icon: .messageSquare, tint: Theme.Color.primaryInk, background: Theme.Color.primary50)
         default: Look(icon: .sparkles, tint: Theme.Color.magic, background: Theme.Color.magicBg)
+        }
+    }
+
+    /// "What do you need?" items (Track A dispatch, addendum `ta-ai` C): quotes to compare, a job to confirm or approve
+    /// again, and for a business its quote requests and jobs.
+    private static func dispatchLook(_ type: String) -> Look {
+        switch type {
+        case "dispatch_quotes": Look(icon: .fileText, tint: Theme.Color.primaryInk, background: Theme.Color.primary50)
+        case "dispatch_done": Look(icon: .checkCircle, tint: Theme.Color.success, background: Theme.Color.successBg)
+        case "dispatch_changed": Look(icon: .alertCircle, tint: Theme.Color.warning, background: Theme.Color.warningBg)
+        case "dispatch_invite": Look(icon: .wrench, tint: Theme.Color.business, background: Theme.Color.businessBg)
+        default: Look(icon: .calendarCheck, tint: Theme.Color.business, background: Theme.Color.businessBg)
         }
     }
 }
