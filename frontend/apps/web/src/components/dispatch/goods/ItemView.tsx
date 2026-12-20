@@ -18,6 +18,14 @@ const PayWithStripe = dynamic(() => import('@/components/money/PayWithStripe'), 
 
 type Item = dispatchGoods.ItemDispatch;
 
+/** What an offer pays, or null when nothing is paid: something given away or lent (the server still writes "$0.00"). */
+function paidAmount(offer: { amount_cents?: number | null; amount_text?: string | null }): string | null {
+  return Number(offer.amount_cents) > 0 ? offer.amount_text || formatCents(offer.amount_cents as number) : null;
+}
+
+/** The free modes' word for an offer that pays nothing. */
+const freeWords = (mode?: string | null) => (mode === 'item_borrow' ? 'Free to borrow' : 'Free');
+
 /** One sentence for the goods refusals whose server words aren't meant for this screen. */
 function goodsErrorText(error: unknown): string {
   const e = apiError(error);
@@ -195,7 +203,7 @@ function OwnerPart({ value }: { value: Item }) {
               {offers.map((offer) => (
                 <li key={offer.id} data-testid={`item.offer.${offer.id}`} className="rounded-xl border border-app-border p-3">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="text-lg font-bold tabular-nums text-app-text">{offer.amount_text || (offer.amount_cents ? formatCents(offer.amount_cents) : value.route_mode === 'item_free' ? 'Wants it' : 'Wants to borrow it')}</span>
+                    <span className="text-lg font-bold tabular-nums text-app-text">{paidAmount(offer) || (value.route_mode === 'item_free' ? 'Wants it' : 'Wants to borrow it')}</span>
                     {offer.state === 'approved_pay_now' || offer.state === 'approved_waiting_payment' ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">{offer.state_text || 'Approved · paying'}</span> : null}
                   </div>
                   <p className="mt-1 text-[13px] text-app-text-secondary">
@@ -243,7 +251,7 @@ function OwnerPart({ value }: { value: Item }) {
         {actions.handed_off ? <button type="button" data-testid="item.handedOff" disabled={!!busy} onClick={() => setHanding(true)} className={`${PRIMARY} w-full`}>Handed off</button> : null}
         {actions.confirm_return ? (
           <button type="button" data-testid="item.confirmReturn" disabled={!!busy}
-            onClick={() => void run('return', () => api.dispatchGoods.handoff(value.id, { step: 'return_confirmed', client_request_id: requestId() }), 'Back with you. The deposit goes back to them.')}
+            onClick={() => void run('return', () => api.dispatchGoods.handoff(value.id, { step: 'return_confirmed', client_request_id: requestId() }), (value.rental?.deposit?.cents ?? value.deposit_cents ?? 0) > 0 ? 'Back with you. The deposit goes back to them.' : 'Back with you.')}
             className={`${PRIMARY} w-full`}>Returned fine</button>
         ) : null}
         {actions.propose_deposit || (actions.propose_deposit === undefined && value.status === 'needs_attention' && value.route_mode === 'item_rent') ? (
@@ -284,7 +292,7 @@ function ApproveOfferSheet({ value, offer, onClose }: { value: Item; offer: disp
     if (ok) onClose();
   };
   return (
-    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Approve this offer?" subhead={[offer.amount_text, windowText(offer.window)].filter(Boolean).join(' · ') || undefined}>
+    <BottomSheet open onClose={() => { if (!busy) onClose(); }} title="Approve this offer?" subhead={[paidAmount(offer), windowText(offer.window)].filter(Boolean).join(' · ') || undefined}>
       <div className="space-y-4" data-testid="item.approve">
         {paid ? <p className="text-sm text-app-text">Their card is held when they pay, and charged only once they’ve picked it up.</p> : null}
         <div>
@@ -503,7 +511,7 @@ function ProspectPart({ value }: { value: Item }) {
       {mine ? (
         <section data-testid="item.myOffer" data-state={mine.state} className={CARD}>
           <h3 className="text-[15px] font-bold text-app-text">Your offer</h3>
-          <p className="mt-1 text-[15px] text-app-text">{[mine.amount_text, windowText(mine.window)].filter(Boolean).join(' · ') || mine.state_text || 'Sent'}</p>
+          <p className="mt-1 text-[15px] text-app-text">{[paidAmount(mine) || freeWords(value.route_mode), windowText(mine.window)].filter(Boolean).join(' · ') || mine.state_text || 'Sent'}</p>
           {mine.message ? <p className="mt-1 text-[13px] text-app-text-secondary">{mine.message}</p> : null}
           {mine.state === 'approved_pay_now' ? (
             <p className="mt-1 text-[13px] text-app-text">{`Approved. Pay by ${when(mine.pay_by) || 'tomorrow'} to keep it; your card is charged only once you’ve picked it up.`}</p>
@@ -725,11 +733,11 @@ function AcceptedPart({ value }: { value: Item }) {
       </div>
       {step === 'picked_up' ? (
         <HandoffSheet value={value} step="picked_up" title="Picked up" needsPhotos={value.route_mode === 'item_rent'}
-          body={rental ? 'A photo or two of how it looks now protects you both.' : 'Your card is charged now, and the owner is paid.'} onClose={() => setStep(null)} />
+          body={rental ? 'A photo or two of how it looks now protects you both.' : value.route_mode === 'item_free' ? 'It’s yours now. Nothing is paid: it was free.' : 'Your card is charged now, and the owner is paid.'} onClose={() => setStep(null)} />
       ) : null}
       {step === 'returned' ? (
         <HandoffSheet value={value} step="returned" title="Returned" needsPhotos={value.route_mode === 'item_rent'}
-          body="A photo of how you left it. The owner confirms, and the deposit is released." onClose={() => setStep(null)} />
+          body={(value.rental?.deposit?.cents ?? value.deposit_cents ?? 0) > 0 ? 'A photo of how you left it. The owner confirms, and the deposit is released.' : 'A photo of how you left it. The owner confirms.'} onClose={() => setStep(null)} />
       ) : null}
       {windowing ? <WindowSheet value={value} onClose={() => setWindowing(false)} /> : null}
       {runner ? <RunnerSheet value={value} onClose={() => setRunner(false)} /> : null}
