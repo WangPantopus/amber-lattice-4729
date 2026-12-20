@@ -326,8 +326,21 @@ async function sweepRecording() {
   return done;
 }
 
-/** Items nobody took in 60 days, and watches that ran their 30 days. */
+/**
+ * Items nobody took in 60 days, and watches that ran their 30 days. An item that something else ended as unfilled
+ * first (the engine's own sweep reads every routing row past its time) still has its floor ended here and its owner
+ * told in an item's words: a floor is never left standing for an item that is down.
+ */
 async function sweepLapsed() {
+  const closed = (await itemsIn(['unfilled'], (query) => query.eq('route_mode', 'item_sale').gt('updated_at', ago(48 * HOUR)))).filter(scope.isOffer);
+  await each(closed, 'lapsed_floor', async (row) => {
+    const rule = await floor.readFloor(row.id);
+    if (!rule?.enabled) return false;
+    await floor.endFloor(row.id);
+    await notices.toOwner(row, { type: 'dispatch_item_update', title: 'Taken down after 60 days',
+      body: `Nobody took the ${notices.titleOf(row)} in 60 days. Put it back up any time.`, idempotencyKey: `dispatch-item-lapsed:${row.id}`, sendPush: false });
+    return true;
+  });
   const rows = (await itemsIn(['routing', 'offers_ready'], (query) => query.lt('routing_expires_at', new Date().toISOString()).is('accepted_fulfiller_id', null))).filter(scope.isGoods);
   return each(rows, 'lapsed', async (row) => {
     if (scope.isOffer(row) && row.scope_packet?.deal) await offers.clearDeal(row, 'lapsed');
