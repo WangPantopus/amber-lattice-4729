@@ -19,7 +19,7 @@
  *     pool's allow-list (PAID_HELP_CATEGORIES is the spec's list of what a person may be paid for) and A holds.
  */
 
-const GROUPS = { regulated: 'Licensed trades', home: 'Home services', personal: 'Everyday help', buying: 'Buying', other: 'Other' };
+const GROUPS = { regulated: 'Licensed trades', home: 'Home services', personal: 'Everyday help', favor: 'Small favors', buying: 'Buying', other: 'Other' };
 
 // `words`: what a request says. `business`: what a business's categories, licence type or name say.
 // `log`: the home record's own category for the job (HomeMaintenanceLog.category), for the write-back.
@@ -80,7 +80,7 @@ const TRADES = [
     words: /\b(junk|haul\w* away|haul off|debris removal|dump run|get rid of (an |a |my |our |the |some )?(old )?(couch|sofa|mattress|furniture|appliance|junk|stuff))\b/i,
     business: /junk|hauling|haul|debris|dump/i },
   { key: 'moving', label: 'Moving', group: 'home', licenseRequired: false, log: 'generic',
-    words: /\b(movers?|moving (company|truck|help|day)|help (me |us )?mov(e|ing)|move (a|an|my|our|the) (couch|sofa|piano|fridge|furniture|boxes|bed|dresser)|load (a|the|my) (truck|u-?haul))\b/i,
+    words: /\b(movers?|moving (company|truck|help|day)|help (me |us )?mov(e|ing)|mov(e|ing) (a|an|my|our|the|some) (couch|sofa|piano|fridge|furniture|boxes|bed|dresser|table|desk|mattress|tv)|load (a|the|my) (truck|u-?haul))\b/i,
     business: /mover|moving|relocation/i },
   { key: 'pest_control', label: 'Pest control', group: 'home', licenseRequired: false, log: 'pest',
     words: /\b(pest\w*|exterminat\w*|termites?|ants|wasps?|hornets?|rodents?|mice|rats?|bed ?bugs?|roaches|cockroach\w*|moles?|yellow ?jackets?)\b/i,
@@ -102,7 +102,7 @@ const TRADES = [
     words: /\b(shovel\w*|snow (removal|blow\w*|clear\w*|plow\w*)|clear (the|my|our) (driveway|walk|sidewalk)|de-?ic\w*)\b/i,
     business: /snow (removal|plow)|plowing/i },
   { key: 'house_watching', label: 'House watching', group: 'personal', licenseRequired: false, log: null,
-    words: /\b(house ?(sit\w*|watch\w*)|watch (my|our|the) house|water (my|our|the) plants|collect (my|our|the) mail|check on (my|our|the) (house|home|place))\b/i,
+    words: /\b(house[- ]?(sit\w*|watch\w*)|watch (my|our|the) house|water (my|our|the) plants|collect (my|our|the) mail|check on (my|our|the) (house|home|place))\b/i,
     business: /house ?sit|home watch|property watch/i },
   { key: 'errands', label: 'Errands', group: 'personal', licenseRequired: false, log: null,
     words: /\b(errands?|pick ?up (my|our|a|the|some) (prescription|dry cleaning|groceries|package|order)s?|grocery (run|pickup|shopping)|drop off (a|my|our|the) (package|donation)s?|wait in line)\b/i,
@@ -110,6 +110,19 @@ const TRADES = [
   { key: 'tech_setup', label: 'Tech setup', group: 'personal', licenseRequired: false, log: null,
     words: /\b(tech (support|help|setup)|set ?up (my|our|a|the) (wifi|wi-fi|router|printer|computer|laptop|tv|smart \w+|phone|tablet)|computer (help|repair|setup)|wifi (problem|issue|setup|isn'?t)|printer (won'?t|setup|problem))\b/i,
     business: /computer|it (support|service)|tech support|electronics repair/i },
+
+  // Small favors and lending, always $0 (Pool A, Sub-Wave 2B): the spec's list. Before the everyday-help words that
+  // overlap them, so "water my plants while I'm away" is a favor and "house-sit for two weeks" is not.
+  { key: 'lend_tool', label: 'Borrow a tool', group: 'favor', licenseRequired: false, log: null,
+    words: /\b(borrow (a|an|the|your|some)? ?[\w ]{0,24}|lend (me|us) (a|an|your|some) (?!hand\b)[\w ]{1,24}|(anyone|someone|anybody) (have|has|got) (a|an|some) [\w ]{1,24} (i|we) (can|could|might) (borrow|use))\b/i, business: null },
+  { key: 'package_pickup', label: 'Bring in a package', group: 'favor', licenseRequired: false, log: null,
+    words: /\b((grab|bring in|take in|hold|pick up|keep) (my|our|a|the) (package|parcel|delivery|box)e?s?( (from|off) (the|my|our) (porch|step|door)\w*)?|package (is|was|got|will be) (delivered|left|sitting))\b/i, business: null },
+  { key: 'plant_watering', label: 'Water plants', group: 'favor', licenseRequired: false, log: null,
+    words: /\b(water (my|our|the|some|a few) (house ?)?(plants?|garden|tomatoes|flowers|planters?))\b/i, business: null },
+  { key: 'pet_check', label: 'Quick pet check', group: 'favor', licenseRequired: false, log: null,
+    words: /\b((check|look) in on (my|our|the) (cat|dog|pet|rabbit|fish|bird)s?|let (my|our|the) dogs? out|quick pet check|feed (my|our|the) (cat|fish|rabbit|bird)s? (once|tonight|tomorrow|this (evening|morning|afternoon)))\b/i, business: null },
+  { key: 'car_jump', label: 'Jump-start a car', group: 'favor', licenseRequired: false, log: null,
+    words: /\b(jump[- ]?start|jumper cables|dead (car )?battery|car won'?t start|(give|need) (me |us )?a jump)\b/i, business: null },
 
   { key: 'buy_item', label: 'Something to buy', group: 'buying', licenseRequired: false, log: null, words: null, business: null },
   // Work on a home that fits nothing above: unclear, so treated as regulated (Pool C only).
@@ -119,6 +132,8 @@ const TRADES = [
 
 const BY_KEY = new Map(TRADES.map((trade) => [trade.key, trade]));
 
+// The only categories a person may do for free (Pool A): the spec's list. Never work a licence covers.
+const FAVOR_CATEGORIES = Object.freeze(['lend_tool', 'package_pickup', 'plant_watering', 'pet_check', 'car_jump']);
 // The only categories a person may be paid for (Pool B): the spec's list. `moving` is its "moving help".
 const PAID_HELP_CATEGORIES = Object.freeze(['pet_care', 'tutoring', 'moving', 'yard_snow', 'house_watching', 'errands', 'tech_setup']);
 
@@ -191,7 +206,8 @@ function classify(prompt, { asked = null, suggested = null } = {}) {
   const regulated = namesRegulatedWork(text);
   const namedRegulated = regulatedTradesNamed(text);
   // A regulated trade named beside a plain one wins: "clean the gutters and fix the roof leak" is a roofing job.
-  let trade = hits.find((hit) => hit.licenseRequired) || (namedRegulated.length ? BY_KEY.get(namedRegulated[0]) : null) || hits[0] || null;
+  let trade = hits.find((hit) => hit.licenseRequired) || (namedRegulated.length ? BY_KEY.get(namedRegulated[0]) : null)
+    || hits.find((hit) => hit.group === 'favor') || hits[0] || null;
   let source = 'rules';
   // The app may say which it is; unsaid, wanting to buy a thing shows in the words, and only where no trade does.
   // Words that name regulated work are a request for work whatever the app said (rule A).
@@ -222,4 +238,6 @@ function businessDoes(categoryKey, texts) {
   return (texts || []).some((text) => trade.business.test(String(text || '').replace(/[_-]+/g, ' ')));
 }
 
-module.exports = { TRADES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, regulatedTradesNamed, businessDoes };
+module.exports = {
+  TRADES, FAVOR_CATEGORIES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, regulatedTradesNamed, businessDoes,
+};

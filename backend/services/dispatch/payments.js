@@ -1,0 +1,739 @@
+'use strict';
+
+/**
+ * The one payment rail of Real-World Dispatch (Stage 2; D2-INV-5): `Payment.sold_type = 'dispatch'`, on Wave A's
+ * payments. Paid individual help and Crew Days use it here; item sales, rentals and their deposits use the same
+ * functions in Sub-Wave 2C. There is no second rail.
+ *
+ *   hold      a card hold (manual capture) for what the payer agreed to, bound to the terms' digest. Authorized before
+ *             anything is unlocked or anyone is asked.
+ *   capture   when the work is confirmed (or, a Crew Day, a day after its proof). Never while the dispatch is frozen.
+ *   release   the hold is let go in full: nobody took the job, or it was called off before the work was reported done.
+ *   refund    after capture, through the one refund path (paymentRefundService).
+ *   freeze    a dispatch that needs attention: nothing is captured, released or paid out by itself until that ends.
+ *
+ * Money is held on the platform and paid out to the payee 48 hours after capture by the payout job
+ * (jobs/processPendingTransfers.js), which asks `releasable` first: only for a dispatch that is confirmed or recorded.
+ * The fee is the rate a task between people pays today (a person), or the business's own rate (a business), with the
+ * card fee borne by Pantopus; no new fee is set here.
+ *
+ * A hold may be made before its payee is known (paid help is funded before anyone is asked): it then names the payer
+ * in the payee's place and is marked `payee_pending`; `assignPayee` puts the person who accepted there, in the same
+ * step that schedules the dispatch. Such a payment can never be captured or paid out while it is still pending.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { money } = require('../businessMoney/shared');
+const { fail, unavailable, same, isUuid } = require('./errors');
+
+const stripeService = () => require('../../stripe/stripeService');
+const invoicePayments = () => require('../businessMoney/invoicePayments');
+
+const META_TYPE = 'dispatch';
+const ROLES = ['price', 'rent_fee', 'deposit'];
+const MIN_CENTS = 500;
+const MAX_CENTS = 2_500_000;
+const HOUR = 60 * 60 * 1000;
+const PAYOUT_AFTER_MS = 48 * HOUR;
+const HOLD_STATES = ['authorize_pending', 'authorized', 'setup_pending', 'ready_to_authorize'];
+const CAPTURED_STATES = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred'];
+// Where a dispatch stands when its money may be taken: the work is booked or under way, or already confirmed. Never
+// before (a draft, an offer not yet booked, terms waiting to be approved again) and never once it is closed.
+const TAKEABLE = ['scheduled', 'in_motion', 'reported_done', 'confirmed', 'recorded'];
+const CLOSED = ['cancelled', 'unfilled', 'refunded'];
+// The service modes whose money is on this rail (an item's, Sub-Wave 2C, is told by its kind).
+const RAIL_MODES = ['individual_paid', 'crew_day'];
+// A hold about to lapse at Stripe is taken and kept back this long before it would.
+const LAPSE_MARGIN_MS = 12 * HOUR;
+
+const isDispatchPayment = (payment) => payment?.metadata?.type === META_TYPE && !payment.gig_id;
+
+async function readPayment(paymentId) {
+  if (!isUuid(paymentId)) return null;
+  const { data, error } = await supabaseAdmin.from('Payment').select('*').eq('id', paymentId).maybeSingle();
+  if (error) throw unavailable();
+  return data || null;
+}
+
+async function readDispatch(dispatchId) {
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('*').eq('id', dispatchId).maybeSingle();
+  if (error) throw unavailable();
+  return data || null;
+}
+
+/** Which column of the dispatch a payment of this role is kept in. */
+const columnOf = (role) => (role === 'deposit' ? 'deposit_payment_id' : 'payment_id');
+
+/** Whether a user can be paid out: a connected account with charges and payouts on. Never throws: unread is no. */
+async function payeeReady(userId) {
+  try {
+    return Boolean(await require('../businessMoney/shared').payoutAccountReady(userId));
+  } catch (err) {
+    logger.warn('dispatch.payee_check_failed', { error: err.message });
+    return false;
+  }
+}
+
+/**
+ * What a payee gets of an amount, and Pantopus's fee: the task rate for a person, the business's rate for a business;
+ * a refundable deposit carries none.
+ * @returns {Promise<{ fee_cents: number, payee_gets_cents: number, fee_pct: number }>}
+ */
+async function priceFor({ role = 'price', amountCents, payeeId }) {
+  if (role === 'deposit') return { fee_cents: 0, payee_gets_cents: amountCents, fee_pct: 0 };
+  const priced = await stripeService().priceSale({ businessUserId: payeeId, soldType: META_TYPE, amountCents, basis: 'pantopus' });
+  return { fee_cents: priced.platformFeeCents, payee_gets_cents: priced.amountToPayeeCents, fee_pct: priced.feePct };
+}
+
+/** What the existing payment sheet needs for a hold that still wants its card. */
+async function sheetOf(payment, clientSecret) {
+  let ephemeral = null;
+  if (payment.stripe_customer_id) {
+    try { ephemeral = (await stripeService().createEphemeralKey(payment.stripe_customer_id))?.secret || null; } catch (_) { /* optional */ }
+  }
+  return {
+    payment_id: payment.id,
+    client_secret: clientSecret,
+    payment_intent_id: payment.stripe_payment_intent_id || null,
+    amount_cents: payment.amount_total,
+    amount_text: money(payment.amount_total),
+    customer_id: payment.stripe_customer_id || null,
+    ephemeral_key: ephemeral,
+    publishable_key: process.env.STRIPE_PUBLISHABLE_KEY || null,
+  };
+}
+
+/** The client secret of a payment's intent, asked of Stripe (it is never stored). */
+async function secretOf(payment) {
+  const stripe = require('../../stripe/getStripeClient').getStripeClient();
+  const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
+  return intent.client_secret;
+}
+
+/**
+ * A card hold for a dispatch. The same (dispatch, role, digest) again answers the same hold; other terms let the
+ * stale one go first. `payeeId` null: the payee isn't known yet (see the file's notes).
+ *
+ * @returns {Promise<{ payment_id: string, state: string, sheet: object|null }>} `sheet` while the card is still wanted
+ * @throws PAYEE_NOT_READY when a named payee can't be paid out; VALIDATION for an amount out of range
+ */
+async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amountCents, termsDigest, clientRequestId = null }) {
+  if (!ROLES.includes(role)) throw fail(400, 'VALIDATION', 'Unknown payment.', { field: 'role' });
+  if (!Number.isInteger(amountCents) || amountCents < MIN_CENTS || amountCents > MAX_CENTS) {
+    throw fail(400, 'VALIDATION', `An amount can be ${money(MIN_CENTS)} to ${money(MAX_CENTS)}.`, { field: 'amount_cents' });
+  }
+  const dispatch = await readDispatch(dispatchId);
+  if (!dispatch) throw fail(404, 'NOT_FOUND', 'Not found');
+  // Never a new card hold for a dispatch that is over.
+  if ([...CLOSED, 'confirmed', 'recorded'].includes(dispatch.status)) throw fail(409, 'INVALID_STATE', 'This is no longer open.', { dispatchId });
+  if (payeeId && same(payeeId, payerId)) throw fail(422, 'NOT_AVAILABLE', "You can't pay yourself.");
+  if (payeeId && !(await payeeReady(payeeId))) throw fail(409, 'PAYEE_NOT_READY', "They can't be paid by card yet. Their payouts aren't set up.");
+
+  const column = columnOf(role);
+  const earlier = dispatch[column] ? await readPayment(dispatch[column]) : null;
+  if (earlier && earlier.payment_status === 'authorization_failed') {
+    // The card was declined on the earlier try: that intent is closed at Stripe before another is made, never left open.
+    await release(earlier.id);
+  } else if (earlier && HOLD_STATES.includes(earlier.payment_status)) {
+    const sameTerms = earlier.amount_total === amountCents && (earlier.metadata?.terms_digest || null) === (termsDigest || null)
+      && (!payeeId || same(earlier.payee_id, payeeId) || earlier.metadata?.payee_pending);
+    if (sameTerms) {
+      const now = await sync(earlier.id).catch(() => earlier);
+      return { payment_id: now.id, state: stateName(now, dispatch), sheet: now.payment_status === 'authorized' ? null : await sheetOf(now, await secretOf(now)) };
+    }
+    // Other terms: the old hold is let go before a new one is made, so two never stand for one dispatch.
+    await release(earlier.id);
+  } else if (earlier && [...CAPTURED_STATES, 'capture_pending'].includes(earlier.payment_status)) {
+    throw fail(409, 'INVALID_STATE', 'This is already paid.', { dispatchId });
+  }
+
+  const made = await stripeService().createPaymentIntentForGig({
+    payerId,
+    // No payee yet: the payer stands in until someone accepts (assignPayee); marked, so it can't be captured as it is.
+    payeeId: payeeId || payerId,
+    gigId: null,
+    amount: amountCents,
+    homeId: null,
+    metadata: {
+      type: META_TYPE, dispatch_id: dispatch.id, role, terms_digest: termsDigest || null,
+      ...(payeeId ? {} : { payee_pending: true }),
+      ...(role === 'deposit' ? { refundable_deposit: true } : {}),
+    },
+    description: 'A request on Pantopus',
+    idempotencyKey: `dispatch-hold:${dispatch.id}:${role}:${termsDigest || clientRequestId || amountCents}:${earlier ? earlier.id : 'first'}`,
+    sale: { soldType: META_TYPE, soldId: dispatch.id, basis: 'pantopus' },
+  });
+  if (!made?.success || !made.paymentId) {
+    logger.error('dispatch.hold_not_made', { dispatchId, role, error: made?.error });
+    throw unavailable("We couldn't start this payment. Please try again.");
+  }
+  // A deposit is the payer's own money held: no fee unless part of it is kept (priced then).
+  const letGo = () => release(made.paymentId).catch((err) => logger.error('dispatch.unlinked_hold_not_released', { dispatchId, paymentId: made.paymentId, error: err.message }));
+  if (role === 'deposit') {
+    const { error: unpriced } = await supabaseAdmin.from('Payment').update({ amount_platform_fee: 0, amount_to_payee: amountCents, fee_pct: 0 })
+      .eq('id', made.paymentId).in('payment_status', HOLD_STATES);
+    // A deposit that could not be marked fee-free is not kept: it would be charged a fee it never carries.
+    if (unpriced) {
+      await letGo();
+      throw unavailable("We couldn't start this payment. Please try again.");
+    }
+  }
+  // The dispatch points at its one live payment of this role. Written only if the dispatch is still open and still
+  // names the payment this call started from: a cancel that landed meanwhile, or another hold made at the same
+  // moment, wins, and the hold this call made is let go (never left on a card for a dispatch that doesn't name it).
+  let claim = supabaseAdmin.from('Dispatch').update({ [column]: made.paymentId }).eq('id', dispatch.id).not('status', 'in', `(${[...CLOSED, 'confirmed', 'recorded'].join(',')})`);
+  claim = dispatch[column] ? claim.eq(column, dispatch[column]) : claim.is(column, null);
+  const { data: claimed, error } = await claim.select('id');
+  if (error || !claimed?.length) {
+    // The same request twice at once is one intent (one idempotency key): if the row names it, this call has it too.
+    const now = error ? null : await readDispatch(dispatch.id);
+    if (!(now && same(now[column], made.paymentId))) {
+      await letGo();
+      if (error) throw unavailable("We couldn't start this payment. Please try again.");
+      throw fail(409, now && [...CLOSED, 'confirmed', 'recorded'].includes(now.status) ? 'INVALID_STATE' : 'PAYMENT_IN_PROGRESS',
+        now && [...CLOSED, 'confirmed', 'recorded'].includes(now.status) ? 'This is no longer open.' : 'This payment changed while it was starting. Try again.', { dispatchId });
+    }
+  }
+  const payment = await readPayment(made.paymentId);
+  return { payment_id: payment.id, state: stateName(payment, dispatch), sheet: await sheetOf(payment, made.clientSecret) };
+}
+
+/** Puts the person who accepted in a hold's payee place, priced for them. Only while the hold is still a hold. */
+async function assignPayee(paymentId, payeeId) {
+  const payment = await readPayment(paymentId);
+  if (!payment || !isDispatchPayment(payment)) throw fail(404, 'NOT_FOUND', 'Not found');
+  if (!payment.metadata?.payee_pending) return payment;
+  const priced = await priceFor({ role: payment.metadata.role, amountCents: payment.amount_total, payeeId });
+  // The intent names its payee too, and a capture is proven against it (stripe/gigPaymentProof.js): it is told first.
+  // Safe to repeat; if it fails nothing is saved and the capture path asks again.
+  const stripe = require('../../stripe/getStripeClient').getStripeClient();
+  await stripe.paymentIntents.update(payment.stripe_payment_intent_id, { metadata: { payee_id: payeeId } });
+  const { payee_pending: _pending, ...metadata } = payment.metadata;
+  const { data, error } = await supabaseAdmin.from('Payment').update({
+    payee_id: payeeId, amount_platform_fee: priced.fee_cents, amount_to_payee: priced.payee_gets_cents, fee_pct: priced.fee_pct, metadata,
+  }).eq('id', paymentId).in('payment_status', HOLD_STATES).select('*');
+  if (error || !data?.length) throw unavailable();
+  return data[0];
+}
+
+/**
+ * A hold that stands is bound to new terms of the same amount (a Crew Day moved to another day): the card is not asked
+ * for again. Only while it is authorized; answers whether it was bound.
+ */
+async function rebind(paymentId, termsDigest) {
+  const payment = await readPayment(paymentId);
+  if (!payment || !isDispatchPayment(payment) || payment.payment_status !== 'authorized') return false;
+  const { data, error } = await supabaseAdmin.from('Payment').update({ metadata: { ...payment.metadata, terms_digest: termsDigest } })
+    .eq('id', paymentId).eq('payment_status', 'authorized').select('id');
+  return !error && data.length > 0;
+}
+
+/**
+ * Whether a payment is the hold for a dispatch's terms as they stand: the same amount and the same digest. A hold made
+ * for other terms (an earlier offer, an earlier day) never unlocks or pays for these.
+ */
+function matchesTerms(payment, dispatch) {
+  if (!payment || !dispatch) return false;
+  const role = payment.metadata?.role || 'price';
+  const amount = role === 'deposit' ? dispatch.deposit_cents : dispatch.price_cents;
+  return payment.amount_total === amount && (payment.metadata?.terms_digest || null) === (dispatch.terms_digest || null);
+}
+
+/** Whether a service dispatch's price is covered by an authorized hold made for its terms as they stand. */
+async function holdCovers(dispatch) {
+  const payment = dispatch?.payment_id ? await readPayment(dispatch.payment_id) : null;
+  return Boolean(payment && isDispatchPayment(payment) && payment.payment_status === 'authorized' && matchesTerms(payment, dispatch));
+}
+
+/**
+ * A draft is being sent another way (to businesses, as a free favor, with another crew): any card hold it has is let
+ * go and forgotten, so a request that costs nothing can never be paid for, and no stale hold stays on a card.
+ * Only while drafting. Answers the row as it is after.
+ */
+async function dropDraftHolds(dispatch) {
+  return dropHolds(dispatch, ['drafting']);
+}
+
+/**
+ * The same for a dispatch with nobody chosen any more (a Crew Day home whose approval a new price undid): the hold
+ * made for that approval is let go and forgotten. Only in the statuses named; never with money already taken.
+ */
+async function dropHolds(dispatch, statuses) {
+  if (!dispatch || !statuses.includes(dispatch.status) || (!dispatch.payment_id && !dispatch.deposit_payment_id)) return dispatch;
+  const rows = await paymentsOf(dispatch);
+  if (rows.some((payment) => [...CAPTURED_STATES, 'capture_pending'].includes(payment.payment_status))) return dispatch;
+  for (const payment of rows) await release(payment.id);
+  const { data, error } = await supabaseAdmin.from('Dispatch').update({ payment_id: null, deposit_payment_id: null })
+    .eq('id', dispatch.id).in('status', statuses).select('*');
+  if (error) throw unavailable();
+  return data?.[0] || dispatch;
+}
+
+/**
+ * Whether a hold this server still reads as standing is gone at Stripe (it lapsed, or the bank took it back, and the
+ * webhook that says so hasn't arrived or was missed). When it is, the row is marked so, and the payer can be asked
+ * for the card again. Reads only; never lets go a hold that stands. Never throws: unread is "not known to be gone".
+ */
+async function goneAtStripe(paymentId) {
+  try {
+    const payment = await readPayment(paymentId);
+    if (!payment || !isDispatchPayment(payment)) return false;
+    if (payment.payment_status === 'canceled') return true;
+    if (payment.payment_status !== 'authorized' || !payment.stripe_payment_intent_id) return false;
+    const stripe = require('../../stripe/getStripeClient').getStripeClient();
+    const intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
+    if (intent.status !== 'canceled') return false;
+    await release(paymentId).catch(() => {});
+    return (await readPayment(paymentId))?.payment_status === 'canceled';
+  } catch (err) {
+    logger.warn('dispatch.hold_not_checked', { paymentId, error: err.message });
+    return false;
+  }
+}
+
+/**
+ * Card holds of the dispatch rail that no dispatch names any more: an undo emptied the dispatch's payment ids and the
+ * release that follows failed or never ran (the process stopped between the two). Found from the payment's side,
+ * since nothing can reach them from a dispatch: a hold that has stood a day and whose dispatch names it in neither
+ * `payment_id` nor `deposit_payment_id` is let go. Only ever a hold (never money taken), so nothing can be lost by
+ * it. Answers how many were let go. `now`: the sweep's clock.
+ */
+async function releaseOrphans(now = Date.now(), limit = 200) {
+  // A hold lasts seven days from when it was made: one made a day ago or more lapses within six days from now.
+  const madeBefore = new Date(now + 6 * 24 * HOUR).toISOString();
+  const { data, error } = await supabaseAdmin.from('Payment').select('id, sold_id')
+    .eq('sold_type', META_TYPE).eq('payment_status', 'authorized').is('gig_id', null)
+    .not('authorization_expires_at', 'is', null).lte('authorization_expires_at', madeBefore)
+    .order('authorization_expires_at', { ascending: true }).limit(limit);
+  if (error) throw new Error(error.message);
+  let released = 0;
+  for (const payment of data || []) {
+    try {
+      const { data: dispatch, error: unread } = payment.sold_id
+        ? await supabaseAdmin.from('Dispatch').select('id, payment_id, deposit_payment_id').eq('id', payment.sold_id).maybeSingle()
+        : { data: null, error: null };
+      if (unread) continue;
+      if (dispatch && (same(dispatch.payment_id, payment.id) || same(dispatch.deposit_payment_id, payment.id))) continue;
+      if ((await release(payment.id)) === 'released') {
+        released += 1;
+        logger.warn('dispatch.orphan_hold_released', { paymentId: payment.id, dispatchId: payment.sold_id || null });
+      }
+    } catch (err) {
+      logger.warn('dispatch.orphan_hold_left', { paymentId: payment.id, error: err.message });
+    }
+  }
+  return released;
+}
+
+/**
+ * Whether the money a booked dispatch on the rail stands on is there: its price is held or taken. A dispatch that is
+ * not on the rail (a favor, a Wave C quote) has nothing to check. The address and the access note of a paid dispatch
+ * open only while this is true (D2-INV-2). Unread is no.
+ */
+async function moneyStands(dispatch) {
+  try {
+    if (!dispatch || dispatch.linked_quote_id) return true;
+    // Paid help and a Crew Day always carry a card hold of their own: without one, or with one that can't be read,
+    // the money is not there. Anything else (a favor, an item given or lent free) stands without a payment.
+    const mustBePaid = dispatch.dispatch_kind === 'service' && RAIL_MODES.includes(dispatch.route_mode);
+    if (!dispatch.payment_id) return !mustBePaid;
+    const payment = await readPayment(dispatch.payment_id);
+    if (!payment || !isDispatchPayment(payment)) return !mustBePaid;
+    if (payment.payment_status === 'authorized') {
+      // A hold counts only while it has not lapsed, and (for work) only for the terms as they stand now.
+      const live = !payment.authorization_expires_at || Date.parse(payment.authorization_expires_at) > Date.now();
+      return live && (!mustBePaid || matchesTerms(payment, dispatch));
+    }
+    return ['capture_pending', 'refunded_partial', 'disputed', ...CAPTURED_STATES].includes(payment.payment_status);
+  } catch (_) {
+    return false;
+  }
+}
+
+// ── Reading where a payment stands ───────────────────────────
+
+/** The rail's own word for a payment's state. `dispatch` (its row) tells whether it is frozen. */
+function stateName(payment, dispatch = null) {
+  if (!payment) return 'none';
+  const frozen = dispatch?.status === 'needs_attention';
+  const status = payment.payment_status;
+  if (status === 'disputed') return 'disputed';
+  if (status === 'canceled') return 'released';
+  if (status === 'refunded_full') return 'refunded';
+  if (status === 'refunded_partial') return 'refunded_part';
+  if (status === 'capture_pending') return 'capture_pending';
+  if (CAPTURED_STATES.includes(status)) return frozen && !payment.transfer_completed_at ? 'frozen' : 'captured';
+  if (status === 'authorized') return frozen ? 'frozen' : 'authorized';
+  if (['authorize_pending', 'setup_pending', 'ready_to_authorize'].includes(status)) return 'pending';
+  return 'none';
+}
+
+/**
+ * Where a payment stands, for the rail's callers and the serializer.
+ * @returns {Promise<object>} { payment_id, role, state, amount_cents, authorized_at, hold_expires_at, captured_cents,
+ *   refunded_cents, payout_after, fee_cents, payee_gets_cents, payer_id, payee_id }
+ */
+async function stateOf(paymentId, dispatch = null) {
+  const payment = await readPayment(paymentId);
+  if (!payment) return { payment_id: null, state: 'none' };
+  const row = dispatch || (payment.sold_id ? await readDispatch(payment.sold_id).catch(() => null) : null);
+  const captured = [...CAPTURED_STATES, 'refunded_partial', 'refunded_full'].includes(payment.payment_status) ? payment.amount_total : 0;
+  return {
+    payment_id: payment.id,
+    role: payment.metadata?.role || 'price',
+    state: stateName(payment, row),
+    amount_cents: payment.amount_total,
+    amount_text: money(payment.amount_total),
+    authorized_at: payment.payment_status === 'authorized' ? payment.updated_at : null,
+    hold_expires_at: HOLD_STATES.includes(payment.payment_status) && payment.authorization_expires_at ? new Date(payment.authorization_expires_at).toISOString() : null,
+    captured_cents: captured,
+    refunded_cents: payment.refunded_amount || 0,
+    payout_after: payoutAfterOf(payment),
+    paid_out: Boolean(payment.transfer_completed_at),
+    fee_cents: payment.amount_platform_fee,
+    payee_gets_cents: payment.amount_to_payee,
+    payee_gets_text: money(payment.amount_to_payee),
+    payer_id: payment.payer_id,
+    payee_id: payment.metadata?.payee_pending ? null : payment.payee_id,
+  };
+}
+
+function payoutAfterOf(payment) {
+  if (!CAPTURED_STATES.includes(payment.payment_status)) return null;
+  if (payment.payout_after === 'infinity') return null;
+  const at = payment.payout_after || payment.cooling_off_ends_at;
+  return at ? new Date(at).toISOString() : null;
+}
+
+/** Asks Stripe where a hold stands (for when its webhook is late) and answers the Payment row as it then is. */
+async function sync(paymentId) {
+  await stripeService().syncPaymentAuthorizationStatus(paymentId);
+  return readPayment(paymentId);
+}
+
+// ── Moving the money ─────────────────────────────────────────
+
+/**
+ * Takes a hold's money. Never while the payee is still unknown. For a dispatch that needs attention it is refused,
+ * unless the caller says `frozen`: a hold about to lapse at Stripe during a problem is then taken and kept back from
+ * payout (`payout_after` 'infinity') until the problem is over, so the money is still there for whoever it is found
+ * to belong to. An outcome that can't be told yet answers `capture_pending` and is safe to ask again.
+ * @returns {Promise<string>} the rail's state after
+ */
+async function capture(paymentId, { frozen = false, keep = false } = {}) {
+  const payment = await readPayment(paymentId);
+  if (!payment || !isDispatchPayment(payment)) throw fail(404, 'NOT_FOUND', 'Not found');
+  const dispatch = payment.sold_id ? await readDispatch(payment.sold_id) : null;
+  const paused = dispatch?.status === 'needs_attention';
+  if (paused && !frozen && !keep) throw fail(409, 'INVALID_STATE', 'This is paused while a problem is looked at.', { dispatchId: dispatch.id });
+  // Only for work that is booked, under way or confirmed: never for a draft, an offer, terms waiting to be approved
+  // again, or a dispatch that is over (money taken there could never be paid out).
+  if (dispatch && !paused && !TAKEABLE.includes(dispatch.status)) throw fail(409, 'INVALID_STATE', "This can't be paid for as it stands.", { dispatchId: dispatch.id });
+  // And only a hold made for the terms as they stand (a service dispatch's price; an item's terms are Sub-Wave 2C's).
+  if (dispatch?.dispatch_kind === 'service' && !CAPTURED_STATES.includes(payment.payment_status) && !matchesTerms(payment, dispatch)) {
+    throw fail(409, 'TERMS_CHANGED', 'The terms changed since this was paid for.', { dispatchId: dispatch.id });
+  }
+  // Taken before and since given back (in part or in full), or under a dispute: there is nothing to take. Answered as
+  // it stands, never sent to Stripe again.
+  if (['refunded_partial', 'refunded_full', 'disputed'].includes(payment.payment_status)) return stateName(payment, dispatch);
+  if (payment.metadata?.payee_pending) {
+    // Someone accepted and the step that names them as the payee didn't finish: it is finished now.
+    if (!dispatch?.accepted_fulfiller_id) throw fail(409, 'INVALID_STATE', 'Nobody has taken this yet.', { dispatchId: dispatch?.id });
+    await assignPayee(paymentId, dispatch.accepted_fulfiller_id);
+  }
+  // "Taken only so the hold doesn't lapse" is a mark on the payment (`captured_to_hold`): with it a cancel still gives
+  // the money back in full; without it money taken is a confirm's, and the dispatch is confirmed. It is written
+  // before a `keep` capture (a stop after the capture must never read as a confirm) and taken off by any capture
+  // that is not one: a confirm's capture, also of money kept earlier, is the confirm's from then on.
+  const marked = Boolean((await readPayment(paymentId)).metadata?.captured_to_hold);
+  if (keep !== marked && (keep ? !CAPTURED_STATES.includes(payment.payment_status) : true)) {
+    const now = await readPayment(paymentId);
+    const { captured_to_hold: _mark, ...rest } = now.metadata || {};
+    const { error } = await supabaseAdmin.from('Payment').update({ metadata: keep ? { ...rest, captured_to_hold: true } : rest }).eq('id', paymentId);
+    if (error) throw unavailable();
+  }
+  if (!CAPTURED_STATES.includes(payment.payment_status)) await invoicePayments().captureAndSettle(paymentId);
+  // Taken during a problem or to keep the hold: held back at once. A stop before this line pays nothing out either:
+  // the payout job asks `releasable`, which refuses a dispatch that is not confirmed or recorded.
+  if (paused || keep) {
+    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' }).eq('id', paymentId).is('transfer_completed_at', null);
+    if (error) throw unavailable("We couldn't pause this payment. Please try again.");
+  }
+  return stateName(await readPayment(paymentId), dispatch);
+}
+
+/**
+ * A hold that would lapse at Stripe within half a day, on work that is booked, under way, reported done or paused for
+ * a problem: taken now and kept back from payout until the dispatch is confirmed (or given back in full if it is
+ * called off). Without this the card's cover would simply end. Answers whether it took one.
+ */
+async function keepBeforeLapse(dispatch, now = Date.now()) {
+  if (!['scheduled', 'in_motion', 'reported_done', 'needs_attention'].includes(dispatch.status)) return false;
+  let took = false;
+  for (const payment of await paymentsOf(dispatch)) {
+    const expires = payment.authorization_expires_at ? Date.parse(payment.authorization_expires_at) : null;
+    if (payment.payment_status !== 'authorized' || !expires || expires - now > LAPSE_MARGIN_MS) continue;
+    if (payment.metadata?.payee_pending && !dispatch.accepted_fulfiller_id) continue;
+    await capture(payment.id, { keep: true });
+    took = true;
+  }
+  return took;
+}
+
+/** Lets a hold go in full. Safe to repeat; a hold already gone is recorded as gone. Never throws for one that is. */
+async function release(paymentId) {
+  const payment = await readPayment(paymentId);
+  if (!payment || !isDispatchPayment(payment)) return 'none';
+  if (payment.payment_status === 'canceled') return 'released';
+  if (!HOLD_STATES.includes(payment.payment_status) && payment.payment_status !== 'authorization_failed') return stateName(payment);
+  try {
+    await stripeService().cancelAuthorization(paymentId, { askStripe: true });
+  } catch (err) {
+    let now = await readPayment(paymentId);
+    if (now?.payment_status !== 'canceled' && now?.metadata?.payee_pending && now.stripe_payment_intent_id) {
+      // Naming the payee stopped halfway (the intent was told, this row was not): the intent is put back in step with
+      // the row, which is what the release is proven against, and the hold is let go.
+      try {
+        const stripe = require('../../stripe/getStripeClient').getStripeClient();
+        await stripe.paymentIntents.update(now.stripe_payment_intent_id, { metadata: { payee_id: now.payee_id } });
+        await stripeService().cancelAuthorization(paymentId, { askStripe: true });
+      } catch (again) {
+        logger.warn('dispatch.hold_release_retry_failed', { paymentId, error: again.message });
+      }
+      now = await readPayment(paymentId);
+    }
+    if (now?.payment_status !== 'canceled') {
+      logger.warn('dispatch.hold_not_released', { paymentId, error: err.message });
+      throw unavailable("We couldn't release this payment yet. Please try again.");
+    }
+  }
+  return 'released';
+}
+
+/**
+ * Nothing of a dispatch that is over (cancelled, unfilled) stays on a card or with Pantopus: a hold is let go; money
+ * already taken and not paid out is given back in full, once (the same request id every time). Money already paid
+ * out can't be undone here: the Pantopus team is told. Answers true when nothing is left to do. Never throws.
+ */
+async function voidAll(dispatch) {
+  let clean = true;
+  for (const payment of await paymentsOf(dispatch).catch(() => [])) {
+    try {
+      const status = payment.payment_status;
+      if (['canceled', 'refunded_full'].includes(status)) continue;
+      if (HOLD_STATES.includes(status) || status === 'authorization_failed') { await release(payment.id); continue; }
+      if (status === 'capture_pending') { clean = false; continue; }
+      if (payment.transfer_completed_at || ['transfer_scheduled', 'transfer_pending', 'transferred'].includes(status)) {
+        clean = false;
+        void require('../alertingService').sendAlert({
+          severity: 'critical', title: 'A closed dispatch has a payment that was paid out',
+          message: 'A dispatch is cancelled or unfilled and one of its payments has already gone to the payee. It needs a person.',
+          metadata: { dispatch_id: dispatch.id, payment_id: payment.id }, dedup_key: `dispatch-void-paid-out:${payment.id}`,
+        }).catch(() => {});
+        continue;
+      }
+      if (status === 'captured_hold' || status === 'refunded_partial') {
+        await require('../paymentRefundService').create({
+          paymentId: payment.id, amount: null, reason: 'requested_by_customer', actorMode: 'policy',
+          requestId: invoicePayments().uuidFrom(`dispatch-void:${payment.id}`), description: 'dispatch closed',
+        });
+        await recountCustomer(payment);
+        continue;
+      }
+      clean = false;
+    } catch (err) {
+      clean = false;
+      logger.warn('dispatch.void_left_for_sweep', { dispatchId: dispatch.id, paymentId: payment.id, error: err.message });
+    }
+  }
+  return clean;
+}
+
+/**
+ * Gives captured money back through the one refund path. `actor` 'payee' (in full, by their own tap, before payout) or
+ * 'team' (in full or part, any time). The same `requestId` never refunds twice.
+ */
+async function refund(paymentId, { amountCents = null, actor = 'team', reason = 'requested_by_customer', requestId = null } = {}) {
+  const payment = await readPayment(paymentId);
+  if (!payment || !isDispatchPayment(payment)) throw fail(404, 'NOT_FOUND', 'Not found');
+  if (actor === 'payee' && (amountCents != null || payment.transfer_completed_at)) {
+    throw fail(409, 'INVALID_STATE', 'This can only be given back in full, before it is paid out.');
+  }
+  const done = await require('../paymentRefundService').create({
+    paymentId, amount: amountCents, reason, actorMode: 'policy', requestId: requestId || undefined, description: `dispatch ${actor}`,
+  });
+  await recountCustomer(payment);
+  return done;
+}
+
+/**
+ * After a refund of money a business was paid on the rail (a crew): the business's record of this customer is counted
+ * again, as an invoice's refund does it (services/businessCustomers). A person who helped keeps no such record.
+ * Never throws.
+ */
+async function recountCustomer(payment) {
+  try {
+    const dispatch = payment?.sold_id ? await readDispatch(payment.sold_id) : null;
+    if (dispatch?.accepted_fulfiller_type !== 'business' || !same(dispatch.accepted_fulfiller_id, payment.payee_id)) return;
+    await require('../businessCustomers').recountBusinessCustomer(payment.payee_id, payment.payer_id);
+  } catch (err) {
+    logger.warn('dispatch.customer_not_recounted', { paymentId: payment?.id, error: err.message });
+  }
+}
+
+/** The payments a dispatch carries (its price or rental fee; its deposit). */
+async function paymentsOf(dispatch) {
+  const ids = [dispatch.payment_id, dispatch.deposit_payment_id].filter(Boolean);
+  const rows = await Promise.all(ids.map(readPayment));
+  return rows.filter((row) => row && isDispatchPayment(row));
+}
+
+/**
+ * A dispatch needs attention: its captured money not yet paid out is held (the payout job passes over `infinity`). Its
+ * uncaptured holds are frozen by the dispatch's own status, which `capture` and the sweep read.
+ */
+async function freeze(dispatchId) {
+  const dispatch = await readDispatch(dispatchId);
+  if (!dispatch) return;
+  for (const payment of await paymentsOf(dispatch)) {
+    if (!CAPTURED_STATES.includes(payment.payment_status) || payment.transfer_completed_at || payment.payout_after === 'infinity') continue;
+    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: 'infinity' }).eq('id', payment.id).is('transfer_completed_at', null);
+    if (error) throw unavailable("We couldn't pause this payment. Please try again.");
+  }
+}
+
+/** The problem is over: held money goes out 48 hours from now, as any captured payment does. */
+async function unfreeze(dispatchId) {
+  const dispatch = await readDispatch(dispatchId);
+  if (!dispatch) return;
+  for (const payment of await paymentsOf(dispatch)) {
+    if (payment.payout_after !== 'infinity') continue;
+    const { error } = await supabaseAdmin.from('Payment').update({ payout_after: new Date(Date.now() + PAYOUT_AFTER_MS).toISOString() })
+      .eq('id', payment.id).eq('payout_after', 'infinity').is('transfer_completed_at', null);
+    if (error) throw unavailable();
+  }
+}
+
+/**
+ * A dispatch payment refunded in part (a deposit kept in part; a part refund by the Pantopus team) is paid out for
+ * what is left. The payee's share is priced again for exactly what was refunded: a deposit carries no fee, so what is
+ * left of it is theirs whole; a price keeps the share it had (the fee shrinks with it). Then the database pays it out
+ * under the payment's lock (`dispatch_payment_release_after_partial_refund`), once, and only for a dispatch that is
+ * confirmed or recorded. Safe to repeat. Answers the paid-out Payment row when it was paid out now, else null.
+ */
+async function releaseAfterPartRefund(paymentId) {
+  let payment = await readPayment(paymentId);
+  if (!payment || !isDispatchPayment(payment) || payment.payment_status !== 'refunded_partial') return null;
+  const refunded = Number(payment.refunded_amount) || 0;
+  const left = payment.amount_total - refunded;
+  if (refunded <= 0 || left <= 0) return null;
+  if (!(await releasable(payment))) return null;
+  if (String(payment.metadata?.repriced_refunded_amount ?? '') !== String(refunded)) {
+    const before = {
+      to_payee: payment.metadata?.original_to_payee_cents ?? payment.amount_to_payee,
+      fee: payment.metadata?.original_platform_fee_cents ?? (payment.amount_platform_fee || 0),
+    };
+    const deposit = (payment.metadata?.role || 'price') === 'deposit';
+    const toPayee = deposit ? left : Math.min(left, Math.max(0, Math.round((before.to_payee * left) / payment.amount_total)));
+    const { data, error } = await supabaseAdmin.from('Payment').update({
+      amount_to_payee: toPayee, amount_platform_fee: left - toPayee,
+      metadata: { ...payment.metadata, repriced_refunded_amount: refunded, original_to_payee_cents: before.to_payee, original_platform_fee_cents: before.fee },
+    }).eq('id', payment.id).eq('payment_status', 'refunded_partial').eq('refunded_amount', refunded).is('transfer_completed_at', null).select('*');
+    if (error) throw unavailable();
+    // Refunded again in the meantime: priced on the next run.
+    if (!data?.length) return null;
+    [payment] = data;
+  }
+  const { data: out, error: failed } = await supabaseAdmin.rpc('dispatch_payment_release_after_partial_refund', { p_payment_id: payment.id });
+  if (failed || !out || out.error) {
+    // Not due yet, a refund still going through, a dispute open: it waits for a later run.
+    if (failed || !['NOT_DUE', 'REFUND_IN_PROGRESS', 'DISPUTED', 'NOT_RELEASABLE'].includes(out?.error)) {
+      logger.warn('dispatch.part_refund_not_released', { paymentId: payment.id, error: failed?.message || out?.error });
+    }
+    return null;
+  }
+  return out.changed ? out.payment : null;
+}
+
+/**
+ * What the payout job asks before paying a dispatch payment out: its dispatch is confirmed or recorded (so it is not
+ * frozen, cancelled or still open), and its payee is known. Unread is no.
+ */
+async function releasable(payment) {
+  try {
+    // The payout job reads a payment's metadata, not its sold_id: either names the dispatch.
+    const dispatchId = payment.sold_id || payment.metadata?.dispatch_id;
+    if (payment.metadata?.payee_pending || !isUuid(dispatchId)) return false;
+    const dispatch = await readDispatch(dispatchId);
+    return Boolean(dispatch) && ['confirmed', 'recorded'].includes(dispatch.status);
+  } catch (err) {
+    logger.warn('dispatch.releasable_unread', { paymentId: payment.id, error: err.message });
+    return false;
+  }
+}
+
+/** What a payment's own parties read of it (the serializer's `payment` key); the payee's part only for the payee. */
+async function viewFor(dispatch, viewerUserId) {
+  const out = [];
+  for (const payment of await paymentsOf(dispatch)) {
+    const state = await stateOf(payment.id, dispatch);
+    const payee = same(state.payee_id, viewerUserId);
+    out.push({
+      role: state.role, state: state.state, amount_cents: state.amount_cents, amount_text: state.amount_text,
+      captured_cents: state.captured_cents, refunded_cents: state.refunded_cents, hold_expires_at: state.hold_expires_at,
+      ...(payee ? { payout_after: state.paid_out ? null : state.payout_after, paid_out: state.paid_out, fee_cents: state.fee_cents, payee_gets_cents: state.payee_gets_cents, payee_gets_text: state.payee_gets_text } : { payout_after: null }),
+    });
+  }
+  return out;
+}
+
+/**
+ * The payer's bank disputes a dispatch payment: the dispatch is paused with it (anything of it not yet paid out is
+ * held, and it needs attention until the Pantopus team has looked). Wave A's own dispute handling has already
+ * frozen the payment itself and told both people.
+ */
+async function pauseForDispute(dispatch, payment) {
+  await freeze(dispatch.id);
+  const from = ['scheduled', 'changed', 'in_motion', 'reported_done', 'confirmed', 'recorded'];
+  if (!from.includes(dispatch.status)) return;
+  const moved = await require('./store').transition(dispatch.id, from, 'needs_attention', { actor: 'system' });
+  if (moved.replayed) return;
+  void require('../alertingService').sendAlert({
+    severity: 'warning',
+    title: 'A dispatch payment is disputed',
+    message: "The payer's bank opened a dispute. The dispatch is paused and its payouts are held.",
+    metadata: { dispatch_id: dispatch.id, payment_id: payment.id },
+    dedup_key: `dispatch-dispute:${dispatch.id}`,
+  }).catch((err) => logger.warn('dispatch.dispute_alert_failed', { dispatchId: dispatch.id, error: err.message }));
+}
+
+/**
+ * A dispatch payment changed at Stripe (the webhook, or a sync): the dispatch moves on with it. Item dispatches are
+ * Sub-Wave 2C's (its own module, when it is there). Never throws.
+ */
+async function onPaymentEvent(payment, event) {
+  try {
+    if (!isDispatchPayment(payment) || !payment.sold_id) return;
+    const dispatch = await readDispatch(payment.sold_id);
+    if (!dispatch) return;
+    if (dispatch.dispatch_kind === 'item') {
+      let goods = null;
+      try { goods = require('./goods'); } catch { goods = null; }
+      if (goods?.onPaymentEvent) await goods.onPaymentEvent({ payment, event });
+      return;
+    }
+    if (event === 'disputed') return void (await pauseForDispute(dispatch, payment));
+    if (dispatch.route_mode === 'crew_day') await require('./crewDays').onPaymentEvent({ dispatch, payment, event });
+    else await require('./people').onPaymentEvent({ dispatch, payment, event });
+  } catch (err) {
+    logger.warn('dispatch.payment_event_skipped', { paymentId: payment?.id, event, error: err.message });
+  }
+}
+
+module.exports = {
+  META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
+  isDispatchPayment, readPayment, payeeReady, priceFor, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund,
+  freeze, unfreeze, releasable, paymentsOf, viewFor, onPaymentEvent, sheetOf,
+  matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, releaseAfterPartRefund, releaseOrphans,
+};

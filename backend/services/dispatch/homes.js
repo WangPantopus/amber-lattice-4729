@@ -77,4 +77,19 @@ async function resolve(userId, homeId = null) {
   return { id: row.id, lat, lon, areaLabel: [row.city, row.state].filter(Boolean).join(', ') || null, row };
 }
 
-module.exports = { resolve };
+/** The homes this person is a verified resident of, their own or run homes first. */
+async function verifiedHomeIds(userId) {
+  const out = [];
+  for (const id of await homeIdsOf(userId)) if (await verifiedAt(id, userId)) out.push(id);
+  return out;
+}
+
+/** Whether any home's record lists this person as a child or a teen (then they are not an adult here, whatever else says). */
+async function listedAsMinor(userId) {
+  const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('id').eq('user_id', userId).eq('is_active', true)
+    .in('age_band', ['child', 'teen']).limit(1);
+  if (error) throw unavailable();
+  return (data || []).length > 0;
+}
+
+module.exports = { resolve, verifiedHomeIds, listedAsMinor };

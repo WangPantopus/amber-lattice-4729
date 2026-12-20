@@ -50,7 +50,28 @@ async function requesterView(dispatch, user, invites = null) {
   const all = invites || await store.invitesOf([dispatch.id]);
   const context = await serializer.load([dispatch], { role: 'requester', userId: user.id }, all);
   await serializer.loadLicences(context, all, [dispatch]);
-  return serializer.forRequester(dispatch, all, context, { supportUrl: supportUrlFor(dispatch), withNote: true });
+  return serializer.forRequester(dispatch, all, context, { supportUrl: supportUrlFor(dispatch), withNote: true, ...(await railOf(dispatch, user.id)) });
+}
+
+/** What a dispatch on the dispatch rail adds to a view: its payments as this viewer may read them, and (a person helping) their conversation. */
+async function railOf(dispatch, viewerId) {
+  const out = {};
+  try {
+    if (!dispatch.linked_quote_id && (dispatch.payment_id || dispatch.deposit_payment_id)) {
+      const payment = await require('./payments').viewFor(dispatch, viewerId);
+      if (payment.length) out.payment = payment;
+    }
+    if (dispatch.accepted_fulfiller_type === 'person') out.roomId = await require('./people').roomOf(dispatch);
+  } catch (_) { /* a view without them */ }
+  return out;
+}
+
+/** What a person asked for a favor or paid help reads of the offer (their part of a paid one, priced for them). */
+async function offerFor(dispatch, invite) {
+  if (invite.candidate_type !== 'person') return null;
+  const priced = dispatch.route_mode === 'individual_paid' && dispatch.price_cents
+    ? await require('./payments').priceFor({ role: 'price', amountCents: dispatch.price_cents, payeeId: invite.candidate_id }).catch(() => null) : null;
+  return serializer.offerOf(dispatch, priced);
 }
 
 /** The dispatch as a candidate with this invite reads it; null for a declined invite (no view). */
@@ -67,8 +88,13 @@ async function candidateView(dispatch, invite, user) {
     serializer.distancesFor([{ dispatch, businessId }]),
   ]);
   const distance = distances.get(`${String(dispatch.id).toLowerCase()}|${String(businessId).toLowerCase()}`) || null;
-  if (!fulfiller) return serializer.forInvited(dispatch, invite, context, { distance });
-  return serializer.forFulfiller(dispatch, invite, context, { distance, supportUrl: supportUrlFor(dispatch), roomId: await roomOf(dispatch) });
+  if (!fulfiller) return serializer.forInvited(dispatch, invite, context, { distance, offer: await offerFor(dispatch, invite) });
+  // The payee reads their own part of a payment: for a business that is the business, whoever of its team is asking.
+  const rail = await railOf(dispatch, businessId);
+  return serializer.forFulfiller(dispatch, invite, context, {
+    distance, supportUrl: supportUrlFor(dispatch), roomId: rail.roomId || await roomOf(dispatch), payment: rail.payment || null,
+    moneyGone: !(await require('./payments').moneyStands(dispatch)),
+  });
 }
 
 /** The conversation of the dispatch's accepted quote (the business is in it already). */
@@ -76,6 +102,31 @@ async function roomOf(dispatch) {
   if (!dispatch.linked_quote_id) return null;
   const { data, error } = await supabaseAdmin.from('BusinessQuote').select('room_id').eq('id', dispatch.linked_quote_id).maybeSingle();
   return error ? null : data?.room_id || null;
+}
+
+/** Whether a dispatch belongs to the goods module: an offer of an item, or a want that names what is wanted. */
+function isGoodsRow(row) {
+  if (row?.dispatch_kind !== 'item') return false;
+  const packet = row.scope_packet || {};
+  return packet.side === 'offer' || (packet.side === 'want' && Boolean(packet.item_want));
+}
+
+/**
+ * Whether this person is part of a goods dispatch (its owner, the one it went to, or someone with an offer on it).
+ * The generic write routes ask before they do anything: such a dispatch is written through the goods routes only.
+ */
+async function isGoodsParty({ user, dispatchId }) {
+  const row = await store.readDispatch(dispatchId);
+  if (!row || !isGoodsRow(row)) return false;
+  if (same(row.origin_user_id, user.id) || same(row.accepted_fulfiller_id, user.id)) return true;
+  // Someone who passed on it is not part of it (they get the 404 a stranger gets).
+  const invite = await store.inviteFor(row.id, user.id);
+  return Boolean(invite) && invite.status !== 'declined';
+}
+
+/** The goods module of Sub-Wave 2C, once it is merged. */
+function goodsModule() {
+  try { return require('./goods'); } catch { return null; }
 }
 
 /**
@@ -88,6 +139,10 @@ async function readForRole({ user, dispatchId, businessId = null }) {
   const actingAs = businessId ? await candidateIdFor(user, businessId) : null;
   let row = await store.readDispatch(dispatchId);
   if (!row) throw notFound();
+  // An item between two people (Sub-Wave 2C) has its own, narrower views: that module answers for it, and a stranger
+  // gets the same 404 from it.
+  const goods = isGoodsRow(row) ? goodsModule() : null;
+  if (goods?.readForRole) return goods.readForRole({ user, row });
   // Who is asking, before anything is brought up to date: an id in a stranger's hands causes nothing at all.
   if (same(row.origin_user_id, user.id) && !businessId) {
     row = await upToDate(row);
@@ -107,7 +162,7 @@ async function listMine({ user, status = 'active', cursor = null, limit = 20 }) 
   if (!['active', 'closed'].includes(status)) throw fail(400, 'VALIDATION', 'Choose active or closed.', { field: 'status' });
   const statuses = status === 'closed' ? store.CLOSED : store.ACTIVE;
   const { rows, next_cursor: next } = await store.page('Dispatch', 'created_at',
-    (query) => query.eq('origin_user_id', user.id).in('status', statuses), { cursor, limit });
+    (query) => query.eq('origin_user_id', user.id).eq('dispatch_kind', 'service').in('status', statuses), { cursor, limit });
   if (!rows.length) return { dispatches: [], next_cursor: null };
   // Each one as it stands now; one that just closed stays on this page (the next read lists it under closed).
   for (let i = 0; i < rows.length; i += 1) rows[i] = await upToDate(rows[i]);
@@ -115,7 +170,8 @@ async function listMine({ user, status = 'active', cursor = null, limit = 20 }) 
   const context = await serializer.load(rows, { role: 'requester', userId: user.id }, invites);
   await serializer.loadLicences(context, invites, rows);
   const of = (row) => invites.filter((invite) => same(invite.dispatch_id, row.id));
-  return { dispatches: rows.map((row) => serializer.forRequester(row, of(row), context, { supportUrl: supportUrlFor(row) })), next_cursor: next };
+  const rails = await Promise.all(rows.map((row) => railOf(row, user.id)));
+  return { dispatches: rows.map((row, index) => serializer.forRequester(row, of(row), context, { supportUrl: supportUrlFor(row), ...rails[index] })), next_cursor: next };
 }
 
 /** GET /api/dispatch/invites/mine. The candidate's open invites (sent, quoted), newest first: a business's Quotes tab. */
@@ -128,14 +184,17 @@ async function listInvites({ user, businessId = null, cursor = null, limit = 20 
   const { data, error } = await supabaseAdmin.from('Dispatch').select('*').in('id', [...new Set(rows.map((row) => row.dispatch_id))]);
   if (error) throw unavailable();
   const dispatches = new Map((data || []).map((row) => [String(row.id).toLowerCase(), row]));
-  // Only invites whose dispatch is still open for quotes and has not gone to someone.
+  // Only invites whose dispatch is still open for quotes and has not gone to someone. Items list on their own page.
   const open = rows.map((invite) => ({ invite, dispatch: dispatches.get(String(invite.dispatch_id).toLowerCase()) }))
-    .filter(({ dispatch }) => dispatch && store.OPEN_FOR_QUOTES.includes(dispatch.status) && !dispatch.accepted_fulfiller_id);
+    .filter(({ dispatch }) => dispatch && dispatch.dispatch_kind === 'service' && store.OPEN_FOR_QUOTES.includes(dispatch.status) && !dispatch.accepted_fulfiller_id);
   const distances = await serializer.distancesFor(open.map(({ dispatch }) => ({ dispatch, businessId: candidateId })));
   return {
-    invites: open.map(({ invite, dispatch }) => serializer.inviteCard(dispatch, invite, {
+    invites: await Promise.all(open.map(async ({ invite, dispatch }) => serializer.inviteCard(dispatch, invite, {
       distance: distances.get(`${String(dispatch.id).toLowerCase()}|${String(candidateId).toLowerCase()}`) || null,
-    })),
+      offer: await offerFor(dispatch, invite),
+      // How many homes of a Crew Day this crew holds an invite for: its own invites, counted for itself.
+      homeCount: dispatch.crew_day_group_id ? open.filter((one) => one.dispatch.crew_day_group_id === dispatch.crew_day_group_id).length : null,
+    }))),
     next_cursor: next,
   };
 }
@@ -146,7 +205,7 @@ async function listJobs({ user, businessId = null, status = 'active', cursor = n
   const candidateId = await candidateIdFor(user, businessId);
   const statuses = status === 'closed' ? store.CLOSED : store.WORKING;
   const { rows, next_cursor: next } = await store.page('Dispatch', 'updated_at',
-    (query) => query.eq('accepted_fulfiller_id', candidateId).in('status', statuses), { cursor, limit });
+    (query) => query.eq('accepted_fulfiller_id', candidateId).eq('dispatch_kind', 'service').in('status', statuses), { cursor, limit });
   if (!rows.length) return { dispatches: [], next_cursor: null };
   const invites = (await store.invitesOf(rows.map((row) => row.id))).filter((invite) => same(invite.candidate_id, candidateId) && invite.status === 'accepted');
   const pairs = rows.map((row) => ({ row, invite: invites.find((invite) => same(invite.dispatch_id, row.id)) })).filter((pair) => pair.invite);
@@ -154,14 +213,18 @@ async function listJobs({ user, businessId = null, status = 'active', cursor = n
     serializer.load(pairs.map((pair) => pair.row), { role: 'business', userId: user.id, businessId: candidateId }, pairs.map((pair) => pair.invite)),
     serializer.distancesFor(pairs.map((pair) => ({ dispatch: pair.row, businessId: candidateId }))),
   ]);
-  const rooms = await Promise.all(pairs.map((pair) => roomOf(pair.row)));
+  // On the dispatch rail: the payee's own part of each payment (so the refund action can be drawn), and for a person
+  // who is helping the conversation with the requester; as the single read gives them.
+  const rails = await Promise.all(pairs.map((pair) => railOf(pair.row, candidateId)));
+  const rooms = await Promise.all(pairs.map((pair, index) => rails[index].roomId || roomOf(pair.row)));
+  const stands = await Promise.all(pairs.map((pair) => require('./payments').moneyStands(pair.row)));
   return {
     dispatches: pairs.map(({ row, invite }, index) => serializer.forFulfiller(row, invite, context, {
       distance: distances.get(`${String(row.id).toLowerCase()}|${String(candidateId).toLowerCase()}`) || null,
-      supportUrl: supportUrlFor(row), roomId: rooms[index],
+      supportUrl: supportUrlFor(row), roomId: rooms[index], payment: rails[index].payment || null, moneyGone: !stands[index],
     })),
     next_cursor: next,
   };
 }
 
-module.exports = { readForRole, requesterView, candidateView, candidateIdFor, listMine, listInvites, listJobs, upToDate };
+module.exports = { readForRole, requesterView, candidateView, candidateIdFor, listMine, listInvites, listJobs, upToDate, isGoodsRow, isGoodsParty };

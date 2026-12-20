@@ -1,0 +1,178 @@
+'use strict';
+
+/**
+ * Real-World Dispatch, Stage 2: what the clock does (every five minutes; a few indexed reads while nothing waits).
+ *
+ *   1. Invite pushes held through a person's quiet hours that are due now (only while the switch is on for someone).
+ *   2. Requests nobody answered in time: unfilled, any card hold let go, the requester told (quoteLink.reconcile).
+ *   3. A card hold that was authorized and whose dispatch never heard (the app closed, a webhook stopped halfway): the
+ *      paid request is sent, the approved Crew Day home booked.
+ *   4. On the dispatch rail, for work that is booked, under way, reported done or paused for a problem:
+ *      a card hold about to lapse at Stripe is taken and kept back until the dispatch is confirmed (given back in
+ *      full if it is called off); money a confirm took before it stopped is marked confirmed.
+ *   5. Work reported done and neither confirmed nor questioned: the money is taken and the dispatch confirmed by
+ *      itself, a day after the proof for a Crew Day and three days after it for paid individual help; a free favor is
+ *      closed the same way after three days (no money). Never for a dispatch that needs attention, and never for a 2A
+ *      quote (its money is Wave C's).
+ *   6. A confirmed dispatch whose hold was never taken (a stop between the two): taken.
+ *   7. A Crew Day whose day was moved and that a home has not approved again in time (a day before the new start,
+ *      and never less than twelve hours after the move): called off for that home, its hold let go.
+ *      A card hold on a paid request that could not be sent for a day, or on a Crew Day home with nobody chosen: let go.
+ *   8. Anything left on a dispatch that is cancelled or unfilled: a hold let go, money taken given back in full.
+ *   9. A card hold of the dispatch rail that no dispatch names any more (an undo detached it and its release failed
+ *      or never ran): found from the payment's side and let go once it has stood a day.
+ *
+ * Every step is the same function a person's own tap or read runs, and safe to run again. The money steps run
+ * whatever the switch says: turning the feature off must never strand a card hold or a payment.
+ */
+
+const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
+
+const HOUR = 60 * 60 * 1000;
+const AUTO_CONFIRM_MS = { crew_day: 24 * HOUR, individual_paid: 72 * HOUR, favor: 72 * HOUR };
+// A card hold on a paid request that could not be sent (or on a Crew Day home nobody is chosen for) is let go after this.
+const STRAY_HOLD_MS = 24 * HOUR;
+const LIMIT = 200;
+const RAIL_MODES = ['individual_paid', 'crew_day'];
+// A card hold lives seven days: nothing on the rail older than this still has one to look after.
+const RAIL_WINDOW_MS = 10 * 24 * HOUR;
+
+async function rows(build) {
+  // Newest first, so rows that can't be helped (and are tried again every run) never crowd out fresh ones.
+  const { data, error } = await build(supabaseAdmin.from('Dispatch').select('*')).order('updated_at', { ascending: false }).limit(LIMIT);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+async function each(list, step, name) {
+  let done = 0;
+  for (const row of list) {
+    try {
+      if (await step(row)) done += 1;
+    } catch (err) {
+      logger.warn('dispatchSweep.step_failed', { step: name, dispatchId: row.id, error: err.message, code: err.code });
+    }
+  }
+  return done;
+}
+
+async function runDispatchSweep({ now = Date.now() } = {}) {
+  const { getFlag } = require('../services/featureFlagService');
+  const flag = await getFlag('real_world_dispatch').catch(() => null);
+  const on = Boolean(flag && (flag.enabled_globally || flag.enabled_for_internal_team || (flag.beta_user_ids || []).length));
+
+  const quoteLink = require('../services/dispatch/quoteLink');
+  const lifecycle = require('../services/dispatch/lifecycle');
+  const payments = require('../services/dispatch/payments');
+  const store = require('../services/dispatch/store');
+  const nowIso = new Date(now).toISOString();
+  const recent = new Date(now - RAIL_WINDOW_MS).toISOString();
+  const onRail = (query) => query.in('route_mode', RAIL_MODES).is('linked_quote_id', null).not('payment_id', 'is', null).gte('updated_at', recent);
+  const result = {};
+
+  result.pushes = on ? await require('../services/dispatch/people').releaseHeld().then((sent) => sent.sent, () => 0) : 0;
+
+  result.unfilled = await each(
+    await rows((query) => query.eq('status', 'routing').lte('routing_expires_at', nowIso)),
+    async (row) => (await quoteLink.reconcile(row)).status === 'unfilled', 'unfilled');
+
+  // A hold that stands and a dispatch that never heard: the same call the webhook and the payer's own confirm make.
+  result.let_go = 0;
+  result.moved_on = await each(
+    await rows((query) => onRail(query).in('status', ['drafting', 'offers_ready', 'changed'])),
+    async (row) => {
+      const payment = await payments.readPayment(row.payment_id);
+      if (await payments.holdCovers(row)) {
+        await payments.onPaymentEvent(payment, 'authorized');
+        const after = await store.readDispatch(row.id);
+        if (after && after.status !== row.status) return true;
+      }
+      // Still not sent or booked a day after its card was held (nobody could be asked after all, or the approval
+      // it was made for was undone): the hold is let go rather than left on the card for a week.
+      // When the hold was made: seven days before it lapses (the row keeps no time of its own for it).
+      const since = payment?.authorization_expires_at ? Date.parse(payment.authorization_expires_at) - 7 * 24 * HOUR : Date.parse(payment?.updated_at || 0);
+      const stray = payment?.payment_status === 'authorized' && now - since >= STRAY_HOLD_MS
+        && (row.status === 'drafting' || (row.status === 'offers_ready' && !row.accepted_fulfiller_id));
+      if (stray) {
+        const after = await payments.dropHolds(row, ['drafting', 'offers_ready']);
+        if (!after.payment_id) {
+          result.let_go += 1;
+          await require('../services/dispatch/notices').toRequester(row, {
+            type: 'dispatch_status', title: 'Your card hold was released',
+            body: "This request wasn't sent, so the hold on your card was let go. You can send it again any time.",
+            metadata: { dispatch_id: row.id, status: row.status }, idempotencyKey: `dispatch-stray-hold:${row.id}:${row.payment_id}`,
+          });
+        }
+      }
+      return false;
+    }, 'hold_authorized');
+
+  result.kept = 0;
+  result.landed = await each(
+    await rows((query) => onRail(query).in('status', ['scheduled', 'in_motion', 'reported_done', 'needs_attention'])),
+    async (row) => {
+      if (await payments.keepBeforeLapse(row, now)) result.kept += 1;
+      return row.status !== 'needs_attention' && lifecycle.landConfirm(row);
+    }, 'rail_watch');
+
+  result.confirmed = await each(
+    await rows((query) => query.eq('status', 'reported_done').in('route_mode', Object.keys(AUTO_CONFIRM_MS)).is('linked_quote_id', null)),
+    async (row) => {
+      const reported = Date.parse(row.completion_proof?.reported_at || row.updated_at);
+      if (!(now - reported >= AUTO_CONFIRM_MS[row.route_mode])) return false;
+      // Its card hold is gone (it lapsed while the sweep was down, or the bank took it back): the requester is asked
+      // for it again on the request itself, and the team hears once. Nothing is confirmed without the money.
+      const gone = (await payments.paymentsOf(row)).some((payment) => payment.payment_status === 'canceled');
+      if (gone) {
+        void require('../services/alertingService').sendAlert({
+          severity: 'warning', title: 'Work is reported done and its card hold is gone',
+          message: 'A dispatch on the dispatch rail was reported done and its card hold is no longer there. The requester is asked to pay again.',
+          metadata: { dispatch_id: row.id }, dedup_key: `dispatch-hold-gone:${row.id}`,
+        }).catch(() => {});
+        return false;
+      }
+      await lifecycle.completeBySystem(row);
+      return true;
+    }, 'auto_confirm');
+
+  result.taken = await each(
+    await rows((query) => onRail(query).in('status', ['confirmed', 'recorded'])),
+    (row) => lifecycle.captureConfirmed(row), 'capture_confirmed');
+
+  result.called_off = await each(
+    await rows((query) => query.eq('status', 'changed').eq('route_mode', 'crew_day')),
+    async (row) => {
+      // Each home has until the time kept at the move (crewDays.lapseAt): never called off the moment the day moves.
+      if (Date.parse(require('../services/dispatch/crewDays').lapseAt(row)) > now) return false;
+      const moved = await store.transition(row.id, ['changed'], 'cancelled', { actor: 'system' });
+      await lifecycle.releaseHolds(moved.dispatch);
+      if (!moved.replayed) {
+        await require('../services/dispatch/notices').toRequester(moved.dispatch, {
+          type: 'dispatch_cancelled', title: 'Crew day called off for your home',
+          body: "The new day wasn't approved in time, so your spot was let go. Your card hold was released.", idempotencyKey: `dispatch-crew-lapsed:${row.id}`,
+        });
+      }
+      return true;
+    }, 'crew_day_lapsed');
+
+  result.released = await each(
+    await rows((query) => query.in('status', ['cancelled', 'unfilled']).not('payment_id', 'is', null).is('linked_quote_id', null).gte('updated_at', recent)),
+    async (row) => {
+      const left = (await payments.paymentsOf(row)).filter((payment) => !['canceled', 'refunded_full'].includes(payment.payment_status)
+        && !payment.transfer_completed_at);
+      if (!left.length) return false;
+      await payments.voidAll(row);
+      return true;
+    }, 'void_closed');
+
+  result.orphans = await payments.releaseOrphans(now).catch((err) => {
+    logger.warn('dispatchSweep.step_failed', { step: 'orphan_holds', error: err.message });
+    return 0;
+  });
+
+  if (Object.values(result).some((count) => count > 0)) logger.info('dispatchSweep', result);
+  return result;
+}
+
+module.exports = { runDispatchSweep };

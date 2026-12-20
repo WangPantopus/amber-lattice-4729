@@ -554,6 +554,8 @@ async function reconcile(dispatch, { depth = 0 } = {}) {
       const done = await store.transition(now.id, ['routing'], 'unfilled', { actor: 'system' });
       if (!done.replayed) await notices.unfilled(done.dispatch);
       now = done.dispatch;
+      // A card hold made before anyone was asked (paid help) is let go in full.
+      await require('./lifecycle').releaseHolds(now);
     }
     return now || dispatch;
   } catch (err) {
