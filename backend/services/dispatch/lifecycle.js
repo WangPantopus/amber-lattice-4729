@@ -41,10 +41,12 @@ const ACCESS_KINDS = ['exterior_only', 'porch_pickup', 'gate_code', 'smart_lock_
 
 /** The invite and its dispatch, for someone who may answer it; the 404 otherwise (also for one already declined). */
 async function inviteForCaller(user, inviteId, businessId) {
+  // Acting for a business: settle team permission before looking up the invite so a wrong role cannot probe ids.
+  const actingAs = businessId ? await views.candidateIdFor(user, businessId) : null;
   const invite = await store.readInvite(inviteId);
   if (!invite || invite.status === 'declined') throw notFound();
-  if (businessId && !same(businessId, invite.candidate_id)) throw notFound();
-  const candidateId = await views.candidateIdFor(user, invite.candidate_type === 'business' ? invite.candidate_id : null);
+  if (businessId && !same(actingAs, invite.candidate_id)) throw notFound();
+  const candidateId = actingAs || await views.candidateIdFor(user, invite.candidate_type === 'business' ? invite.candidate_id : null);
   if (!same(candidateId, invite.candidate_id)) throw notFound();
   const dispatch = await store.readDispatch(invite.dispatch_id);
   if (!dispatch) throw notFound();
@@ -254,8 +256,9 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
     throw fail(409, 'CANNOT_RECEIVE', "This business can't take card payments right now, so its deposit can't be paid. Choose another quote, or ask them to set up payouts.", { dispatchId: dispatch.id });
   }
 
-  // Asked before anything is bound, too: a time somebody else just took (Wave C tells the business to send another).
-  if (!alreadyOurs && quote.status === 'sent' && quote.start_at) {
+  // Asked before anything is bound, too: for a deposit quote, a time somebody else just took (Wave C tells the business
+  // to send another; a no-deposit quote accepts and books its visit on Wave C's own rule without a deposit notice).
+  if (!alreadyOurs && quote.status === 'sent' && quote.deposit_cents > 0 && quote.start_at) {
     await quotes().checkVisitFree(quote).catch((err) => { throw Object.assign(err, { dispatchId: dispatch.id }); });
   }
 
@@ -266,13 +269,11 @@ async function approve({ user, dispatchId, inviteId, termsDigest, accessKind = n
   // app closed still ends in a scheduled dispatch that has its note. Only while the job is not booked yet.
   //  - A new approval (not a repeat) always gets its own note and its own window, from this call alone: whatever was
   //    saved for an earlier choice (another business, another day) is never carried over to this one (D2-INV-2).
-  //  - A repeat keeps what the first try saved, unless it brings a note of its own.
+  //  - A repeat only fills access when no window was written yet (a first try stopped before saveAccess, or an approval
+  //    started from chat): once set (including revoked via setAccess, which sets access_expires_at = now), never re-sealed.
   if (['routing', 'offers_ready'].includes(dispatch.status)) {
-    if (!approved.replayed) {
+    if (!approved.replayed || !dispatch.access_expires_at) {
       dispatch = (await saveAccess(dispatch, { ...access, ...accessWindow(dispatch) }, { open: true })) || dispatch;
-    } else if (accessKind || !dispatch.access_expires_at) {
-      const keep = !accessKind && dispatch.access_kind;
-      dispatch = (await saveAccess(dispatch, { ...(keep ? {} : access), ...accessWindow(dispatch) }, { open: true })) || dispatch;
     }
   }
 
@@ -326,11 +327,14 @@ async function setAccess({ user, dispatchId, accessKind = null, accessInstructio
 /** The business a caller acted for as the accepted fulfiller (for the answer's read); null for a person. */
 const actedFor = (dispatch) => (dispatch.accepted_fulfiller_type === 'business' ? dispatch.accepted_fulfiller_id : null);
 
-async function asFulfiller(user, dispatchId, businessId, permission = 'quotes.manage') {
-  const dispatch = await store.readDispatch(dispatchId);
+async function asFulfiller(user, dispatchId, businessId, permission = 'quotes.manage', { row = null, actingAs = null } = {}) {
+  // Acting for a business: settle team permission before reading the dispatch so a wrong role gets 403 uniformly, never
+  // an existence oracle (403 on a real id vs 404 on a missing one).
+  const resolved = actingAs || (businessId ? await views.candidateIdFor(user, businessId, permission) : null);
+  const dispatch = row || await store.readDispatch(dispatchId);
   if (!dispatch || !dispatch.accepted_fulfiller_id) throw notFound();
-  if (businessId && !same(businessId, dispatch.accepted_fulfiller_id)) throw notFound();
-  const candidateId = await views.candidateIdFor(user, dispatch.accepted_fulfiller_type === 'business' ? dispatch.accepted_fulfiller_id : null, permission);
+  if (businessId && !same(resolved, dispatch.accepted_fulfiller_id)) throw notFound();
+  const candidateId = resolved || await views.candidateIdFor(user, dispatch.accepted_fulfiller_type === 'business' ? dispatch.accepted_fulfiller_id : null, permission);
   if (!same(candidateId, dispatch.accepted_fulfiller_id)) throw notFound();
   return dispatch;
 }
@@ -433,10 +437,11 @@ async function complete({ user, dispatchId }) {
 
 /** Who the caller is to a dispatch that has a fulfiller: its requester, or (acting for) its accepted business. */
 async function partyOf(user, dispatchId, businessId, permission = 'quotes.manage') {
+  const actingAs = businessId ? await views.candidateIdFor(user, businessId, permission) : null;
   const row = await store.readDispatch(dispatchId);
   if (!row) throw notFound();
   if (same(row.origin_user_id, user.id) && !businessId) return { dispatch: row, side: 'requester' };
-  return { dispatch: await asFulfiller(user, dispatchId, businessId, permission), side: 'business' };
+  return { dispatch: await asFulfiller(user, dispatchId, businessId, permission, { row, actingAs }), side: 'business' };
 }
 
 /**

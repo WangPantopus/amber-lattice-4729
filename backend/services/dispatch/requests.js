@@ -79,8 +79,12 @@ async function understand({ user, prompt, dispatchKind = null, homeId = null, re
     homes.resolve(user.id, homeId),
     scope.ownPhotos(photoFileIds, user.id),
     // A draft read again is understood from what was saved: the model is asked once, when the draft is made, never
-    // on every reload (`stored`: its packet; a category a model chose then stands as that model's suggestion).
-    stored ? (stored.category_source === 'model' && stored.category ? { category: stored.category } : null) : enrichment(words, dispatchKind),
+    // on every reload (`stored`: its packet; preserve its summary/urgency and any model-chosen category).
+    stored ? {
+      category: stored.category_source === 'model' && stored.category ? stored.category : null,
+      summary: stored.summary || null,
+      urgency: stored.urgency || null,
+    } : enrichment(words, dispatchKind),
   ]);
   const classification = trades.classify(words, { asked: dispatchKind, suggested: added?.category || null });
   const packet = scope.build({
@@ -145,8 +149,8 @@ async function createScope({ user, clientRequestId, ...input }) {
     throw fail(409, 'REQUEST_REUSED', 'This request was already made with other words.', { dispatchId: earlier.id });
   }
   if (earlier && earlier.status !== 'drafting') return { made: false, row: earlier, answer: null };
-  const made = await understand({ user, ...input, homeId: earlier?.home_id || input.homeId });
-  if (earlier) return { made: false, row: earlier, answer: made.answer };
+  if (earlier) return { made: false, row: earlier, answer: await draftAnswer(earlier, user) };
+  const made = await understand({ user, ...input });
 
   const { data, error } = await supabaseAdmin.from('Dispatch').insert({
     dispatch_kind: made.classification.dispatchKind,
@@ -169,7 +173,7 @@ async function createScope({ user, clientRequestId, ...input }) {
       if (row && clean(input.prompt).slice(0, scope.MAX_PROMPT) !== (row.scope_packet?.prompt || '')) {
         throw fail(409, 'REQUEST_REUSED', 'This request was already made with other words.', { dispatchId: row.id });
       }
-      if (row) return { made: false, row, answer: row.status === 'drafting' ? made.answer : null };
+      if (row) return { made: false, row, answer: row.status === 'drafting' ? await draftAnswer(row, user) : null };
     }
     logger.error('dispatch.draft_not_saved', { error: error.message, code: error.code });
     throw unavailable("We couldn't save your request. Please try again.");
@@ -229,18 +233,34 @@ async function route({ user, dispatchId, selectedBusinessIds, scopeEdits = null,
   if (scopeEdits?.category != null) {
     const trade = trades.tradeOf(scopeEdits.category);
     if (!trade || trade.key === 'buy_item') throw validation('scope_edits.category', 'Choose a kind of work from the list.');
+    categoryChanged = trade.key !== row.scope_packet?.category;
     // The firewall is one-way (D2-INV-1): a request whose words name regulated work is never re-filed under a kind of
-    // work that would send it to a business licensed for something else. It may be filed under a trade its own words
-    // name, or under general construction; nothing else.
+    // work that would send it to a business licensed for something else. Where the words name one or more regulated
+    // trades, only one of those trades is allowed; general construction / home project is only for words that name
+    // regulated work of no single trade (such as "needs a permit").
     if (trades.namesRegulatedWork(packet.prompt, packet.summary)) {
       const named = trades.regulatedTradesNamed(packet.prompt, packet.summary);
-      const allowed = named.length ? [...named, 'structural', 'home_other'] : trades.TRADES.filter((one) => one.licenseRequired).map((one) => one.key);
-      if (!allowed.includes(trade.key)) {
-        throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', { field: 'scope_edits.category' });
+      if (named.length) {
+        if (!named.includes(trade.key)) {
+          throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', { field: 'scope_edits.category' });
+        }
+      } else if (categoryChanged) {
+        const current = row.scope_packet?.category;
+        const allowed = ['structural', 'home_other', ...(current && trades.tradeOf(current)?.licenseRequired ? [current] : [])];
+        if (!allowed.includes(trade.key)) {
+          throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', { field: 'scope_edits.category' });
+        }
       }
     }
-    categoryChanged = trade.key !== row.scope_packet?.category;
     packet = { ...packet, category: trade.key, category_label: trade.label, category_source: 'requester' };
+  }
+  // If the edited summary itself names a regulated trade, the category must be one of those trades too (otherwise
+  // Pool C would check a non-trade licence like handyman for regulated words added in the summary).
+  const regulatedNamed = trades.regulatedTradesNamed(packet.prompt, packet.summary);
+  if (regulatedNamed.length && !regulatedNamed.includes(packet.category)) {
+    throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business licensed for that work. Choose that kind of work.', {
+      field: scopeEdits?.category != null ? 'scope_edits.category' : 'scope_edits.summary',
+    });
   }
   if (preferredWindow !== undefined) packet.preferred_window = scope.windowFrom(preferredWindow);
   // The firewall again, over the category and the words as they will be sent.

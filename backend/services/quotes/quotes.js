@@ -700,13 +700,18 @@ async function accept({ quoteId, customerId, expectedTotalCents, fromDispatch = 
   await checkCustomer(quote);
   // A quote that answers a private dispatch invite is approved by its dispatch first, under the dispatch's lock: of
   // two quotes for one request only one can ever be accepted (the dispatch's own approve has done this already).
+  // The pre-checks run inside beforeAccept ONLY when a live dispatch invite points at this quote, so ordinary Wave C
+  // accepts stay completely unchanged.
   if (!fromDispatch && quote.status === 'sent') {
-    // What the accept itself would refuse is refused first: a dispatch is never approved (its other quotes let go)
-    // for an accept that then fails on a stale price, a quote that ran out, or a time somebody else took.
-    if (Number(expectedTotalCents) !== Number(quote.total_cents)) throw fail(409, 'QUOTE_CHANGED', "This quote's price isn't the one you saw. Check it and accept again.", { quoteId });
-    if (Date.parse(quote.expires_at) <= Date.now()) throw closedError('expired', quoteId, 'customer');
-    if (quote.start_at) await checkVisitFree(quote);
-    await dispatchLink().beforeAccept(quote);
+    await dispatchLink().beforeAccept(quote, {
+      precheck: async ({ alreadyApproved = false } = {}) => {
+        if (Number(expectedTotalCents) !== Number(quote.total_cents)) {
+          throw fail(409, 'QUOTE_CHANGED', "This quote's price isn't the one you saw. Check it and accept again.", { quoteId });
+        }
+        if (Date.parse(quote.expires_at) <= Date.now()) throw closedError('expired', quoteId, 'customer');
+        if (!alreadyApproved && quote.deposit_cents > 0 && quote.start_at) await checkVisitFree(quote);
+      },
+    });
   }
   let fee = 0;
   let basis = null;
@@ -1570,8 +1575,8 @@ async function onInvoicePaid(invoice) {
       // A problem reported on its dispatch holds every payment of the job, this bill's included, until that ends.
       const pause = await dispatchLink().pauseState(invoice.quote_id);
       if (pause === 'paused') {
-        await holdPayouts(invoice.quote_id);
-        return true;
+        const held = await holdPayouts(invoice.quote_id);
+        return Boolean(held.ok);
       }
       // Not read: nothing is held and nothing is let go on a guess. Not done yet, so the invoice rail asks again.
       if (pause === 'unread') return false;

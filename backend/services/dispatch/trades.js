@@ -122,17 +122,19 @@ const BY_KEY = new Map(TRADES.map((trade) => [trade.key, trade]));
 // The only categories a person may be paid for (Pool B): the spec's list. `moving` is its "moving help".
 const PAID_HELP_CATEGORIES = Object.freeze(['pet_care', 'tutoring', 'moving', 'yard_snow', 'house_watching', 'errands', 'tech_setup']);
 
-// Regulated work named in a request of any category. Each line is a trade from the firewall's list.
-const REGULATED_WORDS = [
-  /\b(re-?wir\w*|wiring|wire (a|an|the|up|in|my|our|new|some)\b[\w ]{0,24}|gfci|fuse ?box|junction box|(sub)?panel|breaker box|new circuit|add (a|an) (outlet|circuit)|install (a|an|the|new) (outlet|circuit|light fixture|ceiling fan|ev charger)|hard-?wire\w*|knob and tube)\b/i,
-  /\b(gas (line|leak|pipe|piping|meter|valve)|smell (of )?gas|propane line|fire (sprinkler|alarm|suppression)\w*)\b/i,
-  /\b(water heater|boiler|furnace|heat pump|air condition\w* (install\w*|replace\w*)|refrigerant|ductwork|mini[- ]split)\b/i,
-  /\b(sewer (line|main)|main (water )?line|re-?pipe|repip\w*|septic (tank|system)|move (a|the) (drain|toilet|sink))\b/i,
-  /\b(load[- ]bearing|structural|foundation (repair|crack)\w*|remove (a|the) wall|tear down (a|the) wall|build (a|an) addition|framing|seismic)\b/i,
-  /\b(re-?roof\w*|roof (repair|replace\w*|leak\w*|install\w*)|replace (the |my |our )?shingles)\b/i,
-  /\b(tree (removal|felling)|(cut|take|chop|bring) down (a|an|the|my|our|this|that|\d+) ?[\w ]{0,20}trees?|fell (a|the|my|our) tree|stump grinding)\b/i,
-  /\b(needs? (a )?permits?|pull (a |the )?permits?|licensed (and|&) (bonded|insured)|asbestos|lead paint (removal|abatement)|mold remediation)\b/i,
+// Regulated work named in a request of any category. Each entry pairs the trade it belongs to (null for general
+// regulated work of no single trade, like "needs a permit") with its pattern.
+const REGULATED_PATTERNS = [
+  ['electrical', /\b(re-?wir\w*|wiring|wire (a|an|the|up|in|my|our|new|some)\b[\w ]{0,24}|gfci|fuse ?box|junction box|(sub)?panel|breaker box|new circuit|add (a|an) (outlet|circuit)|install (a|an|the|new) (outlet|circuit|light fixture|ceiling fan|ev charger)|hard-?wire\w*|knob and tube)\b/i],
+  ['gas_fire', /\b(gas (line|leak|pipe|piping|meter|valve)|smell (of )?gas|propane line|fire (sprinkler|alarm|suppression)\w*)\b/i],
+  ['plumbing', /\b(water heater|sewer (line|main)|main (water )?line|re-?pipe|repip\w*|septic (tank|system)|move (a|the) (drain|toilet|sink))\b/i],
+  ['hvac', /\b(boiler|furnace|heat pump|air condition\w* (install\w*|replace\w*)|refrigerant|ductwork|mini[- ]split)\b/i],
+  ['structural', /\b(load[- ]bearing|structural|foundation (repair|crack)\w*|remove (a|the) wall|tear down (a|the) wall|build (a|an) addition|framing|seismic)\b/i],
+  ['roofing', /\b(re-?roof\w*|roof (repair|replace\w*|leak\w*|install\w*)|replace (the |my |our )?shingles)\b/i],
+  ['tree_removal', /\b(tree (removal|felling)|(cut|take|chop|bring) down (a|an|the|my|our|this|that|\d+) ?[\w ]{0,20}trees?|fell (a|the|my|our) tree|stump grinding)\b/i],
+  [null, /\b(needs? (a )?permits?|pull (a |the )?permits?|licensed (and|&) (bonded|insured)|asbestos|lead paint (removal|abatement)|mold remediation)\b/i],
 ];
+const REGULATED_WORDS = REGULATED_PATTERNS.map(([, pattern]) => pattern);
 
 // Someone who wants to buy a thing, not have a job done.
 const BUY_WORDS = /\b(buy|purchase|order (a|an|some|the|two|\d+)|where (can|do) i (get|buy|find)|looking (to buy|for (a|an|some) (new|used|good|cheap)?)|shop for|pick up (a|an|some) (new )?|need to get (a|an|some) (new )?)\b/i;
@@ -153,10 +155,18 @@ const namesRegulatedWork = (...texts) => texts.some((text) => {
 });
 
 /**
- * The regulated trades these words name by their own words (empty when they name none, or only regulated work of no
- * one trade, like "needs a permit"). A request is never re-filed under a kind of work its own words don't support.
+ * The regulated trades these words name (empty when they name none, or only regulated work of no one trade, like
+ * "needs a permit"). A request is never re-filed under a kind of work its own words don't support.
  */
-const regulatedTradesNamed = (...texts) => REGULATED_TRADES.filter((trade) => texts.some((text) => trade.words.test(String(text || '')))).map((trade) => trade.key);
+const regulatedTradesNamed = (...texts) => {
+  const keys = new Set();
+  for (const text of texts) {
+    const words = String(text || '');
+    for (const trade of REGULATED_TRADES) if (trade.words.test(words)) keys.add(trade.key);
+    for (const [key, pattern] of REGULATED_PATTERNS) if (key && pattern.test(words)) keys.add(key);
+  }
+  return [...keys];
+};
 
 /**
  * `license_required` for a category and every wording of the request (what was typed, what will be sent): rule A,
@@ -179,8 +189,9 @@ function classify(prompt, { asked = null, suggested = null } = {}) {
   const text = String(prompt || '');
   const hits = TRADES.filter((trade) => trade.words && trade.words.test(text));
   const regulated = namesRegulatedWork(text);
+  const namedRegulated = regulatedTradesNamed(text);
   // A regulated trade named beside a plain one wins: "clean the gutters and fix the roof leak" is a roofing job.
-  let trade = hits.find((hit) => hit.licenseRequired) || hits[0] || null;
+  let trade = hits.find((hit) => hit.licenseRequired) || (namedRegulated.length ? BY_KEY.get(namedRegulated[0]) : null) || hits[0] || null;
   let source = 'rules';
   // The app may say which it is; unsaid, wanting to buy a thing shows in the words, and only where no trade does.
   // Words that name regulated work are a request for work whatever the app said (rule A).

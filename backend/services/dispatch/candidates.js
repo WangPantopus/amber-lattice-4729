@@ -87,13 +87,27 @@ const LICENCE_PULLED = /(suspend|revok|denied|surrender)/i;
 const today = () => new Date().toISOString().slice(0, 10);
 const ended = (date, day) => Boolean(date) && String(date).slice(0, 10) < day;
 
+// Registries whose `contractor_licence` rows are non-construction professions (CPAs, auto dealers/repairers).
+const NON_CONTRACTOR_SOURCES = new Set(['wa_cpa', 'ct_auto']);
+// Dedicated construction/building contractor registries where a specialty of "General" means a general contractor.
+const CONTRACTOR_REGISTRIES = new Set(['wa_lni_contractor', 'or_ccb', 'or_bcd']);
+// Construction & home-project licences: waLni.js stores type "Construction Contractor" for EVERY WA contractor
+// (including specialty painters and flooring), so matching "construction" via businessDoes would let any WA specialty
+// contractor pass `structural`. Require an explicit general/building contractor licence instead.
+const GENERAL_CONTRACTOR = /\b(general contractor|building contractor|residential general|commercial general|builder)\b/i;
+const isGeneralLicence = (row, words) => words.some((text) => GENERAL_CONTRACTOR.test(text))
+  || ((CONTRACTOR_REGISTRIES.has(row.source) || words.some((text) => /\bcontractor\b/i.test(text)))
+    && words.some((text) => /\bgeneral\b/i.test(text)));
+
 /**
  * Whether a business holds a contractor's licence that is in force FOR THIS TRADE (D2-INV-1), and what that licence
  * says it covers. Read from the business's OWN linked registry records only (never a record that merely shares its
  * tax number), and it is "yes" only when all of this holds:
- *   - a contractor-licence record whose registry status is explicitly in force and whose term has not ended;
- *   - that licence names the trade (its type or a specialty; a general contractor's covers construction and a home
- *     project of no named trade, never plumbing, electrical, heating, roofing, trees or gas by itself);
+ *   - a contractor-licence record from a construction/trade registry whose registry status is explicitly in force and
+ *     whose term has not ended;
+ *   - that licence names the trade (its type or a specialty; for construction and a home project of no named trade,
+ *     only a general/building contractor's licence, never a specialty contractor's blanket "Construction Contractor"
+ *     type, and a general licence never covers plumbing, electrical, heating, roofing, trees or gas by itself);
  *   - the bond and the insurance the same record carries are not cancelled, impaired or ended;
  *   - no contractor licence of the business is suspended, revoked, denied or surrendered.
  * `tradeKey` null: any regulated trade (for a badge with no job to judge by). No record, or an unread one, is "no".
@@ -105,16 +119,15 @@ async function licenceOf(businessId, tradeKey = null) {
       .select('id, source, kind, status, valid_until, facts').eq('business_user_id', businessId).is('gone_at', null).limit(50);
     if (error) throw error;
     const day = today();
-    const own = (data || []).filter((row) => row.kind === 'contractor_licence');
+    const own = (data || []).filter((row) => row.kind === 'contractor_licence' && !NON_CONTRACTOR_SOURCES.has(row.source));
     if (own.some((row) => LICENCE_PULLED.test(String(row.status || row.facts?.licence?.status || '')))) return { active: false, words: [] };
     const wordsOf = (row) => [row.facts?.licence?.type, ...(Array.isArray(row.facts?.licence?.specialties) ? row.facts.licence.specialties : [])]
       .filter((text) => typeof text === 'string' && text.trim());
     const regulated = trades.TRADES.filter((trade) => trade.licenseRequired && trade.business).map((trade) => trade.key);
     const covers = (row, key) => {
       const words = wordsOf(row);
-      if (trades.businessDoes(key, words)) return true;
-      // A general contractor's licence: construction and remodeling, and a home project that names no trade.
-      return ['structural', 'home_other'].includes(key) && words.some((text) => /\bgeneral\b/i.test(text));
+      if (['structural', 'home_other'].includes(key)) return isGeneralLicence(row, words);
+      return trades.businessDoes(key, words);
     };
     const good = own.filter((row) => {
       const status = String(row.status || row.facts?.licence?.status || '').trim();
@@ -218,8 +231,8 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   const licences = await Promise.all(toCheck.map((entry) => licenceOf(entry.row.business_user_id, trade.key)));
   toCheck.forEach((entry, index) => {
     entry.licensed = licences[index].active;
-    // A licence that names the trade counts as the business saying so.
-    if (!entry.fits && trades.businessDoes(trade.key, licences[index].words)) entry.fits = true;
+    // A licence that covers the trade counts as the business saying so.
+    if (!entry.fits && licences[index].active) entry.fits = true;
   });
   if (licenseRequired) matches = toCheck.filter((entry) => entry.licensed);
   matches.sort(rank);

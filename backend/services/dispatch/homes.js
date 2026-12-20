@@ -16,6 +16,8 @@ const { fail, unavailable, isUuid } = require('./errors');
 
 const HOME_COLUMNS = 'id, city, state, location, map_center_lat, map_center_lng, home_type, year_built, sq_ft, niche_data';
 const homeRequired = () => fail(403, 'VERIFIED_HOME_REQUIRED', 'Add and verify your home first, so we know where the work is.');
+// Caregivers (`restricted_member`) share access to a home but are not residents who commit household money and open doors.
+const DISPATCH_NON_RESIDENT_ROLES = new Set([...NON_RESIDENT_ROLES, 'restricted_member']);
 
 /**
  * A verified resident who lives there NOW: the home lets them in today (an occupancy that ended, has not started or
@@ -29,7 +31,7 @@ async function verifiedAt(homeId, userId) {
     const occupancy = access?.occupancy || null;
     return Boolean(access?.hasAccess) && isVerifiedResident(access)
       && (!occupancy || currentOccupancy(occupancy))
-      && !NON_RESIDENT_ROLES.has(access.role_base || occupancy?.role_base)
+      && !DISPATCH_NON_RESIDENT_ROLES.has(access.role_base || occupancy?.role_base)
       && !['child', 'teen'].includes(occupancy?.age_band);
   } catch (err) {
     logger.warn('dispatch.home_check_failed', { error: err.message });
