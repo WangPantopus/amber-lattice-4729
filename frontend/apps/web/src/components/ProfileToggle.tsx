@@ -274,7 +274,7 @@ export default function ProfileToggle({
             <CurrentIcon className={`h-4 w-4 ${compactIconColor}`} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-app">{currentLabel}</span>
+            <span className="block break-words text-sm font-semibold leading-snug text-app line-clamp-2">{currentLabel}</span>
             {currentSub && <span className={`block truncate text-xs ${subColor}`}>{currentSub}</span>}
           </span>
           <span className="inline-flex flex-shrink-0 items-center gap-0.5 rounded-full border border-app bg-surface px-2 py-0.5 text-xs font-semibold text-app-muted">

@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Activity, CalendarDays, ClipboardList, Contact, FileCheck, Gift, Inbox, Mailbox, Receipt, Scale, ShoppingBag } from 'lucide-react';
+import { Activity, CalendarDays, ClipboardList, Contact, FileCheck, Gift, Inbox, LayoutDashboard, Mailbox, Receipt, Scale, ScanBarcode, ShoppingBag, Wallet } from 'lucide-react';
 import { BusinessIcons } from '@/lib/icons';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 
@@ -12,6 +12,7 @@ export type BusinessTabKey =
   | 'file'
   | 'locations'
   | 'catalog'
+  | 'registers'
   | 'pages'
   | 'inbox'
   | 'orders'
@@ -49,7 +50,7 @@ export interface BusinessTab {
   /** Who may open it: the same rule the tab's server route applies. */
   allowed: (access: BusinessTabAccess) => boolean;
   /** A server switch the tab waits for (shown only while it is on for the person). */
-  flag?: 'business_file' | 'business_money' | 'business_insights_v2' | 'business_mail_campaigns' | 'loyalty';
+  flag?: 'business_file' | 'business_money' | 'business_insights_v2' | 'business_mail_campaigns' | 'loyalty' | 'registers';
   /** A switch that replaces the tab: while it is on, the tab gives way to the one that took it over. */
   hiddenWhen?: 'business_money';
   /** A shortcut: the section is a page of its own, outside the dashboard. Hidden while that page is (launch cuts). */
@@ -69,6 +70,11 @@ export const BUSINESS_TABS: BusinessTab[] = [
   { key: 'file', label: 'Business file', icon: FileCheck, group: 'work', allowed: can('profile.edit'), flag: 'business_file' },
   { key: 'locations', label: 'Locations & Hours', shortLabel: 'Locations', icon: BusinessIcons.locations, group: 'work', allowed: member },
   { key: 'catalog', label: 'Catalog', icon: BusinessIcons.catalog, group: 'work', allowed: member },
+  // Catalog & Hours → Registers (navigation simplification): the register connections (Square, Shopify, Stripe Products)
+  // that the catalog's import opens, as a page of its own. `registers` is no switch: it is whether the dashboard's answer
+  // carries the business's register summary and ordering (an older server doesn't). Whoever edits the catalog can look and
+  // sync, as in the import; connecting stays catalog.manage (PosPanel).
+  { key: 'registers', label: 'Registers', icon: ScanBarcode, group: 'work', allowed: can('catalog.edit'), flag: 'registers' },
   { key: 'pages', label: 'Pages', icon: BusinessIcons.pages, group: 'work', allowed: member },
   // The inbox's rooms answer only people who may answer for the business. The server lists inbox.reply for exactly
   // those (backend/utils/businessPermissions.js getUserAccess), so the tab never opens on a refusal.
@@ -130,4 +136,110 @@ export function businessTabHref(businessId: string, key: BusinessTabKey): string
 /** True on either address of the business's dashboard. */
 export function isBusinessDashboard(pathname: string, businessId: string): boolean {
   return pathname.startsWith(`/app/businesses/${businessId}/dashboard`) || pathname.startsWith(`/app/business/${businessId}/dashboard`);
+}
+
+// ── The five pillars and Business setup (navigation simplification, founder 2026-12-20; spec 3.4, lead's R5/R7) ──
+// The same tabs, grouped: five pillars pinned at the top of the sidebar (and the phone's bottom bar), each with its
+// sub-tabs inside the main pane, then a collapsible "Business setup". A tab keeps its address (`?tab=<key>`), so every
+// older link lands on its pillar and sub-tab. A sub-tab shows while one of its tabs does (the rules above); a section
+// shows while one of its sub-tabs does (R5: Money needs finance.view; a counter-only member never sees it).
+
+export type BusinessPillarKey = 'home' | 'work' | 'catalog' | 'money' | 'customers';
+export type BusinessSetupKey = 'page' | 'locations' | 'file' | 'team' | 'records' | 'settings';
+export type BusinessSectionKey = BusinessPillarKey | BusinessSetupKey;
+
+export interface BusinessSubTab {
+  label: string;
+  /** The tabs it holds, in order: the first one the person may open is where it goes. */
+  keys: BusinessTabKey[];
+}
+
+export interface BusinessSection {
+  key: BusinessSectionKey;
+  /** The sidebar's name. */
+  label: string;
+  /** The phone's bottom bar's shorter name (pillars). */
+  barLabel?: string;
+  icon: LucideIcon;
+  kind: 'pillar' | 'setup';
+  subTabs: BusinessSubTab[];
+  /** A setup row that opens a pillar's sub-tab (Locations & hours is Catalog & Hours → Hours & booking): never lit. */
+  shortcut?: boolean;
+}
+
+export const BUSINESS_SECTIONS: BusinessSection[] = [
+  { key: 'home', label: 'Home', barLabel: 'Home', icon: LayoutDashboard, kind: 'pillar', subTabs: [{ label: 'Home', keys: ['overview'] }] },
+  {
+    key: 'work', label: 'Orders & Work', barLabel: 'Orders', icon: ShoppingBag, kind: 'pillar',
+    subTabs: [{ label: 'Orders', keys: ['orders'] }, { label: 'Bookings', keys: ['bookings'] }, { label: 'Quotes', keys: ['quotes'] }, { label: 'Inbox', keys: ['inbox'] }],
+  },
+  {
+    key: 'catalog', label: 'Catalog & Hours', barLabel: 'Catalog', icon: BusinessIcons.catalog, kind: 'pillar',
+    subTabs: [{ label: 'Items & stock', keys: ['catalog'] }, { label: 'Hours & booking', keys: ['locations'] }, { label: 'Registers', keys: ['registers'] }],
+  },
+  {
+    key: 'money', label: 'Money', barLabel: 'Money', icon: Wallet, kind: 'pillar',
+    // Money while business_money is on; Invoices and Payments while it is off (as the sidebar had them).
+    subTabs: [{ label: 'Money', keys: ['money'] }, { label: 'Invoices', keys: ['invoices'] }, { label: 'Payments', keys: ['payments'] }],
+  },
+  {
+    key: 'customers', label: 'Customers & Growth', barLabel: 'Customers', icon: Contact, kind: 'pillar',
+    subTabs: [{ label: 'Customers', keys: ['customers'] }, { label: 'Reviews', keys: ['reviews'] }, { label: 'Loyalty & Offers', keys: ['loyalty', 'mail'] }, { label: 'Insights', keys: ['insights'] }],
+  },
+  { key: 'page', label: 'Public page & profile', icon: BusinessIcons.profile, kind: 'setup', subTabs: [{ label: 'Profile', keys: ['profile'] }, { label: 'Pages', keys: ['pages'] }] },
+  { key: 'locations', label: 'Locations & hours', icon: BusinessIcons.locations, kind: 'setup', shortcut: true, subTabs: [{ label: 'Locations & hours', keys: ['locations'] }] },
+  { key: 'file', label: 'Business file', icon: FileCheck, kind: 'setup', subTabs: [{ label: 'Business file', keys: ['file'] }] },
+  { key: 'team', label: 'Team', icon: BusinessIcons.team, kind: 'setup', subTabs: [{ label: 'Team', keys: ['team'] }] },
+  { key: 'records', label: 'Activity & legal', icon: Activity, kind: 'setup', subTabs: [{ label: 'Activity', keys: ['activity'] }, { label: 'Legal', keys: ['legal'] }] },
+  { key: 'settings', label: 'Settings', icon: BusinessIcons.settings, kind: 'setup', subTabs: [{ label: 'Settings', keys: ['settings'] }] },
+];
+
+export interface VisibleSubTab extends BusinessSubTab {
+  /** Where it goes: the first of its tabs the person may open. */
+  key: BusinessTabKey;
+}
+
+export interface VisibleSection {
+  section: BusinessSection;
+  subTabs: VisibleSubTab[];
+}
+
+/** The sections and sub-tabs the person sees, from the tabs `businessTabsFor` gave them. */
+export function businessSectionsFor(tabs: BusinessTab[]): VisibleSection[] {
+  const open = new Set(tabs.map((tab) => tab.key));
+  return BUSINESS_SECTIONS.map((section) => ({
+    section,
+    subTabs: section.subTabs
+      .map((sub) => ({ ...sub, key: sub.keys.find((key) => open.has(key)) }))
+      .filter((sub): sub is VisibleSubTab => Boolean(sub.key)),
+  })).filter((row) => row.subTabs.length > 0);
+}
+
+/** The section a tab belongs to (a pillar first: Locations & hours is Catalog & Hours → Hours & booking). */
+export function businessSectionOf(key: BusinessTabKey): BusinessSection {
+  return BUSINESS_SECTIONS.find((section) => !section.shortcut && section.subTabs.some((sub) => sub.keys.includes(key))) ?? BUSINESS_SECTIONS[0];
+}
+
+/** The section's own address: its first sub-tab the person may open. */
+export function businessSectionHref(businessId: string, row: VisibleSection): string {
+  return businessTabHref(businessId, row.subTabs[0].key);
+}
+
+/** Food, bakery and cafe businesses call their catalog "Menu & Hours"; everyone else "Catalog & Services" (R7). */
+export function catalogTitle(profile: { business_type?: string | null; categories?: string[] | null } | null | undefined): string {
+  const words = [profile?.business_type ?? '', ...(profile?.categories ?? [])].join(' ');
+  return /food|bakery|baker|cafe|café|coffee|restaurant|catering|deli|pizza|bistro|kitchen/i.test(words) ? 'Menu & Hours' : 'Catalog & Services';
+}
+
+/** The pillar or setup row a business page belongs to: the dashboard by its tab, the business's other pages by what they are. */
+export function businessSectionForPath(pathname: string, businessId: string, tab: string | null): BusinessSectionKey | null {
+  if (isBusinessDashboard(pathname, businessId)) return businessSectionOf(isBusinessTabKey(tab) ? tab : 'overview').key;
+  const base = [`/app/businesses/${businessId}`, `/app/business/${businessId}`].find((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+  if (!base) return null;
+  const rest = pathname.slice(base.length);
+  if (/^\/(chat|dispatch|orders|crew-days)(\/|$)/.test(rest)) return 'work';
+  if (/^\/catalog(\/|$)/.test(rest)) return 'catalog';
+  if (/^\/(pages|page-editor)(\/|$)/.test(rest)) return 'page';
+  if (/^\/settings(\/|$)/.test(rest)) return 'settings';
+  return null;
 }

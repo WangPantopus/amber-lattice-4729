@@ -19,10 +19,11 @@ export function OwnerChip({ collapsed = false, onNavigate }: { collapsed?: boole
   const business = pickBusiness(list);
   const pending = useBusinessPendingOrders(business?.id);
   if (list.length === 0) return null;
-  const href = business ? `/app/businesses/${business.id}/dashboard` : '/app/businesses';
+  const count = pending && pending > 0 ? pending : 0;
+  // Its Home; with new orders waiting, straight to Orders & Work → Orders (spec 2.1).
+  const href = business ? `/app/businesses/${business.id}/dashboard${count ? '?tab=orders' : ''}` : '/app/businesses';
   const label = business ? `Open ${business.name}` : `${list.length} businesses`;
   const go = () => { router.push(href); onNavigate?.(); };
-  const count = pending && pending > 0 ? pending : 0;
   if (collapsed) {
     return (
       <button type="button" onClick={go} title={label} aria-label={count ? `${label}, ${count} new orders` : label} data-testid="owner-chip"
