@@ -198,7 +198,11 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   }, [settling, signedIn, businessId, openOrder]);
 
   // Paying at pickup takes a verified phone or a verified home. Which is offered first depends on whether they have a home.
-  const unproved = signedIn === true && mode === 'pay_at_pickup' && needsVerifying(priced?.payment_modes_available.pay_at_pickup_ineligible_reason);
+  // Asked for by the same words that draw the two ways to verify below, so neither waits on a read that was never made.
+  const available = priced?.payment_modes_available;
+  const pickupWarning = (priced?.warnings ?? []).find((warning) => warning.code.startsWith('PAY_AT_PICKUP_'));
+  const reason = mode === 'pay_at_pickup' && available && !available.pay_at_pickup_eligible ? available.pay_at_pickup_ineligible_reason : null;
+  const unproved = signedIn === true && mode === 'pay_at_pickup' && needsVerifying(pickupWarning?.code ?? reason);
   const phoneOk = priced?.payment_modes_available.pay_at_pickup_verify_with?.includes('phone') === true;
   const phone = usePhoneProof((unproved && phoneOk) || proving);
   const { hasHome, loading: homeLoading } = useViewerHome({ enabled: unproved });
@@ -206,16 +210,13 @@ export default function BagSheet({ location, onClose }: { location: BusinessLoca
   if (!store || !commerce) return null;
 
   const warnings: OrderWarning[] = priced?.warnings ?? [];
-  const pickupWarning = warnings.find((warning) => warning.code.startsWith('PAY_AT_PICKUP_'));
   const stockWarning = warnings.find((warning) => warning.code === 'OUT_OF_STOCK');
   const blocking = warnings.filter((warning) => warning !== pickupWarning && warning !== stockWarning && !warning.code.startsWith('SLOT_')
     // Closed now is no obstacle to a later time; until one is chosen the picker says what to do.
     && !(scheduling && warning.code === 'STORE_CLOSED'));
-  const available = priced?.payment_modes_available;
   const prepaidOk = available?.prepaid ?? commerce.prepaid_available;
   const pickupOk = available?.pay_at_pickup ?? commerce.pay_at_pickup_available;
   const capText = (available?.pay_at_pickup_cap_text ?? commerce.pay_at_pickup_cap_text).replace(/\.00$/, '');
-  const reason = mode === 'pay_at_pickup' && available && !available.pay_at_pickup_eligible ? available.pay_at_pickup_ineligible_reason : null;
   const pickupProblem = mode === 'pay_at_pickup' && (pickupWarning || reason) ? pickupText(pickupWarning?.code ?? reason, capText, prepaidOk, phoneOk) : null;
   const guest = signedIn === false;
   const needsSignIn = guest && mode === 'pay_at_pickup';
