@@ -41,6 +41,11 @@ const ALLOWED: [string, RegExp][] = ([
   // "What do you need?" (Track A): drafting an ask and sending it to the businesses the person approved on the card.
   ['POST', '/api/dispatch/draft'],
   ['POST', '/api/dispatch/:id/route'],
+  // 2C: a quiet heads-up for something wanted, and the owner's one tap on an offer.
+  ['POST', '/api/dispatch/goods/wants'],
+  ['POST', '/api/dispatch/goods/wants/:id/watch'],
+  ['POST', '/api/dispatch/goods/:id/offers/:id/approve'],
+  ['POST', '/api/dispatch/goods/:id/offers/:id/decline'],
 ] as [string, string][]).map(([method, path]) => [
   method,
   new RegExp(`^${path.replace(/:id/g, UUID).replace(':system', SYSTEM_KEY)}$`),
