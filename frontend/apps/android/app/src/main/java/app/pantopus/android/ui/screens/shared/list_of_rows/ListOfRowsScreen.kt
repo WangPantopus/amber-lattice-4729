@@ -106,6 +106,7 @@ import app.pantopus.android.ui.components.BidderStack
 import app.pantopus.android.ui.components.CompactButton
 import app.pantopus.android.ui.components.CompactButtonSize
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshFailedLine
@@ -222,8 +223,23 @@ fun ListOfRowsScreen(
     ) { padding ->
         // The rows run under the bar, which slides away while they scroll down and comes back near the top (founder
         // request 2026-11-07, as on iPhone).
+        val hosted = LocalHostedInTab.current
         ScrollAwayHeaderLayout(
             header = {
+                // Inside a Business Mode tab: only the list's own actions; the tab has the title and the menu.
+                if (hosted) {
+                    if (topBarAction != null || extraTopBarAction != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(horizontal = Spacing.s2),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (topBarAction != null) TopBarActionButton(action = topBarAction)
+                            extraTopBarAction?.invoke()
+                        }
+                    }
+                    return@ScrollAwayHeaderLayout
+                }
                 CenterAlignedTopAppBar(
                     // The root tab Scaffold already pads the status bar; without this the
                     // bar sits a second inset lower (Mailbox title floating mid-screen).

@@ -198,5 +198,5 @@ internal fun businessTargets(response: MyBusinessesResponse): List<NavigationDra
                 ?: m.business.username?.takeIf { it.isNotEmpty() }
                 ?: "Untitled business"
         val place = listOfNotNull(m.business.city, m.business.state).filter { it.isNotEmpty() }.joinToString(", ")
-        NavigationDrawerSwitchTarget(m.businessUserId, name, place.ifEmpty { "Business" })
+        NavigationDrawerSwitchTarget(m.businessUserId, name, place.ifEmpty { "Business" }, m.profile?.categories.orEmpty())
     }

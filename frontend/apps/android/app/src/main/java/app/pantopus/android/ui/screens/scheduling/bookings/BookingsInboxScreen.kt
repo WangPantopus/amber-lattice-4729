@@ -59,6 +59,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
+import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
@@ -218,12 +219,16 @@ private fun InboxTopBar(
                 .padding(horizontal = Spacing.s1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TopBarIcon(
-            icon = PantopusIcon.ChevronLeft,
-            label = "Back",
-            tint = PantopusColors.appText,
-            onClick = onBack,
-        )
+        // Inside a Business Mode tab (nav simplification): no Back or title, the tab has them; search and filter stay.
+        val hosted = LocalHostedInTab.current
+        if (!hosted) {
+            TopBarIcon(
+                icon = PantopusIcon.ChevronLeft,
+                label = "Back",
+                tint = PantopusColors.appText,
+                onClick = onBack,
+            )
+        }
         if (searching) {
             InboxSearchField(
                 query = query,
@@ -238,7 +243,7 @@ private fun InboxTopBar(
             )
         } else {
             Text(
-                text = "Bookings",
+                text = if (hosted) "" else "Bookings",
                 modifier = Modifier.weight(1f),
                 fontSize = 15.5.sp,
                 fontWeight = FontWeight.SemiBold,

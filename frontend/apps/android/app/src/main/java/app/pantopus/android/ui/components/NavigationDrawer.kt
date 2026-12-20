@@ -318,6 +318,8 @@ data class NavigationDrawerSwitchTarget(
     val id: String,
     val title: String,
     val subtitle: String,
+    /** A business's categories (Business Mode's Catalog title: `Menu & Hours` or `Catalog & Services`). */
+    val categories: List<String> = emptyList(),
 )
 
 /** What a tap in the switcher asks the host for. */
@@ -363,6 +365,11 @@ data class NavigationDrawerItem(
     val isActive: Boolean,
     val destination: NavigationDrawerDestination,
     val count: Int = 0,
+    /**
+     * Rows one tap opens under this one (Business Mode's setup rows that hold two screens, R7); each keeps its own
+     * gate. With one left it opens directly; with none the row isn't drawn.
+     */
+    val children: List<NavigationDrawerItem> = emptyList(),
 )
 
 /**
@@ -465,7 +472,8 @@ fun NavigationDrawerContext.sections(
         // Launch cut (2026-09-27): rows into hidden features are dropped, and so are rows the person may not open in
         // this Home or Business; a section left without rows goes too.
         section.items
-            .filter { it.destination.isAvailableAtLaunch && it.destination.isAllowedBy(access) }
+            .mapNotNull { it.withShownChildren(access) }
+            .filter { it.children.isNotEmpty() || (it.destination.isAvailableAtLaunch && it.destination.isAllowedBy(access)) }
             // The business map's row follows its server switch, whatever the build key `business_directory` says.
             .filter { it.destination != NavigationDrawerDestination.DiscoverBusinesses || businessMap }
             // Punch cards and gift cards: only from a server that has them.
@@ -474,6 +482,17 @@ fun NavigationDrawerContext.sections(
             .let { items -> if (personal) items.supportTrainPlaced(section.id, counts.supportTrainActive) else items }
             .takeIf { it.isNotEmpty() }
             ?.let { items -> section.copy(items = items, folded = personal && section.id in PERSONAL_MORE_SECTIONS) }
+    }
+}
+
+/** A row's children filtered by their own gates: none left drops the row, one left becomes the row's destination. */
+private fun NavigationDrawerItem.withShownChildren(access: NavigationDrawerAccess?): NavigationDrawerItem? {
+    if (children.isEmpty()) return this
+    val shown = children.filter { it.destination.isAvailableAtLaunch && it.destination.isAllowedBy(access) }
+    return when (shown.size) {
+        0 -> null
+        1 -> copy(destination = shown.single().destination, children = emptyList())
+        else -> copy(children = shown)
     }
 }
 
@@ -605,59 +624,35 @@ private val homeSections: List<NavigationDrawerSection> =
         ),
     )
 
+// Business Mode (nav simplification spec 3.3, R7): the business's daily work is in its five tabs, so its menu is the
+// setup: `← Back to Personal` on top, then these rows. Every row of the old business menu is in a tab or here.
 private val businessSections: List<NavigationDrawerSection> =
     listOf(
         NavigationDrawerSection(
-            id = "business",
-            overline = null,
+            id = "setup",
+            overline = "Business setup",
             items =
                 listOf(
-                    item(PantopusIcon.BarChart3, "Overview", NavigationDrawerDestination.BusinessOverview, active = true),
-                    item(PantopusIcon.ShoppingBag, "Orders", NavigationDrawerDestination.BusinessOrders),
-                    item(PantopusIcon.TrendingUp, "Insights", NavigationDrawerDestination.BusinessInsights),
-                    item(PantopusIcon.UserRound, "Profile", NavigationDrawerDestination.BusinessProfileRow),
-                    item(PantopusIcon.FileSearch, "Business file", NavigationDrawerDestination.BusinessFile),
-                    item(PantopusIcon.MapPin, "Locations & Hours", NavigationDrawerDestination.BusinessLocations),
-                    item(PantopusIcon.Tag, "Catalog", NavigationDrawerDestination.BusinessCatalog),
-                    item(PantopusIcon.File, "Pages", NavigationDrawerDestination.BusinessPages),
-                    item(PantopusIcon.Inbox, "Inbox", NavigationDrawerDestination.BusinessInbox),
-                    item(PantopusIcon.CalendarCheck, "Bookings", NavigationDrawerDestination.BusinessBookings),
-                    item(PantopusIcon.CalendarClock, "Booking setup", NavigationDrawerDestination.BusinessBookingSetup),
-                    item(PantopusIcon.PlusCircle, "Post Task", NavigationDrawerDestination.BusinessPostTask),
-                ),
-        ),
-        NavigationDrawerSection(
-            id = "customers",
-            overline = "Customers",
-            items =
-                listOf(
-                    item(PantopusIcon.UsersRound, "People you know", NavigationDrawerDestination.BusinessCustomers),
-                    item(PantopusIcon.Gift, "Punch card", NavigationDrawerDestination.BusinessPunchCard),
-                    item(PantopusIcon.FileText, "Quotes", NavigationDrawerDestination.BusinessQuotes),
-                    item(PantopusIcon.Star, "Reviews", NavigationDrawerDestination.BusinessReviews),
-                    item(PantopusIcon.Mail, "Mail & Offers", NavigationDrawerDestination.BusinessMailOffers),
-                    item(PantopusIcon.ScanLine, "Scan coupon", NavigationDrawerDestination.BusinessScanCoupon),
-                ),
-        ),
-        NavigationDrawerSection(
-            id = "manage",
-            overline = "Manage",
-            items =
-                listOf(
-                    item(PantopusIcon.Users, "Team", NavigationDrawerDestination.BusinessTeam),
-                    item(PantopusIcon.Wallet, "Money", NavigationDrawerDestination.BusinessMoney),
-                    item(PantopusIcon.ReceiptText, "Invoices", NavigationDrawerDestination.BusinessInvoices),
-                    item(PantopusIcon.CreditCard, "Payments", NavigationDrawerDestination.BusinessPayments),
-                    item(PantopusIcon.History, "Activity log", NavigationDrawerDestination.BusinessActivity),
-                ),
-        ),
-        NavigationDrawerSection(
-            id = "settings",
-            overline = "Settings",
-            items =
-                listOf(
-                    item(PantopusIcon.Scale, "Legal", NavigationDrawerDestination.BusinessLegal),
-                    item(PantopusIcon.SlidersHorizontal, "Settings", NavigationDrawerDestination.BusinessSettings),
+                    item(PantopusIcon.UserRound, "Public page & profile", NavigationDrawerDestination.BusinessProfileRow).copy(
+                        children =
+                            listOf(
+                                item(PantopusIcon.ExternalLink, "View public page", NavigationDrawerDestination.BusinessProfileRow),
+                                item(PantopusIcon.File, "Pages", NavigationDrawerDestination.BusinessPages),
+                            ),
+                    ),
+                    item(PantopusIcon.MapPin, "Locations & hours", NavigationDrawerDestination.BusinessLocations),
+                    item(PantopusIcon.FileSearch, "Licenses & business file", NavigationDrawerDestination.BusinessFile),
+                    item(PantopusIcon.Users, "Team & permissions", NavigationDrawerDestination.BusinessTeam),
+                    item(PantopusIcon.History, "Activity & legal", NavigationDrawerDestination.BusinessActivity).copy(
+                        children =
+                            listOf(
+                                item(PantopusIcon.History, "Activity log", NavigationDrawerDestination.BusinessActivity),
+                                item(PantopusIcon.Scale, "Legal & verification", NavigationDrawerDestination.BusinessLegal),
+                            ),
+                    ),
+                    item(PantopusIcon.SlidersHorizontal, "Business settings", NavigationDrawerDestination.BusinessSettings),
+                    // Open task posting is a launch cut (#4): this row shows only where it is on.
+                    item(PantopusIcon.PlusCircle, "Post a task", NavigationDrawerDestination.BusinessPostTask),
                 ),
         ),
     )
@@ -695,6 +690,11 @@ fun NavigationDrawer(
     onSwitch: (NavigationDrawerSwitchChoice) -> Unit,
     onBackToHub: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * Business Mode (spec 3.1, R6): `← Back to Personal` right under the pill, in the business's menu; null keeps the
+     * old "Back to Place" row at the bottom.
+     */
+    onBackToPersonal: (() -> Unit)? = null,
     /** The pill's switcher: whether it is dropped down, and the person's Homes and Businesses. */
     switcher: NavigationDrawerSwitcher = NavigationDrawerSwitcher(),
     /** A row above the first section, in the personal menu only (TABCARD §2d: Send a Christmas card); null: none. */
@@ -736,6 +736,7 @@ fun NavigationDrawer(
             } else {
                 val personal = context is NavigationDrawerContext.Personal
                 if (personal) ownerChip?.let { OwnerChipRow(it) }
+                if (context is NavigationDrawerContext.Business) onBackToPersonal?.let { BackToPersonalRow(it) }
                 if (personal && personalLeadingRow != null) {
                     Spacer(Modifier.height(Spacing.s1))
                     personalLeadingRow()
@@ -748,7 +749,7 @@ fun NavigationDrawer(
                 sections.filter { it.folded }.flatMap { it.items }.takeIf { it.isNotEmpty() }?.let { more ->
                     MoreGroup(items = more, onSelect = onSelect)
                 }
-                if (context.showsBackToHub()) {
+                if (context.showsBackToHub() && !(context is NavigationDrawerContext.Business && onBackToPersonal != null)) {
                     BackToHubRow(onClick = onBackToHub)
                 }
             }
@@ -1061,6 +1062,7 @@ private fun DrawerRow(
     item: NavigationDrawerItem,
     onSelect: (NavigationDrawerDestination) -> Unit,
 ) {
+    if (item.children.isNotEmpty()) return DrawerGroupRow(item, onSelect)
     val labelColor = if (item.isActive) PantopusColors.primary700 else PantopusColors.appText
     val iconTint = if (item.isActive) PantopusColors.primary600 else PantopusColors.appTextSecondary
     Row(
@@ -1100,6 +1102,56 @@ private fun DrawerRow(
     }
 }
 
+/** A setup row holding two screens (R7): a tap opens them under it, each one tap more. */
+@Composable
+private fun DrawerGroupRow(
+    item: NavigationDrawerItem,
+    onSelect: (NavigationDrawerDestination) -> Unit,
+) {
+    var open by rememberSaveable(item.slug) { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        modifier =
+            Modifier
+                .padding(horizontal = Spacing.s2)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.md))
+                .clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .defaultMinSize(minHeight = 46.dp)
+                .padding(horizontal = Spacing.s3)
+                .testTag("navDrawer.item.${item.slug}"),
+    ) {
+        PantopusIconImage(
+            icon = item.icon,
+            contentDescription = null,
+            size = 20.dp,
+            strokeWidth = 2f,
+            tint = PantopusColors.appTextSecondary,
+        )
+        Text(
+            text = item.label,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = PantopusColors.appText,
+            modifier = Modifier.weight(1f),
+        )
+        PantopusIconImage(
+            icon = if (open) PantopusIcon.ChevronUp else PantopusIcon.ChevronDown,
+            contentDescription = null,
+            size = 16.dp,
+            strokeWidth = 2.4f,
+            tint = PantopusColors.appTextMuted,
+        )
+    }
+    if (open) {
+        Column(modifier = Modifier.padding(start = Spacing.s5)) {
+            item.children.forEach { child -> DrawerRow(item = child, onSelect = onSelect) }
+        }
+    }
+}
+
 /** The number beside a row: a filled pill, "99+" past 99. */
 @Composable
 private fun DrawerCount(
@@ -1122,6 +1174,36 @@ private fun DrawerCount(
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appTextInverse,
         )
+    }
+}
+
+/** `← Back to Personal`: one tap out of Business Mode, always at the top of the business's menu. */
+@Composable
+private fun BackToPersonalRow(onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+        modifier =
+            Modifier
+                .padding(horizontal = Spacing.s3)
+                .padding(bottom = Spacing.s2)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.primary50)
+                .border(1.dp, PantopusColors.primary100, RoundedCornerShape(Radii.lg))
+                .clickable(role = Role.Button, onClick = onClick)
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(horizontal = Spacing.s3)
+                .testTag("navDrawer.backToPersonal"),
+    ) {
+        PantopusIconImage(
+            icon = PantopusIcon.ArrowLeft,
+            contentDescription = null,
+            size = 18.dp,
+            strokeWidth = 2.4f,
+            tint = PantopusColors.primary600,
+        )
+        Text(text = "Back to Personal", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = PantopusColors.primary700)
     }
 }
 

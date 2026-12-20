@@ -57,6 +57,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessInsightsPulseRepl
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsRevenueDto
 import app.pantopus.android.data.api.models.businesses.BusinessLocalPotentialDto
 import app.pantopus.android.ui.components.InviteLinks
+import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -148,6 +149,8 @@ fun BusinessInsightsScreen(
 
 @Composable
 private fun InsightsTopBar(onBack: () -> Unit) {
+    // Inside a Business Mode tab (nav simplification): the tab has the title, the menu and the sub-tabs.
+    if (LocalHostedInTab.current) return
     val palette = insightsPalette
     Column(modifier = Modifier.fillMaxWidth().background(palette.surface).statusBarsPadding()) {
         Row(

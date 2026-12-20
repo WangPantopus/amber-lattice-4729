@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderLayout
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderPage
 import app.pantopus.android.ui.theme.PantopusColors
@@ -125,6 +126,36 @@ fun ContentDetailTopBar(
     secondaryAction: ContentDetailTopBarAction? = null,
     tertiaryAction: ContentDetailTopBarAction? = null,
 ) {
+    // Inside a Business Mode tab: only the screen's own actions, on the right; the tab has the title and the menu.
+    if (LocalHostedInTab.current) {
+        val actions = listOfNotNull(tertiaryAction, secondaryAction, action)
+        if (actions.isEmpty()) return
+        Row(
+            modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).height(44.dp).padding(horizontal = Spacing.s2),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            actions.forEach { hosted ->
+                Box(
+                    modifier =
+                        Modifier
+                            .size(44.dp)
+                            .clickable(onClick = hosted.onClick)
+                            .semantics { contentDescription = hosted.contentDescription }
+                            .then(hosted.testTag?.let { Modifier.testTag(it) } ?: Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PantopusIconImage(
+                        icon = hosted.icon,
+                        contentDescription = null,
+                        size = 22.dp,
+                        tint = hosted.tint ?: PantopusColors.appText,
+                    )
+                }
+            }
+        }
+        return
+    }
     Column {
         Row(
             modifier =

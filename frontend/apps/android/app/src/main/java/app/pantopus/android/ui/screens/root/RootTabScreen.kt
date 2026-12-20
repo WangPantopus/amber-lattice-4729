@@ -86,6 +86,7 @@ import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.MessagesEntry
 import app.pantopus.android.ui.components.MessagesEntryHolder
 import app.pantopus.android.ui.components.NavigationDrawer
+import app.pantopus.android.ui.components.NavigationDrawerAccess
 import app.pantopus.android.ui.components.NavigationDrawerActiveNow
 import app.pantopus.android.ui.components.NavigationDrawerContext
 import app.pantopus.android.ui.components.NavigationDrawerDestination
@@ -157,6 +158,20 @@ import app.pantopus.android.ui.screens.businesses.loyalty.BUSINESS_LOYALTY_ID_KE
 import app.pantopus.android.ui.screens.businesses.loyalty.BusinessLoyaltyScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.CampaignDashboardScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersScreen
+import app.pantopus.android.ui.screens.businesses.mode.BusinessHeaderAction
+import app.pantopus.android.ui.screens.businesses.mode.BusinessHomeTop
+import app.pantopus.android.ui.screens.businesses.mode.BusinessLinkRow
+import app.pantopus.android.ui.screens.businesses.mode.BusinessModeBar
+import app.pantopus.android.ui.screens.businesses.mode.BusinessQuickAction
+import app.pantopus.android.ui.screens.businesses.mode.BusinessScrollPane
+import app.pantopus.android.ui.screens.businesses.mode.BusinessSub
+import app.pantopus.android.ui.screens.businesses.mode.BusinessTab
+import app.pantopus.android.ui.screens.businesses.mode.BusinessTabScaffold
+import app.pantopus.android.ui.screens.businesses.mode.BusinessUrgentLine
+import app.pantopus.android.ui.screens.businesses.mode.businessTabs
+import app.pantopus.android.ui.screens.businesses.mode.catalogTitle
+import app.pantopus.android.ui.screens.businesses.mode.showsIn
+import app.pantopus.android.ui.screens.businesses.mode.subs
 import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
 import app.pantopus.android.ui.screens.businesses.money.BusinessCustomersScreen
 import app.pantopus.android.ui.screens.businesses.money.BusinessMoneyScreen
@@ -2499,6 +2514,53 @@ private object ChildRoutes {
     /** Orders & receipts as it was, with every one of its filters: the hub's "All activity". */
     const val MY_ORDERS_ALL = "my-orders/all"
 
+    /**
+     * Business Mode (nav simplification spec 3.2): a business's five tab roots, pushed over the Personal screen the
+     * person was on (Back to Personal pops them). [BIZ_SUB_KEY] picks a sub-tab; Orders also takes the order a notice
+     * names, and Orders and Catalog carry the owner so the bookings screens read it as their own routes do.
+     */
+    const val BIZ_SUB_KEY = "sub"
+    const val BIZ_HOME = "biz/{$BUSINESS_OWNER_ID_KEY}/home"
+    private const val BIZ_OWNER_ARGS =
+        "${SchedulingRoutes.ARG_OWNER_KIND}={${SchedulingRoutes.ARG_OWNER_KIND}}" +
+            "&${SchedulingRoutes.ARG_OWNER_ID}={${SchedulingRoutes.ARG_OWNER_ID}}"
+    const val BIZ_ORDERS =
+        "biz/{$BUSINESS_OWNER_ID_KEY}/orders?$BIZ_SUB_KEY={$BIZ_SUB_KEY}&$BUSINESS_ORDERS_ORDER_KEY={$BUSINESS_ORDERS_ORDER_KEY}" +
+            "&$BIZ_OWNER_ARGS"
+    const val BIZ_CATALOG = "biz/{$BUSINESS_OWNER_ID_KEY}/catalog?$BIZ_SUB_KEY={$BIZ_SUB_KEY}&$BIZ_OWNER_ARGS"
+    const val BIZ_MONEY = "biz/{$BUSINESS_OWNER_ID_KEY}/money?$BIZ_SUB_KEY={$BIZ_SUB_KEY}"
+    const val BIZ_CUSTOMERS = "biz/{$BUSINESS_OWNER_ID_KEY}/customers?$BIZ_SUB_KEY={$BIZ_SUB_KEY}"
+
+    /** Each tab's route as the graph declares it. */
+    fun bizRoute(tab: BusinessTab): String =
+        when (tab) {
+            BusinessTab.Home -> BIZ_HOME
+            BusinessTab.Orders -> BIZ_ORDERS
+            BusinessTab.Catalog -> BIZ_CATALOG
+            BusinessTab.Money -> BIZ_MONEY
+            BusinessTab.Customers -> BIZ_CUSTOMERS
+        }
+
+    /** The tab a route is, or null for any other screen. */
+    fun bizTabOf(route: String?): BusinessTab? = BusinessTab.entries.firstOrNull { bizRoute(it) == route }
+
+    /** [tab] of [businessId], on [sub] (or its first sub-tab) and, for Orders, on the order a notice names. */
+    fun bizTab(
+        businessId: String,
+        tab: BusinessTab,
+        sub: BusinessSub? = null,
+        orderId: String? = null,
+    ): String {
+        val query =
+            listOfNotNull(
+                sub?.let { "$BIZ_SUB_KEY=${it.key}" },
+                orderId?.takeIf { tab == BusinessTab.Orders }?.let { "$BUSINESS_ORDERS_ORDER_KEY=$it" },
+                ("${SchedulingRoutes.ARG_OWNER_KIND}=${SchedulingRoutes.OWNER_KIND_BUSINESS}&${SchedulingRoutes.ARG_OWNER_ID}=$businessId")
+                    .takeIf { tab == BusinessTab.Orders || tab == BusinessTab.Catalog },
+            ).joinToString("&")
+        return "biz/$businessId/${tab.key}" + if (query.isEmpty()) "" else "?$query"
+    }
+
     /** "What do you need?" (Track A 2A): the ask, for the Home Today shows (or none). */
     const val DISPATCH_ASK =
         "dispatch/ask?${DispatchAskViewModel.HOME_ID_KEY}={${DispatchAskViewModel.HOME_ID_KEY}}" +
@@ -3356,6 +3418,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // dispatch to the matching screen. Mirrors the iOS T4.1 routing
     // table from `docs/07-frontend-mobile-app.md §9`.
     val pendingDeepLink by DeepLinkRouter.pending.collectAsStateWithLifecycle()
+    // Business Mode's way in for links (nav simplification NAV-6): filled in below, once the person's businesses are read.
+    val bizLinks = remember { BizLinkHolder() }
     // Fetches nothing until a chat link needs its direct room's other person.
     val deepLinkChatResolver: DeepLinkChatResolverViewModel = hiltViewModel()
     val aroundYouLinks: AroundYouLinkResolverViewModel = hiltViewModel()
@@ -3766,6 +3830,16 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessOwner -> {
+                // Business Mode (NAV-6): a business the person works in opens in its mode, on the tab and sub-tab the
+                // link's section names; anything else opens as it always has.
+                val inMode = bizLinks.businesses.firstOrNull { it.id == pending.businessId }
+                val landing = inMode?.let { bizLanding(pending.section) }
+                if (inMode != null && landing != null && bizLinks.open != null) {
+                    bizLinks.open?.invoke(inMode, landing.tab, landing.sub, null)
+                    landing.over?.let { over -> overRouteFor(pending.businessId, over)?.let { navController.navigate(it) } }
+                    DeepLinkRouter.consume()
+                    return@LaunchedEffect
+                }
                 navController.navigate(ChildRoutes.businessOwner(pending.businessId))
                 // A payment, invoice or verification notice: its section over the owner view, so Back lands on the
                 // business (the web opens that dashboard tab).
@@ -3805,8 +3879,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             is DeepLinkRouter.Destination.BusinessConversation -> {
                 // A business inbox notice: the owner view underneath, so Back
-                // lands on the business, then the thread acting as the business.
-                navController.navigate(ChildRoutes.businessOwner(pending.businessId))
+                // lands on the business, then the thread acting as the business. In Business Mode: its Inbox tab.
+                val inMode = bizLinks.businesses.firstOrNull { it.id == pending.businessId }
+                if (inMode != null) {
+                    bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.Inbox, null)
+                } else {
+                    navController.navigate(ChildRoutes.businessOwner(pending.businessId))
+                }
                 val display =
                     deepLinkChatResolver.businessCounterpartName(pending.roomId, pending.businessId) ?: "Conversation"
                 navController.navigate(
@@ -3861,7 +3940,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessOrder -> {
-                navController.navigate(ChildRoutes.businessOrders(pending.businessId, pending.orderId))
+                // "New order #P-104" (NAV-6): Business Mode → Orders → Orders, on that order.
+                val inMode = bizLinks.businesses.firstOrNull { it.id == pending.businessId }
+                if (inMode != null) {
+                    bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.Orders, pending.orderId)
+                } else {
+                    navController.navigate(ChildRoutes.businessOrders(pending.businessId, pending.orderId))
+                }
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.PosConnected -> {
@@ -4018,9 +4103,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val switcher: NavigationDrawerSwitcherViewModel = hiltViewModel()
     val switcherState by switcher.state.collectAsStateWithLifecycle()
     var drawerSwitcherOpen by remember { mutableStateOf(false) }
+    // A business kept from last time shows its menu only once Business Mode is open (R6); until then, Personal.
     val drawerContext =
         (switcherState.context as? NavigationDrawerContext.Personal)?.let { NavigationDrawerContext.Personal(name = currentHandle) }
-            ?: switcherState.context
+            ?: switcherState.context.takeUnless {
+                it is NavigationDrawerContext.Business && !navController.isOnBackStack(ChildRoutes.BIZ_HOME)
+            }
+            ?: NavigationDrawerContext.Personal(name = currentHandle)
     // The switcher folds back up whenever the menu closes.
     LaunchedEffect(navDrawerState.isClosed) { if (navDrawerState.isClosed) drawerSwitcherOpen = false }
     // Nav simplification (spec 2.1, 2.2): Active now, "Open <Business>", Needs you's live rows and the Create or ask
@@ -4045,13 +4134,61 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     DisposableEffect(Unit) { onDispose { CreateAskEntryHolder.current = null } }
     // A business, opened from the menu's chip, the switcher, the Create sheet or Needs you: its overview over Place and
     // the menu's rows its own, as the switcher has opened it since December 3.
-    val openBusiness: (NavigationDrawerSwitchTarget) -> Unit = { target ->
+    // Business Mode (nav simplification spec 3.1–3.2, R5, R6): picking a business pushes its five tabs over the screen
+    // the person was on and the business bar takes the Personal bar's place; `← Back to Personal` pops them again.
+    val openBusinessTab: (NavigationDrawerSwitchTarget, BusinessTab, BusinessSub?, String?) -> Unit = { target, tab, sub, orderId ->
         switcher.pick(NavigationDrawerSwitchChoice.Business(target))
         navSimple.opened(target.id)
         navDrawerScope.launch { navDrawerState.close() }
-        navController.openTabRoot(PantopusRoute.Place)
-        navController.navigate(ChildRoutes.businessOwner(target.id))
+        // Another business's tabs (or this one's) go first, so Back never mixes two businesses.
+        if (navController.isOnBackStack(ChildRoutes.BIZ_HOME)) navController.popBackStack(ChildRoutes.BIZ_HOME, inclusive = true)
+        navController.navigate(ChildRoutes.bizTab(target.id, BusinessTab.Home))
+        if (tab != BusinessTab.Home) navController.navigate(ChildRoutes.bizTab(target.id, tab, sub, orderId))
     }
+    val openBusiness: (NavigationDrawerSwitchTarget) -> Unit = { target -> openBusinessTab(target, BusinessTab.Home, null, null) }
+    val bizContext = switcherState.context as? NavigationDrawerContext.Business
+    val bizAccess = switcherState.contextAccess
+    // What the person may open there decides the tabs; read whenever a business is picked or kept from last time.
+    LaunchedEffect(bizContext?.id) { if (bizContext != null) switcher.loadAccess() }
+    // No longer on that business's team: back to Personal.
+    LaunchedEffect(bizContext?.id, bizAccess) {
+        if (bizContext != null && bizAccess != null && !bizAccess.hasAccess) {
+            switcher.pick(NavigationDrawerSwitchChoice.Personal)
+            if (navController.isOnBackStack(ChildRoutes.BIZ_HOME)) navController.popBackStack(ChildRoutes.BIZ_HOME, inclusive = true)
+        }
+    }
+    val onBizTabs = navController.isOnBackStack(ChildRoutes.BIZ_HOME)
+    val inBusinessMode = bizContext != null && onBizTabs
+    // A cold launch reopens Business Mode only once the existing access read says the person still may (R6); while
+    // it loads, or on any failure, the app is Personal. A link that is opening goes first.
+    var bizReopened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(bizContext?.id, bizAccess?.hasAccess) {
+        val id = bizContext?.id ?: return@LaunchedEffect
+        if (bizReopened || bizAccess?.hasAccess != true) return@LaunchedEffect
+        bizReopened = true
+        if (DeepLinkRouter.pending.value != null || navController.isOnBackStack(ChildRoutes.BIZ_HOME)) return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first()
+        navController.navigate(ChildRoutes.bizTab(id, BusinessTab.Home))
+    }
+    val leaveBusiness: () -> Unit = {
+        switcher.pick(NavigationDrawerSwitchChoice.Personal)
+        navDrawerScope.launch { navDrawerState.close() }
+        if (navController.isOnBackStack(ChildRoutes.BIZ_HOME)) navController.popBackStack(ChildRoutes.BIZ_HOME, inclusive = true)
+    }
+    val openBizTab: (String, BusinessTab, BusinessSub?) -> Unit = { id, tab, sub ->
+        if (tab == BusinessTab.Home) {
+            navController.popBackStack(ChildRoutes.BIZ_HOME, inclusive = false)
+        } else {
+            navController.navigate(ChildRoutes.bizTab(id, tab, sub)) { popUpTo(ChildRoutes.BIZ_HOME) { inclusive = false } }
+        }
+    }
+    SideEffect {
+        bizLinks.businesses = switcherState.businesses
+        bizLinks.open = openBusinessTab
+    }
+    // The tab lit on the business bar: the last tab root under whatever is on top.
+    var litBizTab by rememberSaveable { mutableStateOf(BusinessTab.Home) }
+    LaunchedEffect(backStackEntry) { ChildRoutes.bizTabOf(backStackEntry?.destination?.route)?.let { litBizTab = it } }
     val chipBusiness = switcherState.businesses.singleOrNull() ?: switcherState.businesses.firstOrNull { it.id == lastBusiness }
     val ownerChip =
         when {
@@ -4086,11 +4223,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             title = "${business.title} · $n new order${if (n == 1) "" else "s"} waiting",
                             subtitle = "Open its orders",
                             tag = "needsYou.live.business.${business.id}",
-                            onOpen = {
-                                switcher.pick(NavigationDrawerSwitchChoice.Business(business))
-                                navSimple.opened(business.id)
-                                navController.navigate(ChildRoutes.businessOrders(business.id))
-                            },
+                            // One tap into Business Mode, on its Orders tab (spec 2.1).
+                            onOpen = { openBusinessTab(business, BusinessTab.Orders, BusinessSub.Orders, null) },
                         ),
                     )
                 }
@@ -4216,17 +4350,18 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     switcher.pick(choice)
                     drawerSwitcherOpen = false
                     navDrawerScope.launch { navDrawerState.close() }
+                    // Leaving Business Mode for Personal or a Home closes the business's tabs first.
+                    if (choice !is NavigationDrawerSwitchChoice.Business && navController.isOnBackStack(ChildRoutes.BIZ_HOME)) {
+                        navController.popBackStack(ChildRoutes.BIZ_HOME, inclusive = true)
+                    }
                     when (choice) {
                         NavigationDrawerSwitchChoice.Personal -> navController.openTabRoot(PantopusRoute.Place)
                         is NavigationDrawerSwitchChoice.Home -> {
                             navController.openTabRoot(PantopusRoute.Place)
                             navController.navigate(ChildRoutes.homeDashboard(choice.target.id))
                         }
-                        is NavigationDrawerSwitchChoice.Business -> {
-                            navSimple.opened(choice.target.id)
-                            navController.openTabRoot(PantopusRoute.Place)
-                            navController.navigate(ChildRoutes.businessOwner(choice.target.id))
-                        }
+                        // A business opens Business Mode (spec 3.1).
+                        is NavigationDrawerSwitchChoice.Business -> openBusiness(choice.target)
                         NavigationDrawerSwitchChoice.AddHome -> navController.navigate(ChildRoutes.ADD_HOME)
                         NavigationDrawerSwitchChoice.AddBusiness -> navController.navigate(ChildRoutes.CREATE_BUSINESS)
                     }
@@ -4280,6 +4415,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     ),
                 ownerChip = ownerChip,
                 activeNow = activeNow,
+                onBackToPersonal = leaveBusiness.takeIf { inBusinessMode },
             )
         },
     ) {
@@ -4313,6 +4449,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             .fillMaxWidth()
                             .background(under)
                             .navigationBarsPadding(),
+                    )
+                    return@bottomBar
+                }
+                // Business Mode: the business's tabs in the Personal bar's place (spec 3.2, NAV-5).
+                if (inBusinessMode) {
+                    val id = bizContext?.id.orEmpty()
+                    BusinessModeBar(
+                        tabs = businessTabs(bizAccess),
+                        lit = litBizTab,
+                        badges = mapOf(BusinessTab.Orders to (businessPending[id] ?: 0)),
+                        onSelect = { tab -> openBizTab(id, tab, null) },
                     )
                     return@bottomBar
                 }
@@ -9330,6 +9477,26 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenTaxDocs = { navController.navigate(ChildRoutes.placeholder("Tax documents")) },
                     )
                 }
+                // Business Mode (nav simplification spec 3.2): each tab root, ☰ top-left, the existing screens inside.
+                BusinessTab.entries.forEach { tab ->
+                    composable(route = ChildRoutes.bizRoute(tab), arguments = bizNavArgs(tab)) { entry ->
+                        val id = entry.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty()
+                        BusinessModeTab(
+                            navController = navController,
+                            tab = tab,
+                            entry = entry,
+                            business = switcherState.businesses.firstOrNull { it.id == id },
+                            access =
+                                switcherState.contextAccess.takeIf {
+                                    (switcherState.context as? NavigationDrawerContext.Business)?.id == id
+                                },
+                            pending = businessPending[id] ?: 0,
+                            moments = momentsOn || pulseReinvented,
+                            onOpenMenu = openMenu,
+                            onOpenTab = { target, sub -> openBizTab(id, target, sub) },
+                        )
+                    }
+                }
                 composable(
                     route = ChildRoutes.BUSINESS_OWNER,
                     arguments = listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }),
@@ -10626,9 +10793,13 @@ private fun BusinessOwnerRoute(
     navController: NavHostController,
     businessId: String,
     section: OwnerSection? = null,
+    /** Inside Business Mode: what its Back does there (the tab stays). */
+    onBack: () -> Unit = { navController.popBackStack() },
+    /** Inside Business Mode: the dashboard's rows that are tabs now open those tabs; null: the screens as before. */
+    tabs: ((BusinessTab, BusinessSub?) -> Unit)? = null,
 ) {
     BusinessOwnerScreen(
-        onBack = { navController.popBackStack() },
+        onBack = onBack,
         onEditPage = { navController.navigate(ChildRoutes.editBusinessPage(businessId)) },
         // Business settings are the page's profile fields, which the page
         // editor edits (web `/app/business/[id]/settings/profile`).
@@ -10658,7 +10829,9 @@ private fun BusinessOwnerRoute(
         },
         onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
         onShareMoment = { id -> navController.navigate(MomentsRoutes.composeAsBusiness(id)) },
-        onOpenCustomers = { navController.navigate(ChildRoutes.businessCustomers(businessId)) },
+        onOpenCustomers = {
+            tabs?.invoke(BusinessTab.Customers, BusinessSub.Customers) ?: navController.navigate(ChildRoutes.businessCustomers(businessId))
+        },
         onOpenStatement = { navController.navigate(ChildRoutes.businessStatement(businessId)) },
         onOpenMailOffers = { name -> navController.navigate(MailOffersRoutes.businessMailOffers(businessId, name)) },
         onOpenBookings =
@@ -10667,8 +10840,12 @@ private fun BusinessOwnerRoute(
             navController.navigate(SchedulingRoutes.hub(SchedulingRoutes.OWNER_KIND_BUSINESS, businessId))
         },
         onOpenLocations = { navController.navigate(ChildRoutes.businessLocations(businessId)) },
-        onOpenOrders = { navController.navigate(ChildRoutes.businessOrders(businessId)) },
-        onOpenPunchCard = { navController.navigate(ChildRoutes.businessLoyalty(businessId)) },
+        onOpenOrders = {
+            tabs?.invoke(BusinessTab.Orders, BusinessSub.Orders) ?: navController.navigate(ChildRoutes.businessOrders(businessId))
+        },
+        onOpenPunchCard = {
+            tabs?.invoke(BusinessTab.Customers, BusinessSub.Loyalty) ?: navController.navigate(ChildRoutes.businessLoyalty(businessId))
+        },
         section = section,
     )
 }
@@ -10910,4 +11087,342 @@ private fun ActivityHub(
         initial = initial,
         rewardsOn = rewardsOn,
     )
+}
+
+/** The tab args: the business, the sub-tab, and Orders' order and Orders' and Catalog's owner for the bookings screens. */
+private fun bizNavArgs(tab: BusinessTab) =
+    listOf(navArgument(ChildRoutes.BUSINESS_OWNER_ID_KEY) { type = NavType.StringType }) +
+        if (tab == BusinessTab.Home) {
+            emptyList()
+        } else {
+            listOf(optionalStringNavArg(ChildRoutes.BIZ_SUB_KEY)) +
+                (if (tab == BusinessTab.Orders) listOf(optionalStringNavArg(BUSINESS_ORDERS_ORDER_KEY)) else emptyList()) +
+                (if (tab == BusinessTab.Orders || tab == BusinessTab.Catalog) schedulingOwnerNavArgs() else emptyList())
+        }
+
+/** Where a business link's `section` lands in Business Mode: a tab and sub-tab, and a screen over it ([over]). */
+private data class BizLanding(
+    val tab: BusinessTab,
+    val sub: BusinessSub? = null,
+    val over: String? = null,
+)
+
+/** Business links (`/app/businesses/:id/dashboard?tab=…`, notices) → Business Mode's tab + sub-tab (NAV-6). */
+private fun bizLanding(section: String?): BizLanding =
+    when (section) {
+        "orders" -> BizLanding(BusinessTab.Orders, BusinessSub.Orders)
+        "quotes" -> BizLanding(BusinessTab.Orders, BusinessSub.Quotes)
+        "bookings" -> BizLanding(BusinessTab.Orders, BusinessSub.Bookings)
+        "inbox" -> BizLanding(BusinessTab.Orders, BusinessSub.Inbox)
+        "catalog" -> BizLanding(BusinessTab.Catalog, BusinessSub.Items)
+        "locations" -> BizLanding(BusinessTab.Catalog, BusinessSub.Hours)
+        "money" -> BizLanding(BusinessTab.Money, BusinessSub.Money)
+        "invoices" -> BizLanding(BusinessTab.Money, BusinessSub.Invoices)
+        "payments" -> BizLanding(BusinessTab.Money, BusinessSub.Payments)
+        "statement" -> BizLanding(BusinessTab.Money, BusinessSub.Money, over = "statement")
+        "customers" -> BizLanding(BusinessTab.Customers, BusinessSub.Customers)
+        "reviews" -> BizLanding(BusinessTab.Customers, BusinessSub.Reviews)
+        "loyalty", "mail-offers", "mail", "mail_offers" -> BizLanding(BusinessTab.Customers, BusinessSub.Loyalty)
+        "insights" -> BizLanding(BusinessTab.Customers, BusinessSub.Insights)
+        "legal", "file", "team", "pages", "activity", "settings", "profile" -> BizLanding(BusinessTab.Home, over = section)
+        else -> BizLanding(BusinessTab.Home)
+    }
+
+/** The setup screen a link names, over Business Mode's Home (or Money, for the statement). */
+private fun overRouteFor(
+    businessId: String,
+    over: String,
+): String? =
+    when (over) {
+        "statement" -> ChildRoutes.businessStatement(businessId)
+        "legal" -> ChildRoutes.businessLegal(businessId)
+        "file" -> ChildRoutes.businessFile(businessId)
+        "team" -> ChildRoutes.businessTeam(businessId)
+        "pages" -> ChildRoutes.businessPages(businessId)
+        "activity" -> ChildRoutes.businessActivity(businessId)
+        "settings" -> ChildRoutes.editBusinessPage(businessId)
+        "profile" -> ChildRoutes.businessProfile(businessId)
+        else -> null
+    }
+
+/**
+ * One Business Mode tab root (spec 3.2): the business tint, ☰, the sub-tabs, and inside them the screens the app already
+ * had (each under the same permission gate as its old route), so nothing they did is lost.
+ */
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
+@Composable
+private fun BusinessModeTab(
+    navController: NavHostController,
+    tab: BusinessTab,
+    entry: NavBackStackEntry,
+    business: NavigationDrawerSwitchTarget?,
+    access: NavigationDrawerAccess?,
+    pending: Int,
+    moments: Boolean,
+    onOpenMenu: () -> Unit,
+    onOpenTab: (BusinessTab, BusinessSub?) -> Unit,
+) {
+    val businessId = entry.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty()
+    val subs = tab.subs(access)
+    var picked by rememberSaveable { mutableStateOf(entry.arguments?.getString(ChildRoutes.BIZ_SUB_KEY)) }
+    val sub = BusinessSub.of(tab, picked)?.takeIf { it in subs } ?: subs.firstOrNull()
+    val home: () -> Unit = { onOpenTab(BusinessTab.Home, null) }
+    // A tab this person may not open (a link to Money for counter staff): Home, never a page that only says no.
+    if (tab != BusinessTab.Home && access != null && subs.isEmpty()) {
+        LaunchedEffect(tab) { home() }
+        return
+    }
+    // Back on a tab other than Home goes Home; on Home it leaves the app, as on a first tab.
+    val activity = androidx.compose.ui.platform.LocalContext.current.findActivity()
+    androidx.activity.compose.BackHandler {
+        if (tab == BusinessTab.Home) activity?.moveTaskToBack(true) else home()
+    }
+    val openRoom: (String, String) -> Unit = { roomId, name ->
+        navController.navigate(
+            ChildRoutes.chatConversationRoom(
+                roomId = roomId,
+                displayName = name,
+                initials = initialsFromName(name),
+                verified = false,
+                asBusinessUserId = businessId,
+            ),
+        )
+    }
+    BusinessTabScaffold(
+        businessName = business?.title ?: "Your business",
+        subtitle =
+            when (tab) {
+                BusinessTab.Home -> "Business"
+                BusinessTab.Catalog -> catalogTitle(business?.categories.orEmpty())
+                else -> tab.label
+            },
+        onOpenMenu = onOpenMenu,
+        tab = tab,
+        subs = subs,
+        selected = sub,
+        onSelect = { picked = it.key },
+        actions =
+            listOf(
+                BusinessHeaderAction(PantopusIcon.ExternalLink, "View public page", "businessTab.publicPage") {
+                    navController.navigate(ChildRoutes.businessProfile(businessId))
+                },
+            ),
+    ) {
+        if (tab == BusinessTab.Home) {
+            BusinessModeHome(navController, businessId, access, pending, moments, onOpenTab)
+            return@BusinessTabScaffold
+        }
+        // Until the access read answers, the sub-tab isn't known yet: nothing is drawn rather than the wrong one.
+        if (access == null) return@BusinessTabScaffold
+        when (sub) {
+            null -> Unit
+            BusinessSub.Orders ->
+                BusinessAccessGate(
+                    title = "Orders",
+                    refusal = "You don't have permission to work this business's orders.",
+                    allows = { it.allows(BusinessPermission.ORDERS_MANAGE) },
+                    onBack = home,
+                ) { gate ->
+                    BusinessOrdersScreen(
+                        onBack = home,
+                        onOpenPayments =
+                            ({ navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) }).takeIf { gate.canOpenPayments },
+                    )
+                }
+            BusinessSub.Bookings -> BookingsInboxScreen(onBack = home, onNavigate = { route -> navController.navigate(route) })
+            BusinessSub.Quotes ->
+                BusinessQuotesListScreen(
+                    onBack = home,
+                    onOpenRequest = { id -> navController.navigate(ChildRoutes.dispatch(id, businessId)) },
+                    onOpenRoom = openRoom,
+                )
+            BusinessSub.Inbox ->
+                BusinessInboxScreen(
+                    onBack = home,
+                    onOpenRoom = { roomId, name, _ -> openRoom(roomId, name) },
+                    onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
+                    onVerify = { navController.navigate(ChildRoutes.businessLegal(businessId)) },
+                )
+            BusinessSub.Items ->
+                BusinessCatalogScreen(
+                    onBack = home,
+                    onFixBooking = { fix ->
+                        val payouts = fix == "payouts"
+                        navController.navigate(
+                            if (payouts) ChildRoutes.businessPaymentsOwner(businessId) else ChildRoutes.businessLocations(businessId),
+                        )
+                    },
+                )
+            BusinessSub.Hours ->
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Booking setup (services, the team's hours, packages, rules) is its own screen, one tap from here.
+                    if (NavigationDrawerDestination.BusinessBookingSetup.showsIn(access)) {
+                        BusinessLinkRow("Booking setup", "Services, team hours, packages and rules", "businessTab.bookingSetup") {
+                            navController.navigate(SchedulingRoutes.hub(SchedulingRoutes.OWNER_KIND_BUSINESS, businessId))
+                        }
+                    }
+                    if (NavigationDrawerDestination.BusinessLocations.showsIn(access)) {
+                        Box(Modifier.weight(1f)) {
+                            BusinessLocationsScreen(
+                                onBack = home,
+                                onOpenLocation = { id -> navController.navigate(ChildRoutes.businessLocationEditor(businessId, id)) },
+                            )
+                        }
+                    }
+                }
+            BusinessSub.Registers ->
+                BusinessScrollPane {
+                    app.pantopus.android.ui.screens.businesses.catalog.importer.BusinessPosPanel(
+                        viewModel = hiltViewModel(),
+                        canManage = access?.business("catalog.manage") == true,
+                        onOpenPayments = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
+                    )
+                }
+            BusinessSub.Money ->
+                BusinessAccessGate(
+                    title = "Money",
+                    refusal = "You don't have permission to see this business's money.",
+                    allows = { it.canOpenMoney },
+                    onBack = home,
+                ) { gate ->
+                    BusinessMoneyScreen(
+                        canOpenPayouts = gate.canOpenPayments,
+                        onBack = home,
+                        onOpenInvoices = { navController.navigate(ChildRoutes.businessInvoicesOwner(businessId)) },
+                        onOpenStatement = { navController.navigate(ChildRoutes.businessStatement(businessId)) },
+                        onOpenCustomers = { onOpenTab(BusinessTab.Customers, BusinessSub.Customers) },
+                        onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
+                    )
+                }
+            BusinessSub.Invoices ->
+                BusinessAccessGate(
+                    title = "Invoices",
+                    refusal = "You don't have permission to see this business's invoices.",
+                    allows = { it.canOpenInvoices },
+                    onBack = home,
+                ) { gate ->
+                    BusinessInvoicesScreen(
+                        onBack = home,
+                        canManage = gate.allows(BusinessPermission.FINANCE_MANAGE),
+                        canOpenPayouts = gate.canOpenPayments,
+                        onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
+                    )
+                }
+            BusinessSub.Payments ->
+                BusinessAccessGate(
+                    title = "Payments",
+                    refusal = "Only an owner can manage this business's payments.",
+                    allows = { it.canOpenPayments },
+                    onBack = home,
+                ) { BusinessPaymentsScreen(onBack = home) }
+            BusinessSub.Customers ->
+                BusinessAccessGate(
+                    title = "People you know",
+                    refusal = "You don't have permission to see this business's customers.",
+                    allows = { it.allows(BusinessPermission.INSIGHTS_VIEW) },
+                    onBack = home,
+                ) { gate ->
+                    BusinessCustomersScreen(
+                        canOpenPayouts = gate.canOpenPayments,
+                        onBack = home,
+                        onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
+                        canEditMeta =
+                            gate.allows(BusinessPermission.INSIGHTS_VIEW) &&
+                                (gate.allows(BusinessPermission.INBOX_REPLY) || gate.isOwner || gate.roleBase == "admin"),
+                        canMessage = gate.allows(BusinessPermission.INBOX_REPLY) || gate.isOwner,
+                        onOpenChat = openRoom,
+                    )
+                }
+            BusinessSub.Reviews -> BusinessOwnerRoute(navController, businessId, OwnerSection.Reviews, onBack = home, tabs = onOpenTab)
+            BusinessSub.Insights -> BusinessOwnerRoute(navController, businessId, OwnerSection.Insights, onBack = home, tabs = onOpenTab)
+            BusinessSub.Loyalty ->
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (NavigationDrawerDestination.BusinessMailOffers.showsIn(access)) {
+                        BusinessLinkRow("Mail & Offers", "Campaigns and the offers people saved", "businessTab.mailOffers") {
+                            navController.navigate(MailOffersRoutes.businessMailOffers(businessId, business?.title.orEmpty()))
+                        }
+                    }
+                    if (NavigationDrawerDestination.BusinessScanCoupon.showsIn(access)) {
+                        BusinessLinkRow("Scan coupon", "Redeem a customer's mail coupon at the counter", "businessTab.scanCoupon") {
+                            navController.navigate(ChildRoutes.businessOwnerSection(businessId, OwnerSection.Scan))
+                        }
+                    }
+                    if (NavigationDrawerDestination.BusinessPunchCard.showsIn(access)) {
+                        Box(Modifier.weight(1f)) {
+                            BusinessAccessGate(
+                                title = "Punch card",
+                                refusal = "You don't have permission to see this business's punch card.",
+                                allows = { it.allows(BusinessPermission.CATALOG_VIEW) || it.allows(BusinessPermission.ORDERS_MANAGE) },
+                                onBack = home,
+                            ) { gate -> BusinessLoyaltyScreen(onBack = home, canEdit = gate.allows(BusinessPermission.CATALOG_MANAGE)) }
+                        }
+                    }
+                }
+        }
+    }
+}
+
+/** Business Mode's Home: the command center (urgent banner, four quick actions) over the business's dashboard. */
+@Suppress("LongParameterList")
+@Composable
+private fun BusinessModeHome(
+    navController: NavHostController,
+    businessId: String,
+    access: NavigationDrawerAccess?,
+    pending: Int,
+    moments: Boolean,
+    onOpenTab: (BusinessTab, BusinessSub?) -> Unit,
+) {
+    val tabs = businessTabs(access)
+    // "Post a Moment" shows where the dashboard's own "Share a Business Moment" does: a storefront the person may post for.
+    val momentOptions: app.pantopus.android.ui.screens.businesses.owner_dashboard.OwnerMomentEntryViewModel = hiltViewModel()
+    val storefronts by momentOptions.storefronts.collectAsStateWithLifecycle()
+    LaunchedEffect(businessId) { momentOptions.refresh() }
+    val urgent =
+        listOfNotNull(
+            BusinessUrgentLine(if (pending == 1) "1 new order waiting" else "$pending new orders waiting", "businessHome.urgent.orders") {
+                onOpenTab(BusinessTab.Orders, BusinessSub.Orders)
+            }.takeIf { pending > 0 && BusinessTab.Orders in tabs },
+        )
+    val quick =
+        listOfNotNull(
+            if (BusinessTab.Money in tabs) {
+                BusinessQuickAction(PantopusIcon.QrCode, "Take payment", "Counter QR or a pay link", "businessHome.quick.pay") {
+                    onOpenTab(BusinessTab.Money, null)
+                }
+            } else {
+                BusinessQuickAction(PantopusIcon.MessageCircle, "Customer inbox", "Chats and mentions", "businessHome.quick.inbox") {
+                    onOpenTab(BusinessTab.Orders, BusinessSub.Inbox)
+                }.takeIf { BusinessSub.Inbox in BusinessTab.Orders.subs(access) }
+            },
+            BusinessQuickAction(PantopusIcon.Zap, "Mark sold out", "One tap on any item", "businessHome.quick.soldOut") {
+                onOpenTab(BusinessTab.Catalog, BusinessSub.Items)
+            }.takeIf { BusinessTab.Catalog in tabs },
+            when {
+                BusinessTab.Money in tabs ->
+                    BusinessQuickAction(PantopusIcon.ReceiptText, "Send invoice or quote", "Bill a customer", "businessHome.quick.bill") {
+                        onOpenTab(BusinessTab.Money, BusinessSub.Invoices)
+                    }
+                BusinessSub.Quotes in BusinessTab.Orders.subs(access) ->
+                    BusinessQuickAction(PantopusIcon.FileText, "Quotes", "Answer what people asked", "businessHome.quick.quotes") {
+                        onOpenTab(BusinessTab.Orders, BusinessSub.Quotes)
+                    }
+                else -> null
+            },
+            BusinessQuickAction(PantopusIcon.Camera, "Post a Moment", "Link an item to buy", "businessHome.quick.moment") {
+                navController.navigate(MomentsRoutes.composeAsBusiness(businessId))
+            }.takeIf { moments && storefronts.isNotEmpty() },
+        )
+    // The command center sits at the top of the dashboard's own scroll, so the dashboard keeps the whole screen.
+    androidx.compose.runtime.CompositionLocalProvider(
+        app.pantopus.android.ui.components.LocalHostedTop provides { BusinessHomeTop(urgent = urgent, quick = quick) },
+    ) {
+        BusinessOwnerRoute(navController, businessId, onBack = {}, tabs = onOpenTab)
+    }
+}
+
+/** What a business link needs from Business Mode, read when the link is handled (it is declared before the switcher). */
+private class BizLinkHolder {
+    var businesses: List<NavigationDrawerSwitchTarget> = emptyList()
+    var open: ((NavigationDrawerSwitchTarget, BusinessTab, BusinessSub?, String?) -> Unit)? = null
 }
