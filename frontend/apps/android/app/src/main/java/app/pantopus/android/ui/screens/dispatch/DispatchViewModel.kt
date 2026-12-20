@@ -126,11 +126,11 @@ class DispatchViewModel
                 is NetworkResult.Success -> {
                     val dispatch = result.data
                     _ui.update {
-                        if (dispatch == null) it.copy(loading = false, gone = true) else it.copy(
-                            loading = false,
-                            dispatch = dispatch,
-                            loadError = null,
-                        )
+                        if (dispatch == null) {
+                            it.copy(loading = false, gone = true)
+                        } else {
+                            it.copy(loading = false, dispatch = dispatch, loadError = null)
+                        }
                     }
                 }
                 is NetworkResult.Failure ->
@@ -322,9 +322,8 @@ class DispatchViewModel
 
         /** Takes the note back at once, without calling the job off (the home locks again now). */
         fun removeAccessNote() {
-            val kind = _ui.value.dispatch?.access?.kind ?: ACCESS_OUTSIDE_ONLY
             act(BUSY_ACCESS) {
-                when (val result = repo.setAccess(dispatchId, kind, null)) {
+                when (val result = repo.revokeAccess(dispatchId)) {
                     is NetworkResult.Success -> {
                         result.data?.let { shown -> _ui.update { it.copy(dispatch = shown) } }
                         _ui.update { it.copy(editingAccess = null) }
@@ -358,9 +357,10 @@ class DispatchViewModel
                         repo.refusedDispatch(result.error)?.let { shown -> _ui.update { it.copy(dispatch = shown) } }
                         if (result.error.dispatchCode() == "DEPOSIT_PAID") {
                             val room = (result.error as? NetworkError.ClientError)?.body?.let { body -> roomIdOf(body) }
-                            val message = result.error.dispatchMessage(
-                                "Your deposit is paid, so the business refunds it if the job is called off.",
-                            )
+                            val message =
+                                result.error.dispatchMessage(
+                                    "Your deposit is paid, so the business refunds it if the job is called off.",
+                                )
                             _ui.update { it.copy(depositPaid = DispatchDepositPaidUi(message, room ?: it.dispatch?.roomId)) }
                         } else {
                             notice(result.error.dispatchMessage("Couldn't cancel. Try again."))
@@ -469,9 +469,8 @@ class DispatchViewModel
 
         private suspend fun notice(message: String) = _events.send(DispatchEvent.Notice(message))
 
-        private fun roomIdOf(body: String): String? = runCatching { JSONObject(body).optString("room_id") }.getOrNull()?.takeIf {
-            it.isNotBlank()
-        }
+        private fun roomIdOf(body: String): String? =
+            runCatching { JSONObject(body).optString("room_id") }.getOrNull()?.takeIf { it.isNotBlank() }
 
         companion object {
             const val DISPATCH_ID_KEY = "dispatchId"
@@ -481,7 +480,6 @@ class DispatchViewModel
             const val ROLE_FULFILLER = "fulfiller"
             const val ROLE_RELEASED = "released"
             const val STATUS_OFFERS_READY = "offers_ready"
-            const val ACCESS_OUTSIDE_ONLY = "exterior_only"
             const val BUSY_APPROVE = "approve"
             const val BUSY_ACCESS = "access"
             const val BUSY_CONFIRM = "confirm"

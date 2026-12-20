@@ -121,7 +121,7 @@ fun DispatchScreen(
     val dispatch = ui.dispatch
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("dispatch")) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ContentDetailTopBar(title = dispatch?.scope?.categoryLabel?.takeIf { it.isNotBlank() } ?: "Request", onBack = onBack)
+            ContentDetailTopBar(title = pageTitle(dispatch?.viewerRole), onBack = onBack)
             when {
                 ui.gone ->
                     EmptyState(
@@ -144,6 +144,15 @@ fun DispatchScreen(
     }
     DispatchSheets(ui, viewModel)
 }
+
+/** The top bar says whose page it is; the job's own name is the header under it. */
+private fun pageTitle(role: String?): String =
+    when (role) {
+        DispatchViewModel.ROLE_INVITED, DispatchViewModel.ROLE_RELEASED -> "Quote request"
+        DispatchViewModel.ROLE_FULFILLER -> "Job"
+        DispatchViewModel.ROLE_REQUESTER -> "Your request"
+        else -> "Request"
+    }
 
 @Composable
 private fun PagePlaceholder() {
@@ -181,7 +190,7 @@ private fun PageBody(
                 DispatchViewModel.ROLE_RELEASED -> ReleasedLine(dispatch)
                 DispatchViewModel.ROLE_FULFILLER -> FulfillerBody(dispatch, ui, viewModel, onOpenRoom)
             }
-            AttentionAndCancel(dispatch, ui, viewModel)
+            AttentionAndCancel(dispatch, ui, viewModel) { room -> onOpenRoom(room, dispatch.fulfiller?.name.orEmpty(), null) }
             Spacer(Modifier.height(Spacing.s10))
         }
     }
@@ -255,6 +264,8 @@ private fun ColumnScope.AttentionAndCancel(
     dispatch: DispatchDto,
     ui: DispatchPageUi,
     viewModel: DispatchViewModel,
+    /** The conversation with the business (the paid-deposit refusal's other door). */
+    onMessage: (roomId: String) -> Unit,
 ) {
     var asking by rememberSaveable { mutableStateOf(false) }
     var cancelling by rememberSaveable { mutableStateOf(false) }
@@ -288,9 +299,40 @@ private fun ColumnScope.AttentionAndCancel(
                     .testTag("dispatch.cancel"),
         )
     }
-    if (asking) {
+    AttentionDialogs(dispatch, ui, viewModel, DialogState(asking, cancelling, note), onNote = { note = it }, onMessage) { which ->
+        when (which) {
+            DialogClose.Asking -> asking = false
+            DialogClose.Cancelling -> cancelling = false
+            DialogClose.AskAfterDeposit -> asking = true
+        }
+    }
+}
+
+/** Which dialog closed, or that "Something's wrong" opens after the deposit dialog. */
+private enum class DialogClose { Asking, Cancelling, AskAfterDeposit }
+
+/** The two dialogs' open state and the note being written. */
+private data class DialogState(
+    val asking: Boolean,
+    val cancelling: Boolean,
+    val note: String,
+)
+
+/** "Something's wrong?", "Cancel this request?" and the paid-deposit refusal, each asked once. */
+@Composable
+private fun AttentionDialogs(
+    dispatch: DispatchDto,
+    ui: DispatchPageUi,
+    viewModel: DispatchViewModel,
+    state: DialogState,
+    onNote: (String) -> Unit,
+    onMessage: (roomId: String) -> Unit,
+    onClose: (DialogClose) -> Unit,
+) {
+    val note = state.note
+    if (state.asking) {
         AlertDialog(
-            onDismissRequest = { asking = false },
+            onDismissRequest = { onClose(DialogClose.Asking) },
             title = { Text("Something's wrong?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -298,32 +340,32 @@ private fun ColumnScope.AttentionAndCancel(
                     PantopusTextField(
                         label = "What happened (optional)",
                         value = note,
-                        onValueChange = { note = it.take(DispatchViewModel.MAX_ATTENTION_NOTE) },
+                        onValueChange = { onNote(it.take(DispatchViewModel.MAX_ATTENTION_NOTE)) },
                         minLines = 2,
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    asking = false
+                    onClose(DialogClose.Asking)
                     viewModel.attention(note)
                 }) { Text("Tell the team") }
             },
-            dismissButton = { TextButton(onClick = { asking = false }) { Text("Not now") } },
+            dismissButton = { TextButton(onClick = { onClose(DialogClose.Asking) }) { Text("Not now") } },
         )
     }
-    if (cancelling) {
+    if (state.cancelling) {
         AlertDialog(
-            onDismissRequest = { cancelling = false },
+            onDismissRequest = { onClose(DialogClose.Cancelling) },
             title = { Text(if (dispatch.viewerRole == DispatchViewModel.ROLE_FULFILLER) "Cancel this job?" else "Cancel this request?") },
             text = { Text(cancelWords(dispatch)) },
             confirmButton = {
                 TextButton(onClick = {
-                    cancelling = false
+                    onClose(DialogClose.Cancelling)
                     viewModel.cancel()
                 }) { Text("Cancel it", color = PantopusColors.error) }
             },
-            dismissButton = { TextButton(onClick = { cancelling = false }) { Text("Keep it") } },
+            dismissButton = { TextButton(onClick = { onClose(DialogClose.Cancelling) }) { Text("Keep it") } },
         )
     }
     ui.depositPaid?.let { refused ->
@@ -334,10 +376,20 @@ private fun ColumnScope.AttentionAndCancel(
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.closeDepositPaid()
-                    asking = true
+                    onClose(DialogClose.AskAfterDeposit)
                 }) { Text("Something's wrong") }
             },
-            dismissButton = { TextButton(onClick = viewModel::closeDepositPaid) { Text("OK") } },
+            dismissButton = {
+                val room = refused.roomId
+                if (room != null) {
+                    TextButton(onClick = {
+                        viewModel.closeDepositPaid()
+                        onMessage(room)
+                    }) { Text("Message the business") }
+                } else {
+                    TextButton(onClick = viewModel::closeDepositPaid) { Text("OK") }
+                }
+            },
         )
     }
 }

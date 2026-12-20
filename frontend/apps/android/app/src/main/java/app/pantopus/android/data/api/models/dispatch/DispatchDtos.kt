@@ -362,11 +362,12 @@ data class ApproveDispatchResponse(
     val pay: DispatchPayDto? = null,
 )
 
-/** `POST /api/dispatch/:id/access`: sets or replaces the access note while scheduled. */
+/** `POST /api/dispatch/:id/access`: sets or replaces the access note while scheduled, or takes it back ([revoke]). */
 @JsonClass(generateAdapter = true)
 data class DispatchAccessRequest(
-    @Json(name = "access_kind") val accessKind: String,
+    @Json(name = "access_kind") val accessKind: String? = null,
     @Json(name = "access_instructions") val accessInstructions: String? = null,
+    val revoke: Boolean? = null,
 )
 
 /** `POST /api/dispatch/:id/attention` and `/cancel`: an optional note, and the business acted for. */

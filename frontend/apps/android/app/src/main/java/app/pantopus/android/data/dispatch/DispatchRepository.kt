@@ -71,6 +71,10 @@ class DispatchRepository
             instructions: String?,
         ): NetworkResult<DispatchDto?> = safeApiCall { api.access(dispatchId, DispatchAccessRequest(kind, instructions)).dispatch }
 
+        /** Takes the access note back and locks the address again at once, without calling the job off. */
+        suspend fun revokeAccess(dispatchId: String): NetworkResult<DispatchDto?> =
+            safeApiCall { api.access(dispatchId, DispatchAccessRequest(revoke = true)).dispatch }
+
         suspend fun confirm(dispatchId: String): NetworkResult<DispatchDto?> = safeApiCall { api.confirm(dispatchId).dispatch }
 
         suspend fun attention(
@@ -142,8 +146,8 @@ class DispatchRepository
             const val STATUS_IN_MOTION = "in_motion"
             const val STATUS_REPORTED_DONE = "reported_done"
 
-            /** `POST /api/files/upload`'s purpose for a dispatch photo (contract addendum, `ta-core` H). */
-            const val PHOTO_FILE_TYPE = "general"
+            /** `POST /api/files/upload`'s purpose for a dispatch photo, stored under a name that says nobody (addendum H). */
+            const val PHOTO_FILE_TYPE = "dispatch_photo"
 
             /** At most this many photos on a request or a job's proof. */
             const val MAX_PHOTOS = 6

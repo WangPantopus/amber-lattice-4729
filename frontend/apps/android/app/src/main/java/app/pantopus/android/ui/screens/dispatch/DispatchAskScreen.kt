@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.dispatch
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,8 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,10 +26,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,7 +40,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.dispatch.DispatchCandidateDto
 import app.pantopus.android.data.api.models.dispatch.StorefrontHandoffDto
 import app.pantopus.android.ui.components.GhostButton
-import app.pantopus.android.ui.components.PantopusCheckbox
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.StatusChip
@@ -47,6 +52,7 @@ import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 /** The widest the ask reads on a tablet or an unfolded phone. */
@@ -307,7 +313,8 @@ private fun CandidateRow(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
-                .clickable(role = Role.Checkbox, onClick = onToggle)
+                .toggleable(value = picked, role = Role.Checkbox, onValueChange = { onToggle() })
+                .semantics(mergeDescendants = true) { stateDescription = if (picked) "Chosen" else "Not chosen" }
                 .padding(vertical = 12.dp)
                 .testTag("dispatchAsk.candidate"),
         verticalAlignment = Alignment.CenterVertically,
@@ -318,7 +325,23 @@ private fun CandidateRow(
             CandidateFacts(business)
             paidBeforeLine(business)?.let { Text(it, fontSize = 12.5.sp, color = PantopusColors.primary600) }
         }
-        PantopusCheckbox(isChecked = picked, onCheckedChange = { onToggle() }, label = business.business?.name)
+        CheckMark(picked)
+    }
+}
+
+/** The row's tick: drawn only; the whole row is the toggle. */
+@Composable
+private fun CheckMark(checked: Boolean) {
+    Box(
+        modifier =
+            Modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(Radii.sm))
+                .background(if (checked) PantopusColors.primary600 else PantopusColors.appSurface)
+                .border(1.5.dp, if (checked) PantopusColors.primary600 else PantopusColors.appBorderStrong, RoundedCornerShape(Radii.sm)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) PantopusIconImage(PantopusIcon.Check, null, size = 14.dp, tint = PantopusColors.appTextInverse)
     }
 }
 

@@ -282,11 +282,12 @@ class BusinessQuotesListViewModel
                         background = PantopusColors.businessBg,
                         foreground = PantopusColors.business,
                     ),
-                trailing = RowTrailing.AmountWithChip(
-                    amount = job.priceText.orEmpty(),
-                    chipText = "Job",
-                    chipVariant = StatusChipVariant.Success,
-                ),
+                trailing =
+                    RowTrailing.AmountWithChip(
+                        amount = job.priceText.orEmpty(),
+                        chipText = "Job",
+                        chipVariant = StatusChipVariant.Success,
+                    ),
                 onTap = { _requests.tryEmit(job.id) },
             )
 
