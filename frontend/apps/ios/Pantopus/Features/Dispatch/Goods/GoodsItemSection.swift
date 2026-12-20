@@ -303,12 +303,15 @@ struct GoodsItemSection: View {
         }
     }
 
+    // Each step's photos are its own: the tray starts empty again once a step went through.
     private func pickedUp() async {
         await actions.handoff("picked_up", photos: photos.fileIds)
+        if actions.problem == nil { photos = DispatchPhotoTray() }
     }
 
     private func returned() async {
         await actions.handoff("returned", photos: photos.fileIds)
+        if actions.problem == nil { photos = DispatchPhotoTray() }
     }
 }
 
