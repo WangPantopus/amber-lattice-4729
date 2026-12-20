@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteDepositChoiceDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewRequest
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
+import app.pantopus.android.data.api.models.dispatch.DispatchInvitePreviewRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
 import app.pantopus.android.data.api.models.dispatch.RespondDispatchInviteRequest
 import app.pantopus.android.data.api.net.NetworkResult
@@ -237,16 +238,31 @@ class QuoteSheetViewModel
             previewJob =
                 viewModelScope.launch {
                     if (wait) delay(PREVIEW_WAIT_MILLIS)
+                    val invite = inviteId
                     val result =
-                        quotes.preview(
-                            businessId,
-                            BusinessQuotePreviewRequest(
-                                customerUserId = customerId.ifEmpty { null },
-                                lineItems = items,
-                                taxCents = cents(draft.tax),
-                                depositCents = cents(draft.deposit),
-                            ),
-                        )
+                        if (invite != null) {
+                            // A private quote request: priced for the requester it would go to (2A.Q), nobody named.
+                            dispatch.previewInvite(
+                                invite,
+                                DispatchInvitePreviewRequest(
+                                    businessId = businessId,
+                                    quoteCents = items.sumOf { it.amountCents * it.quantity } + (cents(draft.tax) ?: 0),
+                                    depositCents = cents(draft.deposit),
+                                    taxCents = cents(draft.tax),
+                                    lineItems = items,
+                                ),
+                            )
+                        } else {
+                            quotes.preview(
+                                businessId,
+                                BusinessQuotePreviewRequest(
+                                    customerUserId = customerId.ifEmpty { null },
+                                    lineItems = items,
+                                    taxCents = cents(draft.tax),
+                                    depositCents = cents(draft.deposit),
+                                ),
+                            )
+                        }
                     _ui.update { ui ->
                         when (result) {
                             is NetworkResult.Success ->

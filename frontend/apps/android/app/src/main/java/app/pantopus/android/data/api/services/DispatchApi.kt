@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewDto
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchRequest
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchResponse
 import app.pantopus.android.data.api.models.dispatch.CrewDayEnvelope
@@ -9,6 +10,7 @@ import app.pantopus.android.data.api.models.dispatch.CrewDayRescheduleRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchAccessRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchEnvelope
 import app.pantopus.android.data.api.models.dispatch.DispatchInvitePageDto
+import app.pantopus.android.data.api.models.dispatch.DispatchInvitePreviewRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchNoteRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchPageDto
 import app.pantopus.android.data.api.models.dispatch.DispatchPayEnvelope
@@ -181,6 +183,13 @@ interface DispatchApi {
         @Query("status") status: String?,
         @Query("cursor") cursor: String? = null,
     ): DispatchPageDto
+
+    /** `POST api/dispatch/invites/{inviteId}/preview`: what a quote would come to, priced for the requester (2A.Q). */
+    @POST("api/dispatch/invites/{inviteId}/preview")
+    suspend fun previewInvite(
+        @Path("inviteId") inviteId: String,
+        @Body request: DispatchInvitePreviewRequest,
+    ): BusinessQuotePreviewDto
 
     /** `POST api/dispatch/invites/{inviteId}/respond`: decline (one tap, `{ ok: true }`) or quote (`201`). */
     @POST("api/dispatch/invites/{inviteId}/respond")

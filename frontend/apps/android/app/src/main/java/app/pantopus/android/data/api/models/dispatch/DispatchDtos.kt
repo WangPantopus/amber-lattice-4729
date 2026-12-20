@@ -501,3 +501,16 @@ data class DispatchProofRequest(
     @Json(name = "media_file_ids") val mediaFileIds: List<String>? = null,
     val notes: String? = null,
 )
+
+/**
+ * `POST /invites/{inviteId}/preview` (addendum 2A.Q): the quote's own keys; the server prices it for the requester it
+ * would go to (Wave C's rule for that person) and names nobody. Answers Wave C's preview as it is.
+ */
+@JsonClass(generateAdapter = true)
+data class DispatchInvitePreviewRequest(
+    @Json(name = "business_id") val businessId: String? = null,
+    @Json(name = "quote_cents") val quoteCents: Int,
+    @Json(name = "deposit_cents") val depositCents: Int? = null,
+    @Json(name = "tax_cents") val taxCents: Int? = null,
+    @Json(name = "line_items") val lineItems: List<BusinessQuoteLineItem>? = null,
+)

@@ -1,5 +1,6 @@
 package app.pantopus.android.data.dispatch
 
+import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewDto
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchRequest
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchResponse
 import app.pantopus.android.data.api.models.dispatch.CrewDayDetailDto
@@ -7,6 +8,7 @@ import app.pantopus.android.data.api.models.dispatch.CrewDayRescheduleRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchAccessRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchInvitePageDto
+import app.pantopus.android.data.api.models.dispatch.DispatchInvitePreviewRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchNoteRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchPageDto
 import app.pantopus.android.data.api.models.dispatch.DispatchPayEnvelope
@@ -196,6 +198,12 @@ class DispatchRepository
             businessId: String?,
         ): NetworkResult<RespondDispatchInviteResponse> =
             safeApiCall { api.respond(inviteId, RespondDispatchInviteRequest(action = ACTION_DECLINE, businessId = businessId)) }
+
+        /** What a quote on this invite would come to, priced for its requester (who is not named). */
+        suspend fun previewInvite(
+            inviteId: String,
+            request: DispatchInvitePreviewRequest,
+        ): NetworkResult<BusinessQuotePreviewDto> = safeApiCall { api.previewInvite(inviteId, request) }
 
         /** Sends (or replaces) the business's quote: a real Wave C quote to the requester. */
         suspend fun quote(
