@@ -77,11 +77,11 @@ class DispatchRepository
 
         suspend fun confirm(dispatchId: String): NetworkResult<DispatchDto?> = safeApiCall { api.confirm(dispatchId).dispatch }
 
+        /** "Something's wrong": one tap; the words go to the team through `attention.support_url`. */
         suspend fun attention(
             dispatchId: String,
-            note: String?,
             businessId: String? = null,
-        ): NetworkResult<DispatchDto?> = safeApiCall { api.attention(dispatchId, DispatchNoteRequest(note, businessId)).dispatch }
+        ): NetworkResult<DispatchDto?> = safeApiCall { api.attention(dispatchId, DispatchNoteRequest(businessId)).dispatch }
 
         suspend fun cancel(
             dispatchId: String,

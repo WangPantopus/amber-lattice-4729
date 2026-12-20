@@ -112,7 +112,8 @@ private fun RequestRow(
     val quotes = request.quotes.orEmpty().count { !it.totalText.isNullOrBlank() }
     val line =
         when {
-            request.fulfiller?.name != null -> listOfNotNull(request.fulfiller?.name, request.scheduledWindow?.label).joinToString(" · ")
+            request.fulfiller?.name != null ->
+                listOfNotNull(request.fulfiller?.name, windowText(request.scheduledWindow)).joinToString(" · ")
             quotes > 0 -> request.quotes.orEmpty().mapNotNull { it.totalText }.joinToString(" · ")
             else -> request.areaLabel
         }

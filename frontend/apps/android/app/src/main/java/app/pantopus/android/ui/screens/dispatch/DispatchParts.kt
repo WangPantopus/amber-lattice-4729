@@ -27,6 +27,7 @@ import app.pantopus.android.data.api.models.dispatch.DispatchAccessDto
 import app.pantopus.android.data.api.models.dispatch.DispatchAddressDto
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchQuoteDto
+import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
 import app.pantopus.android.data.api.models.dispatch.ScopePacketDto
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
@@ -38,6 +39,11 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Spacing
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 // The pieces of one "What do you need?" request's page (Track A 2A): what every role reads of the job, the requester's
@@ -79,17 +85,40 @@ private fun ScopeFacts(scope: ScopePacketDto?) {
         Text(it, fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appText, modifier = Modifier.testTag("dispatch.summary"))
     }
     urgencyWords(scope.urgency)?.let { IconLine(PantopusIcon.Clock, it) }
-    scope.preferredWindow?.label?.takeIf { it.isNotBlank() }?.let { IconLine(PantopusIcon.CalendarDays, it) }
+    windowText(scope.preferredWindow)?.let { IconLine(PantopusIcon.CalendarDays, it) }
     val facts = scope.homeFacts
     val homeLine =
         listOfNotNull(
             facts?.homeType?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() },
-            facts?.yearBuilt?.let { "Built $it" },
+            facts?.yearBuilt?.let { "Built $it" } ?: facts?.builtDecade?.takeIf { it.isNotBlank() }?.let { "Built in the $it" },
             facts?.stories?.let { if (it == 1) "1 story" else "$it stories" },
-            facts?.sqft?.let { "${"%,d".format(Locale.US, it)} sq ft" },
+            facts?.sqft?.let { "${"%,d".format(Locale.US, it)} sq ft" }
+                ?: facts?.sqftAbout?.let { "about ${"%,d".format(Locale.US, it)} sq ft" },
         )
     if (homeLine.isNotEmpty()) IconLine(PantopusIcon.Home, homeLine.joinToString(" · "))
     DispatchServerPhotos(scope.photos.orEmpty(), modifier = Modifier.padding(top = Spacing.s1))
+}
+
+/** A window in words: the server's label, else its times on this phone's clock ("Sat Dec 26, 9:00 AM to 11:00 AM"). */
+internal fun windowText(window: DispatchWindowDto?): String? {
+    window ?: return null
+    window.label?.takeIf { it.isNotBlank() }?.let { return it }
+    val start = zoned(window.startAt) ?: return null
+    val end = zoned(window.endAt)
+    val day = DateTimeFormatter.ofPattern("EEE MMM d", Locale.US)
+    val time = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+    val from = "${day.format(start)}, ${time.format(start)}"
+    return when {
+        end == null -> from
+        end.toLocalDate() == start.toLocalDate() -> "$from to ${time.format(end)}"
+        else -> "$from to ${day.format(end)}, ${time.format(end)}"
+    }
+}
+
+private fun zoned(iso: String?): ZonedDateTime? {
+    if (iso.isNullOrBlank()) return null
+    val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrNull()
+    return instant?.atZone(ZoneId.systemDefault())
 }
 
 @Composable
@@ -193,7 +222,7 @@ private fun QuoteCard(
         quote.depositText?.takeIf { it.isNotBlank() && (quote.depositCents ?: 0) > 0 }?.let {
             Text("$it deposit to book", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
         }
-        quote.proposedWindow?.label?.takeIf { it.isNotBlank() }?.let { IconLine(PantopusIcon.CalendarDays, it) }
+        windowText(quote.proposedWindow)?.let { IconLine(PantopusIcon.CalendarDays, it) }
         quote.scopeNotes?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = PantopusColors.appText, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
@@ -294,7 +323,7 @@ internal fun BookedJob(
         modifier = Modifier.fillMaxWidth().placeSurface().padding(horizontal = 14.dp).testTag("dispatch.booked"),
     ) {
         DetailRow("Business", business)
-        dispatch.scheduledWindow?.label?.takeIf { it.isNotBlank() }?.let {
+        windowText(dispatch.scheduledWindow)?.let {
             TodayHairline()
             DetailRow("When", it)
         }

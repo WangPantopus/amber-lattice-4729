@@ -341,9 +341,10 @@ class DispatchViewModel
                 repo.confirm(dispatchId)
             }
 
-        fun attention(note: String?) =
+        /** "Something's wrong": one tap; then the page offers the team's mail link for the words. */
+        fun attention() =
             simple(BUSY_ATTENTION, "Couldn't send that. Try again.", "We've told the Pantopus team and paused this job.") {
-                repo.attention(dispatchId, note?.trim()?.ifEmpty { null }, actingBusinessId.takeIf { isBusiness })
+                repo.attention(dispatchId, actingBusinessId.takeIf { isBusiness })
             }
 
         fun cancel() {
@@ -489,7 +490,6 @@ class DispatchViewModel
             const val BUSY_STATUS = "status"
             const val MAX_ACCESS_NOTE = 500
             const val MAX_PROOF_NOTES = 1000
-            const val MAX_ATTENTION_NOTE = 500
             private const val PAYING_INVOICE = "dispatch.payingInvoice"
             private const val CONFIRM_READS = 5
             private const val CONFIRM_PAUSE_MILLIS = 1_500L

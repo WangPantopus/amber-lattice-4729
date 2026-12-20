@@ -107,7 +107,7 @@ internal fun BusinessJob(
     val rows =
         listOf(
             "Customer" to dispatch.customer?.name,
-            "When" to dispatch.scheduledWindow?.label,
+            "When" to windowText(dispatch.scheduledWindow),
             "Price" to dispatch.priceText,
             "Deposit" to dispatch.depositText?.takeIf { (dispatch.depositCents ?: 0) > 0 },
             "Address" to addressText(dispatch.address),

@@ -27,13 +27,18 @@ data class DispatchPhotoDto(
     val url: String? = null,
 )
 
-/** What the server allows a business to know of the home before it quotes: never an address. */
+/**
+ * What the server allows about the home: never an address. The requester reads exact [yearBuilt] and [sqft]; a business
+ * reads them banded ([builtDecade] "1970s", [sqftAbout] to the nearest 250).
+ */
 @JsonClass(generateAdapter = true)
 data class DispatchHomeFactsDto(
     @Json(name = "home_type") val homeType: String? = null,
     @Json(name = "year_built") val yearBuilt: Int? = null,
+    @Json(name = "built_decade") val builtDecade: String? = null,
     val stories: Int? = null,
     val sqft: Int? = null,
+    @Json(name = "sqft_about") val sqftAbout: Int? = null,
 )
 
 /** The job as a business reads it, and as the requester checks it before sending (role-filtered by the server). */
@@ -370,10 +375,9 @@ data class DispatchAccessRequest(
     val revoke: Boolean? = null,
 )
 
-/** `POST /api/dispatch/:id/attention` and `/cancel`: an optional note, and the business acted for. */
+/** `POST /api/dispatch/:id/attention` and `/cancel`: the business acted for (nothing typed is taken). */
 @JsonClass(generateAdapter = true)
 data class DispatchNoteRequest(
-    val note: String? = null,
     @Json(name = "business_id") val businessId: String? = null,
 )
 

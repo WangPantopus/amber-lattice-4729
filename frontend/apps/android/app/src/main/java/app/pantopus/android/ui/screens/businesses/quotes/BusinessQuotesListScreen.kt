@@ -34,6 +34,7 @@ import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.dispatch.windowText
 import app.pantopus.android.ui.screens.shared.list_of_rows.ChipStripConfig
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
@@ -273,7 +274,8 @@ class BusinessQuotesListViewModel
             RowModel(
                 id = "job-${job.id}",
                 title = job.scope?.categoryLabel?.takeIf { it.isNotBlank() } ?: "Job",
-                subtitle = listOfNotNull(job.customer?.name, job.scheduledWindow?.label).filter { it.isNotBlank() }.joinToString(" · "),
+                subtitle =
+                    listOfNotNull(job.customer?.name, windowText(job.scheduledWindow)).filter { it.isNotBlank() }.joinToString(" · "),
                 body = job.statusText?.takeIf { it.isNotBlank() },
                 template = RowTemplate.FileChevron,
                 leading =
