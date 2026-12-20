@@ -217,6 +217,13 @@ struct GoodsEndingsPanel: View {
 
     @ViewBuilder private var proposeRows: some View {
         DispatchHeading(text: "The deposit")
+        if let asked = deposit?.proposal, let kept = asked.keptText {
+            DispatchNote(
+                text: "You asked to keep \(kept)\(asked.backText.map { "; \($0) goes back" } ?? ""). Waiting for their answer.",
+                icon: .clock
+            )
+            .accessibilityIdentifier("goods.depositAsked")
+        }
         DispatchNote(
             text: "Keep some or all of the \(deposit?.text ?? "deposit") for what happened. They agree, or the Pantopus team looks at it.",
             icon: .shield
