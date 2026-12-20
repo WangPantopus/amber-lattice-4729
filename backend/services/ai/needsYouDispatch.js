@@ -36,6 +36,21 @@ const when = (iso, zone) => {
   return at && at.isValid ? at.toFormat('ccc h:mm a') : null;
 };
 const joined = (...parts) => parts.filter(Boolean).join(' · ') || null;
+
+/** A job's window: the server's label when it wrote one; days ("Sat, Dec 19 – Fri, Dec 25") for a window a day or
+ *  longer (a favor's days); else its start ("Tue 9:00 AM"). */
+function windowWords(window, zone) {
+  if (!window) return null;
+  if (window.label) return clip(window.label, 40);
+  const start = DateTime.fromISO(String(window.start_at || ''), { zone: 'utc' }).setZone(zoneOr(zone));
+  const end = DateTime.fromISO(String(window.end_at || ''), { zone: 'utc' }).setZone(zoneOr(zone));
+  if (!start.isValid) return null;
+  if (end.isValid && end.diff(start, 'hours').hours >= 20) {
+    const last = end.minus({ milliseconds: 1 });
+    return start.hasSame(last, 'day') ? start.toFormat('ccc, LLL d') : `${start.toFormat('ccc, LLL d')} – ${last.toFormat('ccc, LLL d')}`;
+  }
+  return start.toFormat('ccc h:mm a');
+}
 const userFor = (read) => ({ id: read.userId, role: read.user?.role || null });
 const listOf = (value, key) => (Array.isArray(value?.[key]) ? value[key] : []);
 
@@ -161,8 +176,7 @@ async function jobItems(read) {
     })
     .map(({ business, row }) => ({
       id: `dispatch_job:${row.id}`, type: 'dispatch_job',
-      // A window the server named ("Sat, Dec 19 – Fri, Dec 25" for a favor's days) reads as it is; else its start.
-      title: joined(what(row.scope), row.status === 'in_motion' ? 'Under way' : clip(row.scheduled_window?.label, 40) || when(row.scheduled_window?.start_at, business.zone)),
+      title: joined(what(row.scope), row.status === 'in_motion' ? 'Under way' : windowWords(row.scheduled_window, business.zone)),
       subtitle: joined(clip(row.area_label, 40), business.name ? `for ${business.name}` : null),
       due_at: row.scheduled_window?.start_at || null,
       link: businessLink(read, business, row.id),
