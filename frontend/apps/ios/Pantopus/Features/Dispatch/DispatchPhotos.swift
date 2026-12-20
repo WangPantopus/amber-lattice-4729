@@ -22,7 +22,13 @@ final class DispatchPhotoTray {
         var fileId: String?
     }
 
-    static let most = 6
+    /// Six on an ask or a proof; Snap & Forget takes three.
+    static let usual = 6
+    let most: Int
+
+    init(most: Int = usual) {
+        self.most = most
+    }
 
     private(set) var photos: [Photo] = []
     private(set) var isSending = false
@@ -34,7 +40,7 @@ final class DispatchPhotoTray {
     }
 
     var room: Int {
-        max(0, Self.most - photos.count)
+        max(0, most - photos.count)
     }
 
     func add(_ items: [PhotosPickerItem]) async {

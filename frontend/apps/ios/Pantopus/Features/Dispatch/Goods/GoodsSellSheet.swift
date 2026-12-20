@@ -93,6 +93,14 @@ struct GoodsSellSheet: View {
                     .lineLimit(2...5)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("goods.sell.description")
+                if let categories = model.options?.categories, !categories.isEmpty {
+                    // What it is decides who it is matched to.
+                    Picker("Kind of thing", selection: $model.category) {
+                        Text("Pick a kind").tag(String?.none)
+                        ForEach(categories) { Text($0.label).tag(Optional($0.key)) }
+                    }
+                    .accessibilityIdentifier("goods.sell.category")
+                }
                 if let conditions = model.options?.conditions, !conditions.isEmpty {
                     Picker("Condition", selection: $model.condition) {
                         Text("Not said").tag(String?.none)
