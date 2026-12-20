@@ -302,6 +302,23 @@ const createNextConfig = (phase) => ({
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
+      // A "What do you need?" request (Track A): private to the person who asked and the business doing it.
+      {
+        source: '/app/businesses/:id/dispatch/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+      {
+        source: '/app/dispatch/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
       // An order's page (Wave D): a guest's receipt link is its key.
       {
         source: '/order/:path*',

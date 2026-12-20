@@ -14,7 +14,7 @@
 import { useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
-  AlarmClock, CalendarCheck, Check, ChevronRight, Home, ListChecks, Mail, MessageSquare, Sparkles, Trash2, UserPlus, Users,
+  AlarmClock, CalendarCheck, Check, ChevronRight, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, Sparkles, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import type { PlaceCalendarEvent, PickupCollection } from '@pantopus/types';
 
@@ -75,6 +75,12 @@ export function webPathForNeed(link: string | null | undefined): string | null {
   if (path === 'notifications') return '/app/notifications';
   m = path.match(new RegExp(`^posts/(${UUID})$`));
   if (m) return `/app/feed/post/${m[1]}`;
+  // A "What do you need?" request (Track A): its quotes side by side, its job, its close.
+  m = path.match(new RegExp(`^dispatch/(${UUID})$`));
+  if (m) return `/app/dispatch/${m[1]}`;
+  // A business's private quote request, or the job it became (Track A).
+  m = path.match(new RegExp(`^business/(${UUID})/dispatch/(${UUID})$`));
+  if (m) return `/app/businesses/${m[1]}/dispatch/${m[2]}`;
   return null;
 }
 
@@ -142,6 +148,8 @@ const LOOK: Record<string, { icon: LucideIcon; tile: string }> = {
   question_answered: { icon: MessageSquare, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
 };
 const OTHER = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' };
+// Every "What do you need?" row (quotes to compare, a job to confirm): one look, whatever its kind.
+const DISPATCH = { icon: MessageSquareQuote, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' };
 const FIRST_ROWS = 3;
 
 /**
@@ -165,7 +173,7 @@ export function TodayNeedsYouCard({ rows, quiet }: { rows: NeedsYouRow[]; quiet:
       <h2 id="today-house-needs-you" className="mb-1 text-xs font-bold uppercase tracking-wider text-app-text-muted">Needs you</h2>
       <ul className="divide-y divide-app-border-subtle">
         {shown.map((row) => {
-          const look = LOOK[row.type] ?? OTHER;
+          const look = LOOK[row.type] ?? (row.type.startsWith('dispatch') ? DISPATCH : OTHER);
           const Icon = look.icon;
           const body = (
             <>

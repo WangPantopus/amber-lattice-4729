@@ -13,6 +13,7 @@ import { useBusinessQuoteCard } from '@/components/quotes/useBusinessQuote';
 import { useOpenCustomerChat } from '@/components/business/money/useOpenCustomerChat';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
+import BusinessInvites from '@/components/dispatch/BusinessInvites';
 
 type Card = businessQuotes.BusinessQuoteCard;
 
@@ -31,22 +32,24 @@ const quotesKey = (businessId: string) => ['business-quotes', businessId] as con
  * Every quote the business sent, by where it stands. A quote here is the same quote as in its conversation: the same
  * card, buttons and forms (components/quotes), and only what the server says this member may do with it.
  */
-export default function QuotesTab({ businessId, canReply }: {
+export default function QuotesTab({ businessId, canReply, canQuote = false }: {
   businessId: string;
   /** inbox.reply: may open the customer's conversation. */
   canReply: boolean;
+  /** quotes.manage: may answer private requests ("What do you need?", Track A). */
+  canQuote?: boolean;
 }) {
   const queryClient = useQueryClient();
   // Changing a quote sends a new one, and a bill moves one along: the lists are read again.
   const readAgain = () => { void queryClient.invalidateQueries({ queryKey: quotesKey(businessId) }); };
   return (
     <QuoteDialogsProvider onSent={readAgain}>
-      <QuotesList businessId={businessId} canReply={canReply} />
+      <QuotesList businessId={businessId} canReply={canReply} canQuote={canQuote} />
     </QuoteDialogsProvider>
   );
 }
 
-function QuotesList({ businessId, canReply }: { businessId: string; canReply: boolean }) {
+function QuotesList({ businessId, canReply, canQuote }: { businessId: string; canReply: boolean; canQuote: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const wanted = searchParams.get('status');
@@ -69,6 +72,9 @@ function QuotesList({ businessId, canReply }: { businessId: string; canReply: bo
   return (
     <div>
       <h2 className="mb-4 text-lg font-semibold text-app-text">Quotes</h2>
+
+      {/* Private requests ("What do you need?", Track A): nothing while off for this member or none is open. */}
+      <BusinessInvites businessId={businessId} canQuote={canQuote} />
 
       <div className="mb-4 flex gap-2 overflow-x-auto" role="group" aria-label="Show quotes">
         {FILTERS.map((option) => (

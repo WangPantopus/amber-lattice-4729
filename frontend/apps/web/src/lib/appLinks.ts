@@ -65,6 +65,12 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   if (m) return `/app/moments/${m[1]}`;
   m = path.match(one(`support-trains/(${UUID})`));
   if (m) return `/app/support-trains/${m[1]}`;
+  // A "What do you need?" request (Track A): the person's own page for it.
+  m = path.match(one(`dispatch/(${UUID})`));
+  if (m) return `/app/dispatch/${m[1]}`;
+  // A business's private quote request, or the job it became (Track A).
+  m = path.match(one(`business/(${UUID})/dispatch/(${UUID})`));
+  if (m) return `/app/businesses/${m[1]}/dispatch/${m[2]}`;
   return null;
 }
 

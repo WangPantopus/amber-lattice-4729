@@ -114,7 +114,8 @@ export const listQuotes = (businessId: string, params?: { status?: BusinessQuote
 // ---- The business ----
 
 export interface BusinessQuotePreviewInput {
-  customer_user_id: string;
+  /** null for a quote answering a private request ("What do you need?", Track A): the preview needs no customer. */
+  customer_user_id: string | null;
   line_items: LineItem[];
   tax_cents?: number;
   deposit_cents?: number;
@@ -136,7 +137,8 @@ export interface BusinessQuotePreview {
 export const previewQuote = (businessId: string, data: BusinessQuotePreviewInput) =>
   post<BusinessQuotePreview>(`${businessPath(businessId)}/preview`, data);
 
-export interface BusinessQuoteDraft extends BusinessQuotePreviewInput {
+export interface BusinessQuoteDraft extends Omit<BusinessQuotePreviewInput, 'customer_user_id'> {
+  customer_user_id: string;
   /** Reuse it for a retry of the same draft: the server answers the quote it already sent. */
   client_request_id: string;
   title?: string;

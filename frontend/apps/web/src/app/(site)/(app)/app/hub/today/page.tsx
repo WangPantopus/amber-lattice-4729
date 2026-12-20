@@ -72,6 +72,8 @@ import {
   aroundYouQuery, briefsFromEdition, leaveStory, pushStoryPath, replaceStoryPath, storyIdFromPath, storyPath, type TodayHalf,
 } from '@/lib/aroundYou';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
+import WhatDoYouNeed from '@/components/dispatch/WhatDoYouNeed';
+import { useDispatchOn } from '@/lib/dispatch';
 import {
   AREA_REREAD_MS,
   areaSunData,
@@ -383,10 +385,16 @@ export default function HubTodayPage() {
   const doorFirst = noPlace && doorIntent;
   // Read only for them: every other Today sends nothing more.
   const businessMapOn = useBusinessMapOn(doorFirst);
+  // "What do you need?" (Track A): one card under Needs you while dispatch is on for this person; an ask about the home
+  // carries its id so the server can read its allowed facts. A 404 from an older server takes the card away.
+  const dispatchOn = useDispatchOn(hasToken);
+  const [dispatchGone, setDispatchGone] = useState(false);
+  const showDispatchAsk = hasToken && dispatchOn && !dispatchGone && !!briefing;
   const needs = useQuery({
     queryKey: ['today', 'needs-you'],
     queryFn: () => api.ai.getNeedsYou(),
-    enabled: hasToken && houseOn,
+    // Also read while dispatch is on without the house: its quotes and jobs are listed in Needs you (spec §4 2A).
+    enabled: hasToken && (houseOn || dispatchOn),
     staleTime: 60_000,
     retry: false,
   });
@@ -396,12 +404,13 @@ export default function HubTodayPage() {
   const [pickupAsk, setPickupAsk] = useState<PickupCardAsk | null>(null);
   const askN = useRef(0);
   const showPickups = () => setPickupAsk({ n: ++askN.current, kind: 'show' });
-  const needsRows = useMemo<NeedsYouRow[]>(() => (houseOn ? needs.data?.items ?? [] : []).map((item) => {
+  const needsRows = useMemo<NeedsYouRow[]>(() => (houseOn ? needs.data?.items ?? []
+    : dispatchOn ? (needs.data?.items ?? []).filter((item) => String(item.type).startsWith('dispatch')) : []).map((item) => {
     const to = webPathForNeed(item.link);
     return { key: item.id, testId: `needsYou.row.${item.type}`, type: item.type, title: item.title, subtitle: item.subtitle, onOpen: to ? () => router.push(to) : undefined };
   // The router is the same for the page's life.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [houseOn, needs.data]);
+  }), [houseOn, dispatchOn, needs.data]);
   // Tomorrow's pickup, from 4 pm: the household's own days only, as the bins are.
   const pickupKinds = hydrated && upcoming ? pickupTomorrow(upcoming, location?.timezone, Date.now()) : [];
   const houseRows: NeedsYouRow[] = houseOn ? [
@@ -804,6 +813,8 @@ export default function HubTodayPage() {
                 onYes={() => { void answerQuestion(); }} onChange={() => setPickupAsk({ n: ++askN.current, kind: 'edit' })} />
             ) : null}
             {houseOn && (needs.isFetched || needs.data) ? <TodayNeedsYouCard rows={houseRows} quiet={!!calendarHomeId} /> : null}
+            {!houseOn && dispatchOn && needsRows.length > 0 ? <TodayNeedsYouCard rows={needsRows} quiet={false} /> : null}
+            {showDispatchAsk ? <WhatDoYouNeed homeId={calendarHomeId} onGone={() => setDispatchGone(true)} /> : null}
 
             {/* Your area's city (TABCARD 4a): the sun, how long until it rises or sets */}
             {areaSun ? <SunCard data={areaSun} countdown /> : null}
