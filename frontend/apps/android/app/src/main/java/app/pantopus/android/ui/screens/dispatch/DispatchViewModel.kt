@@ -8,11 +8,13 @@ import app.pantopus.android.data.api.models.dispatch.ApproveDispatchRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchQuoteDto
 import app.pantopus.android.data.api.models.dispatch.PaymentSheetDto
+import app.pantopus.android.data.api.models.dispatch.PickupRunViewDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
 import app.pantopus.android.data.businesses.confirmRefusal
 import app.pantopus.android.data.dispatch.DispatchRepository
+import app.pantopus.android.data.dispatch.GoodsRepository
 import app.pantopus.android.data.dispatch.accessNoteRefused
 import app.pantopus.android.data.dispatch.dispatchCode
 import app.pantopus.android.data.dispatch.dispatchMessage
@@ -68,6 +70,8 @@ data class DispatchPageUi(
     val depositPaid: DispatchDepositPaidUi? = null,
     /** The business's quote sheet is open on this request. */
     val quoting: Boolean = false,
+    /** 2C: the helper on a chained pickup reads where and when to collect the item. */
+    val run: PickupRunViewDto? = null,
 )
 
 /** What the page asks the screen to do, once. */
@@ -96,6 +100,7 @@ class DispatchViewModel
     @Inject
     constructor(
         private val repo: DispatchRepository,
+        private val goods: GoodsRepository,
         private val invoices: BusinessInvoicesRepository,
         files: FilesRepository,
         private val savedState: SavedStateHandle,
@@ -136,6 +141,7 @@ class DispatchViewModel
                             it.copy(loading = false, dispatch = dispatch, loadError = null)
                         }
                     }
+                    dispatch?.let { readRun(it) }
                 }
                 is NetworkResult.Failure ->
                     _ui.update {
@@ -147,6 +153,26 @@ class DispatchViewModel
                     }
             }
         }
+
+        /** A favor to carry an item (2C chained pickup): the runner also reads the item's pickup. */
+        private suspend fun readRun(dispatch: DispatchDto) {
+            val carries = dispatch.viewerRole == ROLE_FULFILLER && dispatch.scope?.category in RUN_CATEGORIES
+            if (!carries) return
+            (goods.pickupRunView(dispatchId) as? NetworkResult.Success)?.data?.let { run -> _ui.update { it.copy(run = run) } }
+        }
+
+        /** The runner has the item: its address locks for everyone, and the run is under way. */
+        fun collected() =
+            act(BUSY_COLLECTED) {
+                when (val result = goods.collected(dispatchId)) {
+                    is NetworkResult.Success -> {
+                        _ui.update { it.copy(run = result.data ?: it.run) }
+                        notice("Collected. Bring it to them, then mark it done.")
+                        read()
+                    }
+                    is NetworkResult.Failure -> notice(result.error.dispatchMessage("Couldn't save that. Try again."))
+                }
+            }
 
         // ─── The requester: approve ────────────────────────────────────
 
@@ -600,6 +626,10 @@ class DispatchViewModel
             const val BUSY_ACCEPT = "accept"
             const val BUSY_PAY = "pay"
             const val BUSY_REFUND = "refund"
+            const val BUSY_COLLECTED = "collected"
+
+            /** The favor kinds a chained pickup is made as (addendum 2C.8, 2C.14). */
+            private val RUN_CATEGORIES = setOf("package_pickup", "errands")
             const val MAX_ACCESS_NOTE = 500
             const val MAX_PROOF_NOTES = 1000
             private const val PAYING_INVOICE = "dispatch.payingInvoice"

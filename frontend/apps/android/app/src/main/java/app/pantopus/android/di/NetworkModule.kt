@@ -86,6 +86,7 @@ import app.pantopus.android.data.api.services.GigReassignmentApi
 import app.pantopus.android.data.api.services.GigSavedSearchesApi
 import app.pantopus.android.data.api.services.GigViewerBidApi
 import app.pantopus.android.data.api.services.GigsApi
+import app.pantopus.android.data.api.services.GoodsApi
 import app.pantopus.android.data.api.services.GuestClaimApi
 import app.pantopus.android.data.api.services.HolidayCardsApi
 import app.pantopus.android.data.api.services.HomeAdminApi
@@ -609,6 +610,10 @@ object NetworkModule {
     /** "What do you need?" (Track A, Real-World Dispatch Stage 2): private quotes and rebooks. */
     @Provides @Singleton
     fun provideDispatchApi(retrofit: Retrofit): DispatchApi = retrofit.create(DispatchApi::class.java)
+
+    /** Goods on the dispatch engine (Track A 2C): selling, renting, lending, giving away, Demand Watch. */
+    @Provides @Singleton
+    fun provideGoodsApi(retrofit: Retrofit): GoodsApi = retrofit.create(GoodsApi::class.java)
 
     @Provides @Singleton
     fun provideBusinessTeamApi(retrofit: Retrofit): BusinessTeamApi = retrofit.create(BusinessTeamApi::class.java)

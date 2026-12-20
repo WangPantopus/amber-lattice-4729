@@ -90,6 +90,8 @@ fun DispatchScreen(
     onOpenRoom: (roomId: String, name: String, asBusinessId: String?) -> Unit,
     /** 2B: a Crew Day's homes, for the crew. */
     onOpenCrewDay: (groupId: String, businessId: String?) -> Unit = { _, _ -> },
+    /** 2C: the request is an item; its own page takes over. */
+    onOpenItem: (String) -> Unit = {},
     viewModel: DispatchViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -132,6 +134,7 @@ fun DispatchScreen(
         }
     }
     val dispatch = ui.dispatch
+    LaunchedEffect(dispatch?.dispatchKind) { if (dispatch?.dispatchKind == "item") onOpenItem(dispatch.id) }
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("dispatch")) {
         Column(modifier = Modifier.fillMaxSize()) {
             ContentDetailTopBar(title = pageTitle(dispatch?.viewerRole, asked = dispatch?.invite?.pool != null), onBack = onBack)
@@ -290,6 +293,7 @@ private fun FulfillerBody(
     viewModel: DispatchViewModel,
     onOpenRoom: (roomId: String, name: String, asBusinessId: String?) -> Unit,
 ) {
+    ui.run?.let { run -> RunPickupCard(run, busy = ui.busy == DispatchViewModel.BUSY_COLLECTED, onCollected = viewModel::collected) }
     BusinessJob(
         dispatch,
         onMessage =

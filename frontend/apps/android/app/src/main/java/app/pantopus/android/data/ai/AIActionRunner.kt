@@ -64,6 +64,11 @@ internal object AIActionAllowlist {
             // "What do you need?": a dispatch card drafts, then sends to the businesses it shows (Track A 2A).
             "POST" to "/api/dispatch/draft",
             "POST" to "/api/dispatch/:id/route",
+            // 2C: a want and its quiet watch, and an owner's one-tap answer to an offer.
+            "POST" to "/api/dispatch/goods/wants",
+            "POST" to "/api/dispatch/goods/wants/:id/watch",
+            "POST" to "/api/dispatch/goods/:id/offers/:id/approve",
+            "POST" to "/api/dispatch/goods/:id/offers/:id/decline",
         ).map { (method, path) -> method to Regex("^" + path.replace(":id", UUID).replace(":system", SYSTEM_KEY) + "$") }
 
     fun allows(request: ChatAICardRequest): Boolean =

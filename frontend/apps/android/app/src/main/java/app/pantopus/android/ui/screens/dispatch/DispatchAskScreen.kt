@@ -66,12 +66,16 @@ private val READABLE_WIDTH = 640.dp
  * server link (the shop's storefront); [onPostAsk] opens the Pulse composer with the server's calm ask (D2-INV-4);
  * [onVerifyHome] opens Place to verify a home when asking needs one.
  */
+@Suppress("LongParameterList") // Each door of the ask opens its own screen (the request, a shop, Pulse, selling, a want, Place).
 @Composable
 fun DispatchAskScreen(
     onBack: () -> Unit,
     onSent: (dispatchId: String) -> Unit,
     onOpenLink: (String) -> Unit,
     onPostAsk: ((String) -> Unit)?,
+    /** 2C: "Sell, rent out or give away" and "Looking for something?", for the same Home. */
+    onSell: ((homeId: String?) -> Unit)? = null,
+    onLookFor: ((homeId: String?) -> Unit)? = null,
     onVerifyHome: (() -> Unit)?,
     viewModel: DispatchAskViewModel = hiltViewModel(),
 ) {
@@ -108,6 +112,7 @@ fun DispatchAskScreen(
                 val draft = ui.draft
                 if (draft == null) {
                     AskWords(ui, photos, pickPhotos, viewModel)
+                    GoodsDoors(onSell?.let { { it(viewModel.homeId) } }, onLookFor?.let { { it(viewModel.homeId) } })
                 } else {
                     AskedLine(ui.prompt, onEdit = viewModel::edit)
                     AskAnswer(ui, viewModel, onOpenLink, onPostAsk)

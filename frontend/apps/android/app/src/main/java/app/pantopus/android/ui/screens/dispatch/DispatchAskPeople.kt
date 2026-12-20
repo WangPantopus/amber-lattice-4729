@@ -220,3 +220,65 @@ internal fun CrewDayOption(
         if (ui.crewDay) WhenField(ui, viewModel)
     }
 }
+
+/** 2C: the two other doors under the ask: putting something up, and looking for something to buy or borrow. */
+@Composable
+internal fun GoodsDoors(
+    onSell: (() -> Unit)?,
+    onLookFor: (() -> Unit)?,
+) {
+    if (onSell == null && onLookFor == null) return
+    Column(modifier = Modifier.fillMaxWidth().placeSurface().padding(horizontal = 14.dp).testTag("dispatchAsk.goodsDoors")) {
+        onSell?.let {
+                open ->
+            DoorRow(
+                PantopusIcon.Tag,
+                "Sell, rent out or give away something",
+                "Snap a photo; people nearby who want one are told privately.",
+                "dispatchAsk.sell",
+                open,
+            )
+        }
+        if (onSell != null && onLookFor != null) app.pantopus.android.ui.screens.place.detail.TodayHairline()
+        onLookFor?.let {
+                open ->
+            DoorRow(
+                PantopusIcon.Search,
+                "Looking for something?",
+                "To buy, rent or borrow from someone near you.",
+                "dispatchAsk.lookFor",
+                open,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DoorRow(
+    icon: PantopusIcon,
+    title: String,
+    line: String,
+    tag: String,
+    onOpen: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(vertical = 12.dp)
+                .testTag(
+                    tag,
+                ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PlaceIconTile(icon = icon, tone = PlaceTileTone.SKY)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Text(line, fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
+        }
+        PantopusIconImage(PantopusIcon.ChevronRight, null, size = 16.dp, tint = PantopusColors.appTextMuted)
+    }
+}

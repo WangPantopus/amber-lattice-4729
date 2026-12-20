@@ -245,7 +245,9 @@ private fun NeedsYouRow(line: NeedsYouLine) {
     }
 }
 
-private fun needsYouIcon(type: String): PantopusIcon =
+private fun needsYouIcon(type: String): PantopusIcon = dispatchIcon(type) ?: homeIcon(type)
+
+private fun homeIcon(type: String): PantopusIcon =
     when (type) {
         "still_coming" -> PantopusIcon.CalendarCheck
         "plan_requests" -> PantopusIcon.Users
@@ -255,12 +257,21 @@ private fun needsYouIcon(type: String): PantopusIcon =
         "household_request", "connection_request" -> PantopusIcon.UserPlus
         "nudge_card" -> PantopusIcon.Sparkles
         "question_answered" -> PantopusIcon.MessageCircle
-        // "What do you need?" (Track A 2A): quotes to compare, new terms, a job to confirm, a deposit, a request, a job.
+        else -> PantopusIcon.Bell
+    }
+
+/** "What do you need?" (Track A): quotes to compare, new terms, a job to confirm, a deposit, a request, a job. */
+private fun dispatchIcon(type: String): PantopusIcon? =
+    when (type) {
         "dispatch_offers", "dispatch_quotes" -> PantopusIcon.FileText
         "dispatch_changed" -> PantopusIcon.FileWarning
         "dispatch_confirm", "dispatch_done" -> PantopusIcon.CheckCircle
         "dispatch_pay_deposit" -> PantopusIcon.CreditCard
         "dispatch_invite" -> PantopusIcon.Briefcase
         "dispatch_job" -> PantopusIcon.Wrench
-        else -> PantopusIcon.Bell
+        // 2B and 2C: a hold to put on the card, an offer on your item, a pickup to confirm or a time to answer.
+        "dispatch_pay", "dispatch_item_pay" -> PantopusIcon.CreditCard
+        "dispatch_item_offer" -> PantopusIcon.Tag
+        "dispatch_item_confirm", "dispatch_item_window" -> PantopusIcon.Package
+        else -> null
     }

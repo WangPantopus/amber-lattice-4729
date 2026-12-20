@@ -196,6 +196,7 @@ private fun shownKinds(): String? = if (LaunchFeatures.publicScheduling) null el
 /** The side menu's "Orders & receipts". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@Suppress("LongParameterList")
 fun MyOrdersScreen(
     onBack: () -> Unit,
     /** Opens one of the server's own links (`/app/invoice/…`, `/app/chat/…`, `/plans/…`). */
@@ -203,6 +204,8 @@ fun MyOrdersScreen(
     onOpenBooking: (manageToken: String) -> Unit,
     /** A "What do you need?" request's page (Track A 2A); null leaves "Your requests" out. */
     onOpenDispatch: ((String) -> Unit)? = null,
+    /** 2C: an item's own page. */
+    onOpenItem: ((String) -> Unit)? = null,
     viewModel: MyOrdersViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
     receipts: ReceiptShareViewModel = hiltViewModel(),
@@ -211,6 +214,7 @@ fun MyOrdersScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val openRequests by requests.requests.collectAsStateWithLifecycle()
     val helping by requests.helping.collectAsStateWithLifecycle()
+    val items by requests.items.collectAsStateWithLifecycle()
     val sharing by receipts.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     LifecycleResumeEffect(Unit) {
@@ -251,6 +255,12 @@ fun MyOrdersScreen(
                             {
                                 YourRequestsBlock(openRequests, onOpen = open, modifier = Modifier.padding(bottom = Spacing.s2))
                                 HelpingBlock(helping, onOpen = open, modifier = Modifier.padding(bottom = Spacing.s2))
+                                HelpingBlock(
+                                    items,
+                                    onOpen = { id -> (onOpenItem ?: open)(id) },
+                                    title = "Your items",
+                                    modifier = Modifier.padding(bottom = Spacing.s2),
+                                )
                             }
                         },
                     sharing = sharing.fetching,

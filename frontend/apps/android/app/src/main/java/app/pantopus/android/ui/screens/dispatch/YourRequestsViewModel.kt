@@ -50,6 +50,7 @@ class YourRequestsViewModel
     constructor(
         private val dispatch: DispatchRepository,
         private val guidance: GuidanceRepository,
+        private val goods: app.pantopus.android.data.dispatch.GoodsRepository,
     ) : ViewModel() {
         private val _requests = MutableStateFlow<List<DispatchDto>>(emptyList())
         val requests: StateFlow<List<DispatchDto>> = _requests.asStateFlow()
@@ -58,6 +59,11 @@ class YourRequestsViewModel
 
         /** 2B: favors and paid help the person was asked for, and the ones they are doing. */
         val helping: StateFlow<List<HelpingRow>> = _helping.asStateFlow()
+
+        private val _items = MutableStateFlow<List<HelpingRow>>(emptyList())
+
+        /** 2C: the person's own items, what they're looking for, and the items they offered on. */
+        val items: StateFlow<List<HelpingRow>> = _items.asStateFlow()
 
         private var job: Job? = null
 
@@ -76,6 +82,25 @@ class YourRequestsViewModel
                         is NetworkResult.Failure -> if (result.error.code == HTTP_NOT_FOUND) _requests.value = emptyList()
                     }
                     readHelping()
+                    readItems()
+                }
+        }
+
+        /** 2C: own items, watches and offers, each with the server's line. */
+        private suspend fun readItems() {
+            val sides =
+                listOf(
+                    app.pantopus.android.data.dispatch.GoodsRepository.SIDE_OFFER,
+                    app.pantopus.android.data.dispatch.GoodsRepository.SIDE_WANT,
+                    app.pantopus.android.data.dispatch.GoodsRepository.SIDE_OFFERS,
+                )
+            _items.value =
+                sides.flatMap { side ->
+                    val page = (goods.mine(side) as? NetworkResult.Success)?.data
+                    (page?.dispatches ?: page?.items).orEmpty().filter { it.id.isNotBlank() }.map { item ->
+                        val title = item.scope?.itemSpecs?.title ?: item.scope?.itemWant?.query ?: "Item"
+                        HelpingRow(item.id, title, listOfNotNull(item.statusText, item.priceText).joinToString(" · "), asked = false)
+                    }
                 }
         }
 
@@ -121,11 +146,12 @@ fun HelpingBlock(
     rows: List<HelpingRow>,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
+    title: String = "Helping",
 ) {
     if (rows.isEmpty()) return
     Column(modifier = modifier.fillMaxWidth().testTag("helping"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Helping",
+            title,
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             color = PantopusColors.appText,
