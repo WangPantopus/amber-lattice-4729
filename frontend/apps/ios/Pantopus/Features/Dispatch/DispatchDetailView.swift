@@ -284,6 +284,7 @@ extension DispatchDetailView {
     /// The pill: the requester's and the doer's from the dispatch's status; a business's from its own invite.
     private func statusWords(_ dispatch: DispatchDTO) -> String? {
         if let status = dispatch.status, !status.isEmpty {
+            if dispatch.goods?.item?.side == "want", status == "routing" { return "Watching" }
             return DispatchStatusLook.words(status, role: dispatch.role, routeMode: dispatch.routeMode)
         }
         switch dispatch.invite?.status {
