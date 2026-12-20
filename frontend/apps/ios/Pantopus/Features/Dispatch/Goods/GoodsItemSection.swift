@@ -46,6 +46,7 @@ struct GoodsItemSection: View {
             if dispatch.role == "requester", !(goods?.offers ?? []).isEmpty { offersPanel }
             if dispatch.role != "requester", goods?.item?.side != "want" { prospectPanel }
             if dispatch.status == "scheduled" || dispatch.status == "in_motion" || dispatch.status == "reported_done" { handoffPanel }
+            if DispatchStatusLook.isClosed(dispatch.status ?? ""), goods?.item?.side != "want" { recordPanel }
             if GoodsEndingsPanel.shows(dispatch) { GoodsEndingsPanel(dispatch: dispatch, actions: actions) }
             if dispatch.actions.cancel { endButton }
             if let problem = actions.problem {
@@ -80,7 +81,7 @@ struct GoodsItemSection: View {
                 Text(words).scaledFont(14).foregroundStyle(Theme.Color.appText).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(specs.facts.enumerated()), id: \.offset) { _, fact in QuoteAmountRow(label: fact.label, text: fact.value) }
-            if dispatch.role == "requester", let floor = goods?.floorCents {
+            if dispatch.role == "requester", let floor = goods?.floorCents, !DispatchStatusLook.isClosed(dispatch.status ?? "") {
                 DispatchNote(
                     text: "Offers under \(BusinessMoneyFormat.money(floor)) are turned away quietly. Only you see this.",
                     icon: .shieldCheck
@@ -269,6 +270,20 @@ struct GoodsItemSection: View {
             }
             GhostButton(title: "There's a problem", isLoading: actions.working == "attention") { await actions.attention(kind: "other") }
                 .accessibilityIdentifier("goods.attention")
+        }
+    }
+
+    /// The record once it is over: with whom, and the money as it ended (the owner reads what they get and when).
+    @ViewBuilder private var recordPanel: some View {
+        let payment = dispatch.help?.payment
+        if goods?.otherPartyName != nil || payment != nil {
+            DispatchPanel(identifier: "goods.record") {
+                if let name = goods?.otherPartyName { QuoteAmountRow(label: dispatch.role == "requester" ? "With" : "From", text: name) }
+                if dispatch.role == "requester", let gets = payment?.payeeGetsText {
+                    QuoteAmountRow(label: "You get", text: gets, isTotal: true)
+                }
+                if let words = payment?.sentence { DispatchNote(text: words, icon: .creditCard) }
+            }
         }
     }
 
