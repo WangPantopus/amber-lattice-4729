@@ -15,7 +15,6 @@ const parsePostGISPoint = require('../../../utils/parsePostGISPoint');
 const { resolveHomeTimezone } = require('../../../utils/timezone');
 const blockService = require('../../blockService');
 const { personNames } = require('../../businessMoney/shared');
-const { ageFrom } = require('../../adultAttestation');
 const homes = require('../homes');
 const { fail, unavailable } = require('../errors');
 
@@ -26,15 +25,13 @@ const key = (id) => String(id || '').toLowerCase();
 const adultsOnly = () => fail(403, 'ADULTS_ONLY', 'This is for people 18 and over.');
 
 /**
- * Throws ADULTS_ONLY unless the person is 18 or over: a date of birth on file that says so, or (with none on file)
- * their own "I'm 18 or older". A date of birth that says younger always wins.
+ * Throws ADULTS_ONLY unless the person counts as an adult in a dispatch. There is one reading of that, the engine's
+ * (`people.isAdult`): a date of birth that says so, or their own "I'm 18 or older"; never when the date of birth, or
+ * any home's record of them (a child or a teen), says younger. Unread is a 503, never a pass.
  */
 async function assertAdult(userId) {
-  const { data, error } = await supabaseAdmin.from('User').select('date_of_birth, adult_attested_at').eq('id', userId).maybeSingle();
-  if (error) throw unavailable();
-  if (!data) throw adultsOnly();
-  const age = data.date_of_birth ? ageFrom(data.date_of_birth) : NaN;
-  if (Number.isFinite(age) ? age < 18 : !data.adult_attested_at) throw adultsOnly();
+  // eslint-disable-next-line global-require
+  if (!(await require('../people').isAdult(userId))) throw adultsOnly();
 }
 
 function pointOf(row) {

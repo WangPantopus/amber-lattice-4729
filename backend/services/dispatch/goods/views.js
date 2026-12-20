@@ -246,8 +246,8 @@ function rentalOf(row, acceptedInvite, files = new Map()) {
 
 // ── Words ────────────────────────────────────────────────────
 
-const dayFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-const dayOf = (at) => (at ? dayFormat.format(new Date(at)) : null);
+/** A day as the item's home has it (the zone kept in its packet; the engine's default for an older row). */
+const dayOf = (at, row) => (at ? coreScope.dayLabel(at, coreScope.zoneOf(row.scope_packet)) : null);
 
 function ownerText(row, offers) {
   const back = comesBack(row.route_mode);
@@ -255,9 +255,9 @@ function ownerText(row, offers) {
     case 'drafting': return 'Not up yet';
     case 'routing': return 'Up. Pantopus tells you when someone wants it.';
     case 'offers_ready': return row.scope_packet?.deal ? 'Approved. Waiting for their payment.' : offers.length === 1 ? '1 offer to look at' : `${offers.length} offers to look at`;
-    case 'scheduled': return row.completion_proof?.handoff ? 'Handed off. Waiting for them to confirm.' : `Pickup ${dayOf(row.scheduled_start_at) || 'booked'}`;
+    case 'scheduled': return row.completion_proof?.handoff ? 'Handed off. Waiting for them to confirm.' : `Pickup ${dayOf(row.scheduled_start_at, row) || 'booked'}`;
     case 'changed': return 'They asked for another pickup time';
-    case 'in_motion': return back ? `Out. Due back ${dayOf(row.scheduled_end_at) || 'soon'}.` : 'On its way';
+    case 'in_motion': return back ? `Out. Due back ${dayOf(row.scheduled_end_at, row) || 'soon'}.` : 'On its way';
     case 'reported_done': return 'They say it is back. Confirm when you have looked.';
     case 'confirmed':
     case 'recorded': return 'Done';
@@ -272,9 +272,9 @@ function ownerText(row, offers) {
 function otherText(row) {
   const back = comesBack(row.route_mode);
   switch (row.status) {
-    case 'scheduled': return row.completion_proof?.handoff ? 'The owner says it was handed off. Confirm you have it.' : `Pickup ${dayOf(row.scheduled_start_at) || 'booked'}`;
+    case 'scheduled': return row.completion_proof?.handoff ? 'The owner says it was handed off. Confirm you have it.' : `Pickup ${dayOf(row.scheduled_start_at, row) || 'booked'}`;
     case 'changed': return 'Waiting for the owner to agree to the new time';
-    case 'in_motion': return back ? `With you. Due back ${dayOf(row.scheduled_end_at) || 'soon'}.` : 'On its way';
+    case 'in_motion': return back ? `With you. Due back ${dayOf(row.scheduled_end_at, row) || 'soon'}.` : 'On its way';
     case 'reported_done': return 'Waiting for the owner to confirm it is back';
     case 'confirmed':
     case 'recorded': return 'Done';
@@ -284,6 +284,9 @@ function otherText(row) {
     default: return '';
   }
 }
+
+/** A problem opened by the card's bank (a dispute): decided by the bank and the Pantopus team, never by a tap. */
+const disputed = (row) => row.completion_proof?.problem?.kind === 'dispute';
 
 const NO_ACTIONS = Object.freeze({
   route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, decline: false,
@@ -382,8 +385,8 @@ function forOwner(row, ctx) {
       attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status) || (paid && ['confirmed', 'recorded'].includes(status)),
       // A problem the two may end themselves: the owner calls it off (everything given back); for a free or lent item
       // the owner may also say it is sorted.
-      resolve_give_back: status === 'needs_attention',
-      resolve_sorted: status === 'needs_attention' && !paid,
+      resolve_give_back: status === 'needs_attention' && !disputed(row),
+      resolve_sorted: status === 'needs_attention' && !paid && !disputed(row),
       // After the capture and before the payout the owner may give it all back.
       refund: paid && ['confirmed', 'recorded'].includes(status) && (ctx.payments || []).some((payment) => payment.captured_cents > payment.refunded_cents && !payment.paid_out),
       propose_deposit: status === 'needs_attention' && row.route_mode === 'item_rent' && row.deposit_cents > 0 && !row.confirmed_at,
@@ -442,7 +445,7 @@ function forOther(row, ctx) {
         pickup_run: status === 'scheduled' && !back && !row.completion_proof?.handoff && packet.terms?.allow_runner === true,
         attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status) || (isPaid(row.route_mode) && ['confirmed', 'recorded'].includes(status)),
         // The one whose money it is may say it is sorted; for a free or lent item they may call it off.
-        resolve_sorted: status === 'needs_attention' && isPaid(row.route_mode),
+        resolve_sorted: status === 'needs_attention' && isPaid(row.route_mode) && !disputed(row),
         resolve_give_back: status === 'needs_attention' && !isPaid(row.route_mode),
         answer_deposit: status === 'needs_attention' && Boolean(row.completion_proof?.deposit_proposal) && !row.completion_proof.deposit_proposal.declined_at,
       },

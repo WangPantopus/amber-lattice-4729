@@ -145,7 +145,8 @@ async function createItem({ user, routeMode, homeId = null, itemSpecs, terms = n
     home_id: home.id,
     area_label: home.areaLabel,
     license_required: false,
-    scope_packet: scope.offerPacket(specs.item_specs, cleaned.terms),
+    // The home's time zone rides along (never answered): the days written about this item are the home's own.
+    scope_packet: scope.offerPacket(specs.item_specs, cleaned.terms, { tz: home.zone }),
     ...amounts(routeMode, cleaned.terms),
     client_request_id: clientRequestId,
   }).select('*').maybeSingle();
@@ -188,7 +189,7 @@ async function editItem({ user, dispatchId, itemSpecs = undefined, terms = undef
   // The version goes up with any change, so every digest made before it is stale.
   const cleanedTerms = scope.cleanTerms(terms || {}, { mode: row.route_mode, previous: packet.terms });
   if (!cleanedTerms.ok) throw refusal(cleanedTerms);
-  const next = scope.offerPacket(specs, cleanedTerms.terms);
+  const next = scope.offerPacket(specs, cleanedTerms.terms, { tz: packet.tz });
 
   if (row.status === 'drafting') {
     // Guarded by `drafting`: a publish at the same moment keeps what it published.

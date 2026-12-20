@@ -12,6 +12,10 @@
  *               price, an offer, or either person's name.
  *   collected   the runner has it: noted on the item (the address locks for everyone), the run is on its way
  *
+ * Who may carry it: never the item's owner, and never anyone with a block either way with the owner (the engine's
+ * router only knows the asker's blocks). Checked when people are asked (a run that would ask such a person is not
+ * sent at all) and again on every read a runner makes: the owner's street and porch note are served on neither.
+ *
  * The runner marks the run done and the asker confirms it on the engine's own routes; the asker's "Picked up" on the
  * item confirms both. A run never carries money here (the paid pool is not used for it).
  */
@@ -28,6 +32,15 @@ const notices = require('./notices');
 const RUN_CATEGORY = 'package_pickup';
 const LIVE = ['drafting', 'routing', 'scheduled', 'in_motion', 'reported_done'];
 const UNDER_WAY = ['scheduled', 'in_motion'];
+
+/**
+ * Whether this person may carry the item for someone else: not its owner, and no block either way between them and
+ * its owner. A block that can't be read throws (503): never a pass.
+ */
+async function mayCarry(item, userId) {
+  if (same(item.origin_user_id, userId)) return false;
+  return !(await people.blocked(userId, item.origin_user_id));
+}
 
 /** The item's runs that are still live, newest first. */
 async function runsOf(itemId, statuses = LIVE) {
@@ -89,11 +102,19 @@ async function start({ user, dispatchId, clientRequestId }) {
   }
   try {
     const sent = await require('../people').route({ user, row: draft, routeMode: 'favor', packet, window: packet.preferred_window });
+    // The engine left out people with a block against the asker. The owner's own blocks, and the owner, it cannot
+    // know of: a run that asked any such person is taken back at once, with the same calm answer as "nobody".
+    const { data: asked, error: askedError } = await supabaseAdmin.from('DispatchInvite').select('candidate_id').eq('dispatch_id', sent.row.id);
+    if (askedError) throw unavailable();
+    for (const invite of asked || []) {
+      if (!(await mayCarry(row, invite.candidate_id))) throw fail(409, 'NOBODY_AVAILABLE', 'Nobody can be asked.');
+    }
     const { v1 } = require('..');
     return { made: true, run: (await v1.readForRole({ user, dispatchId: sent.row.id })).dispatch };
   } catch (err) {
-    // Nobody can be asked (or anything else went wrong): the draft is not left behind.
-    await store.transition(draft.id, ['drafting'], 'cancelled', { actor: 'system' }).catch(() => {});
+    // Nobody can be asked (or anything else went wrong): the run is not left behind, sent or not.
+    await store.transition(draft.id, ['drafting', 'routing', 'scheduled'], 'cancelled', { actor: 'system' })
+      .catch((cancelErr) => logger.error('dispatch.goods.run_not_taken_back', { dispatchId: row.id, runId: draft.id, error: cancelErr.message }));
     if (err?.code === 'NOBODY_AVAILABLE') {
       throw fail(409, 'NOBODY_AVAILABLE', 'Nobody nearby can collect it right now. You can still collect it yourself.', { dispatchId: row.id });
     }
@@ -107,7 +128,25 @@ async function runOfRunner(user, runId) {
   if (!run || run.dispatch_kind !== 'service' || !run.parent_dispatch_id || !same(run.accepted_fulfiller_id, user.id) || !UNDER_WAY.includes(run.status)) throw notFound();
   const item = await store.readDispatch(run.parent_dispatch_id);
   if (!item || !scope.isOffer(item)) throw notFound();
+  if (!(await mayCarry(item, user.id))) {
+    // The owner, or someone the owner has a block with: nothing of the pickup is theirs to read. The run ends, and
+    // the person who asked is told to collect it themselves (never why).
+    await standDown(run, item);
+    throw notFound();
+  }
   return { run, item };
+}
+
+/** Ends a run whose runner may not carry the item, and tells its asker once. Never throws. */
+async function standDown(run, item) {
+  try {
+    const moved = await store.transition(run.id, LIVE, 'cancelled', { actor: 'system' });
+    if (moved.replayed) return;
+    await notices.send(run.origin_user_id, item, { type: 'dispatch_item_update', title: 'Collect it yourself after all',
+      body: `Nobody can collect the ${notices.titleOf(item)} for you this time. The pickup time is the same.`, idempotencyKey: `dispatch-item-run-stood-down:${run.id}` });
+  } catch (err) {
+    logger.error('dispatch.goods.run_not_stood_down', { runId: run.id, dispatchId: item.id, error: err.message });
+  }
 }
 
 /** GET /goods/pickup-run/:runId. What the runner reads of the item they are collecting. */
@@ -164,4 +203,4 @@ async function confirmRuns(itemRow, user) {
   }
 }
 
-module.exports = { RUN_CATEGORY, start, pickupFor, collected, runBy, runsOf, endRuns, confirmRuns };
+module.exports = { RUN_CATEGORY, start, pickupFor, collected, runBy, runsOf, endRuns, confirmRuns, mayCarry };

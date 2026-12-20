@@ -53,17 +53,26 @@ const LIMITS = Object.freeze({
   watch_radius_miles: { min: 1, max: 15, default: 5 },
 });
 
+// What may follow "wine" or "beer", "kitten" or "puppy" in the name of a thing that is not the drink or the animal.
+const ALCOHOL_THINGS = 'racks?|glass(?:es)?|fridges?|coolers?|refrigerators?|chillers?|openers?|cabinets?|cellars?|barrels?|bottles?|stoppers?|decanters?|aerators?|mugs?|steins?|pong|signs?|taps?|crates?|carts?|holders?|totes?|buckets?|making|brewing|kits?|red|colou?red|garden|charms?|corks?|box(?:es)?|flutes?';
+const PET_THINGS = 'carriers?|crates?|beds?|toys?|trees?|food|litter|collars?|leash(?:es)?|harness(?:es)?|gates?|pens?|playpens?|pads?|training|costumes?|books?|prints?|posters?|plush|mugs?|bowls?|doors?|stairs|clothes|sweaters?|heels';
+const FUEL_TANK = '(?:propane|gas|fuel|butane|kerosene) (?:tanks?|cans?|cylinders?|canisters?|bottles?)';
+
 // Things nobody may sell, rent, lend or give away here. Whole words, and the tool or toy that shares a word passes
 // (a nail gun, a wine rack, a cigar box).
 const NOT_ALLOWED = [
   ['weapons', /\b(?:(?<!\b(?:nail|glue|heat|staple|caulk|caulking|spray|grease|massage|nerf|water|squirt|toy|cap|price|label|tape|tattoo|radar|soldering|tufting) )guns?(?! ?metal| safe| rack)|firearms?|rifles?|shotguns?|pistols?|handguns?|revolvers?|ammo|ammunition|silencers?|suppressors?|tasers?|brass knuckles|switchblades?|crossbows?)\b/i],
-  // The drink, not the rack, the glasses or the fridge it goes in.
-  ['alcohol', /\b(?:liquor|whiskey|whisky|vodka|tequila|bourbon|moonshine|(?:bottles?|cases?|kegs?|cans?|packs?) of (?:beer|wine|champagne|cider|hard seltzer))\b/i],
+  // The drink by its own name, not the rack, the glasses, the fridge or the empty bottle it goes in.
+  ['alcohol', new RegExp(`\\b(?:liquor|whiskey|whisky|vodka|tequila|bourbon|moonshine|cognac|prosecco|six-?packs?|home-?brew(?:ed)?|hard (?:cider|seltzer)`
+    + `|(?:bottles?|cases?|kegs?|cans?|packs?) of (?:beer|wine|champagne|cider|mead)`
+    + `|(?:beer|wine|champagne|mead)(?!s? (?:${ALCOHOL_THINGS})\\b))\\b`, 'i')],
   ['tobacco', /\b(?:cigarettes?|cigars?(?! box)|tobacco|vapes?|vaping|e-?cigs?|nicotine|juul)\b/i],
   ['drugs', /\b(?:marijuana|cannabis|thc|kratom|prescription (?:meds?|medication|medicine|drugs?|pills?)|oxy(?:codone|contin)|adderall|xanax|insulin|ozempic|wegovy)\b/i],
-  ['animals', /\b(?:puppy|puppies|kittens?|live (?:animals?|chickens?|rabbits?|birds?|fish|reptiles?)|rehom(?:e|ing))\b/i],
-  ['recalled', /\b(?:recalled|recall notice|drop-?side crib|inclined sleeper)\b/i],
-  ['hazard', /\b(?:fireworks|explosives?|gasoline|pesticides?|asbestos)\b/i],
+  // The animal, not the carrier, the bed or the gate bought for one.
+  ['animals', new RegExp(`\\b(?:(?:puppy|puppies|kittens?)(?! (?:${PET_THINGS})\\b)|live (?:animals?|chickens?|rabbits?|birds?|fish|reptiles?)|rehom(?:e|ing))\\b`, 'i')],
+  ['recalled', /\b(?:recalled|recall notice|drop[- ]?side cribs?|cribs?\b[^.\n]{0,30}\bdrop[- ]?sides?|inclined sleeper)\b/i],
+  // A fuel tank passes empty, never filled.
+  ['hazard', new RegExp(`\\b(?:fireworks|explosives?|gasoline|pesticides?|asbestos|(?:full|filled) ${FUEL_TANK}|${FUEL_TANK}\\b[^.\\n]{0,20}\\b(?:full|filled))\\b`, 'i')],
 ];
 
 /** The reason an item's words are not allowed, or null. */
@@ -75,6 +84,7 @@ function notAllowed(...texts) {
 
 // Nothing an owner writes may carry a way to reach them or find the home: the handoff is arranged by the dispatch.
 const STREET = '(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pl|place|ter|terrace|cir|circle|loop|pkwy|parkway|hwy|highway)';
+const ELSEWHERE = 'facebook|fb|instagram|insta|ig|snapchat|snap|whats\\s?app|telegram|signal|messenger|tiktok|twitter|nextdoor|marketplace|craigslist|offerup|venmo|linkedin|discord';
 const CONTACT = [
   /[a-z0-9._%+-]+\s*(?:@|\(at\)|\[at\])\s*[a-z0-9.-]+\s*(?:\.|\(dot\)|\[dot\])\s*[a-z]{2,}/i, // an email
   /(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/, // a phone number (a longer run of digits is a serial number)
@@ -85,6 +95,10 @@ const CONTACT = [
   new RegExp(`\\b\\d{3,6}\\s+(?:[nsew]{1,2}\\.?\\s+)?(?:[a-z0-9']+\\s+){1,3}${STREET}\\b`, 'i'),
   new RegExp(`\\b\\d{1,2}\\s+(?:[NSEW]{1,2}\\.?\\s+)?(?:[A-Z][a-z0-9']*\\s+){1,3}(?i:${STREET})\\b`),
   /\b(?:text|call|dm|message|whats\s?app|venmo|zelle|cash\s?app|paypal|telegram|signal) me\b/i,
+  // "find me on …", "my …": the places people name to be found.
+  new RegExp(`\\b(?:(?:find|add|reach|contact|follow|look) (?:me )?(?:up )?on|my) (?:${ELSEWHERE})\\b`, 'i'),
+  // A phone number spelled out ("five five five 0142"): three digit words or more in a row.
+  /(?:\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b[\s,.-]*){3,}/i,
   /(?:^|\s)@[a-z0-9_.]{3,}/i, // a handle
 ];
 

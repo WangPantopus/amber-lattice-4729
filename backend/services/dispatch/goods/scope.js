@@ -12,7 +12,7 @@ const { cleanWindows } = require('./slots');
 const SCHEMA_VERSION = 1;
 const ACCESS_KINDS = ['porch_pickup', 'person_present'];
 // The server's own notes on an item: never taken from a client, never serialized.
-const SERVER_KEYS = ['deal', 'owner_declined'];
+const SERVER_KEYS = ['deal', 'owner_declined', 'tz'];
 
 const refuse = (code, field, message) => ({ ok: false, code, field, message });
 const text = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');

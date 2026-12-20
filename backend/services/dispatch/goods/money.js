@@ -37,9 +37,10 @@ const HOUR = 60 * 60 * 1000;
 // What a hold must outlive: the day a handoff or a return may wait to be confirmed.
 const AFTER_END_MS = 24 * HOUR;
 const HELD = ['authorized'];
-// Whether part of a deposit may be kept by agreement. Not yet: the rail's payout job passes over a part-refunded
-// payment, so a kept part would never reach the owner. The whole deposit (a plain capture) and none (a release) both
-// settle correctly. settleConfirmed's part branch stays for the day the rail pays a part out.
+// Whether part of a deposit may be kept by agreement. Not yet: the rail pays out what is left of a part-refunded
+// payment only since A-PR7's last change (its migration's section 4), and that path has not been walked with a real
+// deposit. The whole deposit (a plain capture) and none (a release) both settle correctly. settleConfirmed's part
+// branch is the path it will take (the whole hold captured, the rest refunded).
 const KEEPS_PART = false;
 const TAKEN = ['captured', 'capture_pending', 'frozen', 'refunded_part', 'refunded', 'disputed'];
 
@@ -220,13 +221,19 @@ async function finishDeal(row) {
   }
 }
 
-/** A dispatch payment changed at Stripe (the rail calls this for an item): an authorized hold may book the item. Never throws. */
+/**
+ * A dispatch payment changed at Stripe (the rail calls this for an item): an authorized hold may book the item; a
+ * bank's dispute pauses it. Never throws.
+ */
 async function onPaymentEvent({ payment, event }) {
   try {
-    if (event !== 'authorized') return;
+    if (!['authorized', 'disputed'].includes(event)) return;
     const dispatchId = payment?.sold_id || payment?.metadata?.dispatch_id;
     const row = isUuid(dispatchId) ? await store.readDispatch(dispatchId) : null;
-    if (row && scope.isOffer(row)) await finishDeal(row);
+    if (!row || !scope.isOffer(row)) return;
+    // eslint-disable-next-line global-require
+    if (event === 'disputed') await require('./handoff').disputed(row);
+    else await finishDeal(row);
   } catch (err) {
     logger.warn('dispatch.goods.payment_event_skipped', { paymentId: payment?.id, event, error: err.message });
   }
@@ -239,9 +246,27 @@ async function onPaymentEvent({ payment, event }) {
  */
 async function captureMain(row) {
   if (!isPaid(row.route_mode) || !row.payment_id) return;
-  const state = await need().capture(row.payment_id);
+  let state;
+  try {
+    state = await need().capture(row.payment_id);
+  } catch (err) {
+    // The hold may be gone at Stripe with its webhook not in yet: the row is made to say so, so nothing after this
+    // reads it as standing (the address locks, and "booked with no hold" has its ending).
+    await gone(row.payment_id);
+    throw err;
+  }
+  if (state === 'disputed') throw invalidState(row.id, "The card's bank is looking at this payment. The Pantopus team will be in touch.");
   if (!['captured', 'refunded_part', 'refunded'].includes(state)) {
     throw fail(409, 'PAYMENT_PENDING', 'The card payment is still going through. Try again in a moment.', { dispatchId: row.id });
+  }
+}
+
+/** Asks Stripe whether a hold this server reads as standing is gone, and marks the row if so. Never throws. */
+async function gone(paymentId) {
+  try {
+    return Boolean(await rail()?.goneAtStripe?.(paymentId));
+  } catch {
+    return false;
   }
 }
 
@@ -277,8 +302,7 @@ const TAKE_EARLY_MS = 12 * HOUR;
  * lapse at Stripe: it is taken now and kept unpaid, so the cover does not vanish while the item is still out. The
  * payout job pays nothing out before the item is confirmed (and nothing while a problem is open); if the deal is then
  * called off, or the deposit is due back, the money goes back in full (letGo). Each payer is told once.
- * → how many holds were taken. A hold it could not take (the rail refuses one while a problem is open) is answered
- * to the Pantopus team, once, and counted as 0.
+ * → how many holds were taken. A hold it could not take is answered to the Pantopus team, once, and counted as 0.
  */
 async function takeEarly(row, now = Date.now()) {
   if (!isPaid(row.route_mode) || !hasPayments(row) || !rail()) return 0;
@@ -290,10 +314,10 @@ async function takeEarly(row, now = Date.now()) {
     const standing = !state.captured_cents && ['authorized', 'frozen'].includes(state.state);
     if (!standing || !state.hold_expires_at || Date.parse(state.hold_expires_at) > now + TAKE_EARLY_MS) continue;
     try {
-      // While a problem is open the rail takes a hold only when told it is to be kept frozen.
-      const after = frozen ? await payments.capture(paymentId, { frozen: true }) : await payments.capture(paymentId);
+      // The rail's own "keep": taken, marked as taken only to keep the hold (a calling-off still gives it back in
+      // full), and held back from payout until the item is confirmed (record), also while a problem is open.
+      const after = await payments.capture(paymentId, { keep: true });
       if (!['captured', 'frozen', 'capture_pending'].includes(after)) throw new Error(`state ${after}`);
-      if (frozen) await payments.freeze(row.id);
       taken += 1;
       // eslint-disable-next-line global-require
       await require('./notices').send(state.payer_id, row, {
@@ -349,8 +373,24 @@ async function settleConfirmed(row) {
       await letGo(row, row.deposit_payment_id);
     } else {
       // The whole hold is taken, then everything but the agreed part goes back through the one refund path.
-      const state = await payments.capture(row.deposit_payment_id);
-      if (!['captured', 'refunded_part', 'refunded'].includes(state)) settled = false;
+      let state;
+      try {
+        state = await payments.capture(row.deposit_payment_id);
+      } catch (err) {
+        // The deposit's hold is gone at Stripe (it lapsed or the bank took it back): there is nothing left to keep.
+        // The item is not left half done for ever; the Pantopus team is told once.
+        if (!(await gone(row.deposit_payment_id))) throw err;
+        // eslint-disable-next-line global-require
+        void require('../../alertingService').sendAlert({
+          severity: 'critical', title: 'A deposit that was to be kept could not be taken',
+          message: 'The two agreed the owner keeps the deposit, and its card hold is gone at Stripe. The item is recorded; the deposit needs a person.',
+          metadata: { dispatch_id: row.id, payment_id: row.deposit_payment_id }, dedup_key: `dispatch-deposit-gone:${row.deposit_payment_id}`,
+        }).catch(() => {});
+        state = 'released';
+      }
+      if (state === 'released') {
+        // Nothing to keep and nothing to give back.
+      } else if (!['captured', 'refunded_part', 'refunded'].includes(state)) settled = false;
       else if (kept < row.deposit_cents && state === 'captured') {
         await payments.refund(row.deposit_payment_id, { amountCents: row.deposit_cents - kept, actor: 'team', reason: 'requested_by_customer', requestId: requestId(row.id, 'deposit-rest', kept) });
       }
@@ -382,12 +422,16 @@ async function giveBackAll(row) {
   return { refunded };
 }
 
-/** Whether the price (or the rent) of a booked item has already been taken and not given back. Unread is no. */
+/**
+ * Whether the price (or the rent) of a booked item has already been taken for its confirmation and not given back.
+ * Money taken only to keep a hold from lapsing (takeEarly) is not that: it confirms nothing. Unread is no.
+ */
 async function mainTaken(row) {
   try {
     if (!row.payment_id || !rail()) return false;
     const state = await rail().stateOf(row.payment_id, row);
-    return state.captured_cents > 0 && !['refunded'].includes(state.state);
+    if (!(state.captured_cents > 0) || ['refunded'].includes(state.state)) return false;
+    return !(await rail().readPayment(row.payment_id))?.metadata?.captured_to_hold;
   } catch {
     return false;
   }
@@ -437,9 +481,14 @@ async function freeze(row) {
   return true;
 }
 
-/** The problem is over: held money goes on as it would have. Only ever asked once the dispatch is no longer paused. */
+/**
+ * Held money goes out 48 hours from now. Only for an item that is confirmed (or recorded): that is when a payout
+ * paused over a problem goes on, and when money taken early to keep a hold starts its two days. For an item that is
+ * still open there is nothing to let go (a hold is not held back, and money kept early stays kept until the confirm).
+ */
 async function unfreeze(row) {
-  if (rail()) await rail().unfreeze(row.id);
+  if (!rail() || !['confirmed', 'recorded'].includes(row.status)) return;
+  await rail().unfreeze(row.id);
 }
 
 /** Throws unless every hold of a booked item outlives `endAt` and the day after it. */

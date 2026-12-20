@@ -89,7 +89,11 @@ async function saveProof(row, proof) {
 /** `confirmed` → `recorded` once the money is settled (nothing to settle for a free or lent item). Never throws. */
 async function record(row) {
   try {
-    if (isPaid(row.route_mode) && !(await money().settleConfirmed(row))) return row;
+    if (isPaid(row.route_mode)) {
+      if (!(await money().settleConfirmed(row))) return row;
+      // Money taken early to keep a hold from lapsing was held back until now: its two days start at the confirm.
+      await money().unfreeze(row);
+    }
     return (await store.transition(row.id, ['confirmed'], 'recorded', { actor: 'system' })).dispatch;
   } catch (err) {
     // It stays `confirmed`; the sweeper finishes it.
@@ -160,7 +164,7 @@ async function handoff({ user, dispatchId, step, mediaFileIds = [], notes = null
     proof.received = { by: 'other', at };
     const moved = await store.transition(row.id, ['scheduled'], 'in_motion', { ...actorOf(party, user), completion_proof: proof });
     if (!moved.replayed) {
-      await notices.update(moved.dispatch, 'owner', { key: 'out', title: 'It is out', body: `The ${notices.titleOf(moved.dispatch)} was picked up. It is due back ${new Date(moved.dispatch.scheduled_end_at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}.` });
+      await notices.update(moved.dispatch, 'owner', { key: 'out', title: 'It is out', body: `The ${notices.titleOf(moved.dispatch)} was picked up. It is due back ${coreScope.dayLabel(moved.dispatch.scheduled_end_at, coreScope.zoneOf(moved.dispatch.scope_packet))}.` });
     }
     return moved.dispatch;
   }
@@ -296,6 +300,12 @@ async function askWindow({ user, dispatchId, window }) {
   const { row } = party;
   if (party.side !== 'other') throw notFound();
   if (row.status !== 'scheduled' || row.completion_proof?.handoff) throw invalidState(row.id);
+  // A sale whose card was already charged was picked up (its confirmation stopped half way): it is finished, and
+  // never moved to `changed`, where the rail takes and confirms nothing.
+  if (isPaid(row.route_mode) && !comesBack(row.route_mode) && await money().mainTaken(row)) {
+    await finishPickup(row);
+    throw invalidState(row.id, 'This was picked up and paid for. Tell us about a problem if something is wrong.');
+  }
   const place = (await people.placesOf([row.home_id])).get(people.key(row.home_id));
   const offered = place ? slots.slotsFor(row.scope_packet.terms?.pickup_windows || [], place.zone, { days: pickupDays(row.route_mode) }) : [];
   const slot = slots.findSlot(offered, window);
@@ -427,6 +437,30 @@ async function attention({ user, dispatchId, kind = 'other', notes = null, media
   return moved.dispatch;
 }
 
+/**
+ * The payer's bank disputes a payment of an item (the rail's 'disputed' event): the item is paused with it, whatever
+ * of it is not paid out is held, and the Pantopus team decides it. The two cannot end this one between themselves.
+ * Wave A's own dispute handling has frozen the payment and told both people. Never throws.
+ */
+async function disputed(row) {
+  try {
+    await money().freeze(row);
+    const from = ['scheduled', 'changed', 'in_motion', 'reported_done', 'confirmed', 'recorded'];
+    if (!from.includes(row.status)) return;
+    const proof = { ...(row.completion_proof || {}), problem: { by: 'system', kind: 'dispute', from: row.status, at: new Date().toISOString(), media_file_ids: [] } };
+    const moved = await store.transition(row.id, from, 'needs_attention', { actor: 'system', completion_proof: proof });
+    if (moved.replayed) return;
+    // eslint-disable-next-line global-require
+    void require('../../alertingService').sendAlert({
+      severity: 'warning', title: 'A payment of an item dispatch is disputed',
+      message: "The payer's bank opened a dispute. The item is paused and its payouts are held.",
+      metadata: { dispatch_id: row.id, route_mode: row.route_mode }, dedup_key: `dispatch-dispute:${row.id}`,
+    }).catch(() => {});
+  } catch (err) {
+    logger.error('dispatch.goods.dispute_not_paused', { dispatchId: row.id, error: err.message });
+  }
+}
+
 /** Where a paused item stood before its problem was reported (kept with the problem), for putting it back. */
 function stoodAt(row) {
   const from = row.completion_proof?.problem?.from;
@@ -464,6 +498,8 @@ async function resolve({ user, dispatchId, outcome }) {
     if (['scheduled', 'changed', 'in_motion', 'reported_done', 'confirmed', 'recorded', 'cancelled', 'refunded'].includes(row.status) && row.completion_proof?.resolved) return row;
     throw invalidState(row.id);
   }
+  // A bank's dispute is decided by the bank and the Pantopus team, never by a tap here.
+  if (row.completion_proof?.problem?.kind === 'dispute') throw invalidState(row.id, "The card's bank is looking at this payment. The Pantopus team will be in touch.");
   const confirmedBefore = Boolean(row.confirmed_at);
   const note = { by: party.side, outcome, at: new Date().toISOString() };
   const proof = { ...(row.completion_proof || {}), resolved: note };
@@ -580,6 +616,6 @@ async function answerDeposit({ user, dispatchId, accept, termsDigest = null }) {
 }
 
 module.exports = {
-  ATTENTION_KINDS, partyOf, handoff, cancel, reopen, finishPickup, unfreezeUnlessPaused, stoodAt, askWindow, answerWindow, attention, resolve, proposeDeposit, answerDeposit, depositDigest,
+  ATTENTION_KINDS, partyOf, handoff, cancel, reopen, finishPickup, unfreezeUnlessPaused, stoodAt, disputed, askWindow, answerWindow, attention, resolve, proposeDeposit, answerDeposit, depositDigest,
   record, saveProof, proofWith,
 };
