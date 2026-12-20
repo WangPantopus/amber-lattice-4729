@@ -14,12 +14,20 @@ import { CARD, PRIMARY, QUIET, modeWords } from './itemParts';
 
 type Item = dispatchGoods.ItemDispatch;
 
+function rentText(card: dispatchGoods.ItemCard): string | null {
+  if (card.price_text) return card.price_text;
+  const cents = card.rent_day_cents ?? card.price_cents ?? null;
+  return card.rent_day_text ? `${card.rent_day_text} a day` : cents ? `${formatCents(cents)} a day` : null;
+}
+
 /** One match: what it is, its price, how far, never whose (`ItemCardDTO`). */
 function MatchCard({ card }: { card: dispatchGoods.ItemCard }) {
   const price = card.route_mode === 'item_free' ? 'Free'
     : card.route_mode === 'item_borrow' ? 'Free to borrow'
-      : card.route_mode === 'item_rent' ? `${card.rent_day_text || (card.rent_day_cents ? formatCents(card.rent_day_cents) : '')} a day`
+      // As built a rental's card reads `price_text` "$20.00 a day" (the first pin named `rent_day_*`).
+      : card.route_mode === 'item_rent' ? rentText(card)
         : card.price_text || (card.price_cents ? formatCents(card.price_cents) : null);
+  const deposit = card.route_mode === 'item_rent' ? card.deposit_text || (card.deposit_cents ? `${formatCents(card.deposit_cents)} deposit` : null) : null;
   const photo = card.photos?.[0]?.url || card.photo_urls?.[0] || null;
   const distance = card.distance_text || card.distance_label || null;
   return (
@@ -34,6 +42,7 @@ function MatchCard({ card }: { card: dispatchGoods.ItemCard }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold text-app-text">{card.title || 'Item'}</span>
           {price ? <span className="block text-[15px] font-bold tabular-nums text-app-text">{price}</span> : null}
+          {deposit ? <span className="block text-xs text-app-text-secondary">{deposit}</span> : null}
           <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-app-text-secondary">
             {modeWords(card.route_mode) ? <span>{modeWords(card.route_mode)}</span> : null}
             {[card.area_label, distance].filter(Boolean).length ? <span className="inline-flex items-center gap-1"><MapPin aria-hidden className="h-3 w-3" />{[card.area_label, distance].filter(Boolean).join(' · ')}</span> : null}
@@ -89,6 +98,8 @@ export default function WantView({ value, initial }: {
     try {
       const answer = on ? await api.dispatchGoods.watch(value.id) : await api.dispatchGoods.stopWatching(value.id);
       if (answer?.dispatch?.id) queryClient.setQueryData(dispatchKeys.one(value.id), { dispatch: answer.dispatch });
+      // The offer to watch is the server's to give again once watching stops (a read while watching carries none).
+      await queryClient.invalidateQueries({ queryKey: ['dispatch', 'goods', 'matches', value.id] });
       toast.success(on ? 'We’ll let you know.' : 'Stopped.');
     } catch (error) {
       toast.error(apiError(error).message);
@@ -125,6 +136,10 @@ export default function WantView({ value, initial }: {
             {busy ? 'One moment…' : 'Let me know'}
           </button>
         </section>
+      ) : null}
+      {!watching && !found && cards.length === 0 && !offer?.can_watch && !askPeople && !matches.isFetching ? (
+        // Never an empty page (D2-INV-4): one calm sentence when there is nothing to show or offer.
+        <p data-testid="want.nothing" className="px-1 text-[15px] text-app-text">Nothing like that nearby right now.</p>
       ) : null}
       {askPeople && cards.length === 0 ? (
         <section data-testid="want.askPeople" className={CARD}>

@@ -11,7 +11,8 @@ export const PRIMARY = 'min-h-[44px] rounded-xl bg-primary-600 px-4 text-[15px] 
 export const QUIET = 'min-h-[44px] rounded-xl border border-app-border px-4 text-[15px] font-semibold text-app-text hover:bg-app-hover disabled:opacity-60';
 export const FIELD = 'w-full rounded-xl border border-app-border bg-app-surface px-3.5 py-2.5 text-base text-app-text placeholder:text-app-text-muted focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-primary-500/30 md:text-sm';
 
-const MODE_WORDS: Record<string, string> = { item_sale: 'For sale', item_rent: 'To rent', item_borrow: 'To borrow', item_free: 'Free' };
+// The price line already says "Free" / "Free to borrow": the mode words say what kind of handing over it is.
+const MODE_WORDS: Record<string, string> = { item_sale: 'For sale', item_rent: 'To rent', item_borrow: 'To borrow', item_free: 'Giving away' };
 export const modeWords = (mode?: string | null) => (mode ? MODE_WORDS[mode] ?? null : null);
 
 /** The price line for an item, from the server's texts where it sent them. */

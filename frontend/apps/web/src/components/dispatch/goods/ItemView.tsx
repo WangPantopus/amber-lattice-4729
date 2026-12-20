@@ -107,7 +107,8 @@ function PickupCard({ value }: { value: Item }) {
         {address && !closed ? <li data-testid="item.address" className="flex items-start gap-2"><MapPin aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{address}</li> : null}
         {value.access?.instructions && !closed ? <li data-testid="item.accessNote" className="flex items-start gap-2"><KeyRound aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" /><span className="whitespace-pre-wrap break-words">{value.access.instructions}</span></li> : null}
       </ul>
-      {!address && !closed && value.viewer_role === 'fulfiller' ? (
+      {/* Only before the pickup: once it is collected (or back) the address is locked for good, not "coming". */}
+      {!address && !closed && value.viewer_role === 'fulfiller' && value.status === 'scheduled' && !value.pickup?.handoff_recorded ? (
         <p className="mt-2 flex items-start gap-1.5 text-xs text-app-text-secondary"><Lock aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />{unlocks ? `The address shows from ${unlocks}.` : 'The address shows closer to pickup.'}</p>
       ) : null}
       {value.money ? (
@@ -290,7 +291,7 @@ function ApproveOfferSheet({ value, offer, onClose }: { value: Item; offer: disp
           <label htmlFor="item-access-note" className="mb-1 block text-sm font-semibold text-app-text">Pickup note (optional)</label>
           <textarea id="item-access-note" data-testid="item.approve.note" value={note} maxLength={500} rows={2} onChange={(e) => setNote(e.target.value)}
             placeholder="On the porch by the bench" className={`${FIELD} resize-none`} />
-          <p className="mt-1.5 flex items-start gap-1.5 text-xs text-app-text-secondary"><Lock aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />Your address and this note show to them only once they’ve paid, around the pickup time.</p>
+          <p className="mt-1.5 flex items-start gap-1.5 text-xs text-app-text-secondary"><Lock aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />{paid ? 'Your address and this note show to them only once they’ve paid, around the pickup time.' : 'Your address and this note show to them only around the pickup time.'}</p>
         </div>
         <button type="button" data-testid="item.approve.send" disabled={!!busy || !offer.terms_digest} onClick={() => void approve()} className={`${PRIMARY} w-full`}>
           {busy ? 'Approving…' : 'Approve'}
@@ -694,7 +695,7 @@ function AcceptedPart({ value }: { value: Item }) {
         <section data-testid="item.depositProposal" className={CARD}>
           <h3 className="text-[15px] font-bold text-app-text">{`The owner asks to keep ${proposal.kept_text || formatCents(proposal.kept_cents)} of the deposit`}</h3>
           {proposal.notes ? <p className="mt-1 text-[15px] text-app-text">{proposal.notes}</p> : null}
-          {proposal.back_text ? <p className="mt-1 text-[13px] text-app-text-secondary">{proposal.back_text}</p> : null}
+          {proposal.back_text ? <p className="mt-1 text-[13px] text-app-text-secondary">{/^\$/.test(proposal.back_text) ? `${proposal.back_text} comes back to you.` : proposal.back_text}</p> : null}
           {actions.answer_deposit !== false ? (
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               {proposal.terms_digest || value.terms_digest ? (
