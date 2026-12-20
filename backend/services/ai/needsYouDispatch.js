@@ -161,7 +161,8 @@ async function jobItems(read) {
     })
     .map(({ business, row }) => ({
       id: `dispatch_job:${row.id}`, type: 'dispatch_job',
-      title: joined(what(row.scope), row.status === 'in_motion' ? 'Under way' : when(row.scheduled_window?.start_at, business.zone)),
+      // A window the server named ("Sat, Dec 19 – Fri, Dec 25" for a favor's days) reads as it is; else its start.
+      title: joined(what(row.scope), row.status === 'in_motion' ? 'Under way' : clip(row.scheduled_window?.label, 40) || when(row.scheduled_window?.start_at, business.zone)),
       subtitle: joined(clip(row.area_label, 40), business.name ? `for ${business.name}` : null),
       due_at: row.scheduled_window?.start_at || null,
       link: businessLink(read, business, row.id),
