@@ -26,6 +26,9 @@ final class DeepLinkRouter {
         case file
         /// A mail campaign's notice opens Mail & Offers, a new review's the reviews.
         case mail, reviews
+        /// The web dashboard's other tabs (2026-12-20, NAV-6): each opens its Business Mode tab and sub-tab, or its
+        /// screen over the owner view outside Business Mode.
+        case bookings, inbox, catalog, customers, loyalty, insights, team, activity, profile, pages, settings
     }
 
     /// Full routing table from `docs/07-frontend-mobile-app.md §9`.
@@ -1145,9 +1148,15 @@ final class DeepLinkRouter {
             return .businessOwnerSection(businessId: id, section: .file)
         }
         // The server's notices (a payment, an invoice, a campaign, a review) name the dashboard tab they're about.
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        // `?tab=orders` (`&order=<id>`): the order queue, at that order (NAV-6, 2026-12-20).
+        let tabValue = query?.first { $0.name == "tab" }?.value?.lowercased()
+        if trailing.isEmpty || trailing == ["dashboard"], tabValue == "orders" {
+            let order = query?.first { $0.name == "order" }?.value
+            return .businessOrders(businessId: id, orderId: order.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() })
+        }
         if trailing.isEmpty || trailing == ["dashboard"],
-           let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-           .queryItems?.first(where: { $0.name == "tab" })?.value,
+           let tab = query?.first(where: { $0.name == "tab" })?.value,
            let section = BusinessOwnerSection(rawValue: tab.lowercased()) {
             return .businessOwnerSection(businessId: id, section: section)
         }

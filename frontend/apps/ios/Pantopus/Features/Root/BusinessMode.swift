@@ -1,0 +1,152 @@
+//
+//  BusinessMode.swift
+//  Pantopus
+//
+//  Business Mode (Navigation & UX Simplification, founder 2026-12-20, spec 3.1–3.3, lead's R5–R7): switching into a
+//  business swaps the bottom bar for five task tabs, Home · Orders · Catalog · Money · Customers, each shown only when
+//  the person may open at least one of its sections there (the side menu's business rules, `NavigationDrawerAccess`):
+//  a counter-only member never sees Money. ☰ stays on all five roots; the side menu becomes "← Back to Personal" and
+//  the business's setup rows. Business Mode is remembered on the device and comes back on a cold launch only while the
+//  person still has access (R6); while that is read, or on any failure, the app opens in Personal. Violet marks every
+//  Business Mode screen, so it is always clear who you act as.
+//
+
+import SwiftUI
+
+/// The business Business Mode is in, and what the person may open there.
+public struct BusinessModeState: Equatable {
+    let id: String
+    var name: String
+    /// What the person may open here; nil until read (the bar then shows Home only).
+    var access: NavigationDrawerAccess?
+    /// A food business (its categories): Catalog is titled "Menu & Hours", else "Catalog & Services" (R7).
+    var sellsFood = false
+
+    /// Home, then each tab the person may open at least one section of (R5).
+    @MainActor
+    var barTabs: [RootTab] {
+        [.businessHome] + RootTab.businessTabs.dropFirst().filter { tab in
+            !(access?.subTabs(of: tab).isEmpty ?? true)
+        }
+    }
+}
+
+/// A sub-tab or screens asked for in a Business Mode tab: a link, a side-menu row, Needs you, Home's buttons.
+struct BusinessTabRequest: Equatable {
+    let id = UUID()
+    let tab: RootTab
+    var subTab: BusinessSubTab?
+    /// Screens pushed on the tab's stack, the last on top.
+    var routes: [HubRoute] = []
+    /// An order a link named: Orders · Orders opens on it.
+    var orderId: String?
+}
+
+/// A sub-tab inside a Business Mode tab (R7's labels).
+enum BusinessSubTab: String, CaseIterable, Hashable {
+    /// Orders
+    case orders, bookings, quotes, inbox
+    /// Catalog
+    case items, hours, registers
+    /// Money (only while the Money hub is off: invoices and payments)
+    case money, invoices, payments
+    /// Customers
+    case customers, reviews, loyalty, insights
+
+    var label: String {
+        switch self {
+        case .orders: "Orders"
+        case .bookings: "Bookings"
+        case .quotes: "Quotes"
+        case .inbox: "Inbox"
+        case .items: "Items & stock"
+        case .hours: "Hours & booking"
+        case .registers: "Registers"
+        case .money: "Money"
+        case .invoices: "Invoices"
+        case .payments: "Payments"
+        case .customers: "Customers"
+        case .reviews: "Reviews"
+        case .loyalty: "Loyalty & Offers"
+        case .insights: "Insights"
+        }
+    }
+
+    /// The Business Mode tab this sub-tab is in.
+    var tab: RootTab {
+        switch self {
+        case .orders, .bookings, .quotes, .inbox: .businessOrders
+        case .items, .hours, .registers: .businessCatalog
+        case .money, .invoices, .payments: .businessMoney
+        case .customers, .reviews, .loyalty, .insights: .businessCustomers
+        }
+    }
+}
+
+extension RootTab {
+    /// Business Mode's five tabs, in order.
+    static let businessTabs: [RootTab] = [.businessHome, .businessOrders, .businessCatalog, .businessMoney, .businessCustomers]
+
+    var isBusinessTab: Bool {
+        RootTab.businessTabs.contains(self)
+    }
+
+    /// The sub-tabs of a Business Mode tab, in order (R7).
+    var businessSubTabs: [BusinessSubTab] {
+        switch self {
+        case .businessOrders: [.orders, .bookings, .quotes, .inbox]
+        case .businessCatalog: [.items, .hours, .registers]
+        case .businessMoney: [.money, .invoices, .payments]
+        case .businessCustomers: [.customers, .reviews, .loyalty, .insights]
+        default: []
+        }
+    }
+}
+
+extension NavigationDrawerAccess {
+    /// The side-menu rows each sub-tab took over: it shows when the person may open one of them (R5).
+    private static let rows: [BusinessSubTab: [NavigationDrawerDestination]] = [
+        .orders: [.businessOrders],
+        .bookings: [.businessBookings],
+        .quotes: [.businessQuotes],
+        .inbox: [.businessInbox],
+        .items: [.businessCatalog],
+        .hours: [.businessLocations, .businessBookingSetup],
+        .registers: [.businessCatalog],
+        .money: [.businessMoney],
+        .invoices: [.businessInvoices],
+        .payments: [.businessPayments],
+        .customers: [.businessCustomers],
+        .reviews: [.businessReviews],
+        .loyalty: [.businessPunchCard, .businessMailOffers, .businessScanCoupon],
+        .insights: [.businessInsights]
+    ]
+
+    /// May open this sub-tab's screen here (the business rows' rules, R5); `nil` access opens nothing beyond Home.
+    @MainActor
+    func allows(_ subTab: BusinessSubTab) -> Bool {
+        (Self.rows[subTab] ?? []).contains { destination in
+            destination.isAvailableAtLaunch && destination.isSwitchedOn && destination.isAllowed(by: self)
+        }
+    }
+
+    /// The sub-tabs of `tab` this person may open (R5: a tab shows when at least one does).
+    @MainActor
+    func subTabs(of tab: RootTab) -> [BusinessSubTab] {
+        tab.businessSubTabs.filter(allows)
+    }
+}
+
+// MARK: - The bar's violet
+
+private struct RootTabBarBusinessKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// The bar shows Business Mode's tabs: the selected one in the business violet.
+    var rootTabBarBusiness: Bool {
+        get { self[RootTabBarBusinessKey.self] }
+        set { self[RootTabBarBusinessKey.self] = newValue }
+    }
+}

@@ -128,37 +128,31 @@ final class NavigationDrawerViewModelTests: XCTestCase {
         )
         XCTAssertEqual(vm.pillar, .business)
         XCTAssertTrue(vm.showsBackToHub)
-        // Until the person's access is read: the rows every member may open.
-        XCTAssertEqual(vm.sections.map(\.overline), [nil])
+        // Business Mode's menu (2026-12-20): "← Back to Personal" (the view) and the setup rows; the daily work is in the
+        // five tabs. Until the person's access is read: the rows every member may open.
+        XCTAssertEqual(vm.sections.map(\.overline), ["Business setup"])
         XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
-            "overview", "profile", "locations-and-hours", "catalog", "pages"
+            "public-page-and-profile", "locations-and-hours"
         ])
 
-        // The owner, with the business file on and Money off: Invoices and Payments.
+        // The owner, with the business file on.
         vm.accessByContext["business:b1"] = NavigationDrawerAccess(hasAccess: true, isOwner: true, businessFileOn: true)
-        XCTAssertEqual(vm.sections.map(\.overline), [nil, "Customers", "Manage", "Settings"])
         XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
-            "overview", "profile", "business-file", "locations-and-hours", "catalog", "pages", "inbox",
-            "quotes", "bookings", "booking-setup", "post-task",
-            "reviews",
-            "team", "invoices", "payments", "activity-log",
-            "legal", "settings"
+            "public-page-and-profile", "locations-and-hours", "licenses-and-business-file", "team-and-permissions",
+            "activity-and-legal", "business-settings", "post-task"
         ])
 
-        // Money on: it takes Invoices and Payments in.
+        // The business file off: its row goes.
         vm.accessByContext["business:b1"] = NavigationDrawerAccess(hasAccess: true, isOwner: true, moneyHubOn: true)
         XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
-            "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox",
-            "quotes", "bookings", "booking-setup", "post-task",
-            "reviews",
-            "team", "money", "activity-log",
-            "legal", "settings"
+            "public-page-and-profile", "locations-and-hours", "team-and-permissions",
+            "activity-and-legal", "business-settings", "post-task"
         ])
     }
 
     func testBusinessRowsFollowTheRole() {
         let vm = NavigationDrawerViewModel(context: .business(id: "b1", title: "Cortado Coffee", subtitle: ""))
-        // Staff: team and the inbox, no money, legal or settings.
+        // Staff: the team, no business file, activity, legal or settings (the inbox is Orders · Inbox now).
         vm.accessByContext["business:b1"] = NavigationDrawerAccess(
             hasAccess: true,
             permissions: ["team.view", "gigs.manage", "inbox.reply", "profile.view"],
@@ -166,14 +160,14 @@ final class NavigationDrawerViewModelTests: XCTestCase {
             businessFileOn: true
         )
         XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
-            "overview", "profile", "locations-and-hours", "catalog", "pages", "inbox", "bookings", "team"
+            "public-page-and-profile", "locations-and-hours", "team-and-permissions"
         ])
-        // The inbox follows `inbox.reply` alone: an owner can take it from someone who still runs the business's tasks.
+        // A member who may see the legal record gets Activity & legal.
         vm.accessByContext["business:b1"] = NavigationDrawerAccess(
-            hasAccess: true, permissions: ["team.view", "gigs.manage", "profile.view"], moneyHubOn: false, businessFileOn: true
+            hasAccess: true, permissions: ["team.view", "sensitive.view", "profile.view"], moneyHubOn: false, businessFileOn: true
         )
         XCTAssertEqual(vm.sections.flatMap { $0.items.map(\.slug) }, [
-            "overview", "profile", "locations-and-hours", "catalog", "pages", "bookings", "team"
+            "public-page-and-profile", "locations-and-hours", "team-and-permissions", "activity-and-legal"
         ])
     }
 }

@@ -24,6 +24,8 @@ import SwiftUI
 @MainActor
 struct OwnerTopBar: View {
     let onBack: @MainActor () -> Void
+    /// Business Mode's Home: ☰ in place of Back (NAV-7).
+    @Environment(\.ownerIsTabRoot) private var isTabRoot
     /// Nil hides the Insights action (no native Insights screen yet).
     var onOpenInsights: (@MainActor () -> Void)?
     /// Wave E — the staff coupon scanner; nil (the switch is off, or the member doesn't serve customers) hides it.
@@ -34,7 +36,11 @@ struct OwnerTopBar: View {
 
     var body: some View {
         HStack(spacing: Spacing.s0) {
-            iconButton(.chevronLeft, label: "Back", action: onBack)
+            if isTabRoot {
+                NavigationMenuButton(accessibilityIdentifier: "business.businessHome.menu")
+            } else {
+                iconButton(.chevronLeft, label: "Back", action: onBack)
+            }
             VStack(spacing: 1) {
                 Text("Business")
                     .font(.system(size: 14, weight: .semibold))

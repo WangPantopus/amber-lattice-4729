@@ -46,40 +46,18 @@ extension NavigationDrawerViewModel {
 
     // MARK: Business
 
+    /// Business Mode's menu (spec 3.3, R7): "← Back to Personal" (the view, at the top) and the business's setup; its
+    /// daily work is in the five tabs. Post Task is a seventh row under its gates (lead, 2026-12-20).
     static var businessSections: [NavigationDrawerSection] {
         [
-            NavigationDrawerSection(id: "business", overline: nil, items: [
-                item(.barChart3, "Overview", .businessOverview, active: true),
-                item(.trendingUp, "Insights", .businessInsights),
-                item(.userRound, "Profile", .businessProfileRow),
-                item(.fileSearch, "Business file", .businessFile),
-                item(.mapPin, "Locations & Hours", .businessLocations),
-                item(.tag, "Catalog", .businessCatalog),
-                item(.shoppingBag, "Orders", .businessOrders),
-                item(.file, "Pages", .businessPages),
-                item(.inbox, "Inbox", .businessInbox),
-                item(.fileText, "Quotes", .businessQuotes),
-                item(.calendarCheck, "Bookings", .businessBookings),
-                item(.calendarClock, "Booking setup", .businessBookingSetup),
+            NavigationDrawerSection(id: "business-setup", overline: "Business setup", items: [
+                item(.palette, "Public page & profile", .businessPublicPage),
+                item(.mapPin, "Locations & hours", .businessLocations),
+                item(.shieldCheck, "Licenses & business file", .businessFile),
+                item(.users, "Team & permissions", .businessTeam),
+                item(.clipboardList, "Activity & legal", .businessActivityLegal),
+                item(.slidersHorizontal, "Business settings", .businessSettings),
                 item(.plusCircle, "Post Task", .businessPostTask)
-            ]),
-            NavigationDrawerSection(id: "customers", overline: "Customers", items: [
-                item(.usersRound, "People you know", .businessCustomers),
-                item(.star, "Reviews", .businessReviews),
-                item(.ribbon, "Punch card", .businessPunchCard),
-                item(.mail, "Mail & Offers", .businessMailOffers),
-                item(.scanLine, "Scan coupon", .businessScanCoupon)
-            ]),
-            NavigationDrawerSection(id: "manage", overline: "Manage", items: [
-                item(.users, "Team", .businessTeam),
-                item(.wallet, "Money", .businessMoney),
-                item(.receiptText, "Invoices", .businessInvoices),
-                item(.creditCard, "Payments", .businessPayments),
-                item(.history, "Activity log", .businessActivity)
-            ]),
-            NavigationDrawerSection(id: "settings", overline: "Settings", items: [
-                item(.scale, "Legal", .businessLegal),
-                item(.slidersHorizontal, "Settings", .businessSettings)
             ])
         ]
     }

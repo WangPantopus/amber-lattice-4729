@@ -174,4 +174,30 @@ extension NavigationDrawerView {
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
     }
+
+    // MARK: ← Back to Personal
+
+    /// Business Mode's one-tap way back (spec 3.1, 3.3; R6): the Personal bar and menu.
+    var backToPersonal: some View {
+        Button {
+            dismiss()
+            onBackToHub()
+        } label: {
+            HStack(spacing: Spacing.s2) {
+                Icon(.arrowLeft, size: 17, strokeWidth: 2.4, color: Theme.Color.primaryInk)
+                Text("Back to Personal")
+                    .font(.system(size: 14.5, weight: .bold))
+                    .foregroundStyle(Theme.Color.primaryInkStrong)
+                Spacer(minLength: Spacing.s2)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .frame(minHeight: 46)
+            .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Spacing.s3)
+        .padding(.bottom, Spacing.s1)
+        .accessibilityIdentifier("navDrawer.backToPersonal")
+    }
 }

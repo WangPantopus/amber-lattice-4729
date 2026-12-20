@@ -19,6 +19,8 @@ public struct BusinessInboxView: View {
     @State private var replyTarget: BusinessInboxMention?
 
     private let onBack: @MainActor () -> Void
+    /// Drawn as Business Mode's Orders · Inbox (2026-12-20): the tab's header replaces the bar.
+    private var embedded = false
     /// Opens a chat room (`roomId`, counterpart display name, handle).
     private let onOpenRoom: @MainActor (String, String, String) -> Void
     /// Opens a matched neighborhood post by id.
@@ -30,12 +32,14 @@ public struct BusinessInboxView: View {
         initialSection: BusinessInboxSection = .messages,
         onBack: @escaping @MainActor () -> Void,
         onOpenRoom: @escaping @MainActor (String, String, String) -> Void = { _, _, _ in },
-        onOpenPost: @escaping @MainActor (String) -> Void = { _ in }
+        onOpenPost: @escaping @MainActor (String) -> Void = { _ in },
+        embedded: Bool = false
     ) {
         _viewModel = State(initialValue: BusinessInboxViewModel(businessId: businessId, initialSection: initialSection))
         self.onBack = onBack
         self.onOpenRoom = onOpenRoom
         self.onOpenPost = onOpenPost
+        self.embedded = embedded
     }
 
     /// Test / preview seam — inject a view-model that skips the network.
@@ -53,7 +57,9 @@ public struct BusinessInboxView: View {
 
     public var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: headerTitle, onBack: onBack, action: nil)
+            if !embedded {
+                ContentDetailTopBar(title: headerTitle, onBack: onBack, action: nil)
+            }
             sectionToggle
             if let failure = viewModel.refreshFailure, viewModel.section == .messages {
                 Button(failure) { Task { await viewModel.refresh() } }

@@ -14,6 +14,8 @@ struct NavigationDrawerSwitchTarget: Identifiable, Equatable {
     let id: String
     let title: String
     let subtitle: String
+    /// A business that sells food (its categories): Business Mode titles its Catalog "Menu & Hours" (R7).
+    var sellsFood = false
 }
 
 /// What a tap in the switcher asks the host for.
@@ -35,10 +37,13 @@ extension NavigationDrawerViewModel {
 
     /// Every business the person has a seat in, as My Businesses lists them.
     static func businessTargets(_ response: MyBusinessesResponse) -> [NavigationDrawerSwitchTarget] {
-        response.businesses.map(BusinessCardModel.init(membership:)).map { card in
+        response.businesses.map { membership in
+            let card = BusinessCardModel(membership: membership)
             // "Camas, WA", or "Business" while no place is set (Android's rows read the same).
             let subtitle = card.localityIsPlaceholder || card.locality.isEmpty ? "Business" : card.locality
-            return NavigationDrawerSwitchTarget(id: card.id, title: card.name, subtitle: subtitle)
+            let kinds = (membership.profile?.categories ?? []).map { $0.lowercased() }
+            let food = kinds.contains { kind in ["food", "bakery", "cafe", "coffee", "restaurant"].contains { kind.contains($0) } }
+            return NavigationDrawerSwitchTarget(id: card.id, title: card.name, subtitle: subtitle, sellsFood: food)
         }
     }
 }
