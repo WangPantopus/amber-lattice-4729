@@ -552,7 +552,8 @@ private fun Booked(item: ItemDispatchDto) {
     }
     val unlocks = item.pickup?.unlocksAt
     // Only before the pickup: once it's handed over the address stays closed, so "shows from" would be wrong.
-    if (item.viewerRole == ROLE_TAKER && item.address == null && unlocks != null && item.status == STATUS_SCHEDULED) {
+    val beforePickup = item.viewerRole == ROLE_TAKER && item.status == STATUS_SCHEDULED
+    if (beforePickup && item.address == null && unlocks != null) {
         Note("The address shows here from ${windowText(DispatchWindowDto(startAt = unlocks))}.")
     }
 }
