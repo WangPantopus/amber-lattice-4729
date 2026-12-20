@@ -976,6 +976,8 @@ final class BusinessClaimModel: WizardModel {
             case "could_not_send", "code_expired", "too_many_tries": return true
             case "not_found": return start != nil
             case "record_linked", "no_phone_on_record", "proof_unavailable": return false
+            // The refused code is still in the boxes: sending it again would only use up a try.
+            case "wrong_code": return false
             // `too_many_codes` stops new codes, not the one already sent: it can still be entered.
             default: break
             }
