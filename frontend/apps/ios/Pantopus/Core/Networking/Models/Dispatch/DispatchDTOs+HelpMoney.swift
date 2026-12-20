@@ -322,3 +322,10 @@ public struct CrewDayRescheduleBody: Encodable, Sendable, Hashable {
         case businessId = "business_id"
     }
 }
+
+public extension DispatchDTO {
+    /// A favor or paid help: people asked privately, never quotes.
+    var asksPeople: Bool {
+        routeMode == "favor" || routeMode == "individual_paid"
+    }
+}

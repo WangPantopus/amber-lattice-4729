@@ -318,6 +318,16 @@ extension DispatchNeedSheet {
 
     // MARK: - Sent
 
+    /// What happens next, by who was asked.
+    private static func sentNote(_ routeMode: String?) -> String {
+        switch routeMode {
+        case "favor": "We'll tell you when someone says yes. Nobody sees who else was asked."
+        case "individual_paid": "Held on your card. We'll tell you when someone says yes; you pay when it's done."
+        case "crew_day": "The crew prices the day. Nothing is booked until you approve it."
+        default: "Quotes show up in Needs you on Today as they arrive. Nothing is booked until you pick one."
+        }
+    }
+
     private func sent(_ dispatch: DispatchDTO) -> some View {
         DispatchPanel(identifier: "dispatch.need.sent") {
             HStack(spacing: Spacing.s3) {
@@ -327,7 +337,7 @@ extension DispatchNeedSheet {
                     .scaledFont(17, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
             }
-            Text("Quotes show up in Needs you on Today as they arrive. Nothing is booked until you pick one.")
+            Text(Self.sentNote(dispatch.routeMode))
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

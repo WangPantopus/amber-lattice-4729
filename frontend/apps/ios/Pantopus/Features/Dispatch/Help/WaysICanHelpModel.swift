@@ -140,6 +140,8 @@ final class WaysICanHelpModel {
             paid.rates[key] = nil
             return
         }
+        // The row fills itself from what is saved: the same amount is no change.
+        if let now = paid.rates[key], now.cents == cents, now.kind == kind { return }
         paid.rates[key] = HelperRateDTO(kind: kind, cents: cents)
     }
 

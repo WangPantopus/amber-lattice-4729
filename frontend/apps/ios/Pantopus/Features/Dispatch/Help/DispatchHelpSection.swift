@@ -15,7 +15,9 @@ struct DispatchHelpSection: View {
     let model: DispatchDetailModel
 
     var body: some View {
-        if let help = dispatch.invite?.help, dispatch.role == "invited" {
+        // A person's invite only (a business answers with its quote form, opened from the business).
+        if let help = dispatch.invite?.help?.pool == nil ? model.personOffer ?? dispatch.invite?.help : dispatch.invite?.help,
+           dispatch.role == "invited", model.businessId == nil {
             DispatchPanel(identifier: "dispatch.help.offer") {
                 if help.pool == "favor" {
                     QuoteAmountRow(label: "A favor", text: "$0")
@@ -81,7 +83,10 @@ private struct DispatchCrewDayPanel: View {
     let model: DispatchDetailModel
     @State private var day: CrewDayHomesDTO?
     @State private var moving = false
-    @State private var start = Date().addingTimeInterval(2 * 86400)
+    /// Two days on at 8 AM: a working morning, not the clock time it was opened.
+    @State private var start = Calendar.current.date(
+        bySettingHour: 8, minute: 0, second: 0, of: Date().addingTimeInterval(2 * 86400)
+    ) ?? Date().addingTimeInterval(2 * 86400)
     @State private var hours = 4
     @State private var problem: String?
 

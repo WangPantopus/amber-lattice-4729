@@ -46,6 +46,8 @@ final class DispatchDetailModel {
     /// The action going through (`approve`, `confirm`, …).
     private(set) var working: String?
     var toast: ToastMessage?
+    /// What a person is offered, read from their list when the request's invite leaves it out.
+    private(set) var personOffer: DispatchInviteHelpExtras?
     /// This business passed on the invite: the screen says so and closes.
     private(set) var passed = false
     /// Cancelling was refused because the deposit is paid (`DEPOSIT_PAID`): the server's words and its two doors.
@@ -88,6 +90,7 @@ final class DispatchDetailModel {
             let answer: DispatchEnvelope = try await api.request(DispatchEndpoints.dispatch(id: dispatchId, businessId: businessId))
             if let dispatch = answer.dispatch {
                 phase = .loaded(dispatch)
+                await readPersonOffer(dispatch)
             } else {
                 phase = .unavailable
             }
@@ -99,6 +102,15 @@ final class DispatchDetailModel {
                 phase = .failed(DispatchFailure.message(error, fallback: "Couldn't load this request."))
             }
         }
+    }
+
+    /// A person asked privately reads what is offered before saying yes; the request's own invite may leave it out, the
+    /// list of requests asked of them (`GET /invites/mine`) carries it.
+    private func readPersonOffer(_ dispatch: DispatchDTO) async {
+        guard businessId == nil, dispatch.role == "invited", dispatch.invite?.help?.pool == nil, let inviteId = dispatch.invite?.id,
+              personOffer == nil else { return }
+        let page: DispatchInvitesPage? = try? await api.request(DispatchEndpoints.invites(businessId: nil))
+        personOffer = page?.invites.first { $0.id == inviteId }?.help
     }
 
     /// The dispatch an answer (or a `409`'s body) carried, else a fresh read.
@@ -135,6 +147,13 @@ final class DispatchDetailModel {
             let answer: DispatchApproveResponse = try await api.dispatchPayCall(DispatchEndpoints.approve(id: dispatchId, body: body))
             pendingApproval = nil
             await show(answer.dispatch)
+            if let sheet = answer.sheet {
+                // A Crew Day home: its price is held on the card now (2B.7).
+                let held = await present(sheet)
+                let words = toast?.text ?? "Nothing was held."
+                toast = nil
+                return held ? .done(words) : .stays(words)
+            }
             guard let pay = answer.pay else { return .done("Booked. They'll see your address when the job is near.") }
             return await payDeposit(pay)
         } catch {
@@ -443,7 +462,9 @@ extension DispatchDetailModel {
         }
     }
 
-    private func present(_ sheet: DispatchPaymentSheetDTO) async {
+    /// The card hold on the payment sheet; true once it is held. Its toast says how it went.
+    @discardableResult
+    private func present(_ sheet: DispatchPaymentSheetDTO) async -> Bool {
         switch await CheckoutCoordinator().present(sheet.sheetParams) {
         case .paid:
             do {
@@ -452,16 +473,18 @@ extension DispatchDetailModel {
                 // The card went through but nobody could be asked any more: the hold is let go, the request is a draft again.
                 await load()
                 toast = ToastMessage(text: DispatchFailure.message(error, fallback: "Nobody could take this right now."), kind: .error)
-                return
+                return false
             } catch {
                 // A late webhook: the hold shows on the next read.
             }
             await load()
             toast = ToastMessage(text: "Held on your card. You pay when it's done.", kind: .success)
+            return true
         case .canceled:
             toast = ToastMessage(text: "Nothing was held.", kind: .neutral)
         case let .declined(message), let .failed(message):
             toast = ToastMessage(text: message, kind: .error)
         }
+        return false
     }
 }

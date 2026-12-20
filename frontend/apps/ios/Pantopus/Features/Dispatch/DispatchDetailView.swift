@@ -107,7 +107,7 @@ struct DispatchDetailView: View {
     private static func title(_ dispatch: DispatchDTO?) -> String {
         switch dispatch?.role {
         case "fulfiller": "Job"
-        case "invited", "released": "Quote request"
+        case "invited", "released": dispatch?.asksPeople == true ? "Asked of you" : "Quote request"
         default: "Request"
         }
     }
@@ -178,7 +178,12 @@ struct DispatchDetailView: View {
             DispatchQuotesSection(quotes: dispatch.openQuotes) { picking = $0 }
         } else if dispatch.role == "requester", dispatch.status == "routing" {
             DispatchPanel(identifier: "dispatch.detail.waiting") {
-                DispatchNote(text: "Asked privately. Quotes show here and in Needs you as they arrive.", icon: .clock)
+                DispatchNote(
+                    text: dispatch.asksPeople
+                        ? "Asked privately. We'll tell you when someone says yes."
+                        : "Asked privately. Quotes show here and in Needs you as they arrive.",
+                    icon: .clock
+                )
                 if !dispatch.invitedBusinesses.isEmpty {
                     Text("You asked: " + dispatch.invitedBusinesses.map(\.shownName).joined(separator: ", "))
                         .scaledFont(13)
@@ -198,12 +203,12 @@ struct DispatchDetailView: View {
                     .accessibilityIdentifier("dispatch.detail.payDeposit")
             }
         }
-        // Booked: the requester once a business is chosen; the business doing it always.
-        if dispatch.role == "fulfiller" || dispatch.fulfiller != nil {
+        // Booked: the requester once a business is chosen or a person said yes; the one doing it always.
+        if dispatch.role == "fulfiller" || dispatch.fulfiller != nil || dispatch.help?.fulfillerPerson != nil {
             booked(dispatch)
         }
         if let proof = dispatch.completionProof, !proof.isEmpty {
-            proofPanel(proof)
+            proofPanel(proof, mine: dispatch.role == "fulfiller")
         }
         if dispatch.role == "requester", !DispatchStatusLook.isClosed(dispatch.status ?? "") {
             AskPantopusBox(
@@ -269,7 +274,9 @@ extension DispatchDetailView {
 
     /// The pill: the requester's and the doer's from the dispatch's status; a business's from its own invite.
     private func statusWords(_ dispatch: DispatchDTO) -> String? {
-        if let status = dispatch.status, !status.isEmpty { return DispatchStatusLook.words(status, role: dispatch.role) }
+        if let status = dispatch.status, !status.isEmpty {
+            return DispatchStatusLook.words(status, role: dispatch.role, routeMode: dispatch.routeMode)
+        }
         switch dispatch.invite?.status {
         case "sent": return "New"
         case "quoted": return "Quote sent"
@@ -290,7 +297,9 @@ extension DispatchDetailView {
                 .accessibilityIdentifier("dispatch.detail.released")
             } else {
                 DispatchNote(
-                    text: "Only you can see this request. You see the area and the job; their street and name come once they book you.",
+                    text: dispatch.asksPeople
+                        ? "Only you can see this request. You see the area and the job; their street and name come once you're helping."
+                        : "Only you can see this request. You see the area and the job; their street and name come once they book you.",
                     icon: .lock
                 )
                 if let quote = dispatch.invite?.quoteText, !quote.isEmpty {
@@ -311,7 +320,7 @@ extension DispatchDetailView {
                 DispatchBusinessLine(business: business)
             }
             if let customer = dispatch.customer, dispatch.role == "fulfiller" {
-                QuoteAmountRow(label: "Customer", text: customer.shownName)
+                QuoteAmountRow(label: dispatch.asksPeople ? "For" : "Customer", text: customer.shownName)
             }
             if let when = dispatch.scheduledWindow?.shown { QuoteAmountRow(label: "When", text: when) }
             if let price = dispatch.priceText, !price.isEmpty { QuoteAmountRow(label: "Price", text: price) }
@@ -330,7 +339,7 @@ extension DispatchDetailView {
             }
             accessRows(dispatch)
             if let room = dispatch.roomId, !room.isEmpty {
-                GhostButton(title: dispatch.role == "fulfiller" ? "Message the customer" : "Message them") {
+                GhostButton(title: dispatch.role == "fulfiller" && !dispatch.asksPeople ? "Message the customer" : "Message them") {
                     // A business's team writes from the business's own inbox.
                     if dispatch.role == "fulfiller", let business = model.businessId {
                         DeepLinkRouter.shared.handle(path: "/app/businesses/\(business)/chat/\(room)")
@@ -381,9 +390,9 @@ extension DispatchDetailView {
         }
     }
 
-    private func proofPanel(_ proof: DispatchProofDTO) -> some View {
+    private func proofPanel(_ proof: DispatchProofDTO, mine: Bool) -> some View {
         DispatchPanel(identifier: "dispatch.detail.proof") {
-            DispatchHeading(text: "What they left")
+            DispatchHeading(text: mine ? "What you left" : "What they left")
             if !proof.media.isEmpty { DispatchPhotoStrip(photos: proof.media, size: 96) }
             if let notes = proof.notes, !notes.isEmpty {
                 Text(notes)
