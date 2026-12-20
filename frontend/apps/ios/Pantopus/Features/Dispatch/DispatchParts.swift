@@ -33,8 +33,15 @@ enum DispatchStatusLook {
         "reported_done": "Waiting for the customer"
     ]
 
-    static func words(_ status: String, role: String?) -> String {
+    /// People asked privately (a favor or paid help) are never "quotes".
+    private static let peopleWords: [String: String] = [
+        "routing": "Asking",
+        "unfilled": "Nobody free this time"
+    ]
+
+    static func words(_ status: String, role: String?, routeMode: String? = nil) -> String {
         if role == "fulfiller", let own = doerWords[status] { return own }
+        if routeMode == "favor" || routeMode == "individual_paid", let own = peopleWords[status] { return own }
         return words[status] ?? "Request"
     }
 

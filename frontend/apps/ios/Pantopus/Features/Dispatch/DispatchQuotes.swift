@@ -90,7 +90,7 @@ struct DispatchQuotesSection: View {
                     }
                 }
             }
-            Text("Picking one books it. The others are told kindly.")
+            Text(quotes.count == 1 ? "Choosing it books it." : "Picking one books it. The others are told kindly.")
                 .scaledFont(12.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }

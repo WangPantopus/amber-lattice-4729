@@ -299,3 +299,100 @@ public enum DispatchCandidateDTO: Decodable, Sendable, Hashable {
         return nil
     }
 }
+
+/// The street: the requester always; the business doing the job only while it is on (D2-INV-2).
+public struct DispatchAddressDTO: Decodable, Sendable, Hashable {
+    public let line1: String?
+    public let line2: String?
+    public let city: String?
+    public let state: String?
+    public let postalCode: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case line1, line2, city, state
+        case postalCode = "postal_code"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        line1 = c.lenient(String.self, forKey: .line1)
+        line2 = c.lenient(String.self, forKey: .line2)
+        city = c.lenient(String.self, forKey: .city)
+        state = c.lenient(String.self, forKey: .state)
+        postalCode = c.lenient(String.self, forKey: .postalCode)
+    }
+
+    /// Two lines to show, or nil.
+    var shown: String? {
+        let street = [line1, line2].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        let place = [city, [state, postalCode].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        let lines = [street, place].filter { !$0.isEmpty }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+}
+
+/// How the business gets in (`AccessDTO`). The note itself only where the server unlocks it.
+public struct DispatchAccessDTO: Decodable, Sendable, Hashable {
+    public let kind: String?
+    public let hasInstructions: Bool
+    public let instructions: String?
+    public let validFrom: String?
+    public let expiresAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, instructions
+        case hasInstructions = "has_instructions"
+        case validFrom = "valid_from"
+        case expiresAt = "expires_at"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = c.lenient(String.self, forKey: .kind)
+        hasInstructions = c.lenient(Bool.self, forKey: .hasInstructions) ?? false
+        instructions = c.lenient(String.self, forKey: .instructions)
+        validFrom = c.lenient(String.self, forKey: .validFrom)
+        expiresAt = c.lenient(String.self, forKey: .expiresAt)
+    }
+}
+
+/// What the business left when it reported the job done.
+public struct DispatchProofDTO: Decodable, Sendable, Hashable {
+    public let notes: String?
+    public let media: [DispatchPhotoDTO]
+    public let reportedAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case notes, media
+        case reportedAt = "reported_at"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        notes = c.lenient(String.self, forKey: .notes)
+        media = c.lossyList(DispatchPhotoDTO.self, forKey: .media)
+        reportedAt = c.lenient(String.self, forKey: .reportedAt)
+    }
+
+    var isEmpty: Bool {
+        media.isEmpty && (notes ?? "").isEmpty
+    }
+}
+
+/// "Something's wrong" was opened: the support link both sides get.
+public struct DispatchAttentionDTO: Decodable, Sendable, Hashable {
+    public let openedAt: String?
+    public let supportUrl: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case openedAt = "opened_at"
+        case supportUrl = "support_url"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        openedAt = c.lenient(String.self, forKey: .openedAt)
+        supportUrl = c.lenient(String.self, forKey: .supportUrl)
+    }
+}

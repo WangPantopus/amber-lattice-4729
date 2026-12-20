@@ -92,6 +92,12 @@ public struct DispatchActionsDTO: Decodable, Sendable, Hashable {
     public let quote: Bool
     /// An invited business: pass, privately.
     public let decline: Bool
+    /// An invited person (2B): "I can help", first accept wins.
+    public let accept: Bool
+    /// 2B: a card hold of the caller's still wants its card (`POST /:id/pay`).
+    public let pay: Bool
+    /// 2B: the one who was paid may give it all back (`POST /:id/refund`).
+    public let refund: Bool
 
     static let none = DispatchActionsDTO()
 
@@ -105,10 +111,13 @@ public struct DispatchActionsDTO: Decodable, Sendable, Hashable {
         reportDone = false
         quote = false
         decline = false
+        accept = false
+        pay = false
+        refund = false
     }
 
     private enum CodingKeys: String, CodingKey {
-        case route, approve, cancel, confirm, attention, quote, decline
+        case route, approve, cancel, confirm, attention, quote, decline, accept, pay, refund
         case markInMotion = "mark_in_motion"
         case reportDone = "report_done"
     }
@@ -124,107 +133,13 @@ public struct DispatchActionsDTO: Decodable, Sendable, Hashable {
         reportDone = c.lenient(Bool.self, forKey: .reportDone) ?? false
         quote = c.lenient(Bool.self, forKey: .quote) ?? false
         decline = c.lenient(Bool.self, forKey: .decline) ?? false
+        accept = c.lenient(Bool.self, forKey: .accept) ?? false
+        pay = c.lenient(Bool.self, forKey: .pay) ?? false
+        refund = c.lenient(Bool.self, forKey: .refund) ?? false
     }
 
     var hasBarButtons: Bool {
-        confirm || attention || cancel || markInMotion || reportDone || quote || decline
-    }
-}
-
-/// The street: the requester always; the business doing the job only while it is on (D2-INV-2).
-public struct DispatchAddressDTO: Decodable, Sendable, Hashable {
-    public let line1: String?
-    public let line2: String?
-    public let city: String?
-    public let state: String?
-    public let postalCode: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case line1, line2, city, state
-        case postalCode = "postal_code"
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        line1 = c.lenient(String.self, forKey: .line1)
-        line2 = c.lenient(String.self, forKey: .line2)
-        city = c.lenient(String.self, forKey: .city)
-        state = c.lenient(String.self, forKey: .state)
-        postalCode = c.lenient(String.self, forKey: .postalCode)
-    }
-
-    /// Two lines to show, or nil.
-    var shown: String? {
-        let street = [line1, line2].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
-        let place = [city, [state, postalCode].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
-        let lines = [street, place].filter { !$0.isEmpty }
-        return lines.isEmpty ? nil : lines.joined(separator: "\n")
-    }
-}
-
-/// How the business gets in (`AccessDTO`). The note itself only where the server unlocks it.
-public struct DispatchAccessDTO: Decodable, Sendable, Hashable {
-    public let kind: String?
-    public let hasInstructions: Bool
-    public let instructions: String?
-    public let validFrom: String?
-    public let expiresAt: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case kind, instructions
-        case hasInstructions = "has_instructions"
-        case validFrom = "valid_from"
-        case expiresAt = "expires_at"
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        kind = c.lenient(String.self, forKey: .kind)
-        hasInstructions = c.lenient(Bool.self, forKey: .hasInstructions) ?? false
-        instructions = c.lenient(String.self, forKey: .instructions)
-        validFrom = c.lenient(String.self, forKey: .validFrom)
-        expiresAt = c.lenient(String.self, forKey: .expiresAt)
-    }
-}
-
-/// What the business left when it reported the job done.
-public struct DispatchProofDTO: Decodable, Sendable, Hashable {
-    public let notes: String?
-    public let media: [DispatchPhotoDTO]
-    public let reportedAt: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case notes, media
-        case reportedAt = "reported_at"
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        notes = c.lenient(String.self, forKey: .notes)
-        media = c.lossyList(DispatchPhotoDTO.self, forKey: .media)
-        reportedAt = c.lenient(String.self, forKey: .reportedAt)
-    }
-
-    var isEmpty: Bool {
-        media.isEmpty && (notes ?? "").isEmpty
-    }
-}
-
-/// "Something's wrong" was opened: the support link both sides get.
-public struct DispatchAttentionDTO: Decodable, Sendable, Hashable {
-    public let openedAt: String?
-    public let supportUrl: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case openedAt = "opened_at"
-        case supportUrl = "support_url"
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        openedAt = c.lenient(String.self, forKey: .openedAt)
-        supportUrl = c.lenient(String.self, forKey: .supportUrl)
+        confirm || attention || cancel || markInMotion || reportDone || quote || decline || accept
     }
 }
 
@@ -289,6 +204,8 @@ public struct DispatchInviteDTO: Decodable, Sendable, Hashable, Identifiable {
     public let photoCount: Int?
     public let licenseRequired: Bool
     public let deepLink: String?
+    /// 2B: a person's offer, or a crew's day.
+    public let help: DispatchInviteHelpExtras?
 
     private enum CodingKeys: String, CodingKey {
         case id, status, summary, urgency
@@ -333,6 +250,7 @@ public struct DispatchInviteDTO: Decodable, Sendable, Hashable, Identifiable {
         photoCount = c.lenient(Int.self, forKey: .photoCount)
         licenseRequired = c.lenient(Bool.self, forKey: .licenseRequired) ?? false
         deepLink = c.lenient(String.self, forKey: .deepLink)
+        help = try? DispatchInviteHelpExtras(from: decoder)
     }
 
     /// Where it is, as far as a business may know before quoting: the area and roughly how far.
@@ -382,6 +300,8 @@ public struct DispatchDTO: Decodable, Sendable, Hashable, Identifiable {
     public let customer: DispatchBusinessDTO?
     public let distanceText: String?
     public let actions: DispatchActionsDTO
+    /// 2B: the person helping, the card hold, the Crew Day.
+    public let help: DispatchHelpExtras?
 
     private enum CodingKeys: String, CodingKey {
         case id, scope, status, attention, quotes, fulfiller, invite, address, access, customer, actions
@@ -439,6 +359,7 @@ public struct DispatchDTO: Decodable, Sendable, Hashable, Identifiable {
         customer = c.lenient(DispatchBusinessDTO.self, forKey: .customer)
         distanceText = c.lenient(String.self, forKey: .distanceText)
         actions = c.lenient(DispatchActionsDTO.self, forKey: .actions) ?? .none
+        help = (try? DispatchHelpExtras(from: decoder)).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// The words at the top: the job's category, else its words.

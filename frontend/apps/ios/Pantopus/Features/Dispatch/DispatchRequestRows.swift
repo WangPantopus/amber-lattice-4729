@@ -45,7 +45,7 @@ enum DispatchRequestRows {
 
     private static func row(_ dispatch: DispatchDTO) -> RowModel {
         let status = dispatch.status ?? ""
-        let words = DispatchStatusLook.words(status, role: dispatch.role)
+        let words = DispatchStatusLook.words(status, role: dispatch.role, routeMode: dispatch.routeMode)
         let quotes = dispatch.openQuotes.count
         let compare = quotes == 1 ? "1 quote to compare" : "\(quotes) quotes to compare"
         let detail = quotes > 0 && dispatch.actions.approve ? compare : dispatch.statusText

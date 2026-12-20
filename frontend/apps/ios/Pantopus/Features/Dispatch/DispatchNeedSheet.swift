@@ -129,7 +129,12 @@ extension DispatchNeedSheet {
             if let shop = draft.storefrontHandoff {
                 storefront(shop)
             }
-            if let rebook = draft.rebook, !model.showsOthers {
+            if let crew = draft.help?.crewDay {
+                DispatchNeedCrewDayCard(crew: crew, model: model)
+            }
+            if model.asksPeople {
+                DispatchNeedPeoplePanel(model: model)
+            } else if let rebook = draft.rebook, !model.showsOthers {
                 rebookCard(rebook)
             } else if !model.pickable.isEmpty {
                 picker
@@ -230,6 +235,16 @@ extension DispatchNeedSheet {
                 }
             }
             whenPicker
+            if model.picked.count == 1, model.draft?.licenseRequired == false {
+                Toggle("Let others near you join this crew's day", isOn: $model.startsCrewDay)
+                    .scaledFont(14.5)
+                    .tint(Theme.Color.primary600)
+                    .accessibilityIdentifier("dispatch.need.crewDayStart")
+                if model.startsCrewDay {
+                    DatePicker("The day (8 AM to 4 PM)", selection: $model.crewDate, in: Self.crewDays, displayedComponents: .date)
+                        .accessibilityIdentifier("dispatch.need.crewDate")
+                }
+            }
             DispatchNote(
                 text: "Nothing is sent until you tap Send. They see your area and the job, never your street or your name.",
                 icon: .lock
@@ -303,6 +318,16 @@ extension DispatchNeedSheet {
 
     // MARK: - Sent
 
+    /// What happens next, by who was asked.
+    private static func sentNote(_ routeMode: String?) -> String {
+        switch routeMode {
+        case "favor": "We'll tell you when someone says yes. Nobody sees who else was asked."
+        case "individual_paid": "Held on your card. We'll tell you when someone says yes; you pay when it's done."
+        case "crew_day": "The crew prices the day. Nothing is booked until you approve it."
+        default: "Quotes show up in Needs you on Today as they arrive. Nothing is booked until you pick one."
+        }
+    }
+
     private func sent(_ dispatch: DispatchDTO) -> some View {
         DispatchPanel(identifier: "dispatch.need.sent") {
             HStack(spacing: Spacing.s3) {
@@ -312,7 +337,7 @@ extension DispatchNeedSheet {
                     .scaledFont(17, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
             }
-            Text("Quotes show up in Needs you on Today as they arrive. Nothing is booked until you pick one.")
+            Text(Self.sentNote(dispatch.routeMode))
                 .scaledFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -342,8 +367,10 @@ extension DispatchNeedSheet {
                         title: count == 1 ? "Send to 1 business" : "Send to \(count) businesses",
                         isLoading: model.isSending,
                         isEnabled: count > 0
-                    ) { await model.sendPicked() }
-                        .accessibilityIdentifier("dispatch.need.send")
+                    ) {
+                        if model.startsCrewDay, count == 1 { await model.startCrewDay() } else { await model.sendPicked() }
+                    }
+                    .accessibilityIdentifier("dispatch.need.send")
                 }
             }
         case .sent:
@@ -360,5 +387,12 @@ extension DispatchNeedSheet {
                     .overlay(alignment: .top) { Divider() }
                     .ignoresSafeArea(edges: .bottom)
             }
+    }
+
+    /// A Crew Day is within the next five days.
+    private static var crewDays: ClosedRange<Date> {
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date()
+        return tomorrow...(calendar.date(byAdding: .day, value: 4, to: tomorrow) ?? tomorrow)
     }
 }

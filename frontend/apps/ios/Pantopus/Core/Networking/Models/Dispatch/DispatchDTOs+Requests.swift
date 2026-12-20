@@ -97,6 +97,8 @@ public struct DispatchDraftResponse: Decodable, Sendable {
     public let candidates: [DispatchCandidateDTO]
     public let storefrontHandoff: DispatchStorefrontHandoffDTO?
     public let fallback: DispatchFallbackDTO?
+    /// 2B: a price range for paid help, a Crew Day to join.
+    public let help: DispatchDraftHelpExtras?
 
     private enum CodingKeys: String, CodingKey {
         case dispatch, fallback
@@ -114,6 +116,7 @@ public struct DispatchDraftResponse: Decodable, Sendable {
         candidates = c.lossyList(DispatchCandidateDTO.self, forKey: .candidates)
         storefrontHandoff = c.lenient(DispatchStorefrontHandoffDTO.self, forKey: .storefrontHandoff)
         fallback = c.lenient(DispatchFallbackDTO.self, forKey: .fallback)
+        help = try? DispatchDraftHelpExtras(from: decoder)
     }
 
     /// The businesses the person can pick from (never people: those are only ever a count).
@@ -132,6 +135,8 @@ public struct DispatchDraftResponse: Decodable, Sendable {
 public struct DispatchApproveResponse: Decodable, Sendable {
     public let dispatch: DispatchDTO?
     public let pay: DispatchPayDTO?
+    /// 2B (a Crew Day home): a card hold for the quote, on the payment sheet.
+    public let sheet: DispatchPaymentSheetDTO?
 
     private enum CodingKeys: String, CodingKey {
         case dispatch, pay
@@ -141,6 +146,7 @@ public struct DispatchApproveResponse: Decodable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         dispatch = c.lenient(DispatchDTO.self, forKey: .dispatch)
         pay = c.lenient(DispatchPayDTO.self, forKey: .pay)
+        sheet = pay == nil ? c.lenient(DispatchPaymentSheetDTO.self, forKey: .pay) : nil
     }
 }
 
