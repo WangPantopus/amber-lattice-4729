@@ -57,9 +57,10 @@ data class DispatchAskUi(
 ) {
     /** The count of people who could help (never who), when the server offers people. */
     val people: DispatchCandidateDto?
-        get() = draft?.candidatesPreview.orEmpty().firstOrNull {
-            it.kind == DispatchCandidateDto.KIND_PEOPLE && (it.eligibleCount ?: 0) > 0
-        }
+        get() =
+            draft?.candidatesPreview.orEmpty().firstOrNull {
+                it.kind == DispatchCandidateDto.KIND_PEOPLE && (it.eligibleCount ?: 0) > 0
+            }
 
     /** `favor` or `individual_paid` when the server suggests asking people. */
     val peopleRoute: String?
@@ -107,6 +108,7 @@ data class DispatchAskUi(
  * any business until the person picks them and taps Send. One `client_request_id` per wording, kept across retries, so
  * a lost reply never makes a second draft.
  */
+@Suppress("TooManyFunctions") // One ask: businesses, people, a Crew Day and the card hold share its state.
 @HiltViewModel
 class DispatchAskViewModel
     @Inject
@@ -224,6 +226,7 @@ class DispatchAskViewModel
         }
 
         /** Sends to the businesses ticked. */
+        @Suppress("ReturnCount") // Each refusal before sending ends the tap with its own words.
         fun sendPicked() {
             val ui = _ui.value
             val ordered = ui.businesses.mapNotNull { it.businessId }.filter { it in ui.picked }
@@ -281,6 +284,7 @@ class DispatchAskViewModel
          * Asks people privately (the server picks who; the person never sees them). Paid help holds the amount on the card
          * first ([checkout]); after the sheet the same call again starts the asking.
          */
+        @Suppress("ReturnCount") // Each refusal before asking ends the tap with its own words.
         fun askPeople() {
             val ui = _ui.value
             val route = ui.peopleRoute ?: return
@@ -380,9 +384,8 @@ class DispatchAskViewModel
             return ui.summary.trim().takeIf { it.isNotEmpty() && it != original.trim() }
         }
 
-        private fun centsOf(dollars: String): Int? = dollars.trim().toDoubleOrNull()?.let { Math.round(it * CENTS).toInt() }?.takeIf {
-            it in MIN_OFFER..MAX_OFFER
-        }
+        private fun centsOf(dollars: String): Int? =
+            dollars.trim().toDoubleOrNull()?.let { Math.round(it * CENTS).toInt() }?.takeIf { it in MIN_OFFER..MAX_OFFER }
 
         private fun offerProblem() = _ui.update { it.copy(error = "Offer from $5.00 to $500.00.") }
 

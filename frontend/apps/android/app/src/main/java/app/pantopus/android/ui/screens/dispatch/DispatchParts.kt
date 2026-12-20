@@ -118,8 +118,7 @@ internal fun windowText(window: DispatchWindowDto?): String? {
 }
 
 /** One moment on this phone's clock ("Thu Dec 24, 3:00 PM"). */
-internal fun momentText(iso: String?): String? =
-    zoned(iso)?.let { DateTimeFormatter.ofPattern("EEE MMM d, h:mm a", Locale.US).format(it) }
+internal fun momentText(iso: String?): String? = zoned(iso)?.let { DateTimeFormatter.ofPattern("EEE MMM d, h:mm a", Locale.US).format(it) }
 
 private fun zoned(iso: String?): ZonedDateTime? {
     if (iso.isNullOrBlank()) return null

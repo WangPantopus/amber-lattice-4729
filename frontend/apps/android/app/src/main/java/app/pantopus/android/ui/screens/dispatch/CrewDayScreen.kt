@@ -168,17 +168,19 @@ fun CrewDayScreen(
             ContentDetailTopBar(title = "Crew Day", onBack = onBack)
             val day = ui.day
             when {
-                ui.gone -> EmptyState(
-                    icon = PantopusIcon.Info,
-                    headline = "This day isn't here",
-                    subcopy = "It may have ended.",
-                    ctaTitle = "Back",
-                    onCta = onBack,
-                )
+                ui.gone ->
+                    EmptyState(
+                        icon = PantopusIcon.Info,
+                        headline = "This day isn't here",
+                        subcopy = "It may have ended.",
+                        ctaTitle = "Back",
+                        onCta = onBack,
+                    )
                 day == null && ui.error != null -> ErrorState(message = ui.error.orEmpty(), onRetry = viewModel::load)
-                day == null -> Column(Modifier.padding(Spacing.s4)) {
-                    Shimmer(width = 328.dp, height = 160.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth())
-                }
+                day == null ->
+                    Column(Modifier.padding(Spacing.s4)) {
+                        Shimmer(width = 328.dp, height = 160.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth())
+                    }
                 else -> DayBody(day, ui.moving, onMove = { picking = true }, onOpenHome = { onOpenHome(it, viewModel.businessId) })
             }
         }
@@ -265,4 +267,3 @@ private fun DayBody(
         }
     }
 }
-
