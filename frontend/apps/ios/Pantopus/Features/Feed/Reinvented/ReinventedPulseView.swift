@@ -456,7 +456,10 @@ extension ReinventedPulseView {
                 onSwitchAllTime: switchAskToAllTime
             )
             .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
-                if headline != nil, height == .peek { setHeight(.half) }
+                guard headline != nil else { return }
+                if height == .peek { setHeight(.half) }
+                // Beside the map, a list put away comes back: the answer is drawn at its top.
+                if folded { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded = false } }
             }
         }
     }
