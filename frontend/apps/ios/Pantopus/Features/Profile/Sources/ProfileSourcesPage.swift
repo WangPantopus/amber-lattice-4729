@@ -45,17 +45,21 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     @State private var headerGone = false
     /// The tabs have scrolled up under the top bar: a copy stays drawn there.
     @State private var tabsPinned = false
+    /// The blocks have scrolled up under the tabs, their first card's title with them.
+    @State private var blocksTopGone = false
     /// The status bar's height: the page runs up under it, and so does the sky.
     @State private var topInset: CGFloat = 0
     /// The top bar's own height, below the status bar.
     @State private var barHeight: CGFloat = 52
     /// Where the header's top is now in the scroll view (0 at rest, negative as the page scrolls up).
     @State private var headerTop: CGFloat = 0
-    /// The page's width, for whether its blocks go in two columns.
+    /// The page's width, for whether its blocks go in two columns, and the open Duo's fold where it runs down it.
     @State private var pageWidth: CGFloat = 0
+    @State private var hinge: PlaceHinge?
     /// The profile's reading width, grown with the text size as the profile's column is: the tabs keep it.
     @ScaledMetric(relativeTo: .body) private var readingWidth: CGFloat = ProfileWidth.reading
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     private static var tabsAnchor: String {
@@ -120,10 +124,24 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
         sky == nil || headerTop < -(ProfileSourcesHeader<Actions>.skyBelowBar - 24)
     }
 
-    /// On a window that holds two phone-wide columns (an iPad), the page takes the whole width and its blocks go in two
-    /// columns under the header; one column everywhere else, as before.
+    /// On a window that holds two phone-wide columns (an iPad, the open Duo held sideways), the page takes the whole
+    /// width and its blocks go in two columns under the header; one column everywhere else, as before.
     private var blocksSplit: Bool {
         WideLayout.splits(width: pageWidth, dynamicTypeSize: typeSize)
+    }
+
+    /// The work pieces as tiles: on a big screen, from a page that shows three across (the open Duo upright).
+    private var piecesAsTiles: Bool {
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize && pageWidth >= 600
+    }
+
+    /// The Record chart is on the page, and in two columns a month opened from it goes beside it, not in a card.
+    private var showsChart: Bool {
+        selected?.blocks.contains { if case .recordChart = $0.content { true } else { false } } ?? false
+    }
+
+    private var monthBeside: Bool {
+        blocksSplit && showsChart
     }
 
     /// The first tab (or the only content) is showing: it opens with the lead blocks and your tips.
@@ -165,11 +183,12 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                             tabBar(scroller)
                                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: {
                                     tabsPinned = $0 < topRoom
+                                    blocksTopGone = $0 < topRoom - (Spacing.s3 + Spacing.s4)
                                 }
                         }
                         // Two columns on a wide window, the blocks dealt in turn; a stack everywhere else.
                         let blocksLayout = blocksSplit
-                            ? AnyLayout(ProfileBlockColumns(spacing: Spacing.s3))
+                            ? AnyLayout(ProfileBlockColumns(spacing: Spacing.s3, hinge: hinge))
                             : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s3))
                         blocksLayout {
                             if onFirstTab {
@@ -181,6 +200,11 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                             }
                             tabContent
                         }
+                        .environment(\.profilePiecesAsTiles, piecesAsTiles)
+                        .animation(
+                            reduceMotion ? nil : .snappy(duration: 0.25),
+                            value: model.monthIsBesideChart && model.openedMonth != nil
+                        )
                         .padding(.top, Spacing.s3)
                         .padding(.bottom, footerText == nil ? Spacing.s10 : Spacing.s0)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -197,6 +221,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+                    .background { Color.clear.readsPlaceHinge($hinge) }
                 }
                 .ignoresSafeArea(edges: hasBar ? .top : [])
                 .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
@@ -214,6 +239,16 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                     await Task.yield()
                     scroller.scrollTo(Self.tabsAnchor, anchor: .top)
                 }
+                .onChange(of: monthBeside, initial: true) { wasBeside, isBeside in
+                    // Leaving the chart closes its month; a page that gets too narrow goes on in the card.
+                    if wasBeside, !isBeside, !showsChart { model.closeMonth() }
+                    model.monthIsBesideChart = isBeside
+                }
+                // A month opened from further down the page: up to the chart, where it is.
+                .onChange(of: model.openedMonth) { _, month in
+                    guard month != nil, monthBeside, blocksTopGone else { return }
+                    withAnimation(.easeOut(duration: 0.25)) { scroller.scrollTo(Self.tabsAnchor, anchor: .top) }
+                }
 
                 VStack(spacing: Spacing.s0) {
                     if hasBar {
@@ -226,9 +261,9 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                 }
             }
         }
-        // On a window wide enough for two columns the page takes the whole width (the header and tabs keep the
-        // profile's reading width inside it); else the profile's column.
-        .wideColumnsScreen()
+        // On a window wide enough for two columns (an iPad, the open Duo held sideways) the page takes the whole width
+        // (the header and tabs keep the profile's reading width inside it); else the profile's column.
+        .readableColumnWidens(from: WideLayout.isBigScreen ? WideLayout.minimumScreenWidth : .infinity)
         .profileColumn()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("profileSourcesPage")
@@ -248,7 +283,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                 ProfileOwnerWorkCard(mine: mine) { onEditPiece($0) }
                     .padding(.horizontal, Spacing.s4)
             }
-            ProfileBlockList(blocks: tabBlocks(selected), context: context)
+            ProfileBlockList(blocks: tabBlocks(selected), context: context, monthBeside: monthBeside ? model : nil)
                 .padding(.horizontal, Spacing.s4)
             if selected.key == .work, let editRole = context.editRole, !selected.blocks.contains(where: { $0.id == "worked_learned" }) {
                 ProfileOwnerRolesBlock(title: nil, lines: [], onEdit: editRole)
@@ -420,55 +455,5 @@ extension View {
     /// width, as the web holds its profile, instead of the app's wider iPad column. On a phone nothing changes.
     @MainActor func profileColumn() -> some View {
         readableColumn(width: ProfileWidth.reading)
-    }
-}
-
-/// The profile's blocks in two columns on a wide window, dealt in turn: the first left, the second right, the third
-/// left, and so on. A block keeps its column when one above it grows or shrinks (a filter, a picked month, a picture
-/// loading), and reading by position, as VoiceOver does, follows the written order row by row. The blocks bring their
-/// own 16-pt sides, which make the page's margins and the gap between the columns.
-struct ProfileBlockColumns: Layout {
-    /// Between blocks in a column, as the one-column stack has.
-    let spacing: CGFloat
-
-    /// The width asked for when none is offered: two phone-wide columns (`WideLayout.minimumColumn` each, which a
-    /// layout can't read off the main actor).
-    private static let idealWidth: CGFloat = 720
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
-        let width = proposal.width ?? Self.idealWidth
-        return CGSize(width: width, height: arrange(width: width, subviews: subviews).height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
-        let frames = arrange(width: bounds.width, subviews: subviews).frames
-        for (subview, frame) in zip(subviews, frames) {
-            subview.place(
-                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                proposal: ProposedViewSize(width: frame.width, height: frame.height)
-            )
-        }
-    }
-
-    /// Each block's frame and the taller column's height. A block with no height (nothing to show) takes no room and
-    /// no turn.
-    private func arrange(width: CGFloat, subviews: Subviews) -> (frames: [CGRect], height: CGFloat) {
-        let column = (width / 2).rounded(.down)
-        var heights: [CGFloat] = [0, 0]
-        var started = [false, false]
-        var dealt = 0
-        var frames: [CGRect] = []
-        for subview in subviews {
-            let height = subview.sizeThatFits(ProposedViewSize(width: column, height: nil)).height
-            let side = dealt % 2
-            let top = started[side] && height > 0 ? heights[side] + spacing : heights[side]
-            frames.append(CGRect(x: side == 0 ? 0 : width - column, y: top, width: column, height: height))
-            if height > 0 {
-                heights[side] = top + height
-                started[side] = true
-                dealt += 1
-            }
-        }
-        return (frames, max(heights[0], heights[1]))
     }
 }
