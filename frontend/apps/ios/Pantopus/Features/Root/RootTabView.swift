@@ -244,6 +244,9 @@ public final class RootTabModel {
     /// "See it in Today" after a pickup schedule is saved on Place: the Today tab shows
     /// "Coming up at home" with this Home's next pickup lit once, then clears it.
     public var todayPickupLitHomeId: String?
+    /// The window these tabs are in (`\.appSceneID`, handed on to each tab's own hosting controller): with more than
+    /// one window on an iPad, a link opens in the one the person is using (`AppScenes`).
+    var sceneID: String?
     /// The side menu is open (each tab's menu button sets it; the drawer,
     /// hosted by `RootTabView`, clears it when it closes).
     public var showsNavigationMenu = false
@@ -386,6 +389,8 @@ public struct RootTabView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var layoutDirection
+    /// This window, for the tabs' model: which window opens a link (`AppScenes`).
+    @Environment(\.appSceneID) private var appSceneID
     /// Nearby Plans' two server flags, read at launch and on foreground.
     @State private var plansFlags = PlansFlags.shared
     /// The Moments switch, read the same way.
@@ -516,7 +521,8 @@ public struct RootTabView: View {
             .onChange(of: chatBadgeStore.unreadMessages) { _, unread in
                 model.messagesBadge = unread
             }
-            .onChange(of: router.pending) { _, pending in
+            .onChange(of: appSceneID, initial: true) { _, id in model.sceneID = id }
+            .onChange(of: pendingLink) { _, pending in
                 // No guidance card over a link or notification that is opening.
                 GuidanceCenter.shared.noteLinkOpening()
                 consumeInviteDeepLinkIfNeeded(pending: pending)
@@ -527,7 +533,7 @@ public struct RootTabView: View {
                 presentProfile(at: YouTabRoot.route(for: destination))
             }
             .task {
-                consumeInviteDeepLinkIfNeeded(pending: router.pending)
+                consumeInviteDeepLinkIfNeeded(pending: pendingLink)
             }
             .fullScreenCover(
                 isPresented: $showProfile,
@@ -682,7 +688,7 @@ public struct RootTabView: View {
     /// than dropping the plan someone was sent.
     private func openPlans(_ route: PlansRoute?) {
         _ = router.consume()
-        Task { @MainActor in
+        AppScenes.shared.handsOver {
             await plansFlags.ready(account: signedInUserID)
             guard plansFlags.plans else { return }
             if let route {
@@ -747,7 +753,7 @@ public struct RootTabView: View {
 
     /// A link is waiting to open in the signed-in tabs, or its invitation is showing.
     private var linkIsOpening: Bool {
-        router.pending.map(WaitingCardLanding.opens) == true || pendingInviteToken != nil
+        pendingLink.map(WaitingCardLanding.opens) == true || pendingInviteToken != nil
     }
 
     /// Links that leave the profile cover in place: the monthly receipt
@@ -793,6 +799,11 @@ public struct RootTabView: View {
 }
 
 private extension RootTabView {
+    /// The waiting link, while this window is the one to open it.
+    var pendingLink: DeepLinkRouter.Destination? {
+        router.pending(in: model.sceneID)
+    }
+
     /// First-launch scope: a link (URL, push tap, in-app) into a feature hidden for the first launch is dropped, and
     /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it. For any
     /// other screen, a checkout that is open steps aside first: its window is above the tabs.
@@ -958,7 +969,7 @@ extension RootTabView {
     /// Mode where they have a seat (spec 3.1); any other is handed to its tab, and a personal one (not Messages) keeps a
     /// relaunch kept in Business Mode in Personal.
     func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
-        guard let pending, pending == router.pending else { return }
+        guard let pending, pending == pendingLink else { return }
         guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
         dispatchLink(pending)
         if !pending.isBusinessLink, model.selected != .messages { openedPersonalLink = true }
@@ -968,11 +979,11 @@ extension RootTabView {
     /// Mode where the person has a seat, before the tabs may take it the old way; any other then opens as before.
     func businessesAreKnown() {
         guard !model.businessesKnown else { return }
-        if let pending = router.pending, pending.isBusinessLink, isInThisBuild(pending) {
+        if let pending = pendingLink, pending.isBusinessLink, isInThisBuild(pending) {
             _ = opensInBusinessMode(pending)
         }
         model.businessesKnown = true
-        consumeInviteDeepLinkIfNeeded(pending: router.pending)
+        consumeInviteDeepLinkIfNeeded(pending: pendingLink)
     }
 
     /// A business's link (a push, a notice, a universal link) for a business the person has a seat in opens Business
@@ -1379,14 +1390,14 @@ public struct TodayTabRoot: View {
         }
         .id(generation)
         .sheet(item: $systemSheet) { request in request.makeView() }
-        .onChange(of: router.pending) { _, pending in
+        .onChange(of: router.pending(in: rootTabs.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }
         .onChange(of: rootTabs.selected) { _, _ in
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
         }
         .task {
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
         }
     }
 

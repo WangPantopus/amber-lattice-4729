@@ -957,7 +957,7 @@ public struct HubTabRoot: View {
                 Task { await mailTabMailboxModel.load() }
             }
         }
-        .onChange(of: router.pending) { _, pending in
+        .onChange(of: router.pending(in: rootTabs.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }
         .onChange(of: scenePhase) { _, phase in
@@ -976,13 +976,13 @@ public struct HubTabRoot: View {
         .onChange(of: rootTabs.selected) { _, _ in
             // Cross-tab dispatch may select this tab *after* the pending
             // destination landed — re-attempt once ownership arrives.
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
             consumeMenuActionIfNeeded()
             consumeMailRequestIfNeeded()
             consumeBusinessRequestIfNeeded()
         }
         .onChange(of: rootTabs.businessRequest) { _, _ in consumeBusinessRequestIfNeeded() }
-        .onChange(of: rootTabs.businessesKnown) { _, _ in consumeDeepLinkIfNeeded(pending: router.pending) }
+        .onChange(of: rootTabs.businessesKnown) { _, _ in consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID)) }
         .task(id: rootTabs.selected) {
             // Let the NavigationStack install its initial binding before
             // pushing a cold-start destination; otherwise its empty-path
@@ -991,7 +991,7 @@ public struct HubTabRoot: View {
             guard !Task.isCancelled else { return }
             navigationReady = true
             consumeAddHomeRequestIfNeeded()
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
             consumeMenuActionIfNeeded()
             consumeMailRequestIfNeeded()
             consumeBusinessRequestIfNeeded()
@@ -1696,7 +1696,7 @@ public struct HubTabRoot: View {
         guard navigationReady, rootTabs.selected == owningTab else { return }
         // An onChange callback can still carry a value consumed by the
         // mount task in the same frame. Never push that stale value twice.
-        guard let pending, pending == router.pending,
+        guard let pending, pending == router.pending(in: rootTabs.sceneID),
               Self.ownsDeepLink(pending, tab: owningTab) else { return }
         // A business's link waits until the person's businesses are known: it may open in Business Mode instead.
         guard rootTabs.businessesKnown || !pending.isBusinessLink else { return }

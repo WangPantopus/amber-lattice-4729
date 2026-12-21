@@ -58,7 +58,7 @@ public struct NeighborhoodTabRoot: View {
         .sheet(item: $presentedSurface) { surface in
             surfaceRoot(surface)
         }
-        .onChange(of: door.pendingSurface) { _, pending in
+        .onChange(of: pendingSurface) { _, pending in
             presentPendingSurfaceIfNeeded(pending)
         }
         .onChange(of: rootTabs.selected) { _, selected in
@@ -69,16 +69,21 @@ public struct NeighborhoodTabRoot: View {
             if selected != .nearby { presentedSurface = nil }
         }
         .task {
-            presentPendingSurfaceIfNeeded(door.pendingSurface)
+            presentPendingSurfaceIfNeeded(pendingSurface)
         }
         .onAppear {
-            presentPendingSurfaceIfNeeded(door.pendingSurface)
+            presentPendingSurfaceIfNeeded(pendingSurface)
         }
     }
 
     /// Two columns: regular width, with room for the feed's column beside a phone-width one.
     private func isSideBySide(width: CGFloat) -> Bool {
         horizontalSizeClass == .regular && SideBySideColumnWidth.nearby.fitsBeside(in: width)
+    }
+
+    /// The surface to present, while this window is the one to open it.
+    private var pendingSurface: NeighborhoodDoorStore.Surface? {
+        AppScenes.shared.waiting(door.pendingSurface, in: rootTabs.sceneID)
     }
 
     private func presentPendingSurfaceIfNeeded(_ pending: NeighborhoodDoorStore.Surface?) {
