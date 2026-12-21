@@ -466,10 +466,12 @@ public struct YouTabRoot: View {
     @State private var stack = RouteStack<YouRoute>()
     /// On the copy of this root that wires a screen open beside a list (`openBeside(from:)`): where that screen stands.
     private var besidePlace: BesidePlace<YouRoute>?
-    /// The stack as this root's screens see it: a screen open beside a list finds itself on it, as if it were pushed.
+    /// The screens open beside a list now.
+    @State private var besidePlaces = BesidePlaces<YouRoute>()
+    /// The stack as this root's screens see it: a screen open beside a list is on it, as if it were pushed.
     private var path: RouteStack<YouRoute> {
-        get { stack.seen(from: besidePlace) }
-        nonmutating set { stack.take(newValue, from: besidePlace) }
+        get { stack.seen(from: besidePlace, with: besidePlaces) }
+        nonmutating set { stack.take(newValue, from: besidePlace, with: besidePlaces) }
     }
 
     @State private var showsSignOutConfirm = false
@@ -702,9 +704,9 @@ public struct YouTabRoot: View {
     /// of this root whose `path` has it right after its list.
     private func openBeside(from list: YouRoute?) -> OpenBeside {
         OpenBeside { key in
-            guard let route = key.base as? YouRoute else { return nil }
+            guard let route = key.base as? YouRoute, route.opensBesideList else { return nil }
             return AnyView(
-                OpenedBesideScreen(route: route, from: list) { place in
+                OpenedBesideScreen(route: route, from: list, among: besidePlaces) { place in
                     wired(at: place).launchScopedDestination(for: place.route)
                 }
                 .id(route)
@@ -791,8 +793,8 @@ public struct YouTabRoot: View {
 
     private var navigationPathBinding: Binding<NavigationPath> {
         Binding(
-            get: { path.navigationPath },
-            set: { path.replaceNavigationPath($0) }
+            get: { stack.navigationPath },
+            set: { stack.replaceNavigationPath($0) }
         )
     }
 
@@ -3148,6 +3150,12 @@ extension YouRoute {
 /// First-launch scope (`LaunchFeatures`): the screens of features hidden for
 /// the first launch. A screen serving two cut features needs both switched on.
 extension YouRoute {
+    /// Whether a list may show it beside itself: not a screen that leaves with `dismiss()`, which would take the list.
+    fileprivate var opensBesideList: Bool {
+        if case .scheduling = self { return false }
+        return isAvailableAtLaunch
+    }
+
     var isAvailableAtLaunch: Bool {
         switch self {
         // Launch cut #1 (Beacon): audience, Beacon feeds, broadcasts, memberships.
