@@ -53,6 +53,15 @@ public struct ListingComposeWizardView: View {
                 }
             }
         }
+        // On a big screen wide enough, the listing as it will look in the Marketplace, beside the step.
+        .livePreview {
+            ListingComposeDraftPreview(
+                form: viewModel.form,
+                isEditing: mode.isEdit,
+                isLoading: viewModel.isLoadingExisting,
+                isListed: viewModel.currentStep == .success
+            )
+        }
         .task {
             // Edit mode: fetch the listing on first appear. Idempotent
             // — the VM no-ops once the form is non-empty.

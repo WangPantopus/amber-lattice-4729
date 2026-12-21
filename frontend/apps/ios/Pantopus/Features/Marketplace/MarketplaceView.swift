@@ -380,12 +380,15 @@ private struct MarketplaceRadiusHint: View {
 
 // MARK: - Card
 
-private struct ListingCard: View {
+/// One listing in the grid; also the listing composer's preview of the draft (`ListingComposeDraftPreview`).
+struct ListingCard: View {
     let content: MarketplaceCardContent
+    /// Drawn in place of the listing's photo: the composer's preview passes the draft's own photo. Nil in the grid.
+    var photo: Image?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            ListingImage(content: content)
+            ListingImage(content: content, photo: photo)
                 .frame(maxWidth: .infinity)
                 .frame(height: 104)
             VStack(alignment: .leading, spacing: 3) {
@@ -419,6 +422,7 @@ private struct ListingCard: View {
 
 private struct ListingImage: View {
     let content: MarketplaceCardContent
+    var photo: Image?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -427,7 +431,12 @@ private struct ListingImage: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            if let url = content.imageUrl {
+            if let photo {
+                // Laid over a clear box of the photo area's size, so a tall photo is cut to it.
+                Color.clear
+                    .overlay { photo.resizable().aspectRatio(contentMode: .fill) }
+                    .clipped()
+            } else if let url = content.imageUrl {
                 CachedAsyncImage(url: url) { phase in
                     switch phase {
                     case let .success(image):

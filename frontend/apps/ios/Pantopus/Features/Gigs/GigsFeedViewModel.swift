@@ -840,7 +840,8 @@ extension GigsFeedViewModel {
             : String(format: "$%.2f", value)
     }
 
-    private static func priceLabel(price: Double?, payType: String?) -> String {
+    /// Also the task composer's preview of the draft (`GigComposeDraftPreview`).
+    static func priceLabel(price: Double?, payType: String?) -> String {
         guard let price else { return "—" }
         let formatted = moneyLabel(price)
         switch payType {
