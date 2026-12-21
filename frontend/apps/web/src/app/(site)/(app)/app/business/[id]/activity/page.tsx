@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import * as api from '@pantopus/api';
-import { chosenUsername } from '@pantopus/utils';
+import { activityActor, activityWords } from '@/components/business/tabs/ActivityTab';
 
 export default function BusinessActivityPage() {
   const params = useParams();
@@ -35,7 +35,7 @@ export default function BusinessActivityPage() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-xl font-semibold text-app-text">Business Activity</h1>
-          <p className="text-sm text-app-text-secondary mt-1">Audit log of team actions</p>
+          <p className="text-sm text-app-text-secondary mt-1">What your team changed</p>
         </div>
         <div className="flex items-center gap-2">
           <Link href={`/app/business/${businessId}/dashboard`} className="px-3 py-1.5 rounded-lg border border-app-border text-sm text-app-text-strong hover:bg-app-hover">
@@ -60,18 +60,13 @@ export default function BusinessActivityPage() {
                 <div key={entry.id} className="px-4 py-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="text-sm font-medium text-app-text">
-                      {entry.actor?.name || chosenUsername(entry.actor?.username) || (entry.actor ? 'Team member' : 'Former member')}
+                      {activityActor(entry.actor)}
                     </div>
                     <div className="text-xs text-app-text-muted">
                       {entry.created_at ? new Date(entry.created_at).toLocaleString() : ''}
                     </div>
                   </div>
-                  <div className="text-sm text-app-text-strong mt-1">{entry.action}</div>
-                  {entry.target_type && (
-                    <div className="text-xs text-app-text-secondary mt-1">
-                      Target: {entry.target_type}{entry.target_id ? ` · ${entry.target_id}` : ''}
-                    </div>
-                  )}
+                  <div className="text-sm text-app-text-strong mt-1">{activityWords(entry)}</div>
                 </div>
               ))}
             </div>

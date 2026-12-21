@@ -28,7 +28,7 @@ public struct BusinessActivityEntryDTO: Decodable, Sendable, Identifiable {
     /// The teammate, by their Local Profile; nil for Pantopus itself or an account that is gone.
     public let actor: Actor?
     public let actorSeat: Seat?
-    /// What it was done to, in the log's own words ("Main shop"), when it says.
+    /// What it was done to, in the log's own words ("Main shop", "P-101"), when it says.
     public let detail: String?
 
     public struct Actor: Decodable, Sendable {
@@ -52,6 +52,8 @@ public struct BusinessActivityEntryDTO: Decodable, Sendable, Identifiable {
     private enum DetailKeys: String, CodingKey, CaseIterable {
         case label, name, title
         case displayName = "display_name"
+        case orderNumber = "order_number"
+        case itemName = "item_name"
     }
 
     public init(from decoder: any Decoder) throws {
