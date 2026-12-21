@@ -284,17 +284,24 @@ public struct UniversalSearchView: View {
                 ForEach(viewModel.failedSources, id: \.self) { kind in
                     UniversalSearchNotice(kind: kind) { await viewModel.refresh() }
                 }
-                ForEach(sections) { section in
-                    if viewModel.showsSectionHeaders {
-                        UniversalSearchSectionHeader(section: section)
-                    }
-                    UniversalSearchResultsCard(section: section) { destination in
-                        fieldFocused = false
-                        // A business found here: its page views say Search (Wave F).
-                        if case let .business(businessId) = destination {
-                            BusinessPageOpenSource.mark(.search, businessKey: businessId)
+                // Where the window holds two columns, the groups (Tasks, People, Businesses…) sit side by side, each
+                // column in the written order; one column (phones, narrow windows) is the list as before.
+                WideColumns {
+                    ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                        VStack(alignment: .leading, spacing: Spacing.s0) {
+                            if viewModel.showsSectionHeaders {
+                                UniversalSearchSectionHeader(section: section)
+                            }
+                            UniversalSearchResultsCard(section: section) { destination in
+                                fieldFocused = false
+                                // A business found here: its page views say Search (Wave F).
+                                if case let .business(businessId) = destination {
+                                    BusinessPageOpenSource.mark(.search, businessKey: businessId)
+                                }
+                                onOpen(destination)
+                            }
                         }
-                        onOpen(destination)
+                        .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
                     }
                 }
             }

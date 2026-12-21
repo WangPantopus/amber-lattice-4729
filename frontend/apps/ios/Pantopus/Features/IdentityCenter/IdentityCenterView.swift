@@ -108,30 +108,40 @@ public struct IdentityCenterView: View {
 
     private func loadedFrame(_ loaded: IdentityCenterLoaded) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
+            // Where the window holds two columns: your profiles on the left, their links and privacy on the right.
+            // One column (phones, narrow windows) keeps this order.
+            WideColumns {
                 identityCards(loaded.identities)
-                sectionOverline("Profile links")
-                if loaded.bridges.isEmpty {
-                    emptyBridgesCard
+                    .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    sectionOverline("Profile links")
+                    if loaded.bridges.isEmpty {
+                        emptyBridgesCard
+                            .padding(.horizontal, Spacing.s3)
+                    } else {
+                        bridgesCard(loaded.bridges)
+                            .padding(.horizontal, Spacing.s3)
+                    }
+                    if loaded.setupRemainingCount > 0 {
+                        firstRunHintCard(remaining: loaded.setupRemainingCount)
+                            .padding(.horizontal, Spacing.s3)
+                            .padding(.top, Spacing.s2)
+                    }
+                    sectionOverline("Privacy")
+                    rowsCard(loaded.privacyRows, idPrefix: "privacy")
                         .padding(.horizontal, Spacing.s3)
-                } else {
-                    bridgesCard(loaded.bridges)
+                    sectionOverline("Identities")
+                    rowsCard(loaded.disclosureRows, idPrefix: "disclosure")
                         .padding(.horizontal, Spacing.s3)
                 }
-                if loaded.setupRemainingCount > 0 {
-                    firstRunHintCard(remaining: loaded.setupRemainingCount)
-                        .padding(.horizontal, Spacing.s3)
-                        .padding(.top, Spacing.s2)
-                }
-                sectionOverline("Privacy")
-                rowsCard(loaded.privacyRows, idPrefix: "privacy")
-                    .padding(.horizontal, Spacing.s3)
-                sectionOverline("Identities")
-                rowsCard(loaded.disclosureRows, idPrefix: "disclosure")
-                    .padding(.horizontal, Spacing.s3)
-                Spacer(minLength: Spacing.s6)
+                // Beside the profiles, "Profile links" starts level with the first one.
+                .placeColumn(.trailing, order: 1, trimsTop: 4)
             }
+            .wideColumnsMargins(Spacing.s0)
+            .padding(.bottom, Spacing.s6)
         }
+        // On a window that holds both columns the page takes the window's whole width.
+        .wideColumnsScreen()
         .accessibilityIdentifier("identityCenterContent")
     }
 
