@@ -87,12 +87,29 @@ enum MomentsStudioToolPanelRect {
     }
 }
 
+extension View {
+    /// For a tool's view: whether its panel's X may close it now; false while closing would lose work (Sound while the
+    /// voice's words are being heard), as the tool's sheet then can't be swiped away. The sheet ignores it.
+    func studioPanelClosable(_ closable: Bool) -> some View {
+        preference(key: MomentsStudioPanelClosableKey.self, value: closable)
+    }
+}
+
+private struct MomentsStudioPanelClosableKey: PreferenceKey {
+    static let defaultValue = true
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value && nextValue()
+    }
+}
+
 /// The panel: the tool's own view in a dark rounded card at `rect`, with an X where the tool has no Done of its own.
 private struct MomentsStudioPanelFrame<Panel: View>: View {
     let rect: CGRect
     let closeButton: Bool
     let onClose: () -> Void
     @ViewBuilder let panel: () -> Panel
+    @State private var closable = true
 
     var body: some View {
         GeometryReader { proxy in
@@ -108,6 +125,8 @@ private struct MomentsStudioPanelFrame<Panel: View>: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .disabled(!closable)
+                        .opacity(closable ? 1 : 0.35)
                         .accessibilityLabel("Close")
                         .accessibilityIdentifier("moments.studio.panel.close")
                     }
@@ -116,6 +135,7 @@ private struct MomentsStudioPanelFrame<Panel: View>: View {
                 }
                 panel()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .onPreferenceChange(MomentsStudioPanelClosableKey.self) { closable = $0 }
             }
             .frame(width: rect.width, height: rect.height)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg))

@@ -262,6 +262,8 @@ struct MomentsStudioSoundSheet: View {
         // While the voice's words are being heard (up to 30 seconds) the sheet stays, and so Post, under it, waits:
         // closed then, the Moment went without its voice.
         .interactiveDismissDisabled(recorder.state == .hearing)
+        // Beside the canvas on a big screen, the panel's X waits the same way (`MomentsStudioToolPanel`).
+        .studioPanelClosable(recorder.state != .hearing)
         // Closed (a swipe down included): a recording in progress is let go, and what was playing stops.
         .onDisappear {
             recorder.cancel()
