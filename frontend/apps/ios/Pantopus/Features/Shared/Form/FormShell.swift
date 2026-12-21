@@ -153,10 +153,18 @@ public struct FormShell<Content: View>: View {
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    // On a big screen the field groups flow into two columns where they fit (`FormColumnsStack`);
-                    // elsewhere the one stack.
-                    FormColumnsStack(spacing: Spacing.s5) {
-                        content
+                    // On a device that can be a big screen (an iPad, the Duo) the field groups flow into two columns
+                    // where they fit (`FormColumnsStack`); other iPhones keep the one stack as it always was.
+                    Group {
+                        if WideLayout.mayBeBigScreen {
+                            FormColumnsStack(spacing: Spacing.s5) {
+                                content
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: Spacing.s5) {
+                                content
+                            }
+                        }
                     }
                     .padding(.top, Spacing.s4)
                     // Scroll views inside the form (chip rows) keep no bottom margin.
