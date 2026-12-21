@@ -178,9 +178,11 @@ private struct BackHiddenBesideList: ViewModifier {
 
     func body(content: Content) -> some View {
         let hidden = applies && isOpenedBesideList
+        // Not drawn, not tapped, not reached by VoiceOver or a keyboard's focus.
         content
             .opacity(hidden ? 0 : 1)
             .allowsHitTesting(!hidden)
+            .disabled(hidden)
             .accessibilityHidden(hidden)
     }
 }
