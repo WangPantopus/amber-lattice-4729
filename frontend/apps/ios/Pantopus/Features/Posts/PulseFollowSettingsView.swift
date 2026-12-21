@@ -35,7 +35,9 @@ struct PulseFollowSettingsView: View {
             .task { await viewModel.load() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         }
-        // A card as tall as what it holds on an iPad (a plain sheet there is a window-tall card); phones keep the sheet.
+        // A card on an iPad (a plain sheet there is a window-tall card); a navigation stack gives the card no height of
+        // its own, so it is given one near its usual content. Phones keep the sheet.
+        .frame(idealHeight: 420)
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("pulseFollowSettings")
     }
