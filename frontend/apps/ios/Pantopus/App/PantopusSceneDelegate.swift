@@ -20,8 +20,8 @@ final class PantopusSceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         // A window opened for a chat, a post or a plan (`AppWindowLink`): its root opens it once it is up.
-        if let link = options.userActivities.lazy.compactMap(AppWindowLink.init).first {
-            AppScenes.shared.setWindowLink(link, for: windowScene)
+        if let link = options.userActivities.lazy.compactMap(AppWindowLink.take).first {
+            AppWindowLinks.arrives(link, in: windowScene)
         }
         guard windowScene.traitCollection.userInterfaceIdiom == .pad else { return }
         windowScene.sizeRestrictions?.minimumSize = Self.smallestWindow

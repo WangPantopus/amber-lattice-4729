@@ -8,12 +8,12 @@
 //  sends, Esc closes, ↑ ↓ move through a list and ↩ opens the row.
 //
 //  The menus are the app's (`AppCommands`, in `PantopusApp`); what each key
-//  does comes from the window in use: its tab bar names the tabs
-//  (`appTabCommands`), its screens say what Search and New Post do
-//  (`appSearchCommand`, `appNewPostCommand`). A key nobody in the window
-//  offers isn't listed. No key does anything while the app is locked, and a
-//  screen's keys rest while a sheet or cover is up over it (the sheet's own
-//  keys work). On a phone without a keyboard nothing shows or changes.
+//  does comes from the window in use, whose tab bar view offers the tabs, and
+//  Search and New Post for the tab it shows (`appTabCommands`,
+//  `appSearchCommand`, `appNewPostCommand`). A key the window doesn't offer
+//  isn't listed. No key does anything while the app is locked, and a screen's
+//  keys rest while a sheet or cover is up over it (the sheet's own keys work).
+//  On a phone without a keyboard nothing shows or changes.
 //
 
 import SwiftUI
@@ -21,14 +21,27 @@ import UIKit
 
 // MARK: - The menus
 
-/// Something a menu item does in the window in use, and the item's name: a tab for ⌘1–⌘9 ("Today", "Place", …),
-/// Search, New Post.
+/// Something a menu item does in the window that offers it, and the item's name: a tab for ⌘1–⌘9 ("Today", "Place",
+/// …), Search, New Post.
 struct AppCommandAction: Identifiable {
     let title: String
     let perform: @MainActor () -> Void
+    /// The window that offers it (`\.appSceneID`): the item acts there, and rests while something is up over it there.
+    fileprivate var sceneID: String?
+
+    init(title: String, perform: @escaping @MainActor () -> Void) {
+        self.title = title
+        self.perform = perform
+    }
 
     var id: String {
         title
+    }
+
+    fileprivate func offered(in sceneID: String?) -> AppCommandAction {
+        var action = self
+        action.sceneID = sceneID
+        return action
     }
 }
 
@@ -53,7 +66,7 @@ struct AppCommands: Commands {
         // ⌘N is New Post, as people expect of the app; a new window, where an iPad can open one, moves to ⌥⌘N.
         CommandGroup(replacing: .newItem) {
             if let newPost {
-                Button(newPost.title) { AppKeys.run(newPost.perform) }
+                Button(newPost.title) { AppKeys.run(newPost) }
                     .keyboardShortcut("n", modifiers: .command)
                     .disabled(AppLockManager.shared.isLocked)
             }
@@ -61,7 +74,7 @@ struct AppCommands: Commands {
         }
         CommandMenu("Go") {
             if let search {
-                Button(search.title) { AppKeys.run(search.perform) }
+                Button(search.title) { AppKeys.run(search) }
                     .keyboardShortcut("f", modifiers: .command)
                     .disabled(AppLockManager.shared.isLocked)
             }
@@ -70,7 +83,7 @@ struct AppCommands: Commands {
                     Divider()
                 }
                 ForEach(Array(tabs.prefix(Self.numberedTabs).enumerated()), id: \.element.id) { index, tab in
-                    Button(tab.title) { AppKeys.run(tab.perform) }
+                    Button(tab.title) { AppKeys.run(tab) }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                         .disabled(AppLockManager.shared.isLocked)
                 }
@@ -89,13 +102,13 @@ private struct NewWindowCommand: View {
     var body: some View {
         if supportsMultipleWindows {
             Button("New Window") {
-                AppKeys.run {
-                    let options = UIScene.ActivationRequestOptions()
-                    options.requestingScene = AppKeys.keyWindow?.windowScene
-                    UIApplication.shared.activateSceneSession(
-                        for: UISceneSessionActivationRequest(role: .windowApplication, options: options)
-                    )
-                }
+                // A window doesn't depend on what is up over this one, only on the lock.
+                guard !AppLockManager.shared.isLocked else { return }
+                let options = UIWindowScene.ActivationRequestOptions()
+                options.requestingScene = AppScenes.current
+                UIApplication.shared.activateSceneSession(
+                    for: UISceneSessionActivationRequest(role: .windowApplication, options: options)
+                )
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
             .disabled(AppLockManager.shared.isLocked)
@@ -104,43 +117,54 @@ private struct NewWindowCommand: View {
 }
 
 /// When a menu key may act: never while the app is locked, and not while a sheet, cover or popover is up over the
-/// window in use (⌘2 would change the tab under it, ⌘N would present over it).
+/// window that offers it (⌘2 would change the tab under it, ⌘N would present over it). Another window's sheet doesn't
+/// matter: every window has a key window of its own.
 @MainActor
 private enum AppKeys {
-    static var keyWindow: UIWindow? {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)
-    }
-
-    static func run(_ action: @MainActor () -> Void) {
+    static func run(_ action: AppCommandAction) {
         guard !AppLockManager.shared.isLocked else { return }
-        if let presented = keyWindow?.rootViewController?.presentedViewController, !presented.isBeingDismissed {
+        let scene = action.sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
+        if let presented = scene?.keyWindow?.rootViewController?.presentedViewController, !presented.isBeingDismissed {
             return
         }
-        action()
+        action.perform()
     }
 }
 
+/// The three go on the window's tab bar view (`RootTabView`), nowhere else: each tab's screens live in a hosting
+/// controller of their own (`RootTabContainer`), and what is offered inside one never reaches the menus. That view
+/// knows the selected tab, so it offers what that tab has, and asks the tab to do it through the tab bar's model.
 extension View {
-    /// The tab bar's tabs, in its order, for ⌘1–⌘9. Put on the tab bar of each window (`RootTabView`).
+    /// The tab bar's tabs, in its order, for ⌘1–⌘9.
     func appTabCommands(_ tabs: [AppTabCommand]) -> some View {
-        focusedSceneValue(\.appTabCommands, tabs)
+        modifier(CommandOffer(key: \.appTabCommands) { sceneID in tabs.map { $0.offered(in: sceneID) } })
     }
 
-    /// What ⌘F does on this screen: open its search (focus its search box, or push the search screen). When two
-    /// views in one window both offer it, which one SwiftUI uses isn't defined, so offer it from one place per tab
-    /// (the tab's root, choosing what it does from what the tab shows). A screen with a ⌘F of its own (the Pulse
-    /// window's Filters) doesn't offer it.
-    func appSearchCommand(_ title: String = "Search", perform: @escaping @MainActor () -> Void) -> some View {
-        focusedSceneValue(\.appSearchCommand, AppCommandAction(title: title, perform: perform))
+    /// What ⌘F does in the selected tab: open its search (focus its search box, or push the search screen). Nil while
+    /// the tab has none, or has a ⌘F of its own (the Pulse window's Filters).
+    func appSearchCommand(_ title: String = "Search", perform: (@MainActor () -> Void)?) -> some View {
+        modifier(CommandOffer(key: \.appSearchCommand) { sceneID in
+            perform.map { AppCommandAction(title: title, perform: $0).offered(in: sceneID) }
+        })
     }
 
-    /// What ⌘N does on this screen: start what its "+" or compose button starts (a post, a plan, a message). Offer it
-    /// from one place per tab, as `appSearchCommand`.
-    func appNewPostCommand(_ title: String = "New Post", perform: @escaping @MainActor () -> Void) -> some View {
-        focusedSceneValue(\.appNewPostCommand, AppCommandAction(title: title, perform: perform))
+    /// What ⌘N does in the selected tab: start what its "+" or compose button starts (a post, a plan, a message). Nil
+    /// while it has neither.
+    func appNewPostCommand(_ title: String = "New Post", perform: (@MainActor () -> Void)?) -> some View {
+        modifier(CommandOffer(key: \.appNewPostCommand) { sceneID in
+            perform.map { AppCommandAction(title: title, perform: $0).offered(in: sceneID) }
+        })
+    }
+}
+
+/// Offers a command to the menus while its window is the one in use, marked with that window.
+private struct CommandOffer<Value>: ViewModifier {
+    let key: WritableKeyPath<FocusedValues, Value?>
+    let value: @MainActor (String?) -> Value?
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content.focusedSceneValue(key, value(sceneID))
     }
 }
 
@@ -160,9 +184,10 @@ extension View {
     }
 
     /// Esc closes this sheet or cover, for one whose close is a swipe or a drawn ✕ without an action to hand
-    /// `closesOnEscape`. It closes at once, so a sheet holding unsaved work passes `enabled: false` while it has some
-    /// (or uses `closesOnEscape` with its Cancel's action). Put it on the sheet's root, and use one of the two per
-    /// sheet.
+    /// `closesOnEscape`. It does what a swipe down does: a sheet that can't be swiped away now
+    /// (`interactiveDismissDisabled`, while it holds unsaved work) stays. A cover has no swipe, so one that holds unsaved
+    /// work passes `enabled: false` while it has some, or uses `closesOnEscape` with its Cancel's action. Put it on the
+    /// sheet's root, and use one of the two per sheet.
     func dismissesOnEscape(enabled: Bool = true) -> some View {
         modifier(DismissesOnEscape(enabled: enabled))
     }
@@ -176,7 +201,7 @@ extension View {
         enabled: Bool = true,
         action: @escaping @MainActor () -> Void
     ) -> some View {
-        modifier(UnseenShortcut(title: title, shortcut: shortcut, enabled: enabled, action: action))
+        modifier(UnseenShortcut(title: title, shortcut: shortcut, enabled: enabled) { _ in action() })
     }
 }
 
@@ -184,7 +209,7 @@ private struct UnseenShortcut: ViewModifier {
     let title: String
     let shortcut: KeyboardShortcut
     let enabled: Bool
-    let action: @MainActor () -> Void
+    let action: @MainActor (KeyPlace) -> Void
     @State private var place = KeyPlace()
 
     func body(content: Content) -> some View {
@@ -192,7 +217,8 @@ private struct UnseenShortcut: ViewModifier {
             ZStack {
                 KeyPlaceProbe(place: place)
                 Button(title) {
-                    if place.isInUse { action() }
+                    // The key may have been pressed just as the app locked.
+                    if place.isInUse, !AppLockManager.shared.isLocked { action(place) }
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(enabled && !AppLockManager.shared.isLocked ? shortcut : nil)
@@ -209,7 +235,9 @@ private struct DismissesOnEscape: ViewModifier {
     @Environment(\.dismiss) private var dismiss
 
     func body(content: Content) -> some View {
-        content.closesOnEscape(enabled: enabled) { dismiss() }
+        content.modifier(UnseenShortcut(title: "Close", shortcut: KeyboardShortcut(.escape, modifiers: []), enabled: enabled) { place in
+            if place.sheetCanBeSwipedAway { dismiss() }
+        })
     }
 }
 
@@ -220,16 +248,29 @@ private final class KeyPlace {
 
     var isInUse: Bool {
         guard let view, view.window != nil else { return false }
+        // Something presented by this view's controller or one above it covers the screen.
+        if let presented = controller?.presentedViewController, !presented.isBeingDismissed { return false }
+        return true
+    }
+
+    /// The sheet the view is in may close on a swipe now, asked the two ways UIKit asks: the controller it presents, and
+    /// that presentation's delegate.
+    var sheetCanBeSwipedAway: Bool {
+        guard var sheet = controller else { return true }
+        while let parent = sheet.parent {
+            sheet = parent
+        }
+        guard !sheet.isModalInPresentation else { return false }
+        guard let presentation = sheet.presentationController else { return true }
+        return presentation.delegate?.presentationControllerShouldDismiss?(presentation) ?? true
+    }
+
+    private var controller: UIViewController? {
         var responder: UIResponder? = view
         while let next = responder, !(next is UIViewController) {
             responder = next.next
         }
-        // Something presented by this view's controller or one above it covers the screen.
-        if let controller = responder as? UIViewController, let presented = controller.presentedViewController,
-           !presented.isBeingDismissed {
-            return false
-        }
-        return true
+        return responder as? UIViewController
     }
 }
 
