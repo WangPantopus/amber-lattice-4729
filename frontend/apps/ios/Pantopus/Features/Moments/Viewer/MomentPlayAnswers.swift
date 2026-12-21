@@ -21,16 +21,25 @@ extension MomentPlayStore {
     }
 }
 
-/// On the viewer: `beside` says it has the column itself (a window around it may have one instead). A tap beside the open
-/// answers can go on to another Moment, as it can't under a sheet: they close with theirs.
+/// On the viewer: whether an item's answers open beside the Moment. A full screen says so for itself; a card asks the window
+/// around it. Beside the Moment they cover nothing, so what a sheet kept out of reach closes them: going on to another
+/// Moment, and Seen by, which takes the same column (one of the two at a time).
 struct MomentAnswersBeside: ViewModifier {
-    let beside: Bool
-    let momentId: String?
+    let session: MomentsWatchSession
+    let isCard: Bool
+    let holdsColumn: Bool
+    @Environment(\.momentAnswersBeside) private var windowHasColumn
 
     func body(content: Content) -> some View {
+        let momentId = session.model.moment?.id
+        let beside = isCard ? windowHasColumn : holdsColumn
         content
-            .transformEnvironment(\.momentAnswersBeside) { if beside { $0 = true } }
+            .environment(\.momentAnswersBeside, beside)
             .onChange(of: momentId) { _, _ in MomentPlayStore.shared.answersOf = nil }
+            .onChange(of: session.showsSeenBy) { _, shows in if shows { MomentPlayStore.shared.answersOf = nil } }
+            .onChange(of: MomentPlayStore.shared.answered(on: momentId)?.id) { _, item in
+                if item != nil, beside { session.showsSeenBy = false }
+            }
     }
 }
 

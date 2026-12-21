@@ -125,7 +125,7 @@ struct MomentsViewer: View {
             // drag, and what opened the viewer shows through.
             .modifier(MomentsDragFollow(motion: motion, fades: !isCard))
             .modifier(MomentsCoverBackdrop(isCover: !isCard))
-            .modifier(MomentAnswersBeside(beside: holdsColumn, momentId: model.moment?.id))
+            .modifier(MomentAnswersBeside(session: session, isCard: isCard, holdsColumn: holdsColumn))
             // Watching is always dark. A card is inside the tab, so only the card goes dark, not the app.
             .environment(\.colorScheme, .dark)
             .preferredColorScheme(isCard ? nil : .dark)
