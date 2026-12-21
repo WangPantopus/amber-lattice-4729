@@ -317,6 +317,8 @@ struct MomentsComposeGate: View {
                 }
             }
             .centeredClearOfFold()
+            // The rest of the screen under the Close row even with nothing in it (the 18+ question's step).
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // Back from Settings with location allowed: carry on.
         .onChange(of: scenePhase) { _, phase in
