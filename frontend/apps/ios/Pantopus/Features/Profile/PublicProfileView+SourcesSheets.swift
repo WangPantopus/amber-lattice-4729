@@ -62,48 +62,51 @@ struct SourcesSheets: ViewModifier {
                 view.sourcesPostsSheet(payload)
                     .presentationSizingPageOnIPad()
             }
-            .sheet(isPresented: view.$showProfileShare) {
-                ProfileShareSheet(
-                    model: ProfileShareModel(),
-                    name: content.header.name,
-                    avatarURL: content.header.portraitURL,
-                    avatarColor: payload.header.avatarColor,
-                    userId: content.header.userId,
-                    onClose: { view.showProfileShare = false },
-                    onPickUsername: {
-                        view.showProfileShare = false
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(600))
-                            view.usernameShare = UsernameShareSheetModel(currentUsername: view.viewModel.loadedUsername)
-                        }
-                    },
-                    onSeeAsVisitor: {
-                        view.showProfileShare = false
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(600))
-                            view.shownPreview = .anyone
-                        }
-                    },
-                    // Who sees what's "See your profile as" (board 15): the sheet goes, then that preview opens.
-                    onPreviewAs: { audience in
-                        view.showProfileShare = false
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(600))
-                            view.shownPreview = audience
-                        }
-                    },
-                    // The City track's "Change it" (the web's link to "Who sees your city"): Edit profile holds it here.
-                    onChangeCity: {
-                        view.showProfileShare = false
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(600))
-                            view.showEditProfile = true
-                        }
-                    }
-                )
-                .presentationDragIndicator(.visible)
-                .presentationSizingPageOnIPad()
+            .sheet(isPresented: view.$showProfileShare) { share }
+    }
+
+    /// Share your profile. What it leads to (the username, a preview, Edit profile) opens once the sheet has gone.
+    private var share: some View {
+        ProfileShareSheet(
+            model: ProfileShareModel(),
+            name: content.header.name,
+            avatarURL: content.header.portraitURL,
+            avatarColor: payload.header.avatarColor,
+            userId: content.header.userId,
+            onClose: { view.showProfileShare = false },
+            onPickUsername: {
+                view.showProfileShare = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    view.usernameShare = UsernameShareSheetModel(currentUsername: view.viewModel.loadedUsername)
+                }
+            },
+            onSeeAsVisitor: {
+                view.showProfileShare = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    view.shownPreview = .anyone
+                }
+            },
+            // Who sees what's "See your profile as" (board 15): the sheet goes, then that preview opens.
+            onPreviewAs: { audience in
+                view.showProfileShare = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    view.shownPreview = audience
+                }
+            },
+            // The City track's "Change it" (the web's link to "Who sees your city"): Edit profile holds it here.
+            onChangeCity: {
+                view.showProfileShare = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    view.showEditProfile = true
+                }
             }
+        )
+        .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
     }
 
     /// Today's portfolio, for the owner.
