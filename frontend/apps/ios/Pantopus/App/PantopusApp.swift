@@ -121,6 +121,9 @@ struct PantopusApp: App {
                     }
                 }
         }
+        // An iPad keyboard's ⌘1–⌘9 tabs, ⌘F search and ⌘N new post, in the menu bar and the list held ⌘ shows; each
+        // does what the window in use offers (`AppKeyboardShortcuts`). No change on a phone without a keyboard.
+        .commands { AppCommands() }
     }
 
     /// Pick the AuthManager for this launch. Under `UI_TESTS_SIGNED_IN=1`
