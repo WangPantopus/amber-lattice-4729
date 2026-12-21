@@ -324,35 +324,41 @@ public struct HomeClaimReviewView: View {
             .accessibilityIdentifier("homeClaimReview_ownershipEmpty")
         } else {
             ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    ForEach(items) { item in
-                        HomeClaimOwnershipCard(
-                            item: item,
-                            isBusy: viewModel.actionLoading?.hasPrefix("\(item.id):") ?? false,
-                            onVerdict: { verdict in
-                                Task {
-                                    if let snapshot = await viewModel.prepareReview(claimId: item.id, action: verdict) {
-                                        verdictConfirm = VerdictConfirm(snapshot: snapshot, verdict: verdict)
+                // Where the page holds two columns, the claims sit side by side, each in turn; one column (phones,
+                // narrow windows) is the list as before.
+                WideColumns {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        VStack(spacing: Spacing.s3) {
+                            HomeClaimOwnershipCard(
+                                item: item,
+                                isBusy: viewModel.actionLoading?.hasPrefix("\(item.id):") ?? false,
+                                onVerdict: { verdict in
+                                    Task {
+                                        if let snapshot = await viewModel.prepareReview(claimId: item.id, action: verdict) {
+                                            verdictConfirm = VerdictConfirm(snapshot: snapshot, verdict: verdict)
+                                        }
+                                    }
+                                },
+                                onRelationship: { action in
+                                    if action == .inviteToHousehold {
+                                        relationshipConfirm = RelationshipConfirm(
+                                            claimId: item.id, action: action, isOwnerClaim: item.claimType == "owner"
+                                        )
+                                    } else {
+                                        relationshipTarget = HomeRelationshipViewModel(
+                                            homeId: viewModel.homeId,
+                                            claimId: item.id,
+                                            action: action == .flagUnknownPerson ? .flag : .decline
+                                        )
                                     }
                                 }
-                            },
-                            onRelationship: { action in
-                                if action == .inviteToHousehold {
-                                    relationshipConfirm = RelationshipConfirm(
-                                        claimId: item.id, action: action, isOwnerClaim: item.claimType == "owner"
-                                    )
-                                } else {
-                                    relationshipTarget = HomeRelationshipViewModel(
-                                        homeId: viewModel.homeId,
-                                        claimId: item.id,
-                                        action: action == .flagUnknownPerson ? .flag : .decline
-                                    )
-                                }
-                            }
-                        )
-                        Button("Review private documents") {
-                            Task { evidenceTarget = await viewModel.makeEvidenceViewModel(claimId: item.id) }
-                        }.disabled(viewModel.actionLoading != nil)
+                            )
+                            Button("Review private documents") {
+                                Task { evidenceTarget = await viewModel.makeEvidenceViewModel(claimId: item.id) }
+                            }.disabled(viewModel.actionLoading != nil)
+                        }
+                        .padding(.top, index == 0 ? 0 : Spacing.s3)
+                        .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index, trimsTop: Spacing.s3)
                     }
                 }
                 .padding(Spacing.s4)
