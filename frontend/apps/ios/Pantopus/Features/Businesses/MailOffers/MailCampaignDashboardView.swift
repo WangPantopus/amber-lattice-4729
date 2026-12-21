@@ -39,7 +39,7 @@ struct MailCampaignDashboardView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     stateBody
                 }
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins(Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s10)
             }
@@ -48,6 +48,8 @@ struct MailCampaignDashboardView: View {
         }
         // No `.offlineBanner` here: this frame always renders inside `BusinessOwnerView`, which carries it.
         .background(Theme.Color.appBg)
+        // On a window that holds two columns the dashboard takes the window's whole width (`WideColumns`).
+        .wideColumnsScreen()
         .refreshFailureToast($viewModel.refreshError)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.dashboard")
@@ -112,21 +114,33 @@ struct MailCampaignDashboardView: View {
     @ViewBuilder
     private func loaded(_ metrics: MailCampaignMetricsDTO) -> some View {
         let isNote = metrics.campaign.format == "customer_note"
-        header(metrics.campaign)
-        if let budget = metrics.budget {
-            MailDashboardBudgetCard(budget: budget)
-        }
-        if metrics.funnel.isEmpty {
-            EmptyState(
-                icon: .barChart3,
-                headline: "No numbers yet",
-                subcopy: "They show here once this mail is delivered.",
-                tint: Theme.Color.businessBg,
-                accent: Theme.Color.business
-            )
-            .accessibilityIdentifier("mailOffers.dashboard.empty")
-        } else {
-            MailDashboardFunnelCard(metrics: metrics, isNote: isNote)
+        // On a wide window: the campaign and its budget in one column, the funnel beside them, with the tiles and the
+        // rest across underneath. Elsewhere one column, in this order, as on a phone.
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                header(metrics.campaign)
+                if let budget = metrics.budget {
+                    MailDashboardBudgetCard(budget: budget)
+                }
+            }
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                if metrics.funnel.isEmpty {
+                    EmptyState(
+                        icon: .barChart3,
+                        headline: "No numbers yet",
+                        subcopy: "They show here once this mail is delivered.",
+                        tint: Theme.Color.businessBg,
+                        accent: Theme.Color.business
+                    )
+                    .accessibilityIdentifier("mailOffers.dashboard.empty")
+                } else {
+                    MailDashboardFunnelCard(metrics: metrics, isNote: isNote)
+                }
+            }
+            // In one column the gap is the stack's own; beside the other column it is left out.
+            .padding(.top, Spacing.s3)
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
         }
         if !isNote, metrics.budget != nil {
             MailDashboardKPIStrip(metrics: metrics)
