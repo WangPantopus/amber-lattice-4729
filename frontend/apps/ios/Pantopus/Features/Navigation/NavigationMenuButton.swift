@@ -53,6 +53,7 @@ struct NavigationMenuButton: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Menu")
+            .accessibilityHint(rootTabs.sidebarFits ? (rootTabs.sidebarFolded ? "Shows the menu" : "Hides the menu") : "")
             .accessibilityIdentifier(accessibilityIdentifier)
             // Every tab's first screen carries this button: the guidance pointer "Menu" rings it.
             .guidanceAnchor(.tipMenu)

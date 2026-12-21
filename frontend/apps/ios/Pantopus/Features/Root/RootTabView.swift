@@ -245,8 +245,36 @@ public final class RootTabModel {
     /// "Coming up at home" with this Home's next pickup lit once, then clears it.
     public var todayPickupLitHomeId: String?
     /// The side menu is open (each tab's menu button sets it; the drawer,
-    /// hosted by `RootTabView`, clears it when it closes).
-    public var showsNavigationMenu = false
+    /// hosted by `RootTabView`, clears it when it closes). Where the menu is a sidebar, ☰ folds that instead.
+    public var showsNavigationMenu = false {
+        didSet {
+            guard showsNavigationMenu, sidebarFits else { return }
+            showsNavigationMenu = false
+            sidebarFolded.toggle()
+        }
+    }
+
+    /// The window has the room for the side menu as a sidebar beside the tabs (kept current by `RootSideMenuHost`).
+    var sidebarFits = false {
+        didSet {
+            // Open over the tabs as the window widened: it is the sidebar now.
+            if sidebarFits, showsNavigationMenu { showsNavigationMenu = false }
+        }
+    }
+
+    /// ☰ folded the sidebar away; kept on this iPad.
+    var sidebarFolded = UserDefaults.standard.bool(forKey: "navSidebar.folded") {
+        didSet { UserDefaults.standard.set(sidebarFolded, forKey: "navSidebar.folded") }
+    }
+
+    /// A pick in the sidebar that would take an unfinished screen away, while the person is asked.
+    var heldSidebarPick: HeldSidebarPick?
+    /// The tabs' container, for what their stacks hold (`RootTabContainerController` sets it).
+    @ObservationIgnored weak var container: RootTabContainerController?
+    /// The sub-tabs of the Business Mode tab the sidebar lists (`businessSidebarTab`), given by that tab's screen.
+    var businessSidebar: BusinessSidebarSection?
+    /// What is open in the Place, Mail and Business Mode tabs' stacks: the sidebar lights the row of the screen on view.
+    var openRoutes: [RootTab: [HubRoute]] = [:]
     /// "Create or ask" is up (+ on Today and Pulse, Today's Post pill, the menu's "Post or ask"): `RootTabView` presents
     /// it above every tab (spec 2.1, 2026-12-20).
     public var showsCreateSheet = false
@@ -413,8 +441,8 @@ public struct RootTabView: View {
             .environment(model)
             // A tapped link to pay a business or book with one opens in the app (PA-13), not in the browser.
             .environment(\.openURL, CheckoutLinks.openURL)
-            // The side menu, above every tab and the bar (founder, 2026-10-20).
-            .overlay { navigationMenu }
+            // The side menu, above every tab and the bar (founder, 2026-10-20); a sidebar beside them on a wide iPad window.
+            .modifier(sideMenuHost)
             .background {
                 if signedInUserID != nil, !AppLockManager.shared.isLocked,
                    !showProfile, pendingInviteToken == nil {
@@ -482,6 +510,7 @@ public struct RootTabView: View {
                 Task { await cardDoors.refresh(account: signedInUserID) }
                 // Mail may have come while the app was away.
                 mailBadgeStore.refresh()
+                if model.showsSidebar { readSidebar() }
             }
             .onChange(of: plansFlags.plans) { _, isOn in
                 // The Plans tab goes with the switch; a reader on it lands on Pulse
@@ -810,19 +839,29 @@ private extension RootTabView {
 // MARK: - The side menu
 
 extension RootTabView {
+    private var sideMenuHost: some ViewModifier {
+        RootSideMenuHost(
+            model: model,
+            sidebar: { sideMenu(asSidebar: true) },
+            menu: { sideMenu(asSidebar: false) },
+            readSidebar: readSidebar
+        )
+    }
+
     /// The side menu over every tab (founder decision 2026-10-20). Its pill
     /// drops down the switcher (founder, 2026-12-03): Personal, each Home and
     /// each Business. A Home or Business opens its overview in the Place
     /// stack and the menu's rows become that Home's or Business's; Personal
     /// returns to Place. The person's own profile is the Profile tab's.
-    private var navigationMenu: some View {
+    /// As a sidebar it is the same menu, beside the tabs and always open (`RootSideMenuHost`).
+    private func sideMenu(asSidebar: Bool) -> some View {
         // "Send a Christmas card" above Manage while cards are open (TABCARD).
         let sendCard: (@MainActor () -> Void)? = cardDoors.isOpen ? sendChristmasCardFromMenu : nil
         return NavigationDrawerView(
             viewModel: drawerModel,
             isPresented: Binding(
-                get: { model.showsNavigationMenu },
-                set: { model.showsNavigationMenu = $0 }
+                get: { asSidebar || model.showsNavigationMenu },
+                set: { if !asSidebar { model.showsNavigationMenu = $0 } }
             ),
             onSelect: selectFromMenu,
             onSwitch: switchFromMenu,
@@ -836,7 +875,14 @@ extension RootTabView {
                 }
             },
             onSwitcherOpened: { Task { await drawerModel.loadSwitchTargets() } },
-            onSendChristmasCard: sendCard
+            onSendChristmasCard: sendCard,
+            pinned: asSidebar,
+            litRow: asSidebar ? model.litMenuRow(of: drawerModel) : nil,
+            onBusinessSubTab: { subTab in
+                if let section = model.listedBusinessSidebar { model.openFromSidebar(subTab, of: section) }
+            },
+            businessSubTabs: asSidebar ? model.listedBusinessSidebar : nil,
+            onClearing: asSidebar ? model.pickInSidebar : nil
         )
     }
 
@@ -866,6 +912,25 @@ extension RootTabView {
     /// active now, the businesses for the chip).
     private func menuOpened() {
         drawerModel.isMoreOpen = false
+        readMenu()
+    }
+
+    /// The sidebar has no opening to read on: it reads when it comes into view, and when the app comes back.
+    private func readSidebar() {
+        // While the launch reads the rest itself: Business Mode comes back on its read of the businesses. A read that
+        // failed then is made again here once the launch has stopped waiting for it (`businessesKnown`).
+        guard drawerModel.homesLoaded || drawerModel.businessesLoaded || model.businessesKnown else {
+            drawerModel.signedIn(account: signedInUserID)
+            Task { await drawerModel.loadSupportTrains() }
+            return
+        }
+        readMenu()
+        ToPayCountStore.shared.refresh()
+        Task { await drawerModel.loadAccess() }
+        Task { await RewardsOffer.shared.refresh(account: signedInUserID) }
+    }
+
+    private func readMenu() {
         ActiveNowStore.shared.refresh()
         Task {
             async let trains: Void = drawerModel.loadSupportTrains()
