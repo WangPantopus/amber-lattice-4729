@@ -906,7 +906,7 @@ public struct ChatConversationView: View {
         .sheet(isPresented: $upgradePromptPresented) {
             if let entitlement = viewModel.fanEntitlement {
                 FanTierUpgradePromptSheet(entitlement: entitlement)
-                    .presentationDetents([.medium])
+                    .presentationDetentsFittingContentOnIPad([.medium])
             }
         }
         .sheet(isPresented: $viewModel.isShowingDetails) {

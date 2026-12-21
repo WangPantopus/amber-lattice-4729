@@ -69,8 +69,10 @@ public struct ComposeBroadcastView: View {
                 },
                 onDismiss: { showsPlacePicker = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            // A search list: on an iPad's fitted card a steady height, not one that grows and shrinks with the
+            // results. Phone sheets give it their detent's height, so this changes nothing there.
+            .frame(idealHeight: 560)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .accessibilityIdentifier("composeBroadcast")
     }
@@ -652,8 +654,7 @@ public struct ComposeBroadcastView: View {
             Spacer(minLength: Spacing.s0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         .accessibilityIdentifier("composeBroadcastAudienceSheet")
     }
 
@@ -743,8 +744,7 @@ public struct ComposeBroadcastView: View {
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("composeBroadcastScheduleSheet")
     }
 

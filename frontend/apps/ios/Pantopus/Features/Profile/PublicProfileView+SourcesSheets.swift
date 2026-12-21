@@ -26,8 +26,10 @@ struct SourcesSheets: ViewModifier {
                     page.closeMonth()
                     view.openSourcesLink(link, payload: payload, page: page)
                 }
-                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad(
+                    typeSize.isAccessibilitySize ? [.large] : [.medium, .large],
+                    dragIndicator: .visible
+                )
             }
             .sheet(
                 item: Binding(
@@ -185,8 +187,10 @@ struct SourcesSheets: ViewModifier {
     @ViewBuilder private var leaveCard: some View {
         if let model = page.leaveCard {
             ProfileLeaveCardSheet(model: model, viewerId: PublicProfileViewModel.signedInUserId()) { page.closeLeaveCard() }
-                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad(
+                    typeSize.isAccessibilitySize ? [.large] : [.medium, .large],
+                    dragIndicator: .visible
+                )
         }
     }
 

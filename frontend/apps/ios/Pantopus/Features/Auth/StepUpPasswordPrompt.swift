@@ -83,6 +83,8 @@ struct StepUpPasswordSheet: View {
     @State private var password = ""
     @State private var isVisible = false
     @FocusState private var isFocused: Bool
+    /// The card's widest, at the default text size: a phone card's width. It grows with larger text.
+    @ScaledMetric(relativeTo: .body) private var cardWidth: CGFloat = 420
 
     var body: some View {
         ZStack {
@@ -90,12 +92,12 @@ struct StepUpPasswordSheet: View {
                 .ignoresSafeArea()
                 .onTapGesture { onCancel() }
                 .accessibilityHidden(true)
-            VStack(spacing: Spacing.s0) {
-                Spacer(minLength: Spacing.s0)
-                card
-                    .padding(.horizontal, Spacing.s5)
-                Spacer(minLength: Spacing.s0)
-            }
+            // A card, not a strip across a big window: on an iPad or the open iPhone Duo it keeps a phone card's width,
+            // and while the Duo is half folded it sits beside the fold. Phones are narrower than the cap, as before.
+            card
+                .frame(maxWidth: cardWidth)
+                .padding(.horizontal, Spacing.s5)
+                .centeredClearOfFold()
         }
         .accessibilityIdentifier("auth.stepUp.passwordSheet")
         // The prompt has a window of its own: a tap on the card outside the password closes the keyboard there too.
