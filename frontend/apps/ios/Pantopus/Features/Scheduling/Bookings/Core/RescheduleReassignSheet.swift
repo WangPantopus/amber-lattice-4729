@@ -38,6 +38,9 @@ struct RescheduleReassignSheet: View {
                     onSelect: { id in Task { await viewModel.changeTimezone(id) } },
                     onDone: { showTimezone = false }
                 )
+                // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(isPresented: $viewModel.showSlotTaken) {
                 SlotTakenSheet(

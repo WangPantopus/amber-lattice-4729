@@ -52,6 +52,9 @@ struct FindATimeSuggestedView: View {
                     onSelect: { identifier in Task { await viewModel.changeTimezone(identifier) } },
                     onDone: { showTimezoneSheet = false }
                 )
+                // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(isPresented: $showEdit) {
                 NavigationStack {
@@ -62,6 +65,8 @@ struct FindATimeSuggestedView: View {
                         }
                     )
                 }
+                // Page-sized on iPad: the setup form gets the room to lay out its columns.
+                .presentationSizingPageOnIPad()
             }
             .alert("Something went wrong", isPresented: actionErrorPresented) {
                 Button("OK", role: .cancel) {}

@@ -55,6 +55,9 @@ struct WeeklyHoursEditorView: View {
                     onSelect: { viewModel.changeTimezone($0) },
                     onDone: { viewModel.showTimezoneSheet = false }
                 )
+                // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(item: $editingRange) { target in
                 TimeRangePickerSheet(range: target.range) { start, end in
@@ -64,7 +67,6 @@ struct WeeklyHoursEditorView: View {
             }
             .sheet(item: $viewModel.activeSheet) { sheet in
                 sheetContent(sheet)
-                    .presentationDragIndicator(.visible)
             }
             .alert("Couldn't save", isPresented: saveErrorPresented) {
                 Button("OK", role: .cancel) {}
@@ -242,8 +244,11 @@ struct WeeklyHoursEditorView: View {
             DateOverridesView(viewModel: viewModel.makeDateOverridesViewModel())
                 // Page-sized on an iPad, so the month sits beside the overrides and holidays.
                 .presentationSizingPageOnIPad()
+                .presentationDragIndicator(.visible)
         case .blockOff:
             BlockOffTimeView(viewModel: viewModel.makeBlockOffViewModel())
+                // A card sized to the short form on iPad (no handle there); the phone keeps its sheet and handle.
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
     }
 
