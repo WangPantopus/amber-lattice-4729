@@ -29,6 +29,19 @@ public extension View {
 }
 
 public extension View {
+    /// The same, for a sheet whose height the screen follows or sets (`presentationDetents(_:selection:)`): in a
+    /// regular-width iPad window the sheet is sized to its content (the selection then doesn't apply); elsewhere it
+    /// keeps `detents` with `selection`.
+    func presentationDetentsFittingContentOnIPad(
+        _ detents: Set<PresentationDetent>,
+        selection: Binding<PresentationDetent>,
+        dragIndicator: Visibility = .automatic
+    ) -> some View {
+        modifier(SheetFitsContentOnIPad(detents: detents, selection: selection, dragIndicator: dragIndicator))
+    }
+}
+
+public extension View {
     /// A long editor in a sheet (Edit profile) on an iPad: Apple's page-sized sheet, taller and wider than the default
     /// form, so more of the form shows and a wide one lays out its columns. Phones and the iPhone Duo keep their
     /// sheet.
@@ -40,10 +53,20 @@ public extension View {
 private struct PageSheetOnIPad: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad {
-            content.presentationSizing(.page)
-        } else {
             content
+                .sheetLeavesScreenColumn()
+                .presentationSizing(.page)
+        } else {
+            content.sheetLeavesScreenColumn()
         }
+    }
+}
+
+extension View {
+    /// A sheet is not in the reading column of the screen it covers: a top bar in it keeps to the sheet
+    /// (`topBarSpansWindow()` reads the column's room, which a sheet would otherwise take from the screen under it).
+    func sheetLeavesScreenColumn() -> some View {
+        environment(\.readableColumnInsets, .zero)
     }
 }
 
@@ -55,6 +78,7 @@ public extension EnvironmentValues {
 
 private struct SheetFitsContentOnIPad: ViewModifier {
     let detents: Set<PresentationDetent>
+    var selection: Binding<PresentationDetent>?
     let dragIndicator: Visibility
     /// The sheet's own width class changes when the window is resized across the regular/compact line (a form sheet
     /// becomes a phone sheet): reading it makes the choice below again.
@@ -63,11 +87,18 @@ private struct SheetFitsContentOnIPad: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *), fitsContent(sheetWidthClass) {
             content
+                .sheetLeavesScreenColumn()
                 .environment(\.sheetIsFittedCard, true)
                 .presentationSizing(.form.fitted(horizontal: false, vertical: true))
                 .presentationDragIndicator(.hidden)
+        } else if let selection {
+            content
+                .sheetLeavesScreenColumn()
+                .presentationDetents(detents, selection: selection)
+                .presentationDragIndicator(dragIndicator)
         } else {
             content
+                .sheetLeavesScreenColumn()
                 .presentationDetents(detents)
                 .presentationDragIndicator(dragIndicator)
         }
