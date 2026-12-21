@@ -44,7 +44,7 @@ public struct PackageGigView: View {
         // One column of fields and a button: half folded like a book, the iPhone Duo keeps it on the page beside the fold.
         .readableColumnBesideFold()
         // The form beside the package it's about, across an iPad window wide enough.
-        .wideColumnsScreen()
+        .readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
         .accessibilityIdentifier("packageGig")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .alert(
