@@ -27,7 +27,7 @@ struct TasksNearMeWidget: Widget {
         .description("Open tasks posted near you, straight from the Gigs feed.")
         // Launch cut #4 (Open gigs): no families keeps the widget out of the
         // widget gallery for the first launch.
-        .supportedFamilies(LaunchFeatures.openGigs ? [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge] : [])
+        .supportedFamilies(LaunchFeatures.openGigs ? PantopusWidgetSizes.home : [])
     }
 }
 
@@ -225,7 +225,7 @@ private struct TaskRow: View {
     }
 }
 
-/// systemLarge (iPad, the open iPhone Duo) — header + up to 6 roomier
+/// systemLarge (iPad) — header + up to 6 roomier
 /// rows (two lines for a long title, the distance under it), each
 /// deep-linking to its gig detail as the medium rows do.
 private struct LargeTasksView: View {

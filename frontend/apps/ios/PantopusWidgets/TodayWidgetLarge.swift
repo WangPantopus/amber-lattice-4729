@@ -3,7 +3,7 @@
 //  PantopusWidgets
 //
 //  "Today at your address" in the large and extra-large sizes (iPad home
-//  screens, and the open iPhone Duo's): the same sky and one useful line as
+//  screens only, `PantopusWidgetSizes`): the same sky and one useful line as
 //  the medium widget, with the room used for more of the day: the high and
 //  low, sunrise and sunset, the air, and the next dates at the address as a
 //  list. Large stacks the sky over the list; extra-large puts them side by
@@ -11,7 +11,18 @@
 //
 
 import SwiftUI
+import UIKit
 import WidgetKit
+
+/// The home-screen sizes the Pantopus widgets offer. Large and Extra Large are for iPads only (the founder's "Large
+/// iPad widgets"), so an iPhone's widget gallery, the iPhone Duo's included, offers exactly the sizes it always did.
+enum PantopusWidgetSizes {
+    @MainActor static var home: [WidgetFamily] {
+        UIDevice.current.userInterfaceIdiom == .pad
+            ? [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
+            : [.systemSmall, .systemMedium]
+    }
+}
 
 /// The big sizes' layout. `TodayWidgetView` draws it for `.systemLarge` and
 /// `.systemExtraLarge` while there is a fresh snapshot; without one the big

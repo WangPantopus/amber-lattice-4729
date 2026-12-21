@@ -60,7 +60,7 @@ struct PostcardWidget: Widget {
         }
         .configurationDisplayName("Postcards")
         .description("The newest postcard from the people closest to you, from your Mail.")
-        .supportedFamilies(PostcardWidgetStorage.isOn ? [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge] : [])
+        .supportedFamilies(PostcardWidgetStorage.isOn ? PantopusWidgetSizes.home : [])
         .contentMarginsDisabled()
     }
 }
@@ -123,7 +123,7 @@ struct PostcardWidgetView: View {
         }
     }
 
-    /// The large and extra-large sizes (iPad, the open iPhone Duo): the same postcard, its picture filling the room,
+    /// The large and extra-large sizes (iPad): the same postcard, its picture filling the room,
     /// the words in a larger hand.
     private var big: Bool {
         family == .systemLarge || family == .systemExtraLarge

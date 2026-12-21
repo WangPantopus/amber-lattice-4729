@@ -22,7 +22,7 @@ struct TodayWidget: Widget {
         }
         .configurationDisplayName("Today at your address")
         .description("The sky over your street, and what's next: pickup day, the air and your dates.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .accessoryRectangular, .accessoryInline])
+        .supportedFamilies(PantopusWidgetSizes.home + [.accessoryRectangular, .accessoryInline])
         .contentMarginsDisabled()
     }
 }
@@ -201,7 +201,7 @@ struct TodayWidgetView: View {
             rectangular
                 .containerBackground(.clear, for: .widget)
         case .systemLarge, .systemExtraLarge:
-            // The big sizes (iPad, the open iPhone Duo): more of the day beside or under the sky.
+            // The big sizes (iPad): more of the day beside or under the sky.
             if let snapshot = entry.snapshot {
                 let wide = family == .systemExtraLarge
                 TodayWidgetBig(snapshot: snapshot, date: entry.date, wide: wide)
