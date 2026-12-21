@@ -619,7 +619,7 @@ public struct ExploreMapView: View {
                 switch beside ? ExploreSheetStop.expanded : viewModel.sheetStop {
                 case .collapsed: collapsedBody
                 case .standard: standardBody(loaded)
-                case .expanded: expandedBody(loaded)
+                case .expanded: expandedBody(loaded, followsPins: beside)
                 }
             }
         }
@@ -728,7 +728,18 @@ public struct ExploreMapView: View {
         }
     }
 
-    private func expandedBody(_ loaded: ExploreMapLoaded) -> some View {
+    /// `followsPins`: beside the map, tapping a pin brings its row into view.
+    private func expandedBody(_ loaded: ExploreMapLoaded, followsPins: Bool) -> some View {
+        ScrollViewReader { proxy in
+            entityList(loaded)
+                .onChange(of: loaded.selectedId) { _, id in
+                    guard followsPins, let id else { return }
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id) }
+                }
+        }
+    }
+
+    private func entityList(_ loaded: ExploreMapLoaded) -> some View {
         ScrollView {
             LazyVStack(spacing: Spacing.s0) {
                 ForEach(loaded.entities) { entity in

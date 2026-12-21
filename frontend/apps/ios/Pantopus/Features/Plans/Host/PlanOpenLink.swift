@@ -203,10 +203,6 @@ struct PlanOpenLinkCard: View {
         } message: {
             Text("People who already answered stay.")
         }
-        .sheet(item: $model.share) { share in
-            SystemShareSheet(items: share.items) {}
-                .presentationDetents([.medium, .large])
-        }
     }
 
     private var buttons: some View {
@@ -235,6 +231,7 @@ struct PlanOpenLinkCard: View {
         }
         .planButton(.primary, size: .small)
         .disabled(model.isWorking)
+        .systemShareSheet(item: $model.share, detents: [.medium, .large]) { $0.items }
         .accessibilityLabel("Share the link")
         .accessibilityIdentifier("planOpenLinkShare")
     }

@@ -121,6 +121,8 @@ struct SavedPlaceRootView: View {
             Color.clear.frame(height: 0).background(Theme.Color.appBg.ignoresSafeArea(edges: .top))
         }
         .toolbar(.hidden, for: .navigationBar)
+        // The facts sit in two columns where both fit, the open iPhone Duo held sideways included.
+        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .refreshable { await viewModel.refresh() }

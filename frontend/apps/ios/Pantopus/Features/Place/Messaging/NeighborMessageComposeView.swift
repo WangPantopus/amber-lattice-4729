@@ -85,10 +85,7 @@ struct NeighborMessageComposeView: View {
 
                     VStack(alignment: .leading, spacing: 0) {
                         PlaceDetailSectionLabel(text: "How it's delivered")
-                        DeliveryPreview(
-                            messageBody: viewModel.selectedTemplate?.body
-                                ?? "Choose a note above to preview how it arrives."
-                        )
+                        DeliveryPreview(note: viewModel.selectedTemplate?.body)
 
                         PlaceDetailSectionLabel(text: "Good to know")
                         SafetyCard()
@@ -258,7 +255,14 @@ private struct TemplateNote: View {
 // MARK: - Delivery preview
 
 private struct DeliveryPreview: View {
-    let messageBody: String
+    /// The chosen note; nil until one is.
+    let note: String?
+    @Environment(\.placeColumnsSplit) private var beside
+
+    /// The notes are above the preview in one column, and beside it in two.
+    private var messageBody: String {
+        note ?? (beside ? "Choose a note to preview how it arrives." : "Choose a note above to preview how it arrives.")
+    }
 
     var bodyView: some View {
         VStack(alignment: .leading, spacing: 12) {
