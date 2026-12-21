@@ -77,12 +77,22 @@ public struct HomeClaimReviewView: View {
         .onChange(of: queue.isCurrent) { _, current in if !current { queue.suspend() } }
         .sheet(item: $evidenceTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             PrivateClaimEvidenceView(model: target)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
         })
         .sheet(item: $relationshipTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             HomeRelationshipView(model: target)
+                // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
+                // doesn't pass its content's height to the card); the full sheet on phones, as before.
+                .frame(idealHeight: 520)
+                .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(item: $residencyTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             HomeResidencyReviewView(model: target)
+                // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
+                // doesn't pass its content's height to the card); the full sheet on phones, as before.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(isPresented: $showingResidencyHistory, onDismiss: { Task { await viewModel.refresh() } }, content: {
             HomeResidencyHistoryView(homeId: viewModel.homeId) { showingResidencyHistory = false }

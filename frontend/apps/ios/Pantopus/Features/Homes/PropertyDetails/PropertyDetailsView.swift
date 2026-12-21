@@ -87,6 +87,8 @@ public struct PropertyDetailsView: View {
                 DocumentFactsSheet(answer: answer) { facts in
                     await viewModel.saveDocumentFacts(kind: answer.kind, facts: facts)
                 }
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
             }
     }
 

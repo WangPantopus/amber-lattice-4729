@@ -133,6 +133,8 @@ public struct PulseComposeView: View {
                     openedEarlierPost = nil
                 }
             }
+            // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+            .presentationSizingPageOnIPad()
         }
         .fullScreenCover(isPresented: $showsCamera, onDismiss: { suggestsAfterPicking = false }, content: {
             SystemCameraPicker(isPresented: $showsCamera) { image in
