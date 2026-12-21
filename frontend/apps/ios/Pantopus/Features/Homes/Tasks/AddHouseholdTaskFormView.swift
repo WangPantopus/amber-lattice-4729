@@ -155,7 +155,7 @@ public struct AddHouseholdTaskFormView: View {
                     }
                 }
                 .tint(Theme.Color.primaryInk)
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .task {
                 guard focusDueDate, !didFocusDueDate else { return }

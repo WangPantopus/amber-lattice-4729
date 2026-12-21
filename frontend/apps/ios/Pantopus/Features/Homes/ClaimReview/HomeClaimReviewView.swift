@@ -86,6 +86,8 @@ public struct HomeClaimReviewView: View {
         })
         .sheet(isPresented: $showingResidencyHistory, onDismiss: { Task { await viewModel.refresh() } }, content: {
             HomeResidencyHistoryView(homeId: viewModel.homeId) { showingResidencyHistory = false }
+                // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+                .presentationDetentsFittingContentOnIPad([.large])
         })
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {

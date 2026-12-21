@@ -27,8 +27,7 @@ struct SavedPlacesActionSheet: View {
         .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(Theme.Color.appSurfaceMuted)
-        .presentationDetents([.height(320)])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.height(320)], dragIndicator: .visible)
     }
 
     private var actionsCard: some View {

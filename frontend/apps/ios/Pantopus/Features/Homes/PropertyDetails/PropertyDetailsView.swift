@@ -63,11 +63,15 @@ public struct PropertyDetailsView: View {
                 HouseholdFactEditorSheet(group: group, checkGroup: group.id == viewModel.countyCheckGroup ? group.id : nil) { changes in
                     await viewModel.saveFacts(changes)
                 }
+                // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(item: $reporting) { section in
                 HouseholdReportSheet(section: section) { field, note in
                     await viewModel.reportProblem(section: section.id, field: field, note: note)
                 }
+                // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             // "Add from a document": a PDF from Files, read by the server and dropped; then "Check what we found".
             .fileImporter(isPresented: $pickingDocument, allowedContentTypes: [.pdf]) { result in

@@ -58,8 +58,10 @@ struct ChallengeComposerSheet: View {
         .padding(.bottom, Spacing.s6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large])
-        .presentationDragIndicator(.hidden)
+        .presentationDetentsFittingContentOnIPad(
+            dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large],
+            dragIndicator: .hidden
+        )
         .toolbar {
             // At standard sizes the actions sit just above the keyboard, where its floating Done covered Save
             // request on the closed iPhone Duo, so Done is in the header; at accessibility sizes the header scrolls.
@@ -402,7 +404,7 @@ struct ReviewClaimNoteCaptureSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
