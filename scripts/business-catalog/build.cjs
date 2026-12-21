@@ -45,6 +45,7 @@ const {
 } = require('./lib/categories.cjs');
 const { foldBlocks, RULE: TIE_RULE } = require('./lib/tie.cjs');
 const { validateRowAddresses } = require('./lib/validateAddresses.cjs');
+const { repairRowsWithWdc } = require('./lib/repairWithWdc.cjs');
 const { checkBuild } = require('./lib/checks.cjs');
 const { createSearchFile, finishSearchFile } = require('./lib/sqlite.cjs');
 const census = require('./lib/census.cjs');
@@ -75,6 +76,7 @@ function parseArgs(argv) {
     allowUnverifiedTerms: false,
     registryFiles: {},
     registryCompactDir: (process.env.ADDRESS_REGISTRY_COMPACT_DIR || '').trim() || null,
+    wdcParquet: (process.env.WDC_PARQUET || '').trim() || null,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -87,6 +89,7 @@ function parseArgs(argv) {
     else if (arg === '--atp-zip') opts.atpZip = argv[++i];
     else if (arg === '--no-atp') opts.atp = false;
     else if (arg === '--registry-compact-dir') opts.registryCompactDir = path.resolve(argv[++i]);
+    else if (arg === '--wdc-parquet') opts.wdcParquet = path.resolve(argv[++i]);
     else if (arg === '--accept-changes') opts.acceptChanges = true;
     else if (arg === '--allow-unverified-terms') opts.allowUnverifiedTerms = true;
     else if (arg === '--registry-file') {
@@ -492,6 +495,16 @@ async function main() {
   //      collapse naturally inside the tie pass, while unverified streets are flagged (never snapped to neighbors).
   const addrVal = await validateRowAddresses({ run, workDir: opts.work, compactDir: opts.registryCompactDir, log });
 
+  // 2.6. Optional Web Data Commons (schema.org/LocalBusiness) stale-address repair (Step 7a):
+  //      Only touches stale/unverified rows with an owned website_domain; enforces NAD existence + <=5 km anti-HQ guard.
+  const wdcRepair = await repairRowsWithWdc({
+    run,
+    workDir: opts.work,
+    wdcParquet: opts.wdcParquet,
+    compactDir: opts.registryCompactDir,
+    log,
+  });
+
   // 3. Fold listings and registry records that are one business (lib/tie.cjs).
   const blocksFile = path.join(opts.work, 'blocks.ndjson');
   const linksFile = path.join(opts.work, 'links.ndjson');
@@ -566,7 +579,8 @@ async function main() {
   const frozenMsftExpr = `coalesce(
     r.source = 'overture'
     AND lower(coalesce(r.ovt_dataset, '')) = 'microsoft'
-    AND coalesce(try_cast(substr(r.ovt_version, 1, 10) AS DATE), r.source_date) <= DATE '2025-10-20',
+    AND coalesce(try_cast(substr(r.ovt_version, 1, 10) AS DATE), r.source_date) <= DATE '2025-10-20'
+    AND coalesce(r.address_status, '') <> 'wdc_verified',
     FALSE
   )`;
   const realStreetExpr = `coalesce(
@@ -610,7 +624,7 @@ async function main() {
          hs: base.has_real_street,
          l: base.lat IS NOT NULL AND base.lng IS NOT NULL,
          valid: CASE
-           WHEN base.address_status IN ('verified', 'pin_corrected') THEN 2
+           WHEN base.address_status IN ('verified', 'pin_corrected', 'wdc_verified') THEN 2
            WHEN base.address_status IS NULL THEN 1
            ELSE 0
          END,
@@ -897,6 +911,7 @@ async function main() {
       count(*) FILTER (WHERE is_individual) AS individuals,
       count(*) FILTER (WHERE has_place_listing AND address_status = 'verified') AS addr_verified,
       count(*) FILTER (WHERE has_place_listing AND address_status = 'pin_corrected') AS addr_pin_corrected,
+      count(*) FILTER (WHERE has_place_listing AND address_status = 'wdc_verified') AS addr_wdc_verified,
       count(*) FILTER (WHERE has_place_listing AND address_status = 'unverified_street') AS addr_unverified_street,
       count(*) FILTER (WHERE has_place_listing AND NOT is_individual AND NOT home_like
         AND coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL
@@ -945,9 +960,11 @@ async function main() {
         states_validated: addrVal.states_validated,
         verified: counts.addr_verified,
         pin_corrected: counts.addr_pin_corrected,
+        wdc_verified: counts.addr_wdc_verified,
         unverified_street: counts.addr_unverified_street,
         flagged_exported: counts.flagged_addresses,
       },
+      wdc_repair: wdcRepair,
       total_listings: counts.businesses,
       ...honest,
       not_commercial_by_kind: notCommercialByKind,
