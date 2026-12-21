@@ -207,13 +207,20 @@ struct PlaceColumnsLayout: Layout {
                 trailing: subviews[index].sizeThatFits(ProposedViewSize(width: split.trailingWidth, height: nil)).height
             )
         }
-        if cache.width != width || cache.inLeading.count != subviews.count || Self.unbalanced(cache.inLeading, heights) {
-            cache.width = width
-            cache.inLeading = Self.balance(heights)
+        let inLeading: [Bool]
+        if !width.isFinite {
+            // A stack asking how wide this could grow: answer it without forgetting the columns kept for the screen.
+            inLeading = Self.balance(heights)
+        } else {
+            if cache.width != width || cache.inLeading.count != subviews.count || Self.unbalanced(cache.inLeading, heights) {
+                cache.width = width
+                cache.inLeading = Self.balance(heights)
+            }
+            inLeading = cache.inLeading
         }
         var leading: [LayoutSubview] = []
         var trailing: [LayoutSubview] = []
-        for (subview, inLeading) in zip(subviews, cache.inLeading) {
+        for (subview, inLeading) in zip(subviews, inLeading) {
             if inLeading { leading.append(subview) } else { trailing.append(subview) }
         }
         return (leading, trailing)
