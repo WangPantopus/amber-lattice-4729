@@ -150,6 +150,8 @@ struct EditProfilePromptSheets: ViewModifier {
                 ProfilePromptPicker(usedKeys: Set((viewModel.prompts ?? []).map(\.key))) { prompt in
                     viewModel.setPrompt(prompt)
                 }
+                // A list to choose from: page-sized on an iPad, in a reading column.
+                .presentationSizingPageOnIPad()
             }
             .sheet(item: $editing) { prompt in
                 NavigationStack {
@@ -171,6 +173,8 @@ struct EditProfilePromptSheets: ViewModifier {
                         }
                     }
                 }
+                // One answer: a card sized to it on an iPad, the whole height on a phone as before.
+                .presentationDetentsFittingContentOnIPad([.large])
             }
     }
 }

@@ -71,6 +71,8 @@ public struct ProfilePortfolioSection: View {
             set: { viewModel.showAddSheet = $0 }
         )) {
             AddPortfolioItemSheet(viewModel: viewModel)
+                // A short form: a card sized to it on an iPad, the whole height on a phone as before.
+                .presentationDetentsFittingContentOnIPad([.large])
         }
         .sheet(item: Binding(
             get: { viewModel.viewerItem },

@@ -28,6 +28,8 @@ struct PenNameSettingsCard: View {
         .task { await store.load(force: true) }
         .sheet(isPresented: $showsSetup) {
             PenNameSetupView(replacing: store.penName != nil)
+                // A short form: a card sized to it on an iPad, the whole height on a phone as before.
+                .presentationDetentsFittingContentOnIPad([.large])
         }
     }
 

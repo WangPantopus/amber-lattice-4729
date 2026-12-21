@@ -66,6 +66,8 @@ struct ChatMoneySheets: ViewModifier {
                         open("pantopus://businesses/\(businessId)/dashboard?tab=payments")
                     }
                 )
+                // A long editor: page-sized on an iPad.
+                .presentationSizingPageOnIPad()
             }
             .sheet(item: $presenter.personMoney) { model in
                 PersonMoneySheet(

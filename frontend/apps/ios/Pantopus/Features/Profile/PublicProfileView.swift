@@ -207,7 +207,9 @@ public struct PublicProfileView: View {
             Text("You'll be able to see each other's posts and message each other again. They aren't notified.")
         }
         .sheet(isPresented: $showReportSheet) {
+            // A short form: a card sized to it on an iPad, the whole height on a phone as before.
             reportSheet
+                .presentationDetentsFittingContentOnIPad([.large])
         }
         .sheet(
             isPresented: Binding(
