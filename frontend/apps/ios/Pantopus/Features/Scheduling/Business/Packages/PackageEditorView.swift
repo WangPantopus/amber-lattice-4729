@@ -62,6 +62,7 @@ struct PackageEditorView: View {
                 }
             }
         )
+        .livePreview { PackageLivePreview(model: model) }
     }
 
     private var cards: some View {

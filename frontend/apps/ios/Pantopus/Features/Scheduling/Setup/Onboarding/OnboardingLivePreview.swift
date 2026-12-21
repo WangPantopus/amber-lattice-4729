@@ -34,8 +34,8 @@ struct OnboardingLivePreview: View {
         .init(id: "first", name: model.serviceName, minutes: model.duration, locationMode: model.serviceLocationMode)
     }
 
-    private var homeFacts: [BookingPageLivePreview.Fact] {
-        var facts: [BookingPageLivePreview.Fact] = []
+    private var homeFacts: [LivePreviewFact] {
+        var facts: [LivePreviewFact] = []
         if let hosts = names(of: model.selectedMembers) {
             facts.append(.init(icon: .users, text: "With \(hosts)"))
         }
@@ -49,8 +49,8 @@ struct OnboardingLivePreview: View {
         return facts
     }
 
-    private var businessFacts: [BookingPageLivePreview.Fact] {
-        var facts: [BookingPageLivePreview.Fact] = []
+    private var businessFacts: [LivePreviewFact] {
+        var facts: [LivePreviewFact] = []
         if model.stepIndex >= 2, model.paidEnabled, let dollars = Int(model.priceText), dollars > 0 {
             facts.append(.init(icon: .tag, text: "$\(dollars.formatted())"))
         }
