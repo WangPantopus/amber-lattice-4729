@@ -228,6 +228,9 @@ struct PollResponseView: View {
         ) {
             await viewModel.submit()
         }
+        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)

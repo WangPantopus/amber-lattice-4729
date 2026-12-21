@@ -381,12 +381,15 @@ struct EventTypeSaveBar: View {
                 .disabled(!isEnabled)
             }
         }
+        // On an iPad the button keeps a button's width; half folded like a book, it sits beside the Duo's fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s4)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).topBarSpansWindow()
         }
         .accessibilityIdentifier("scheduling.eventType.saveBar")
     }
