@@ -345,12 +345,12 @@ struct FormBottomCTA: View {
 }
 
 extension View {
-    /// A bottom action row (Continue, Save, Send) on an iPad: no wider than 560 pt and centered, so it stays a button
-    /// rather than a banner across a wide window, with the screen around it as before. Phones and the iPhone Duo keep
-    /// the full-width row.
+    /// A bottom action row (Continue, Save, Send) on a big screen (an iPad, the open iPhone Duo): no wider than 560 pt
+    /// and centered, so it stays a button rather than a banner across a wide window, with the screen around it as
+    /// before. Phones and the closed Duo keep the full-width row.
     @MainActor @ViewBuilder
     func padBottomActionWidth() -> some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             frame(maxWidth: 560).frame(maxWidth: .infinity)
         } else {
             self
