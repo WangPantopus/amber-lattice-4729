@@ -66,7 +66,7 @@ struct NoShowReportView: View {
                 headerCard.schedulingSection(.leading, order: 0)
                 breakdownCard.schedulingSection(.leading, order: 1)
                 if !model.recentRows.isEmpty { recentCard.schedulingSection(.trailing, order: 2) }
-                policyCallout.schedulingSection(model.recentRows.isEmpty ? .leading : .trailing, order: 3)
+                policyCallout.schedulingSection(.trailing, order: 3)
             }
             .padding(.bottom, Spacing.s4 + Spacing.s6)
             .wideColumnsMargins(Spacing.s3)
