@@ -45,6 +45,8 @@ public struct CeremonialMailWizardView: View {
                 .accessibilityIdentifier("ceremonialSubmitError")
             }
         }
+        // On a big screen the letter as it will look, beside the step, filling in as it is written.
+        .livePreview { CeremonialLetterPreview(viewModel: viewModel) }
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
         }
@@ -626,6 +628,72 @@ public struct CeremonialMailWizardView: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("ceremonialSuccess")
+    }
+}
+
+/// The letter as it will look (paper, ink, wax seal and the note), beside the wizard's step on a big screen
+/// (`WizardShell.livePreview`). It fills in as the steps are done: who it's for, then the stationery, then the words.
+private struct CeremonialLetterPreview: View {
+    let viewModel: CeremonialMailViewModel
+
+    private var paper: CeremonialMailStationeryTone {
+        CeremonialMailStationeryTone(wire: viewModel.stationery.rawValue)
+    }
+
+    private var ink: Color {
+        CeremonialMailInkTone(wire: viewModel.ink.rawValue).color
+    }
+
+    private var firstName: String? {
+        let name = viewModel.selectedRecipient?.name ?? viewModel.selectedRecipient?.username
+        return name?.split(separator: " ").first.map(String.init)
+    }
+
+    private var note: String {
+        viewModel.bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text("Your letter")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .kerning(0.6)
+                .textCase(.uppercase)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Text(firstName.map { "Dear \($0)," } ?? "Dear …,")
+                    .font(.system(size: 20, weight: .medium, design: .serif))
+                Text(note.isEmpty ? "Your note shows here as you write it." : note)
+                    .font(.system(size: 16, design: .serif))
+                    .lineSpacing(5)
+                    .opacity(note.isEmpty ? 0.45 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("ceremonialPreviewNote")
+            }
+            .foregroundStyle(ink)
+            .padding(Spacing.s5)
+            .frame(maxWidth: .infinity, minHeight: 320, alignment: .topLeading)
+            .background(
+                LinearGradient(colors: [paper.paperColor, paper.paperEdgeColor], startPoint: .top, endPoint: .bottom),
+                in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+            )
+            .overlay(alignment: .bottomTrailing) { seal }
+            .shadow(color: Color.black.opacity(0.12), radius: 10, y: 6)
+            .accessibilityElement(children: .combine)
+        }
+        .accessibilityIdentifier("ceremonialLetterPreview")
+    }
+
+    @ViewBuilder private var seal: some View {
+        if viewModel.seal != .none {
+            Circle()
+                .fill(CeremonialMailSealTone(wire: viewModel.seal.rawValue).color)
+                .frame(width: 36, height: 36)
+                .overlay(Circle().stroke(Color.black.opacity(0.25), lineWidth: 0.6))
+                .padding(Spacing.s4)
+                .accessibilityLabel(viewModel.seal.title)
+        }
     }
 }
 
