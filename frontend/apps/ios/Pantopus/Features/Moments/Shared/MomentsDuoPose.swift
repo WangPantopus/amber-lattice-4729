@@ -118,13 +118,6 @@ struct MomentsDuoScreen: Equatable {
     /// A bottom inset taller than this is the keyboard, not a bar (the iPad's floating tab bar takes about 83 pt).
     private static let keyboardOver: CGFloat = 150
 
-    /// This reading with the bottom inset `before` it had, when the inset now is the keyboard's (`restingBottom`).
-    func resting(after before: MomentsDuoScreen) -> MomentsDuoScreen {
-        var screen = self
-        screen.restingBottom = insets.bottom > Self.keyboardOver ? before.restingBottom : insets.bottom
-        return screen
-    }
-
     /// The left half: the screen up to the fold.
     var leftHalf: CGRect {
         CGRect(x: 0, y: 0, width: fold?.minX ?? size.width / 2, height: size.height)
@@ -148,8 +141,7 @@ struct MomentsDuoScreen: Equatable {
     static var windowIsWide: Bool {
         #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
-            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-            guard let window = windows.first(where: \.isKeyWindow),
+            guard let window = AppScenes.currentWindow,
                   let fold = window.reservedRegions(kind: .division, options: .includeInactive).first
             else { return false }
             return fold.frame.height > fold.frame.width
@@ -203,6 +195,13 @@ extension MomentsDuoScreen {
         if insets.top > 0 {
             screen.occlusions.append(CGRect(x: 0, y: 0, width: size.width, height: insets.top))
         }
+        return screen
+    }
+
+    /// This reading with the bottom inset `before` it had, when the inset now is the keyboard's (`restingBottom`).
+    func resting(after before: MomentsDuoScreen) -> MomentsDuoScreen {
+        var screen = self
+        screen.restingBottom = insets.bottom > Self.keyboardOver ? before.restingBottom : insets.bottom
         return screen
     }
 }

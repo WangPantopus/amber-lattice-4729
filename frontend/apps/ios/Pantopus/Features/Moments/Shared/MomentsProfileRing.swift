@@ -180,8 +180,7 @@ final class MomentsRingStage {
 
     var canShow: Bool {
         guard isTabs else { return true }
-        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        return windows.first(where: \.isKeyWindow)?.rootViewController?.presentedViewController == nil
+        return AppScenes.currentWindow?.rootViewController?.presentedViewController == nil
     }
 
     func play(_ ring: MomentRingDTO, scheme: ColorScheme) {

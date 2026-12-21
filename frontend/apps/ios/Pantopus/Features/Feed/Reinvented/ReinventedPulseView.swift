@@ -112,6 +112,10 @@ struct ReinventedPulseView: View {
             await centered
         }
         .task { await strip.read() }
+        .pageKeys(
+            search: AppCommandAction(title: "Search Pulse", perform: openLens),
+            create: AppCommandAction(title: "New Moment or Post") { ReinventedCreateSwitch.shared.ask() }
+        )
         // A post made in the composer: the list it is in opens (Close circle or Around me) and says where it went.
         .modifier(ReinventedPostedNote(pulse: model, map: map))
         .modifier(ReinventedMomentPostingHost(

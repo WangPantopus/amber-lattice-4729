@@ -11,6 +11,7 @@
 //
 
 import AVFoundation
+import SwiftUI
 import UIKit
 
 extension MomentsComposerModel {
@@ -48,5 +49,23 @@ extension MomentsComposerModel {
             }
         }
         if let capture { await preview(latitude: capture.latitude, longitude: capture.longitude) }
+    }
+}
+
+extension View {
+    /// On the camera and the album: a photo dragged in from another app beside this one (Photos, Files) becomes the
+    /// draft as one shared into Pantopus does. Not over a written card, whose words it would push aside, nor while a
+    /// video is being taken.
+    func takesDroppedPhoto(_ model: MomentsComposerModel) -> some View {
+        acceptsDroppedPhotos(limit: 1, enabled: model.mode != .text && !model.camera.recording) { photos in
+            guard let photo = photos.first, model.draft == nil, model.mode != .text, !model.camera.recording else { return }
+            let file = FileManager.default.temporaryDirectory
+                .appendingPathComponent("shared-\(UUID().uuidString).\(photo.fileExtension)")
+            guard (try? photo.data.write(to: file)) != nil else {
+                model.error = "Couldn't open that photo."
+                return
+            }
+            Task { await model.use(shared: file, isVideo: false) }
+        }
     }
 }

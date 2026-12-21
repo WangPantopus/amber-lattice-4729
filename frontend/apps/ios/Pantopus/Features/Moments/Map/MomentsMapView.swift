@@ -167,6 +167,7 @@ struct MomentsMapView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.map")
+        .pageKeys(create: AppCommandAction(title: "New Moment", perform: actions.compose))
     }
 
     /// You, as your posting ring shows you.

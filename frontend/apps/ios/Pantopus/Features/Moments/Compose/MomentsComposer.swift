@@ -50,6 +50,7 @@ struct MomentsComposer: View {
                     case .text: MomentsTextCardEditor(model: model, onClose: close)
                     }
                 }
+                .takesDroppedPhoto(model)
                 .environment(\.colorScheme, .dark)
             }
         }

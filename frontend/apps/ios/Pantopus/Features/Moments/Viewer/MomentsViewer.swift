@@ -170,6 +170,7 @@ struct MomentsViewer: View {
                     .preferredColorScheme(systemScheme)
             }
             .momentsViewerProfile(session: session, systemScheme: systemScheme)
+            .background { MomentsViewerKeys(session: session, isTyping: replyFocused) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("moments.viewer")
     }

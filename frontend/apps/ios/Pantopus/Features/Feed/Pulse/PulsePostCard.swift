@@ -351,7 +351,7 @@ public struct PulsePostCard: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("pulsePostCard_\(content.id)")
         } else {
-            Button(action: onTap) { card }
+            Button(action: onTap) { card.pointerRowHover() }
                 .buttonStyle(.plain)
                 // One element with one label; its controls are named actions, so VoiceOver reaches each one
                 // (combining would leave that to how SwiftUI merges nested buttons).
