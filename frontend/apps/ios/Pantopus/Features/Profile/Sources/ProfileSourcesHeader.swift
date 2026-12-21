@@ -58,6 +58,21 @@ struct ProfileSourcesHeader<Actions: View>: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             top
+            // Under the sky, the header keeps the profile's reading width on a page as wide as the window (an iPad's
+            // two-column profile); narrower screens are within it, as before.
+            details
+                .frame(maxWidth: ProfileWidth.reading)
+            Color.clear.frame(height: Spacing.s4)
+        }
+        .frame(maxWidth: .infinity)
+        .background(Theme.Color.appSurface)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("profileSourcesHeader")
+    }
+
+    /// The name, headline and place, the buttons, the record strip and the key lines.
+    private var details: some View {
+        VStack(spacing: Spacing.s0) {
             VStack(spacing: 2) {
                 Text(header.name)
                     .scaledFont(26, weight: .bold)
@@ -108,12 +123,7 @@ struct ProfileSourcesHeader<Actions: View>: View {
                 .padding(.horizontal, Spacing.s5)
                 .padding(.top, Spacing.s4)
             }
-            Color.clear.frame(height: Spacing.s4)
         }
-        .frame(maxWidth: .infinity)
-        .background(Theme.Color.appSurface)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("profileSourcesHeader")
     }
 
     private func linkOpener(_ line: ProfilePageLineDTO) -> ((String) -> Void)? {
