@@ -357,6 +357,8 @@ private final class CameraScannerController: UIViewController, AVCapturePhotoCap
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer.frame = view.bounds
+        // Laid out again when the screen turns (an iPad, the open iPhone Duo): the picture turns with it.
+        previewLayer.turnsWithScreen(of: view)
     }
 
     deinit {
@@ -399,6 +401,11 @@ private final class CameraScannerController: UIViewController, AVCapturePhotoCap
             session.commitConfiguration()
             isConfigured = true
             session.startRunning()
+            // The preview's connection exists now: turn it to the screen as it is.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                previewLayer.turnsWithScreen(of: view)
+            }
         }
     }
 
@@ -588,4 +595,26 @@ private struct AddTile: View {
     }
     .padding(Spacing.s4)
     .background(Theme.Color.appBg)
+}
+
+// MARK: - Turning with the screen
+
+extension AVCaptureVideoPreviewLayer {
+    /// Turns a back camera's live picture to the way the screen around `view` is turned, so it stays upright on an
+    /// iPad, and on the open iPhone Duo, held sideways. A preview's connection is upright by default, which is right
+    /// on an iPhone: the app stays upright there, so nothing changes. Call it from the preview's layout (a turn lays the
+    /// screen out again) and once its session has started.
+    @MainActor
+    func turnsWithScreen(of view: UIView) {
+        guard let connection, let scene = view.window?.windowScene else { return }
+        let angle: CGFloat? = switch scene.effectiveGeometry.interfaceOrientation {
+        case .portrait: 90
+        case .landscapeRight: 0
+        case .landscapeLeft: 180
+        case .portraitUpsideDown: 270
+        default: nil
+        }
+        guard let angle, connection.isVideoRotationAngleSupported(angle), connection.videoRotationAngle != angle else { return }
+        connection.videoRotationAngle = angle
+    }
 }

@@ -113,6 +113,117 @@ public struct SystemShareSheet: UIViewControllerRepresentable {
     public func updateUIViewController(_: UIActivityViewController, context _: Context) {}
 }
 
+// MARK: - Share sheet from its button
+
+public extension View {
+    /// The system share sheet, opened from this view: put it on the Share button itself. On an iPad it is a popover
+    /// pointing at the button, as Apple's apps show it (in a narrow iPad window the system makes it a sheet); on
+    /// iPhones, the iPhone Duo included, it is the sheet it always was. `detents` are the phone sheet's, if it had any.
+    func systemShareSheet(
+        isPresented: Binding<Bool>,
+        detents: Set<PresentationDetent>? = nil,
+        onCompleted: (@MainActor () -> Void)? = nil,
+        items: @escaping @MainActor () -> [Any]
+    ) -> some View {
+        modifier(ShareFromButton(isPresented: isPresented, items: items, detents: detents, onCompleted: onCompleted))
+    }
+
+    /// The same, opened while `item` is set (`.sheet(item:)`), with the items it gives.
+    func systemShareSheet<Item: Identifiable>(
+        item: Binding<Item?>,
+        detents: Set<PresentationDetent>? = nil,
+        items: @escaping @MainActor (Item) -> [Any]
+    ) -> some View {
+        let shown = Binding<Bool>(
+            get: { item.wrappedValue != nil },
+            set: { if !$0 { item.wrappedValue = nil } }
+        )
+        // The item is read when the sheet opens, as `.sheet(item:)` does.
+        return systemShareSheet(isPresented: shown, detents: detents) { item.wrappedValue.map(items) ?? [] }
+    }
+}
+
+private struct ShareFromButton: ViewModifier {
+    @Binding var isPresented: Bool
+    let items: @MainActor () -> [Any]
+    let detents: Set<PresentationDetent>?
+    let onCompleted: (@MainActor () -> Void)?
+
+    func body(content: Content) -> some View {
+        if WideLayout.isPad {
+            content.background(
+                SharePopoverAnchor(isPresented: $isPresented, items: items, onCompleted: onCompleted)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            )
+        } else {
+            content.sheet(isPresented: $isPresented) {
+                if let detents {
+                    SystemShareSheet(items: items(), onCompleted: onCompleted).presentationDetents(detents)
+                } else {
+                    SystemShareSheet(items: items(), onCompleted: onCompleted)
+                }
+            }
+        }
+    }
+}
+
+/// A clear view behind the button that presents the share sheet as a popover pointing at itself.
+private struct SharePopoverAnchor: UIViewRepresentable {
+    @Binding var isPresented: Bool
+    let items: @MainActor () -> [Any]
+    let onCompleted: (@MainActor () -> Void)?
+
+    func makeUIView(context _: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.binding = $isPresented
+        if isPresented, context.coordinator.shown == nil {
+            // Out of the view update that asked for it.
+            Task { @MainActor in present(from: view, coordinator: context.coordinator) }
+        } else if !isPresented, let shown = context.coordinator.shown {
+            context.coordinator.shown = nil
+            shown.dismiss(animated: true)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    @MainActor
+    final class Coordinator {
+        var shown: UIActivityViewController?
+        var binding: Binding<Bool>?
+    }
+
+    @MainActor
+    private func present(from view: UIView, coordinator: Coordinator) {
+        guard coordinator.shown == nil, coordinator.binding?.wrappedValue == true else { return }
+        guard view.window != nil, let host = AppWindow.topViewController else {
+            coordinator.binding?.wrappedValue = false
+            return
+        }
+        let controller = UIActivityViewController(activityItems: items(), applicationActivities: nil)
+        controller.popoverPresentationController?.sourceView = view
+        controller.popoverPresentationController?.sourceRect = view.bounds
+        controller.completionWithItemsHandler = { [weak coordinator] _, completed, _, error in
+            Task { @MainActor in
+                coordinator?.shown = nil
+                coordinator?.binding?.wrappedValue = false
+                if completed, error == nil { onCompleted?() }
+            }
+        }
+        coordinator.shown = controller
+        host.present(controller, animated: true)
+    }
+}
+
 // MARK: - Email fallback
 
 /// Shown when a `mailto:` link can't open because no mail app is set up:
@@ -353,9 +464,8 @@ private struct FindPeopleSheetModifier: ViewModifier {
                     )
                 }
             )
-            .sheet(isPresented: $showInvite) {
-                SystemShareSheet(items: InviteLinks.shareItems)
-            }
+            // From the view that opens Find people: a popover pointing at it on an iPad.
+            .systemShareSheet(isPresented: $showInvite) { InviteLinks.shareItems }
     }
 }
 
