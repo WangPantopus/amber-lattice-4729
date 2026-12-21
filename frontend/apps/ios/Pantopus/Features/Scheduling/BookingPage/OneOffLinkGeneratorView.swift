@@ -85,7 +85,9 @@ public struct OneOffLinkGeneratorView: View {
 
     private var configuringForm: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s5) {
+            // Where the screen holds two phone-wide columns: the event type and its availability on the left, the
+            // expiry and options on the right; elsewhere one column in this order.
+            WideColumns {
                 if viewModel.eventTypeOptions.isEmpty {
                     BookingCard {
                         InlineNote(
@@ -97,24 +99,30 @@ public struct OneOffLinkGeneratorView: View {
                             viewModel.createService()
                         }
                     }
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s5)
                 } else {
                     OneOffSection(label: "Event type") {
                         OneOffEventTypeCard(viewModel: viewModel)
                     }
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s5)
                     if let error = viewModel.generateError {
                         OneOffGenerateErrorNote(message: error) {
                             await viewModel.generate()
                         }
+                        .schedulingSection(.leading, order: 1, spacing: Spacing.s5)
                     }
                     OneOffSection(label: "Availability") {
                         OneOffAvailabilityCard(viewModel: viewModel)
                     }
+                    .schedulingSection(.leading, order: 2, spacing: Spacing.s5)
                     OneOffSection(label: "Link expires") {
                         OneOffExpiryChips(viewModel: viewModel)
                     }
+                    .schedulingSection(.trailing, order: 3, spacing: Spacing.s5)
                     OneOffSection(label: "Options") {
                         OneOffOptionsCard(viewModel: viewModel)
                     }
+                    .schedulingSection(.trailing, order: 4, spacing: Spacing.s5)
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -151,8 +159,10 @@ public struct OneOffLinkGeneratorView: View {
 
     private func generatedCard(_ link: OneOffGeneratedLink) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                OneOffResultHero()
+            // Where the screen holds two phone-wide columns: the new link on the left, the ways to send it on the
+            // right; elsewhere one column in this order.
+            WideColumns {
+                OneOffResultHero().schedulingSection(.leading, order: 0, spacing: Spacing.s4)
                 OneOffResultURL(
                     displayURL: link.displayURL,
                     copied: copiedInline
@@ -161,7 +171,9 @@ public struct OneOffLinkGeneratorView: View {
                     SensitivePasteboard.copy(link.shareURL)
                     flashCopied()
                 }
+                .schedulingSection(.leading, order: 1, spacing: Spacing.s4)
                 OneOffMetaPill(expiryText: link.expiryText, singleUse: link.singleUse)
+                    .schedulingSection(.leading, order: 2, spacing: Spacing.s4)
                 OneOffSection(label: "Send via") {
                     HStack(spacing: Spacing.s3) {
                         OneOffShareTile(icon: .share, title: "Share") {
@@ -175,9 +187,11 @@ public struct OneOffLinkGeneratorView: View {
                         }
                     }
                 }
+                .schedulingSection(.trailing, order: 3, spacing: Spacing.s4)
                 OneOffCreateAnotherButton { viewModel.reset() }
                     .frame(maxWidth: .infinity)
                     .padding(.top, Spacing.s1)
+                    .schedulingSection(.trailing, order: 4, spacing: Spacing.s4)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s1)
