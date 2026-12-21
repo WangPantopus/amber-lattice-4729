@@ -257,13 +257,14 @@ public struct GigDetailView: View {
         }
     }
 
-    /// What My bids, My tasks and My offers show of this task: a change here (a bid placed or taken back, one accepted, the
-    /// work confirmed) reads the rows beside it again.
+    /// What My bids, My tasks and My offers show of this task: a change here (a bid placed or taken back, one accepted, a new
+    /// time or price, the work confirmed) reads the rows beside it again.
     private var listedFacts: [String?]? {
         guard hasLoaded, let gig = viewModel.rawGig else { return nil }
         let bid = viewModel.viewerBid
-        let mine = [gig.status, gig.ownerConfirmedAt, bid?.status, bid?.counterStatus, bid?.bidAmount.map { String($0) }]
-        return mine + viewModel.ownerBids.flatMap { [$0.id, $0.status, $0.counterStatus] }
+        let mine = [bid?.status, bid?.counterStatus, bid?.bidAmount.map { String($0) }]
+        let facts = [gig.title, gig.status, gig.price.map { String($0) }, gig.scheduledStart, gig.ownerConfirmedAt]
+        return facts + mine + viewModel.ownerBids.flatMap { [$0.id, $0.status, $0.counterStatus] }
     }
 
     // MARK: - Share live status / share to feed
