@@ -127,7 +127,7 @@ struct TasksNearMeView: View {
     }
 }
 
-/// "N tasks nearby" header shared by both families.
+/// "N tasks nearby" header shared by the list sizes.
 private struct TasksHeader: View {
     let count: Int
 
@@ -240,7 +240,7 @@ private struct BigTasksView: View {
                 gaps: 14...32,
                 divided: true,
                 height: { task, width in BigTaskRow.height(task, width: width) },
-                row: { task, gap in TaskLink(task: task) { BigTaskRow(task: task, gap: gap) } }
+                row: { task, gap, _ in TaskLink(task: task) { BigTaskRow(task: task, gap: gap) } }
             )
         }
     }
@@ -300,8 +300,8 @@ private struct BigTaskRow: View {
                 .fixedSize()
         }
         .padding(.vertical, gap / 2)
-        // The whole row opens the task, the space before the price included.
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // The whole row opens the task: the space before the price too, and under a title shorter than its neighbour's.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
     }
 }

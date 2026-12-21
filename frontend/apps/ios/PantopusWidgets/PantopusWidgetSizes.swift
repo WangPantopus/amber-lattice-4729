@@ -32,7 +32,8 @@ extension WidgetFamily {
 
 /// Rows from the top, in one column or two, as many as fit the room: a row is never cut through, and one that is left
 /// out isn't drawn, so it leaves no link behind. The gap between rows grows into the room that is left, up to `gaps`'
-/// upper bound, so a short list isn't crammed under its header. Two columns read across, and their rows line up.
+/// upper bound, so a short list isn't crammed under its header. Two columns read across, and their rows line up. The
+/// first row always shows: in what room there is, if even that one is too tall.
 ///
 /// The rows are measured before they are drawn (`height`), not tried out with `ViewThatFits`: that lays out every
 /// candidate list for each of a timeline's entries, five times the work of the whole medium widget.
@@ -44,8 +45,9 @@ struct WidgetFittingRows<Item: Identifiable, Row: View>: View {
     var divided = false
     /// A row's height, without the gap, at the width its column gives it (`WidgetText`).
     let height: (Item, CGFloat) -> CGFloat
-    /// Draws a row with half of the gap it is given above and below it, so a row that is a link is easy to hit.
-    @ViewBuilder let row: (Item, CGFloat) -> Row
+    /// Draws a row with half of the gap it is given above and below it, so a row that is a link is easy to hit. The flag:
+    /// the row gets the height it asked for (its text is `fixedSize`); without it the text must shorten.
+    @ViewBuilder let row: (Item, CGFloat, Bool) -> Row
 
     private let columnSpacing: CGFloat = 20
 
@@ -57,7 +59,7 @@ struct WidgetFittingRows<Item: Identifiable, Row: View>: View {
                 ForEach(lines) { line in
                     HStack(alignment: .top, spacing: columnSpacing) {
                         ForEach(line.items) { item in
-                            row(item, gap)
+                            row(item, gap, line.isWhole)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                 .overlay(alignment: .top) {
                                     if divided, line.id > 0 { Divider() }
@@ -79,6 +81,7 @@ struct WidgetFittingRows<Item: Identifiable, Row: View>: View {
         let id: Int
         let items: ArraySlice<Item>
         let height: CGFloat
+        var isWhole = true
     }
 
     /// The lines that fit at the tightest gap. The last one's half gap below it needn't.
@@ -92,6 +95,9 @@ struct WidgetFittingRows<Item: Identifiable, Row: View>: View {
             guard used + tallest <= size.height else { break }
             lines.append(Line(id: lines.count, items: across, height: tallest))
             used += tallest + gaps.lowerBound
+        }
+        if lines.isEmpty, !items.isEmpty {
+            lines = [Line(id: 0, items: items.prefix(columns), height: size.height - gaps.lowerBound / 2, isWhole: false)]
         }
         return lines
     }
@@ -114,9 +120,9 @@ enum WidgetText {
         }
         let line = UIFont.systemFont(ofSize: size).lineHeight
         guard maxLines > 1 else { return ceil(line) }
-        // A point narrower than the text gets, so a title that only just fits one line is never taken for one.
+        // A little narrower than the text gets, so a title that only just fits one line is never taken for one.
         let box = text.boundingRect(
-            with: CGSize(width: width - 1, height: .greatestFiniteMagnitude),
+            with: CGSize(width: width - 0.5, height: .greatestFiniteMagnitude),
             options: .usesLineFragmentOrigin,
             context: nil
         )

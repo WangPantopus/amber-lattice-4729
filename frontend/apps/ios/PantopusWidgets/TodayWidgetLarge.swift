@@ -31,7 +31,7 @@ struct TodayWidgetBig: View {
     }
 
     var body: some View {
-        let line = TodayWidgetLine.pick(snapshot, at: date, calendar: TodayWidgetDates.calendar)
+        let line = TodayWidgetLine.pick(snapshot, at: date, calendar: TodayWidgetDates.calendar, marksUnconfirmed: true)
         if wide {
             HStack(spacing: 0) {
                 reading(line).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -63,35 +63,44 @@ struct TodayWidgetBig: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(line.headline)
                 .font(.system(size: compact ? 15 : 18, weight: .bold))
-                .lineLimit(2)
+                .lineLimit(3)
                 .minimumScaleFactor(0.85)
             if let caption = line.caption {
                 Text(caption)
                     .font(.system(size: 13, weight: .semibold))
                     .opacity(0.88)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .minimumScaleFactor(0.8)
             }
             Spacer(minLength: 4)
-            // The bottom lines stand beside the house, so they stop short of its roof too.
-            Group {
-                if let weather = snapshot.weather {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(Int(weather.tempF.rounded()))°").font(.system(size: compact ? 28 : 40, weight: .light))
-                        Text(weather.label).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                    }
+            // The bottom lines stand beside the house, so they stop short of its roof too; the last, of the bins at its curb.
+            if let weather = snapshot.weather {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(Int(weather.tempF.rounded()))°").font(.system(size: compact ? 28 : 40, weight: .light))
+                    Text(weather.label).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                 }
-                Text(snapshot.placeLabel).font(.system(size: 12, weight: .medium)).opacity(0.8).lineLimit(1)
+                .padding(.trailing, 18)
             }
-            .padding(.trailing, 18)
+            Text(snapshot.placeLabel)
+                .font(.system(size: 12, weight: .medium))
+                .opacity(0.8)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.trailing, bins == 0 ? 18 : CGFloat(bins) * 9 + 12)
         }
+    }
+
+    /// How many bins the sky has at the curb, each 9 pt wide (`TodaySkyGround`).
+    private var bins: Int {
+        TodayWidgetSky.bins(snapshot, at: date, calendar: TodayWidgetDates.calendar)?.bins.count ?? 0
     }
 
     // MARK: Beside or under the sky
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 0) {
-            facts
+            // Its full height first: squeezed by the dates below, the values would shrink.
+            facts.fixedSize(horizontal: false, vertical: true)
             Text("Coming up")
                 .font(.system(size: 12 * type, weight: .bold))
                 .foregroundStyle(.secondary)
@@ -100,10 +109,12 @@ struct TodayWidgetBig: View {
                 .padding(.bottom, 3)
             let rows = TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows)
             if rows.isEmpty {
-                Text("Nothing on the calendar at \(snapshot.placeLabel) for the next two weeks.")
+                // Never "nothing on the calendar": a calendar that couldn't be read, or an address with no Home yet, has no
+                // dates here either.
+                Text("Pickup days and other dates for \(snapshot.placeLabel) show here.")
                     .font(.system(size: 13 * type, weight: .medium))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(4)
                     .padding(.top, 3)
                 Spacer(minLength: 0)
             } else {
@@ -112,7 +123,9 @@ struct TodayWidgetBig: View {
                     items: rows,
                     gaps: 6...16,
                     height: { row, width in TodayWidgetDateRow(row: row, type: type).height(width: width) },
-                    row: { row, gap in TodayWidgetDateRow(row: row, type: type).padding(.vertical, gap / 2) }
+                    row: { row, gap, isWhole in
+                        TodayWidgetDateRow(row: row, type: type, isWhole: isWhole).padding(.vertical, gap / 2)
+                    }
                 )
             }
         }
@@ -122,45 +135,59 @@ struct TodayWidgetBig: View {
     }
 
     /// High and low, sunrise and sunset, the air: whichever the snapshot has. In one row when all three fit at full
-    /// size; else the air ("151 · Unhealthy for Sensitive Groups") gets a row of its own; else one fact a row.
+    /// size, the air in its word alone if need be ("Moderate" on an iPad mini, where each row costs a date); else the air
+    /// ("142 · Unhealthy for Sensitive Groups") gets a row of its own; else one fact a row.
     private var facts: some View {
         ViewThatFits(in: .horizontal) {
-            ForEach([18, 10], id: \.self) { spacing in
+            ForEach([18, 10] as [CGFloat], id: \.self) { spacing in
                 HStack(alignment: .top, spacing: spacing) {
                     weatherFacts
-                    airFact
+                    airFact()
                 }
+            }
+            HStack(alignment: .top, spacing: 10) {
+                weatherFacts
+                airFact(wordOnly: true)
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 18) { weatherFacts }
-                airFact
+                airFact()
             }
             VStack(alignment: .leading, spacing: 8) {
                 weatherFacts
-                airFact
+                airFact()
             }
         }
     }
 
     @ViewBuilder private var weatherFacts: some View {
-        if let high = snapshot.weather?.highF, let low = snapshot.weather?.lowF {
-            TodayWidgetFact(title: "High · Low", value: "\(Int(high.rounded()))° · \(Int(low.rounded()))°", type: type)
+        // The day's own: past midnight they were yesterday's.
+        if let high = snapshot.weather?.highF.map({ Int($0.rounded()) }),
+           let low = snapshot.weather?.lowF.map({ Int($0.rounded()) }),
+           TodayWidgetDates.calendar.isDate(snapshot.generatedAt, inSameDayAs: date) {
+            TodayWidgetFact(title: "High · Low", value: "\(high)° · \(low)°", spoken: "High \(high)°, low \(low)°", type: type)
         }
-        if let sun = sunTimes {
-            TodayWidgetFact(title: "Sunrise · Sunset", value: sun, type: type)
+        if let (rise, set) = sunTimes {
+            TodayWidgetFact(title: "Sunrise · Sunset", value: "\(rise) · \(set)", spoken: "Sunrise \(rise), sunset \(set)", type: type)
         }
     }
 
-    @ViewBuilder private var airFact: some View {
+    @ViewBuilder
+    private func airFact(wordOnly: Bool = false) -> some View {
         if let air = snapshot.air {
-            TodayWidgetFact(title: "Air", value: "\(air.aqi) · \(air.label)", type: type)
+            TodayWidgetFact(
+                title: "Air quality",
+                value: wordOnly ? air.label : "\(air.aqi) · \(air.label)",
+                spoken: "Air quality \(air.aqi), \(air.label)",
+                type: type
+            )
         }
     }
 
-    private var sunTimes: String? {
+    private var sunTimes: (rise: String, set: String)? {
         guard let rise = SkyMoment.clockMinutes(snapshot.sun?.sunrise),
               let set = SkyMoment.clockMinutes(snapshot.sun?.sunset) else { return nil }
-        return "\(SkyMoment.clockText(rise)) · \(SkyMoment.clockText(set))"
+        return (SkyMoment.clockText(rise), SkyMoment.clockText(set))
     }
 }
 
@@ -183,22 +210,29 @@ struct TodayWidgetBigBackground: View {
         GeometryReader { proxy in
             if wide {
                 HStack(spacing: 0) {
-                    TodayWidgetSky(snapshot: snapshot, date: date).frame(width: proxy.size.width / 2)
+                    sky.frame(width: proxy.size.width / 2)
                     Rectangle().fill(.background)
                 }
             } else {
                 VStack(spacing: 0) {
-                    TodayWidgetSky(snapshot: snapshot, date: date).frame(height: Self.skyHeight(in: proxy.size.height))
+                    sky.frame(height: Self.skyHeight(in: proxy.size.height))
                     Rectangle().fill(.background)
                 }
             }
         }
+    }
+
+    /// Its bins read the dates in the calendar the list does.
+    private var sky: some View {
+        TodayWidgetSky(snapshot: snapshot, date: date, calendar: TodayWidgetDates.calendar)
     }
 }
 
 private struct TodayWidgetFact: View {
     let title: String
     let value: String
+    /// Title and value as VoiceOver says them, in the Today tab's words.
+    let spoken: String
     let type: CGFloat
 
     var body: some View {
@@ -213,21 +247,26 @@ private struct TodayWidgetFact: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
     }
 }
 
 private struct TodayWidgetDateRow: View {
     let row: TodayWidgetDates.Row
     let type: CGFloat
+    /// It gets the height it asked for (`WidgetFittingRows`); else its title shortens to the lines there is room for.
+    var isWhole = true
 
-    /// After a city pickup day the household hasn't made its own yet.
-    private static let unconfirmed = " · Unconfirmed"
+    /// After a date not confirmed for the address. It wraps whole, the dot with its word.
+    private static let unconfirmed = " ·\u{00A0}Unconfirmed"
+    /// Room for the longest there are ("Christmas: recycling and yard debris move one day later" on an iPad mini).
+    private static let titleLines = 3
 
-    /// The title's lines: a long one takes two.
+    /// The title's lines: a long one takes two or three.
     func height(width: CGFloat) -> CGFloat {
         let words: [(String, UIFont.Weight)] = [(row.title, .semibold)] + (row.unconfirmed ? [(Self.unconfirmed, .medium)] : [])
-        return WidgetText.height(words, size: 13.5 * type, width: width - 78 * type - 10, maxLines: 2)
+        return WidgetText.height(words, size: 13.5 * type, width: width - 78 * type - 10, maxLines: Self.titleLines)
     }
 
     var body: some View {
@@ -243,8 +282,8 @@ private struct TodayWidgetDateRow: View {
             title
                 .font(.system(size: 13.5 * type, weight: .semibold))
                 .foregroundStyle(.primary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(Self.titleLines)
+                .fixedSize(horizontal: false, vertical: isWhole)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([row.day, row.title, row.unconfirmed ? "Unconfirmed" : nil].compactMap { $0 }.joined(separator: ", "))
@@ -266,7 +305,6 @@ enum TodayWidgetDates {
         let isToday: Bool
         /// The first date listed for its day.
         let startsDay: Bool
-        /// A city pickup day the household hasn't made its own yet.
         let unconfirmed: Bool
     }
 
@@ -312,7 +350,7 @@ enum TodayWidgetDates {
                     title: item.title,
                     isToday: key == today,
                     startsDay: key != previous,
-                    unconfirmed: TodayWidgetLine.pickupKinds.contains(item.kind) && item.scope != "home"
+                    unconfirmed: item.isUnconfirmed
                 )
             }
     }
@@ -321,13 +359,15 @@ enum TodayWidgetDates {
 /// Over the sky, clear of the house, which stands at 70% of the sky's width: the medium widget's 128 pt, kept in
 /// proportion on every big size.
 struct TodayWidgetClearOfHouse<Content: View>: View {
+    /// A tinted or clear home screen draws no sky and paints every colour white, the shadow too: none there.
+    @Environment(\.widgetRenderingMode) private var renderingMode
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         GeometryReader { proxy in
             content()
                 .foregroundStyle(SkyPalette.white.color)
-                .shadow(color: SkyPalette.black.color(opacity: 0.35), radius: 3, y: 1)
+                .shadow(color: SkyPalette.black.color(opacity: renderingMode == .fullColor ? 0.35 : 0), radius: 3, y: 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.leading, 16)
                 .padding(.top, 15)

@@ -72,9 +72,10 @@ struct TodayProvider: TimelineProvider {
     )
 
     /// The gallery's sample for a size: small, medium and the Lock Screen keep `sample` as it is; the large and
-    /// extra-large sizes, whose room is the list of dates, get made-up dates from today on and sun times, so their
-    /// previews show what they are for instead of "Nothing on the calendar". The sun times are the ones the sky
-    /// assumes for `sample`, which has none (`SkyMoment.at`), so every size's preview has the same sky.
+    /// extra-large sizes, whose room is the list of dates, get made-up dates from tomorrow on, of the kinds an address
+    /// has, and sun times, so their previews show what they are for. The sun times are the ones the sky assumes for
+    /// `sample`, which has none (`SkyMoment.at`), so every size's preview has the same sky (these two with the bins at
+    /// the curb from 4 pm, as on any evening before a pickup).
     static func sample(for family: WidgetFamily, now: Date = Date()) -> TodayWidgetSnapshot {
         guard family.isBig else { return sample }
         let calendar = TodayWidgetDates.calendar
@@ -82,14 +83,14 @@ struct TodayProvider: TimelineProvider {
             SkyNote.dayKey(calendar.date(byAdding: .day, value: offset, to: now) ?? now, calendar: calendar)
         }
         let dates: [TodayWidgetSnapshot.DateItem] = [
-            .init(kind: "recycling", title: "Recycling", date: day(1), scope: "home"),
-            .init(kind: "garbage", title: "Garbage", date: day(1), scope: "home"),
-            .init(kind: "bill", title: "Water bill due", date: day(3), scope: "home"),
-            .init(kind: "event", title: "Street sweeping", date: day(5), scope: "city"),
-            .init(kind: "yard_waste", title: "Yard waste", date: day(8), scope: "home"),
-            .init(kind: "reminder", title: "Change the furnace filter", date: day(9), scope: "home"),
-            .init(kind: "garbage", title: "Garbage", date: day(8), scope: "home"),
-            .init(kind: "bill", title: "Property tax due", date: day(12), scope: "home")
+            .init(kind: "garbage", title: "Garbage day", date: day(1), scope: "home"),
+            .init(kind: "recycling", title: "Recycling day", date: day(1), scope: "home"),
+            .init(kind: "council", title: "City Council meeting", date: day(3), scope: "city"),
+            .init(kind: "street_sweeping", title: "Street sweeping", date: day(5), scope: "city"),
+            .init(kind: "garbage", title: "Garbage day", date: day(8), scope: "home"),
+            .init(kind: "yard_waste", title: "Yard waste collection", date: day(8), scope: "home"),
+            .init(kind: "property_tax", title: "Property tax due", date: day(11), scope: "state"),
+            .init(kind: "bulk_pickup", title: "Bulk collection", date: day(13), scope: "home")
         ]
         return TodayWidgetSnapshot(
             generatedAt: now,
@@ -113,7 +114,14 @@ struct TodayWidgetLine: Equatable {
 
     static let pickupKinds = ["garbage", "recycling", "yard_waste"]
 
-    static func pick(_ snapshot: TodayWidgetSnapshot, at now: Date, calendar: Calendar = .autoupdatingCurrent) -> TodayWidgetLine {
+    /// `marksUnconfirmed`: every date not confirmed for the address says so, as the big sizes' list under it does; the
+    /// other sizes say it for the pickups today and tomorrow.
+    static func pick(
+        _ snapshot: TodayWidgetSnapshot,
+        at now: Date,
+        calendar: Calendar = .autoupdatingCurrent,
+        marksUnconfirmed: Bool = false
+    ) -> TodayWidgetLine {
         let today = SkyNote.dayKey(now, calendar: calendar)
         let tomorrow = SkyNote.dayKey(calendar.date(byAdding: .day, value: 1, to: now) ?? now, calendar: calendar)
         let hour = calendar.component(.hour, from: now)
@@ -133,11 +141,19 @@ struct TodayWidgetLine: Equatable {
             return TodayWidgetLine(headline: "Air: \(air.label)", caption: "AQI \(air.aqi)")
         }
         if let next = upcoming.first(where: { !pickupKinds.contains($0.kind) }) {
-            return TodayWidgetLine(headline: next.title, caption: dayWords(next.date, today: today, calendar: calendar))
+            let unconfirmed = marksUnconfirmed && next.isUnconfirmed
+            return TodayWidgetLine(
+                headline: next.title,
+                caption: dayWords(next.date, today: today, calendar: calendar, unconfirmed: unconfirmed)
+            )
         }
         if let next = pickups.first {
             let same = pickups.filter { $0.date == next.date }
-            return TodayWidgetLine(headline: names(same), caption: dayWords(next.date, today: today, calendar: calendar))
+            let unconfirmed = marksUnconfirmed && same.contains { $0.isUnconfirmed }
+            return TodayWidgetLine(
+                headline: names(same),
+                caption: dayWords(next.date, today: today, calendar: calendar, unconfirmed: unconfirmed)
+            )
         }
         if let air = snapshot.air {
             return TodayWidgetLine(headline: "Air is \(air.label.lowercased())", caption: "AQI \(air.aqi)")
@@ -160,20 +176,29 @@ struct TodayWidgetLine: Equatable {
         dates.allSatisfy { $0.scope == "home" } ? caption : "\(caption) · Unconfirmed"
     }
 
-    /// "Tomorrow", "In 4 days · Fri, Oct 23".
-    private static func dayWords(_ key: String, today: String, calendar: Calendar) -> String {
+    /// "Tomorrow", "In 4 days · Fri, Oct 23". An unconfirmed one says so in the date's place ("In 4 days · Unconfirmed"),
+    /// which fits one line; its date is in the big sizes' list.
+    private static func dayWords(_ key: String, today: String, calendar: Calendar, unconfirmed: Bool = false) -> String {
         let parser = DateFormatter()
         parser.calendar = calendar
         parser.timeZone = calendar.timeZone
         parser.dateFormat = "yyyy-MM-dd"
         guard let date = parser.date(from: String(key.prefix(10))), let start = parser.date(from: today) else { return key }
         let days = calendar.dateComponents([.day], from: start, to: date).day ?? 0
-        let when = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        let when = unconfirmed ? "Unconfirmed" : date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         switch days {
-        case 0: return "Today"
+        case 0: return unconfirmed ? "Today · \(when)" : "Today"
         case 1: return "Tomorrow · \(when)"
         default: return "In \(days) days · \(when)"
         }
+    }
+}
+
+extension TodayWidgetSnapshot.DateItem {
+    /// Not confirmed for this address: a date the Today tab asks to double-check, or a city's pickup day the household
+    /// hasn't made its own yet.
+    var isUnconfirmed: Bool {
+        confidence == "unverified" || (TodayWidgetLine.pickupKinds.contains(kind) && scope != "home")
     }
 }
 
@@ -299,13 +324,19 @@ struct TodayWidgetView: View {
 struct TodayWidgetSky: View {
     let snapshot: TodayWidgetSnapshot?
     let date: Date
+    var calendar = Calendar.autoupdatingCurrent
+
+    /// The bins at the curb the evening before a pickup the household set, and that morning.
+    static func bins(_ snapshot: TodayWidgetSnapshot, at date: Date, calendar: Calendar) -> SkyNote? {
+        let moment = SkyMoment.at(date, sunrise: snapshot.sun?.sunrise, sunset: snapshot.sun?.sunset, calendar: calendar)
+        return SkyNote.bins(now: date, moment: moment, pickups: snapshot.dates, calendar: calendar)
+    }
 
     var body: some View {
         Canvas { context, size in
-            let calendar = Calendar.autoupdatingCurrent
             let moment = SkyMoment.at(date, sunrise: snapshot?.sun?.sunrise, sunset: snapshot?.sun?.sunset, calendar: calendar)
             let condition = WeatherConditionCode(rawValue: snapshot?.weather?.condition ?? "") ?? .clear
-            let bins = snapshot.flatMap { SkyNote.bins(now: date, moment: moment, pickups: $0.dates, calendar: calendar) }
+            let bins = snapshot.flatMap { Self.bins($0, at: date, calendar: calendar) }
             let painter = TodaySkyPainter(
                 condition: condition,
                 moment: moment,
