@@ -33,8 +33,11 @@ struct ChatEmojiPickerSheet<DismissGesture: Gesture>: View {
 
     /// The grid's width, for its number of columns.
     @State private var gridWidth: CGFloat = 0
-    /// The widest an emoji's cell grows before the grid adds a column: every phone fits 8 within it.
-    private static let widestCell: CGFloat = 56
+    /// The widest an emoji's cell grows before the grid adds a column: every phone fits 8 within it. (Computed: a
+    /// generic type can't hold a stored static.)
+    private static var widestCell: CGFloat {
+        56
+    }
 
     /// 8 on a phone; on a wider screen as many as keep each cell within `widestCell`, instead of 8 stretched ones.
     private var columnCount: Int {
