@@ -3,8 +3,9 @@
 //  PantopusWidgets
 //
 //  Phase 6c — home-screen timeline widget showing up to 3 nearby open
-//  tasks (6 in the large size, all 10 the snapshot keeps in extra-large) from the App Group snapshot the app writes after each gigs-feed
-//  fetch (`GigWidgetSnapshotContract`). Stale (>6h) or missing data
+//  tasks (as many of the snapshot's 10 as fit in the iPad's large and
+//  extra-large sizes) from the App Group snapshot the app writes after
+//  each gigs-feed fetch (`GigWidgetSnapshotContract`). Stale (>6h) or missing data
 //  renders the "Open Pantopus" placeholder. Rows deep-link into the gig
 //  detail via the `pantopus://gigs/:id` route the app's DeepLinkRouter
 //  already resolves. Category accents reuse the extension-local
@@ -12,6 +13,7 @@
 //
 
 import SwiftUI
+import UIKit
 import WidgetKit
 
 struct TasksNearMeWidget: Widget {
@@ -80,13 +82,10 @@ struct TasksNearMeProvider: TimelineProvider {
         ]
     )
 
-    /// The gallery's sample for a size: small and medium keep the three tasks above; the large (6 rows) and
-    /// extra-large (two columns of 5) sizes get a fuller made-up list, so their previews don't look half empty.
+    /// The gallery's sample for a size: small and medium keep the three tasks above; the large and extra-large sizes
+    /// get a fuller made-up list, so their previews don't look half empty.
     static func sample(for family: WidgetFamily) -> GigWidgetSnapshot {
-        switch family {
-        case .systemLarge, .systemExtraLarge: bigSampleSnapshot
-        default: sampleSnapshot
-        }
+        family.isBig ? bigSampleSnapshot : sampleSnapshot
     }
 
     static let bigSampleSnapshot = GigWidgetSnapshot(
@@ -116,14 +115,14 @@ struct TasksNearMeView: View {
             case .systemSmall:
                 SmallTasksView(snapshot: snapshot, top: top)
             case .systemLarge:
-                LargeTasksView(snapshot: snapshot)
+                BigTasksView(snapshot: snapshot, columns: 1)
             case .systemExtraLarge:
-                ExtraLargeTasksView(snapshot: snapshot)
+                BigTasksView(snapshot: snapshot, columns: 2)
             default:
                 MediumTasksView(snapshot: snapshot)
             }
         } else {
-            PlaceholderTasksView()
+            PlaceholderTasksView(big: family.isBig)
         }
     }
 }
@@ -225,58 +224,25 @@ private struct TaskRow: View {
     }
 }
 
-/// systemLarge (iPad) — header + up to 6 roomier
-/// rows (two lines for a long title, the distance under it), each
-/// deep-linking to its gig detail as the medium rows do.
-private struct LargeTasksView: View {
+/// systemLarge and systemExtraLarge (iPad) — header + as many of the snapshot's tasks as fit, in one column or two:
+/// rows with room for a long title and the distance under it, each deep-linking to its gig detail as the medium
+/// rows do.
+private struct BigTasksView: View {
     let snapshot: GigWidgetSnapshot
+    let columns: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 4) {
             TasksHeader(count: snapshot.totalNearby)
-                .padding(.bottom, 8)
-            ForEach(Array(snapshot.tasks.prefix(6).enumerated()), id: \.element.id) { index, task in
-                if index > 0 { Divider() }
-                TaskLink(task: task) { BigTaskRow(task: task) }
-            }
-            Spacer(minLength: 0)
+            WidgetFittingRows(
+                items: snapshot.tasks,
+                columns: columns,
+                gaps: 14...32,
+                divided: true,
+                height: { task, width in BigTaskRow.height(task, width: width) },
+                row: { task, gap in TaskLink(task: task) { BigTaskRow(task: task, gap: gap) } }
+            )
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-/// systemExtraLarge (iPad) — header + every task the snapshot keeps (up
-/// to 10) in two columns of the large rows.
-private struct ExtraLargeTasksView: View {
-    let snapshot: GigWidgetSnapshot
-
-    var body: some View {
-        let tasks = Array(snapshot.tasks.prefix(GigWidgetSnapshotContract.maxTasks))
-        let half = (tasks.count + 1) / 2
-        VStack(alignment: .leading, spacing: 0) {
-            TasksHeader(count: snapshot.totalNearby)
-                .padding(.bottom, 8)
-            HStack(alignment: .top, spacing: 20) {
-                TaskColumn(tasks: Array(tasks.prefix(half)))
-                TaskColumn(tasks: Array(tasks.dropFirst(half)))
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-private struct TaskColumn: View {
-    let tasks: [GigWidgetTask]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
-                if index > 0 { Divider() }
-                TaskLink(task: task) { BigTaskRow(task: task) }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 
@@ -296,6 +262,16 @@ private struct TaskLink<Label: View>: View {
 
 private struct BigTaskRow: View {
     let task: GigWidgetTask
+    let gap: CGFloat
+
+    /// The row without its gap: the title, on two lines when it is long, and the distance under it.
+    static func height(_ task: GigWidgetTask, width: CGFloat) -> CGFloat {
+        let price = (task.price as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 14, weight: .bold)]).width
+        // The dot and its spacing, the space before the price, the price.
+        let title = WidgetText.height([(task.title, .semibold)], size: 14, width: width - 17 - 24 - price, maxLines: 2)
+        guard let distance = task.distance else { return title }
+        return title + 2 + WidgetText.height([(distance, .medium)], size: 11.5, width: width)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
@@ -308,6 +284,9 @@ private struct BigTaskRow: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // A link centres its label's lines otherwise.
+                    .multilineTextAlignment(.leading)
                 if let distance = task.distance {
                     Text(distance)
                         .font(.system(size: 11.5, weight: .medium))
@@ -318,21 +297,26 @@ private struct BigTaskRow: View {
             Text(task.price)
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(GigWidgetPalette.brand)
+                .fixedSize()
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, gap / 2)
+        // The whole row opens the task, the space before the price included.
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
 /// No snapshot, empty snapshot, or one older than 6 hours.
 private struct PlaceholderTasksView: View {
+    let big: Bool
+
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: big ? 12 : 8) {
             Image(systemName: "briefcase")
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: big ? 34 : 20, weight: .semibold))
                 .foregroundStyle(GigWidgetPalette.brand)
             Text("Open Pantopus to see tasks near you")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: big ? 17 : 12, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }

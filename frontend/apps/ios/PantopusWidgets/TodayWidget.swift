@@ -72,17 +72,14 @@ struct TodayProvider: TimelineProvider {
     )
 
     /// The gallery's sample for a size: small, medium and the Lock Screen keep `sample` as it is; the large and
-    /// extra-large sizes, whose room is the list of dates, get made-up dates from today on (and sun times), so their
-    /// previews show what they are for instead of "Nothing on the calendar".
+    /// extra-large sizes, whose room is the list of dates, get made-up dates from today on and sun times, so their
+    /// previews show what they are for instead of "Nothing on the calendar". The sun times are the ones the sky
+    /// assumes for `sample`, which has none (`SkyMoment.at`), so every size's preview has the same sky.
     static func sample(for family: WidgetFamily, now: Date = Date()) -> TodayWidgetSnapshot {
-        guard family == .systemLarge || family == .systemExtraLarge else { return sample }
-        let calendar = Calendar.autoupdatingCurrent
-        let format = DateFormatter()
-        format.calendar = calendar
-        format.timeZone = calendar.timeZone
-        format.dateFormat = "yyyy-MM-dd"
+        guard family.isBig else { return sample }
+        let calendar = TodayWidgetDates.calendar
         func day(_ offset: Int) -> String {
-            format.string(from: calendar.date(byAdding: .day, value: offset, to: now) ?? now)
+            SkyNote.dayKey(calendar.date(byAdding: .day, value: offset, to: now) ?? now, calendar: calendar)
         }
         let dates: [TodayWidgetSnapshot.DateItem] = [
             .init(kind: "recycling", title: "Recycling", date: day(1), scope: "home"),
@@ -98,7 +95,7 @@ struct TodayProvider: TimelineProvider {
             generatedAt: now,
             placeLabel: sample.placeLabel,
             weather: sample.weather,
-            sun: .init(sunrise: "\(day(0))T07:48", sunset: "\(day(0))T16:22"),
+            sun: .init(sunrise: "\(day(0))T06:30", sunset: "\(day(0))T18:30"),
             air: sample.air,
             dates: dates
         )
@@ -114,7 +111,7 @@ struct TodayWidgetLine: Equatable {
     let headline: String
     let caption: String?
 
-    private static let pickupKinds = ["garbage", "recycling", "yard_waste"]
+    static let pickupKinds = ["garbage", "recycling", "yard_waste"]
 
     static func pick(_ snapshot: TodayWidgetSnapshot, at now: Date, calendar: Calendar = .autoupdatingCurrent) -> TodayWidgetLine {
         let today = SkyNote.dayKey(now, calendar: calendar)
@@ -207,8 +204,15 @@ struct TodayWidgetView: View {
                 TodayWidgetBig(snapshot: snapshot, date: entry.date, wide: wide)
                     .containerBackground(for: .widget) { TodayWidgetBigBackground(snapshot: snapshot, date: entry.date, wide: wide) }
             } else {
-                card
-                    .containerBackground(for: .widget) { TodayWidgetSky(snapshot: nil, date: entry.date) }
+                TodayWidgetClearOfHouse {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Today at your address").font(.system(size: 22, weight: .bold))
+                        Text("Open Pantopus to see today's sky and dates here.")
+                            .font(.system(size: 15, weight: .semibold))
+                            .opacity(0.88)
+                    }
+                }
+                .containerBackground(for: .widget) { TodayWidgetSky(snapshot: nil, date: entry.date) }
             }
         default:
             card

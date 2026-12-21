@@ -126,13 +126,13 @@ struct PostcardWidgetView: View {
     /// The large and extra-large sizes (iPad): the same postcard, its picture filling the room,
     /// the words in a larger hand.
     private var big: Bool {
-        family == .systemLarge || family == .systemExtraLarge
+        family.isBig
     }
 
     @ViewBuilder private var content: some View {
         if !entry.isOn {
             Text("Open Pantopus")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: big ? 20 : 14, weight: .semibold))
                 .foregroundStyle(Color(red: 0.25, green: 0.2, blue: 0.15))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let postcard = entry.postcard, postcard.locked == true {
@@ -140,7 +140,7 @@ struct PostcardWidgetView: View {
                 .font(.system(size: big ? 20 : 14, weight: .bold))
                 .foregroundStyle(Color(red: 0.25, green: 0.2, blue: 0.15))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .padding(12)
+                .padding(big ? 20 : 12)
         } else if let postcard = entry.postcard {
             VStack(alignment: .leading, spacing: big ? 4 : 2) {
                 Spacer(minLength: 0)

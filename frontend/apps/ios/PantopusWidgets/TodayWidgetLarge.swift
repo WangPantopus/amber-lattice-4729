@@ -14,39 +14,33 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-/// The home-screen sizes the Pantopus widgets offer. Large and Extra Large are for iPads only (the founder's "Large
-/// iPad widgets"), so an iPhone's widget gallery, the iPhone Duo's included, offers exactly the sizes it always did.
-enum PantopusWidgetSizes {
-    @MainActor static var home: [WidgetFamily] {
-        UIDevice.current.userInterfaceIdiom == .pad
-            ? [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
-            : [.systemSmall, .systemMedium]
-    }
-}
-
 /// The big sizes' layout. `TodayWidgetView` draws it for `.systemLarge` and
 /// `.systemExtraLarge` while there is a fresh snapshot; without one the big
-/// sizes show the medium widget's prompt over the whole sky.
+/// sizes show a larger prompt over the whole sky.
 struct TodayWidgetBig: View {
     let snapshot: TodayWidgetSnapshot
     let date: Date
     let wide: Bool
 
-    /// Large shows four dates under the sky; extra-large has room for eight beside it.
-    private var maxRows: Int {
-        wide ? 8 : 4
+    /// The most dates either size lists; how many show is what fits the widget's height on this iPad.
+    private static let maxRows = 10
+
+    /// Extra-large has the room for slightly larger type beside the sky.
+    private var type: CGFloat {
+        wide ? 1.1 : 1
     }
 
     var body: some View {
+        let line = TodayWidgetLine.pick(snapshot, at: date, calendar: TodayWidgetDates.calendar)
         if wide {
             HStack(spacing: 0) {
-                reading.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                reading(line).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 details.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         } else {
             GeometryReader { proxy in
                 VStack(spacing: 0) {
-                    reading.frame(height: proxy.size.height * TodayWidgetBigBackground.skyShare)
+                    reading(line).frame(height: TodayWidgetBigBackground.skyHeight(in: proxy.size.height))
                     details.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
@@ -55,15 +49,20 @@ struct TodayWidgetBig: View {
 
     // MARK: Over the sky
 
-    private var line: TodayWidgetLine {
-        TodayWidgetLine.pick(snapshot, at: date)
+    /// The reading over the sky, left of the house, as on the medium widget.
+    private func reading(_ line: TodayWidgetLine) -> some View {
+        TodayWidgetClearOfHouse {
+            ViewThatFits(in: .vertical) {
+                reading(line, compact: false)
+                reading(line, compact: true)
+            }
+        }
     }
 
-    /// The reading over the sky, left of the house, as on the medium widget.
-    private var reading: some View {
+    private func reading(_ line: TodayWidgetLine, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(line.headline)
-                .font(.system(size: 18, weight: .bold))
+                .font(.system(size: compact ? 15 : 18, weight: .bold))
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
             if let caption = line.caption {
@@ -71,67 +70,90 @@ struct TodayWidgetBig: View {
                     .font(.system(size: 13, weight: .semibold))
                     .opacity(0.88)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             Spacer(minLength: 4)
-            if let weather = snapshot.weather {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(Int(weather.tempF.rounded()))°").font(.system(size: 40, weight: .light))
-                    Text(weather.label).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+            // The bottom lines stand beside the house, so they stop short of its roof too.
+            Group {
+                if let weather = snapshot.weather {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(Int(weather.tempF.rounded()))°").font(.system(size: compact ? 28 : 40, weight: .light))
+                        Text(weather.label).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                    }
                 }
+                Text(snapshot.placeLabel).font(.system(size: 12, weight: .medium)).opacity(0.8).lineLimit(1)
             }
-            Text(snapshot.placeLabel).font(.system(size: 12, weight: .medium)).opacity(0.8).lineLimit(1)
+            .padding(.trailing, 18)
         }
-        .foregroundStyle(SkyPalette.white.color)
-        .shadow(color: SkyPalette.black.color(opacity: 0.35), radius: 3, y: 1)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.leading, 16)
-        .padding(.top, 15)
-        .padding(.bottom, 13)
-        // Clear of the house, which stands at 70% of the sky's width.
-        .padding(.trailing, wide ? 112 : 128)
     }
 
     // MARK: Beside or under the sky
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             facts
             Text("Coming up")
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 12 * type, weight: .bold))
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
-            let rows = TodayWidgetDates.upcoming(snapshot, at: date, limit: maxRows)
+                .padding(.top, 10)
+                .padding(.bottom, 3)
+            let rows = TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows)
             if rows.isEmpty {
                 Text("Nothing on the calendar at \(snapshot.placeLabel) for the next two weeks.")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13 * type, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .padding(.top, 3)
+                Spacer(minLength: 0)
             } else {
-                VStack(alignment: .leading, spacing: 7) {
-                    ForEach(rows) { row in
-                        TodayWidgetDateRow(row: row)
-                    }
-                }
+                // As many dates as fit under the facts, each title in full where it can be.
+                WidgetFittingRows(
+                    items: rows,
+                    gaps: 6...16,
+                    height: { row, width in TodayWidgetDateRow(row: row, type: type).height(width: width) },
+                    row: { row, gap in TodayWidgetDateRow(row: row, type: type).padding(.vertical, gap / 2) }
+                )
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
     }
 
-    /// High and low, sunrise and sunset, the air: whichever the snapshot has.
+    /// High and low, sunrise and sunset, the air: whichever the snapshot has. In one row when all three fit at full
+    /// size; else the air ("151 · Unhealthy for Sensitive Groups") gets a row of its own; else one fact a row.
     private var facts: some View {
-        HStack(alignment: .top, spacing: 8) {
-            if let high = snapshot.weather?.highF, let low = snapshot.weather?.lowF {
-                TodayWidgetFact(title: "High · Low", value: "\(Int(high.rounded()))° · \(Int(low.rounded()))°")
+        ViewThatFits(in: .horizontal) {
+            ForEach([18, 10], id: \.self) { spacing in
+                HStack(alignment: .top, spacing: spacing) {
+                    weatherFacts
+                    airFact
+                }
             }
-            if let sun = sunTimes {
-                TodayWidgetFact(title: "Sunrise · Sunset", value: sun)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 18) { weatherFacts }
+                airFact
             }
-            if let air = snapshot.air {
-                TodayWidgetFact(title: "Air", value: "\(air.aqi) · \(air.label)")
+            VStack(alignment: .leading, spacing: 8) {
+                weatherFacts
+                airFact
             }
+        }
+    }
+
+    @ViewBuilder private var weatherFacts: some View {
+        if let high = snapshot.weather?.highF, let low = snapshot.weather?.lowF {
+            TodayWidgetFact(title: "High · Low", value: "\(Int(high.rounded()))° · \(Int(low.rounded()))°", type: type)
+        }
+        if let sun = sunTimes {
+            TodayWidgetFact(title: "Sunrise · Sunset", value: sun, type: type)
+        }
+    }
+
+    @ViewBuilder private var airFact: some View {
+        if let air = snapshot.air {
+            TodayWidgetFact(title: "Air", value: "\(air.aqi) · \(air.label)", type: type)
         }
     }
 
@@ -151,8 +173,11 @@ struct TodayWidgetBigBackground: View {
     let date: Date
     let wide: Bool
 
-    /// How much of the large widget's height is sky.
-    static let skyShare: CGFloat = 0.46
+    /// How much of the large widget's height is sky: the medium widget's sky at least, so the reading fits over it on
+    /// an iPad mini, and no more than it needs on a larger iPad, where the dates get the room.
+    static func skyHeight(in height: CGFloat) -> CGFloat {
+        max(140, height * 0.42)
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -163,7 +188,7 @@ struct TodayWidgetBigBackground: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    TodayWidgetSky(snapshot: snapshot, date: date).frame(height: proxy.size.height * Self.skyShare)
+                    TodayWidgetSky(snapshot: snapshot, date: date).frame(height: Self.skyHeight(in: proxy.size.height))
                     Rectangle().fill(.background)
                 }
             }
@@ -174,46 +199,60 @@ struct TodayWidgetBigBackground: View {
 private struct TodayWidgetFact: View {
     let title: String
     let value: String
+    let type: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.system(size: 10.5 * type, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Text(value)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13 * type, weight: .semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
 private struct TodayWidgetDateRow: View {
     let row: TodayWidgetDates.Row
+    let type: CGFloat
+
+    /// After a city pickup day the household hasn't made its own yet.
+    private static let unconfirmed = " · Unconfirmed"
+
+    /// The title's lines: a long one takes two.
+    func height(width: CGFloat) -> CGFloat {
+        let words: [(String, UIFont.Weight)] = [(row.title, .semibold)] + (row.unconfirmed ? [(Self.unconfirmed, .medium)] : [])
+        return WidgetText.height(words, size: 13.5 * type, width: width - 78 * type - 10, maxLines: 2)
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(row.day)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(row.isToday ? Color.accentColor : .secondary)
-                .frame(width: 74, alignment: .leading)
+            // A day's name once, beside the first of its dates.
+            Text(row.startsDay ? row.day : "")
+                .font(.system(size: 12 * type, weight: .bold))
+                // The app's primary600 (the extension has no accent colour of its own).
+                .foregroundStyle(row.isToday ? GigWidgetPalette.brand : .secondary)
                 .lineLimit(1)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(row.title)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                if row.unconfirmed {
-                    Text("Unconfirmed")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
+                .minimumScaleFactor(0.8)
+                .frame(width: 78 * type, alignment: .leading)
+            title
+                .font(.system(size: 13.5 * type, weight: .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([row.day, row.title, row.unconfirmed ? "Unconfirmed" : nil].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var title: Text {
+        guard row.unconfirmed else { return Text(row.title) }
+        return Text(row.title) + Text(Self.unconfirmed).fontWeight(.medium).foregroundStyle(.secondary)
     }
 }
 
@@ -225,24 +264,35 @@ enum TodayWidgetDates {
         let day: String
         let title: String
         let isToday: Bool
+        /// The first date listed for its day.
+        let startsDay: Bool
         /// A city pickup day the household hasn't made its own yet.
         let unconfirmed: Bool
     }
 
-    private static let pickupKinds = ["garbage", "recycling", "yard_waste"]
+    /// The server's dates are Gregorian "yyyy-MM-dd" whatever calendar the iPad shows (Buddhist, Japanese, …), so
+    /// they are read and compared in the Gregorian calendar, in the iPad's time zone; the day words are then written
+    /// in the iPad's own calendar and language.
+    static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .autoupdatingCurrent
+        return calendar
+    }
 
-    static func upcoming(
-        _ snapshot: TodayWidgetSnapshot,
-        at now: Date,
-        limit: Int,
-        calendar: Calendar = .autoupdatingCurrent
-    ) -> [Row] {
+    private static let parser: DateFormatter = {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.calendar = calendar
+        format.timeZone = .autoupdatingCurrent
+        format.dateFormat = "yyyy-MM-dd"
+        return format
+    }()
+
+    static func upcoming(_ snapshot: TodayWidgetSnapshot, at now: Date, limit: Int) -> [Row] {
+        let calendar = Self.calendar
         let today = SkyNote.dayKey(now, calendar: calendar)
-        let parser = DateFormatter()
-        parser.calendar = calendar
-        parser.timeZone = calendar.timeZone
-        parser.dateFormat = "yyyy-MM-dd"
-        let start = parser.date(from: today)
+        let tomorrow = SkyNote.dayKey(calendar.date(byAdding: .day, value: 1, to: now) ?? now, calendar: calendar)
+        var previous: String?
         return snapshot.dates
             .filter { String($0.date.prefix(10)) >= today }
             .sorted { $0.date < $1.date }
@@ -250,21 +300,39 @@ enum TodayWidgetDates {
             .enumerated()
             .map { index, item in
                 let key = String(item.date.prefix(10))
-                let days = parser.date(from: key).flatMap { date in
-                    start.flatMap { calendar.dateComponents([.day], from: $0, to: date).day }
-                }
-                let day: String = switch days {
-                case 0: "Today"
-                case 1: "Tomorrow"
+                defer { previous = key }
+                let day: String = switch key {
+                case today: "Today"
+                case tomorrow: "Tomorrow"
                 default: parser.date(from: key)?.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) ?? key
                 }
                 return Row(
                     id: "\(index)-\(item.kind)-\(key)",
                     day: day,
                     title: item.title,
-                    isToday: days == 0,
-                    unconfirmed: pickupKinds.contains(item.kind) && item.scope != "home"
+                    isToday: key == today,
+                    startsDay: key != previous,
+                    unconfirmed: TodayWidgetLine.pickupKinds.contains(item.kind) && item.scope != "home"
                 )
             }
+    }
+}
+
+/// Over the sky, clear of the house, which stands at 70% of the sky's width: the medium widget's 128 pt, kept in
+/// proportion on every big size.
+struct TodayWidgetClearOfHouse<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            content()
+                .foregroundStyle(SkyPalette.white.color)
+                .shadow(color: SkyPalette.black.color(opacity: 0.35), radius: 3, y: 1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.leading, 16)
+                .padding(.top, 15)
+                .padding(.bottom, 13)
+                .padding(.trailing, proxy.size.width * 0.3 + 14)
+        }
     }
 }
