@@ -167,9 +167,14 @@ struct PlacePreviewContent: View {
         let ballot = PlaceDashboardView.ballot(in: preview.sections ?? [])
         let order = order
         let firstGroup = order.firstIndex { $0.hasPrefix("group:") }
-        VStack(alignment: .leading, spacing: 0) {
+        // One column on a phone; where two fit (an iPad's column), the blocks side by side, each in the shorter column
+        // so far (`PlaceColumns(balanced:)`).
+        PlaceColumns(balanced: true) {
             ForEach(Array(order.enumerated()), id: \.offset) { index, block in
-                self.block(block, at: index, ballot: ballot, drawsFree: index == firstGroup)
+                VStack(alignment: .leading, spacing: 0) {
+                    self.block(block, at: index, ballot: ballot, drawsFree: index == firstGroup)
+                }
+                .placeColumn(.leading, order: index)
             }
         }
         .sheet(item: $ballotGovernments) { sheet in
