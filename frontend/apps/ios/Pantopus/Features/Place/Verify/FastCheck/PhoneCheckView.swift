@@ -48,7 +48,7 @@ struct PhoneCheckView: View {
                         Group {
                             if viewModel.stage == .number { numberForm } else { codeForm }
                         }
-                        .padding(.horizontal, Spacing.s4)
+                        .placeWideSections()
                         .padding(.top, Spacing.s3)
                         .padding(.bottom, Spacing.s5)
                     }
@@ -90,10 +90,10 @@ struct PhoneCheckView: View {
 
     // MARK: V2, the number
 
-    /// What is asked and why on the left, the number and the name on the right where the column holds two (an iPad);
-    /// one column in this order everywhere else.
+    /// What is asked and why on the left, the number and the name on the right on an iPad window that holds two
+    /// columns; one column in this order everywhere else.
     private var numberForm: some View {
-        PlaceColumns {
+        WideColumns {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 Text("What's your mobile number?")
                     .scaledFont(28, weight: .bold)
@@ -118,15 +118,15 @@ struct PhoneCheckView: View {
                 }
                 accountName
             }
-            .fastCheckSection(.trailing, order: 1)
+            .placeSection(.trailing, order: 1)
             FastCheckNote(
                 icon: .lock,
                 text: "We send your name, this address and your number to our phone-check service. "
                     + "It answers match or no match. We never see your phone records."
             )
-            .fastCheckSection(.leading, order: 2)
+            .placeSection(.leading, order: 2)
             if let error = viewModel.error {
-                errorText(error).fastCheckSection(.trailing, order: 3)
+                errorText(error).placeSection(.trailing, order: 3)
             }
         }
     }
@@ -183,9 +183,9 @@ struct PhoneCheckView: View {
 
     // MARK: V3, the code
 
-    /// Where the code went on the left, the code on the right where the column holds two (an iPad).
+    /// Where the code went on the left, the code on the right on an iPad window that holds two columns.
     private var codeForm: some View {
-        PlaceColumns {
+        WideColumns {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 Text("Enter the 6-digit code")
                     .scaledFont(28, weight: .bold)
@@ -212,11 +212,11 @@ struct PhoneCheckView: View {
                 }
                 resendLine
             }
-            .fastCheckSection(.trailing, order: 1)
+            .placeSection(.trailing, order: 1)
             FastCheckNote(icon: .info, text: "Next we check this number against your home's address. It takes a few seconds.")
-                .fastCheckSection(.leading, order: 2)
+                .placeSection(.leading, order: 2)
             if let error = viewModel.error {
-                errorText(error).fastCheckSection(.trailing, order: 3)
+                errorText(error).placeSection(.trailing, order: 3)
             }
         }
     }

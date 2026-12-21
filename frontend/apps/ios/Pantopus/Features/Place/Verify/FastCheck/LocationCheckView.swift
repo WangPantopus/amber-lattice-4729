@@ -49,14 +49,14 @@ struct LocationCheckView: View {
                     FastCheckTopBar(title: "Location check", onBack: onBack)
                     ScrollView {
                         // What is checked and the picture on the left, how it works, a miss and the other ways on the
-                        // right where the column holds two (an iPad); one column in this order everywhere else.
-                        PlaceColumns {
+                        // right on an iPad window that holds two columns; one column in this order everywhere else.
+                        WideColumns {
                             intro.placeColumn(.leading, order: 0)
-                            points.fastCheckSection(.trailing, order: 1)
-                            if case let .missed(words) = viewModel.stage { missed(words).fastCheckSection(.trailing, order: 2) }
-                            if showsOtherWays { otherWays.fastCheckSection(.trailing, order: 3) }
+                            points.placeSection(.trailing, order: 1)
+                            if case let .missed(words) = viewModel.stage { missed(words).placeSection(.trailing, order: 2) }
+                            if showsOtherWays { otherWays.placeSection(.trailing, order: 3) }
                         }
-                        .padding(.horizontal, Spacing.s4)
+                        .placeWideSections()
                         .padding(.top, Spacing.s3)
                         .padding(.bottom, Spacing.s5)
                     }

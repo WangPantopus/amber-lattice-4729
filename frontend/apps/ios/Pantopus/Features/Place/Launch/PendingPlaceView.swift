@@ -13,14 +13,14 @@ struct PendingPlaceView: View {
         ScrollView {
             Group {
                 if let draft = viewModel.draft {
-                    // The address and what to do with it on the left, its public preview on the right where the
-                    // reading column holds two (an iPad); one column in this order everywhere else.
-                    PlaceColumns {
+                    // The address and what to do with it on the left, its public preview on the right on an iPad
+                    // window that holds two columns; one column in this order everywhere else.
+                    WideColumns {
                         actions(draft).placeColumn(.leading, order: 0)
-                        preview
-                            .padding(.top, Spacing.s4)
-                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                        preview.placeSection(.trailing, order: 1)
                     }
+                    .accessibilityElement(children: .contain)
+                    .wideColumnsScreen()
                 } else {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
                         title
@@ -33,6 +33,8 @@ struct PendingPlaceView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appBg)
+        // Half folded like a book, the iPhone Duo's larger page, as the address step before it.
+        .readableColumnBesideFold()
         .navigationTitle("Address preview")
         .accessibilityIdentifier("place.arrival")
         .task { await viewModel.loadPreview() }
@@ -107,9 +109,9 @@ struct PendingPlaceView: View {
     }
 }
 
-/// A divider in one column, nothing where `PlaceColumns` lays out two (the gap between the columns parts them).
+/// A divider in one column, nothing where `WideColumns` lays out two (the gap between the columns parts them).
 private struct PlaceColumnsDivider: View {
-    @Environment(\.placeColumnsSplit) private var split
+    @Environment(\.wideColumnsSplit) private var split
 
     var body: some View {
         if !split { Divider() }

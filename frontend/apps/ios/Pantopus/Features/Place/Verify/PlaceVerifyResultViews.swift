@@ -139,43 +139,32 @@ struct PhoneCheckNoMatchView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                // What happened on the left, the other ways and "Nothing changed" beside it where the column holds two
-                // (an iPad); one column in this order everywhere else.
-                PlaceColumns {
+                if rows.isEmpty {
+                    // Nothing else to offer: the note alone, as before.
                     VStack(alignment: .leading, spacing: Spacing.s4) {
-                        Text("We couldn't match that number")
-                            .scaledFont(28, weight: .bold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                        (Text("The phone company's records don't show ") + Text(address).bold()
-                            + Text(" for \(number). That's common with family plans, prepaid phones and a recent move."))
-                            .scaledFont(16)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        explanation
+                        nothingChanged
                     }
-                    .placeColumn(.leading, order: 0)
-                    if !rows.isEmpty {
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s3)
+                    .padding(.bottom, Spacing.s5)
+                } else {
+                    // What happened on the left, the other ways and "Nothing changed" beside it on an iPad window that
+                    // holds two columns; one column in this order everywhere else.
+                    WideColumns {
+                        explanation.placeColumn(.leading, order: 0)
                         VStack(alignment: .leading, spacing: Spacing.s4) {
                             Text("Try another way", style: .overline)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                             FastCheckRowList(rows: rows, onStart: onStart)
                         }
-                        .fastCheckSection(.trailing, order: 1)
+                        .placeSection(.trailing, order: 1)
+                        nothingChanged.placeSection(.trailing, order: 2)
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
-                        Icon(.info, size: 14, color: Theme.Color.appTextSecondary)
-                            .accessibilityHidden(true)
-                        Text("Nothing changed. Your home tools still work.")
-                            .scaledFont(14)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                    // On the right too, so that side is never empty when the server offers no other way.
-                    .fastCheckSection(.trailing, order: 2)
+                    .placeWideSections()
+                    .padding(.top, Spacing.s3)
+                    .padding(.bottom, Spacing.s5)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s3)
-                .padding(.bottom, Spacing.s5)
             }
             FastCheckDock {
                 Button(action: onNotNow) {
@@ -191,6 +180,31 @@ struct PhoneCheckNoMatchView: View {
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("fastCheck.noMatch")
+    }
+
+    private var explanation: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text("We couldn't match that number")
+                .scaledFont(28, weight: .bold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            (Text("The phone company's records don't show ") + Text(address).bold()
+                + Text(" for \(number). That's common with family plans, prepaid phones and a recent move."))
+                .scaledFont(16)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var nothingChanged: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(.info, size: 14, color: Theme.Color.appTextSecondary)
+                .accessibilityHidden(true)
+            Text("Nothing changed. Your home tools still work.")
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
     }
 }
 
@@ -218,11 +232,20 @@ struct FastCheckNote: View {
 }
 
 extension View {
-    /// A fast-check screen's part after its first, in `PlaceColumns`: the 16-pt gap above it that the one-column stack
-    /// had, left out where it starts a column (an iPad's reading column holds two).
-    func fastCheckSection(_ column: PlaceColumn, order: Int) -> some View {
-        padding(.top, Spacing.s4)
-            .placeColumn(column, order: order, trimsTop: Spacing.s4)
+    /// A part of a screen in `WideColumns` after its first: the gap above it that the one-column stack had, left out
+    /// where it starts a column (an iPad window that holds two).
+    func placeSection(_ column: PlaceColumn, order: Int, gapAbove: CGFloat = Spacing.s4) -> some View {
+        padding(.top, gapAbove)
+            .placeColumn(column, order: order, trimsTop: gapAbove)
+    }
+
+    /// A screen's sections in `WideColumns` with its one-column side margins, the reading column leaving it the
+    /// window's width where it holds two (an iPad), and one VoiceOver container, so the sections' reading order
+    /// (`placeColumn(_:order:)`) stays among themselves and the bar or dock around them keeps its place.
+    func placeWideSections() -> some View {
+        wideColumnsMargins()
+            .accessibilityElement(children: .contain)
+            .wideColumnsScreen()
     }
 }
 

@@ -31,7 +31,7 @@ struct PlaceVerifyStatusView: View {
                     case .failed: failed
                     }
                 }
-                .padding(.horizontal, 16)
+                .placeWideSections()
                 .padding(.top, 18)
                 .padding(.bottom, Spacing.s10)
             }
@@ -43,25 +43,24 @@ struct PlaceVerifyStatusView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// Where it stands on the left and what comes next on the right where the reading column holds two (an iPad);
-    /// one column, `spacing` apart, everywhere else. Each side centered, as the one-column stack centers them.
+    /// Where it stands on the left and what comes next on the right on an iPad window that holds two columns; one
+    /// column, `spacing` apart, everywhere else. Each side centered, as the one-column stack centers them.
     private func columns(spacing: CGFloat, status: some View, next: some View) -> some View {
-        PlaceColumns {
+        WideColumns {
             status
                 .frame(maxWidth: .infinity)
                 .placeColumn(.leading, order: 0)
             next
                 .frame(maxWidth: .infinity)
-                .padding(.top, spacing)
-                .placeColumn(.trailing, order: 1, trimsTop: spacing)
+                .placeSection(.trailing, order: 1, gapAbove: spacing)
         }
     }
 
     /// B2
     private var pending: some View {
         columns(
-            spacing: 16,
-            status: VStack(spacing: 16) {
+            spacing: Spacing.s4,
+            status: VStack(spacing: Spacing.s4) {
                 statusMark(icon: method == .mail ? .clock : .refreshCw, tone: .home)
                 VStack(spacing: 6) {
                     Text(method == .mail ? "Your code is on the way" : "Checking property records…")
@@ -75,7 +74,7 @@ struct PlaceVerifyStatusView: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
             },
-            next: VStack(spacing: 16) {
+            next: VStack(spacing: Spacing.s4) {
                 reassurance
                 // Self-contained flow: the real result lands async (postcard /
                 // records). These let the resident continue or preview the
@@ -129,8 +128,8 @@ struct PlaceVerifyStatusView: View {
     /// B4
     private var failed: some View {
         columns(
-            spacing: 16,
-            status: VStack(spacing: 16) {
+            spacing: Spacing.s4,
+            status: VStack(spacing: Spacing.s4) {
                 statusMark(icon: .triangleAlert, tone: .muted)
                 VStack(spacing: 8) {
                     Text("We couldn't verify that yet.")
@@ -138,14 +137,10 @@ struct PlaceVerifyStatusView: View {
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Theme.Color.appText)
                     PlaceChip(model: PlaceChipModel(tone: .warning, text: method == .mail ? "Code expired" : "No record match"))
-                    Text("This happens to plenty of people. Try one of the other ways below — nothing on your dashboard changed.")
-                        .pantopusTextStyle(.small)
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(2)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    PlaceVerifyFailedNote()
                 }
             },
-            next: VStack(spacing: 16) {
+            next: VStack(spacing: Spacing.s4) {
                 VStack(alignment: .leading, spacing: 9) {
                     PlaceDetailSectionLabel(text: "Other ways to verify")
                     VStack(spacing: 8) {
@@ -225,5 +220,19 @@ struct PlaceVerifyStatusView: View {
         case .phone: "We're checking your phone number against this address."
         case .location: "We're checking your \(DeviceWords.plainName)'s location against this address."
         }
+    }
+}
+
+/// B4's words: the other ways are below them in one column, beside them in two (`WideColumns`).
+private struct PlaceVerifyFailedNote: View {
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        let ways = split ? "beside this" : "below"
+        Text("This happens to plenty of people. Try one of the other ways \(ways) — nothing on your dashboard changed.")
+            .pantopusTextStyle(.small)
+            .multilineTextAlignment(.center)
+            .lineSpacing(2)
+            .foregroundStyle(Theme.Color.appTextSecondary)
     }
 }
