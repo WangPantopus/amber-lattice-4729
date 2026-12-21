@@ -82,9 +82,9 @@ enum CheckoutLinks {
     ) -> AnyView? {
         switch destination {
         case let .payLink(token, coupon, stopsEmails):
-            return AnyView(PayLinkCheckoutView(token: token, coupon: coupon, stopsEmails: stopsEmails, onClose: onClose).readableColumn())
+            return AnyView(PayLinkCheckoutView(token: token, coupon: coupon, stopsEmails: stopsEmails, onClose: onClose))
         case let .counterPay(username, coupon):
-            return AnyView(CounterPayDoor(username: username, coupon: coupon, onClose: onClose).readableColumn())
+            return AnyView(CounterPayDoor(username: username, coupon: coupon, onClose: onClose))
         case let .bookPage(slug):
             return AnyView(ServiceBookingFlow(start: .page(slug: slug), onClose: onClose))
         case let .bookService(slug, service, coupon, slot):
@@ -108,7 +108,7 @@ enum CheckoutLinks {
         case let .manageBooking(token):
             return AnyView(ServiceBookingFlow(start: .booked(token: token), onClose: onClose))
         case let .claimReceipt(token):
-            return AnyView(ClaimReceiptView(token: token, onClose: onClose).readableColumn())
+            return AnyView(ClaimReceiptView(token: token, onClose: onClose))
         default:
             return nil
         }
@@ -171,6 +171,8 @@ struct CounterPayDoor: View {
                     }
                 }
                 .background(Theme.Color.appBg)
+                // Inside the stack, where it reaches the page: Cancel stays in the window's corner.
+                .readableColumn()
                 .navigationTitle("Pay")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

@@ -73,8 +73,10 @@ struct StorefrontItemSheet: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
         }
         // Over a Moment ("Order now") it opens whole: at half height assistive tools found only the Moment behind it.
-        .presentationDetents(item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(
+            item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large],
+            dragIndicator: .visible
+        )
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefront.itemSheet")
     }

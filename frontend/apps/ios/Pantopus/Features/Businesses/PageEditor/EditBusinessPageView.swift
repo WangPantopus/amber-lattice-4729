@@ -141,8 +141,7 @@ public struct EditBusinessPageView: View {
                 onCancel: { viewModel.closeCancelled() },
                 onConfirm: { await viewModel.closeBusiness() }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             .interactiveDismissDisabled(viewModel.isClosing)
         }
         .onChange(of: viewModel.didClose) { _, closed in

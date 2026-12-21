@@ -59,8 +59,7 @@ struct BusinessCustomerHistorySheet: View {
 
     var body: some View {
         page
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .accessibilityIdentifier("customerHistory.sheet")
             .task { await viewModel.load() }
             .onChange(of: viewModel.isGone) { _, gone in

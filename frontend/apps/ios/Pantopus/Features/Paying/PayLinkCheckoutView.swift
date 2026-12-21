@@ -35,9 +35,13 @@ struct PayLinkCheckoutView: View {
                     content
                 }
                 .padding(Spacing.s4)
+                .readableColumnBesideFold()
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
+            // The reading column goes inside the stack, where it reaches the page (padding outside a stack doesn't),
+            // and keeps beside the Duo's fold: a column of fields and buttons. Close stays in the corner.
+            .readableColumn()
             .navigationTitle("Payment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
