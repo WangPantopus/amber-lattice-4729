@@ -22,6 +22,8 @@
 
 import SwiftUI
 
+// swiftlint:disable file_length
+
 // MARK: - Entry point (doc routing)
 
 public struct LegalContentView: View {
@@ -112,6 +114,17 @@ struct LegalScaffold: View {
     static let topAnchorID = "sec-0"
     private let scrollSpace = "legalScroll"
 
+    /// The screen's width: where it holds two columns (an iPad window), the contents stay beside the text.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The text's column beside the contents: the reading width, grown with the text size.
+    @ScaledMetric(relativeTo: .body) private var readingWidth: CGFloat = 672
+
+    /// The contents in a column of their own on the left, the text beside them; else the contents card above the text.
+    private var contentsBeside: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(
@@ -121,48 +134,78 @@ struct LegalScaffold: View {
             )
             DocMetaStrip(lastUpdated: model.lastUpdated, version: model.version)
             ScrollViewReader { proxy in
-                ZStack(alignment: .bottomTrailing) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Spacing.s0) {
-                            LegalTOCCard(
-                                items: model.sectionTitles,
-                                isOpen: tocOpen,
-                                onToggle: onToggleTOC
-                            ) { index in
-                                withAnimation(Motion.screenTransition) {
-                                    proxy.scrollTo("sec-\(index + 1)", anchor: .top)
+                HStack(alignment: .top, spacing: Spacing.s0) {
+                    if contentsBeside {
+                        ScrollView {
+                            contents(proxy)
+                                .padding(Spacing.s5)
+                        }
+                        .frame(width: Self.contentsWidth)
+                        .background(Theme.Color.appBg)
+                        .overlay(alignment: .trailing) {
+                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(width: 1)
+                        }
+                    }
+                    ZStack(alignment: .bottomTrailing) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: Spacing.s0) {
+                                if contentsBeside {
+                                    Color.clear.frame(height: 0).id(Self.topAnchorID)
+                                } else {
+                                    contents(proxy)
+                                        .id(Self.topAnchorID)
                                 }
+
+                                ForEach(Array(model.sections.enumerated()), id: \.offset) { index, section in
+                                    LegalSectionBody(number: index + 1, section: section)
+                                }
+
+                                LegalContactFooter(email: model.contactEmail, label: model.contactLabel)
+                                    .padding(.top, Spacing.s4)
+                                    .padding(.bottom, Spacing.s2)
                             }
-                            .id(Self.topAnchorID)
+                            // Beside the contents the text keeps the reading width, in the middle of its side.
+                            .frame(maxWidth: contentsBeside ? readingWidth : .infinity, alignment: .leading)
+                            .padding(.horizontal, Spacing.s5)
+                            .padding(.top, 14)
+                            .padding(.bottom, Spacing.s6)
+                            .frame(maxWidth: .infinity)
+                            .background(scrollOffsetReader)
+                        }
+                        .coordinateSpace(name: scrollSpace)
+                        .background(Theme.Color.appSurface)
 
-                            ForEach(Array(model.sections.enumerated()), id: \.offset) { index, section in
-                                LegalSectionBody(number: index + 1, section: section)
+                        BackToTopFab(isVisible: showBackToTop) {
+                            withAnimation(Motion.screenTransition) {
+                                proxy.scrollTo(Self.topAnchorID, anchor: .top)
                             }
-
-                            LegalContactFooter(email: model.contactEmail, label: model.contactLabel)
-                                .padding(.top, Spacing.s4)
-                                .padding(.bottom, Spacing.s2)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Spacing.s5)
-                        .padding(.top, 14)
-                        .padding(.bottom, Spacing.s6)
-                        .background(scrollOffsetReader)
+                        .padding(Spacing.s4)
                     }
-                    .coordinateSpace(name: scrollSpace)
-                    .background(Theme.Color.appSurface)
-
-                    BackToTopFab(isVisible: showBackToTop) {
-                        withAnimation(Motion.screenTransition) {
-                            proxy.scrollTo(Self.topAnchorID, anchor: .top)
-                        }
-                    }
-                    .padding(Spacing.s4)
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Color.appSurface)
+        // On an iPad window that holds two columns the document takes the window's whole width.
+        .wideColumnsScreen()
         .accessibilityIdentifier(accessibilityID)
+    }
+
+    /// The contents' column beside the text.
+    private static let contentsWidth: CGFloat = 300
+
+    /// "Jump to section": a row per section scrolls the text to it.
+    private func contents(_ proxy: ScrollViewProxy) -> some View {
+        LegalTOCCard(
+            items: model.sectionTitles,
+            isOpen: tocOpen,
+            onToggle: onToggleTOC
+        ) { index in
+            withAnimation(Motion.screenTransition) {
+                proxy.scrollTo("sec-\(index + 1)", anchor: .top)
+            }
+        }
     }
 
     /// Top-bar Share, present only when there's a public page to share.
