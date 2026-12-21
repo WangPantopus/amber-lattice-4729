@@ -44,6 +44,8 @@ struct MomentsStudioStage: View {
     @State private var showsSound = false
     /// Loop (phase 0 step 5): a short piece of the video, over and over.
     @State private var showsLoop = false
+    /// Trim (phase 5 A2): held here, not in the rail, so its panel on a big screen lies over the controls.
+    @State private var showsTrim = false
     /// The room the canvas is fitted in, above the bottom bar (PHASE-6 K).
     @State private var room = MomentsStudioRoom()
 
@@ -71,7 +73,8 @@ struct MomentsStudioStage: View {
                     openIlluminate: openIlluminate,
                     openBlur: openBlur,
                     openLoop: openLoop,
-                    openSound: openSound
+                    openSound: openSound,
+                    openTrim: openTrim
                 )
                 // Drawing blur boxes by hand: the rail steps aside for the bar with Done; typing, it gives up its room too.
                 .studioRailAside(hidden: blurByHand || writing, collapsed: writing)
@@ -167,6 +170,9 @@ struct MomentsStudioStage: View {
             MomentsStudioSoundSheet(model: model) { showsSound = false }
         }
         .studioLoopSheet(model: model, isPresented: $showsLoop)
+        .studioToolSheet(isPresented: $showsTrim, detents: [.medium]) {
+            MomentsStudioTrimSheet(model: model) { showsTrim = false }
+        }
         .modifier(MomentsStudioBlurSheetHost(model: model, shows: $showsBlur, byHand: $blurByHand))
         // A video's size, read as soon as it's in the Studio: its dots, stamps and items sit on the frame readers see.
         .studioReadsVideoSize(model)
@@ -204,6 +210,10 @@ struct MomentsStudioStage: View {
         writing = false
         Keyboard.close()
         showsSound = true
+    }
+
+    private func openTrim() {
+        showsTrim = true
     }
 
     private func openLoop() {

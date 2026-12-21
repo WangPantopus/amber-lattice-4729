@@ -48,7 +48,8 @@ private struct MomentsStudioToolSheet<Panel: View>: ViewModifier {
         content
             // A turn or a fold while it is open moves it between the sheet and the panel without closing the tool.
             .sheet(
-                isPresented: Binding(get: { isPresented && rect == nil }, set: { if !$0 { isPresented = false } }),
+                // A dismissal because the panel took over writes false here too: only a sheet closed as a sheet closes it.
+                isPresented: Binding(get: { isPresented && rect == nil }, set: { if !$0, rect == nil { isPresented = false } }),
                 onDismiss: { if !isPresented { onDismiss?() } },
                 content: {
                     panel()

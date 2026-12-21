@@ -95,12 +95,16 @@ struct MomentsDuoScreen: Equatable {
         let fold = fold ?? CGRect(x: size.width / 2, y: 0, width: 0, height: size.height)
         let minX = fold.maxX + 7.5
         let maxX = size.width - insets.trailing - 8
-        let card = CGRect(x: minX, y: 12, width: max(maxX - minX, 0), height: max(size.height - 24, 0))
-        // A big window with no fold held upright (an iPad): the half beside the middle is narrower than a Moment's 9:16
-        // shape, so the card keeps that shape, centered top to bottom, instead of a strip the window's whole height.
-        guard self.fold == nil, pose.isWide, card.width > 0, card.height * 9 / 16 > card.width else { return card }
+        // A big window with no fold (an iPad) has its status bar across the top, where the open Duo has nothing: the
+        // card starts under it.
+        let bigWindow = self.fold == nil && pose.isWide
+        let top = bigWindow ? max(12, insets.top + Spacing.s1) : 12
+        let card = CGRect(x: minX, y: top, width: max(maxX - minX, 0), height: max(size.height - top - 12, 0))
+        // Held upright, the half beside the middle is narrower than a Moment's 9:16 shape: the card keeps that shape,
+        // centered top to bottom, instead of a strip the window's whole height.
+        guard bigWindow, card.width > 0, card.height * 9 / 16 > card.width else { return card }
         let height = (card.width * 16 / 9).rounded()
-        return CGRect(x: card.minX, y: ((size.height - height) / 2).rounded(), width: card.width, height: height)
+        return CGRect(x: card.minX, y: max(top, ((size.height - height) / 2).rounded()), width: card.width, height: height)
     }
 
     /// The left half: the screen up to the fold.
@@ -113,7 +117,9 @@ struct MomentsDuoScreen: Equatable {
     var topRowTop: CGFloat? {
         switch pose {
         case .phone: nil
-        case .closed, .wide: 12
+        case .closed: 12
+        // A big window with no fold (an iPad): under its status bar.
+        case .wide: fold == nil ? max(12, insets.top + Spacing.s1) : 12
         case .upright, .table: 24
         }
     }
