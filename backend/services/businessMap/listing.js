@@ -17,8 +17,9 @@ const tracing = require('../../utils/tracing');
 const catalog = require('../businessCatalog');
 const sources = require('../businessClaim/sources');
 const { recordFromCatalog } = require('../businessClaim/proofs');
-const { osmHoursNear } = require('../businessClaim/osmHours');
+const { osmHoursNear, rememberVenuePoint } = require('../businessClaim/osmHours');
 const exclusions = require('./exclusions');
+const osmFallback = require('./osmFallback');
 const cache = require('./cache');
 const { openState } = require('./hours');
 const { ATTRIBUTION } = require('./map');
@@ -42,10 +43,19 @@ const LINE_LABELS = {
 const OSM_WAIT_MS = 600;
 
 /**
- * A live catalog row the business map may show (CONTRACT.md §4), or null: a place listing of a live business, not an
- * individual, not closed, not a kind that is never on the map, not hidden by an accepted report.
+ * A live catalog row or read-time OSM storefront fallback the business map may show (CONTRACT.md §4), or null:
+ * a place listing of a live business, not an individual, not closed, not a kind that is never on the map,
+ * not hidden by an accepted report.
  */
 async function showableRow(id) {
+  const osmParsed = osmFallback.parseOsmListingId(id);
+  if (osmParsed) {
+    const osm = await osmFallback.getOsmListing(osmParsed.canonicalId);
+    if (!osm) return null;
+    const ex = await exclusions.current();
+    if (ex.suppressed.has(osm.id)) return null;
+    return { osm, row: { pantopus_id: osm.id }, group: osm.group, ex };
+  }
   const found = catalog.rawById(id);
   if (!found) return null;
   const { handle, row, group } = found;
@@ -139,6 +149,73 @@ async function listingCardWithMeta(id) {
       tracing.endSpan(span, false);
       return null;
     }
+    if (found.osm) {
+      const osm = found.osm;
+      const { ex } = found;
+      const liveId = osm.id;
+      const ov = ex.overrides?.get(liveId) || null;
+      const overrideUpdatedAt = ov?.updated_at || null;
+      const claimedBusinessId = ex.claimed.get(liveId) || null;
+      const key = cache.cardKey('osm', liveId);
+
+      const hit = cache.cards.get(key);
+      if (hit && hit.overrideUpdatedAt === overrideUpdatedAt && hit.claimedBusinessId === claimedBusinessId) {
+        const result = materializeCard(hit);
+        metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
+        tracing.endSpan(span, false);
+        return result;
+      }
+
+      const flightKey = `${key}:${overrideUpdatedAt || '0'}:${claimedBusinessId || '0'}`;
+      const entry = await cache.flights.card.run(flightKey, async () => {
+        const { claimedBy, addressPrivate } = await claimedByOf(ex, liveId);
+        const servesArea = ov?.serves_area === true || addressPrivate;
+        const effectiveLat = ov?.lat != null ? ov.lat : osm.lat;
+        const effectiveLng = ov?.lng != null ? ov.lng : osm.lng;
+        rememberVenuePoint(osm.osmRef, effectiveLat, effectiveLng);
+        const baseListing = {
+          id: liveId,
+          name: ov?.name || osm.name,
+          brand: null,
+          group: osm.group,
+          category: osm.category,
+          street: servesArea ? null : (ov?.street ?? osm.street),
+          city: ov?.city ?? osm.city,
+          state: ov?.state ?? osm.state,
+          zipcode: ov?.zipcode ?? osm.zipcode,
+          lat: servesArea ? null : effectiveLat,
+          lng: servesArea ? null : effectiveLng,
+          serves_area: servesArea,
+          phone_e164: ov?.phone_e164 ?? null,
+          website: ov?.website ?? null,
+          socials: {},
+          hours: osm.hours,
+          hours_source: osm.hours_source,
+          official_lines: [],
+          source_label: 'OpenStreetMap',
+          source_date: overrideUpdatedAt ? String(overrideUpdatedAt).slice(0, 10) : null,
+          claim_candidate_id: ex.claimed.has(liveId) ? null : osm.claimCandidateId,
+          claimed_by: claimedBy,
+        };
+        const built = {
+          baseListing,
+          hours: osm.hours,
+          openLat: effectiveLat,
+          openLng: effectiveLng,
+          overrideUpdatedAt,
+          claimedBusinessId,
+          etag: buildEtag('osm', liveId, overrideUpdatedAt, claimedBusinessId),
+        };
+        cache.cards.set(key, built);
+        return built;
+      }, { onCoalesced: () => cache.cards.noteCoalesced() });
+
+      const result = materializeCard(entry);
+      metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
+      tracing.endSpan(span, false);
+      return result;
+    }
+
     const { handle, place, group, ex } = found;
     const liveId = place.pantopus_id;
     const release = handle.release || 'none';

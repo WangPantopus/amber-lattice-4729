@@ -39,7 +39,7 @@ const overridesRouter = express.Router();
 overridesRouter.use(verifyToken, requireAdmin);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PANTOPUS_ID = /^biz_[a-z0-9]{1,40}$/;
+const PANTOPUS_ID = /^(biz_[a-z0-9]{1,40}|osm:[nwr][0-9]{1,20}|biz_sub_[a-z0-9]{1,40})$/;
 const STATE_RE = /^[A-Z]{2}$/;
 const ZIP_RE = /^[0-9]{5}$/;
 const E164_RE = /^\+1[2-9][0-9]{2}[2-9][0-9]{6}$/;
@@ -244,9 +244,12 @@ router.get('/', async (req, res) => {
     const { data, error } = await supabaseAdmin.from('BusinessListingReport').select(FULL_COLUMNS)
       .eq('status', status).order('created_at', { ascending: status === 'open' }).limit(200);
     if (error) throw error;
+    const osmFallback = require('../services/businessMap/osmFallback');
     const listings = {};
     for (const id of new Set((data || []).map((r) => r.pantopus_id))) {
-      const place = await catalog.byId(id);
+      const place = osmFallback.parseOsmListingId(id)
+        ? await osmFallback.getOsmListing(id)
+        : await catalog.byId(id);
       listings[id] = place ? {
         name: place.name, category: place.category, city: place.city, state: place.state,
         serves_area: Boolean(place.home_like),

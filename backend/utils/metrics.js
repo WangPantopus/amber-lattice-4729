@@ -194,6 +194,19 @@ const businessCatalogCacheEvents = new client.Counter({
   labelNames: ['layer', 'surface', 'outcome'],
   registers: [registry],
 });
+const businessMapOsmFallbackDuration = new client.Histogram({
+  name: 'pantopus_business_map_osm_fallback_duration_seconds',
+  help: 'Read-time OSM storefront fallback lookup time, by mode and outcome',
+  labelNames: ['mode', 'outcome'],
+  buckets: [0.002, 0.005, 0.015, 0.04, 0.08, 0.12, 0.3],
+  registers: [registry],
+});
+const businessMapOsmTimeouts = new client.Counter({
+  name: 'pantopus_business_map_osm_timeouts_total',
+  help: 'Read-time OSM storefront fallback timeouts and circuit-breaker trips, by mode',
+  labelNames: ['mode'],
+  registers: [registry],
+});
 
 let catalogBuiltAtMs = null;
 new client.Gauge({
@@ -214,6 +227,8 @@ const BIZ_POOLS = new Set(['map', 'word_search']);
 const BIZ_CACHE_LAYERS = new Set(['l1', 'l2']);
 const BIZ_CACHE_SURFACES = new Set(['card', 'cells', 'pins', 'search']);
 const BIZ_CACHE_OUTCOMES = new Set(['hit', 'miss', 'coalesced', 'evicted']);
+const BIZ_OSM_MODES = new Set(['pins', 'search', 'card']);
+const BIZ_OSM_OUTCOMES = new Set(['ok', 'timeout', 'circuit_open', 'error']);
 
 function observeBusinessMap(endpoint, mode, outcome, seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return;
@@ -250,6 +265,18 @@ function countBusinessCatalogCache(layer, surface, outcome) {
     surface: BIZ_CACHE_SURFACES.has(surface) ? surface : 'pins',
     outcome: BIZ_CACHE_OUTCOMES.has(outcome) ? outcome : 'miss',
   });
+}
+
+function observeBusinessMapOsmFallback(mode, outcome, seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return;
+  businessMapOsmFallbackDuration.observe({
+    mode: BIZ_OSM_MODES.has(mode) ? mode : 'pins',
+    outcome: BIZ_OSM_OUTCOMES.has(outcome) ? outcome : 'error',
+  }, seconds);
+}
+
+function countBusinessMapOsmTimeout(mode) {
+  businessMapOsmTimeouts.inc({ mode: BIZ_OSM_MODES.has(mode) ? mode : 'pins' });
 }
 
 // ── Socket.IO ────────────────────────────────────────────────────────────
@@ -331,5 +358,7 @@ module.exports = {
   setBusinessCatalogPoolQueue,
   recordBusinessCatalogStatus,
   countBusinessCatalogCache,
+  observeBusinessMapOsmFallback,
+  countBusinessMapOsmTimeout,
   startServer,
 };

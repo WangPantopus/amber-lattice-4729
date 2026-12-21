@@ -88,13 +88,24 @@ async function readOverrides(supabaseAdmin) {
   }
 }
 
+function osmRefToListingId(ref) {
+  const m = String(ref || '').trim().match(/^(node|way|relation)\/([0-9]{1,20})$/);
+  if (!m) return null;
+  return `osm:${m[1][0]}${m[2]}`;
+}
+
 async function load() {
   // eslint-disable-next-line global-require
   const supabaseAdmin = require('../../config/supabaseAdmin');
-  const [claims, reports, overrideRows] = await Promise.all([
+  const [claims, osmClaims, reports, overrideRows] = await Promise.all([
     readAll(() => supabaseAdmin.from('BusinessProfile')
       .select('business_user_id, pantopus_id:attributes->catalog_ids->>pantopus_id')
       .not('attributes->catalog_ids->>pantopus_id', 'is', null)
+      .not('attributes->claim', 'is', null)
+      .order('business_user_id')),
+    readAll(() => supabaseAdmin.from('BusinessProfile')
+      .select('business_user_id, osm_ref:attributes->catalog_ids->>osm_ref')
+      .not('attributes->catalog_ids->>osm_ref', 'is', null)
       .not('attributes->claim', 'is', null)
       .order('business_user_id')),
     readAll(() => supabaseAdmin.from('BusinessListingReport')
@@ -114,6 +125,12 @@ async function load() {
   const claimed = new Map();
   for (const c of claims) if (c.pantopus_id && !claimed.has(idOf(c.pantopus_id))) claimed.set(idOf(c.pantopus_id), c.business_user_id);
   const byBusiness = new Map([...claimed].map(([id, business]) => [business, id]));
+  for (const c of osmClaims) {
+    const osmId = osmRefToListingId(c.osm_ref);
+    if (!osmId) continue;
+    if (!claimed.has(osmId)) claimed.set(osmId, c.business_user_id);
+    if (!byBusiness.has(c.business_user_id)) byBusiness.set(c.business_user_id, osmId);
+  }
   const suppressed = new Set(reports.map((r) => idOf(r.pantopus_id)));
   const overrides = new Map();
   for (const row of overrideRows) {
