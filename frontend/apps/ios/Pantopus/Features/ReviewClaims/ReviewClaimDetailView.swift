@@ -36,9 +36,7 @@ public struct ReviewClaimDetailView: View {
         .task { await viewModel.load() }
         .sheet(item: $evidenceTarget, onDismiss: { Task { await viewModel.load() } }, content: { target in
             PrivateClaimEvidenceView(model: target)
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before. The
-                // screen's reading-column margins don't apply inside it, so a bar that spans the window stays on the sheet.
-                .environment(\.readableColumnInsets, .zero)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
                 .presentationSizingPageOnIPad()
         })
         .overlay(alignment: .bottom) {

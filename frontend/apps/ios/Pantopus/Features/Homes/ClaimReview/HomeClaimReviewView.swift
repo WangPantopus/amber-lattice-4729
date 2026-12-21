@@ -77,9 +77,7 @@ public struct HomeClaimReviewView: View {
         .onChange(of: queue.isCurrent) { _, current in if !current { queue.suspend() } }
         .sheet(item: $evidenceTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             PrivateClaimEvidenceView(model: target)
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before. The
-                // screen's reading-column margins don't apply inside it, so a bar that spans the window stays on the sheet.
-                .environment(\.readableColumnInsets, .zero)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
                 .presentationSizingPageOnIPad()
         })
         .sheet(item: $relationshipTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
@@ -91,9 +89,7 @@ public struct HomeClaimReviewView: View {
         })
         .sheet(item: $residencyTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             HomeResidencyReviewView(model: target)
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before. The
-                // screen's reading-column margins don't apply inside it, so a bar that spans the window stays on the sheet.
-                .environment(\.readableColumnInsets, .zero)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
                 .presentationSizingPageOnIPad()
         })
         .sheet(isPresented: $showingResidencyHistory, onDismiss: { Task { await viewModel.refresh() } }, content: {

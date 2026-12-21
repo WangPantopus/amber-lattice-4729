@@ -37,9 +37,7 @@ public struct PetsListView: View {
                     addingPet = false
                     if let created { viewModel.handleCreated(created) }
                 }
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before. The
-                // screen's reading-column margins don't apply inside it, so a bar that spans the window stays on the sheet.
-                .environment(\.readableColumnInsets, .zero)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
                 .presentationSizingPageOnIPad()
             }
             .sheet(item: $editingPet) { pet in
@@ -47,9 +45,7 @@ public struct PetsListView: View {
                     editingPet = nil
                     if let updated { viewModel.handleUpdated(updated) }
                 }
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before. The
-                // screen's reading-column margins don't apply inside it, so a bar that spans the window stays on the sheet.
-                .environment(\.readableColumnInsets, .zero)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
                 .presentationSizingPageOnIPad()
             }
             .alert(
