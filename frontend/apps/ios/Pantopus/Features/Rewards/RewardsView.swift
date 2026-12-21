@@ -84,8 +84,6 @@ struct RewardsView: View {
                 }
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.load() }
@@ -104,13 +102,15 @@ struct RewardsView: View {
             )
             .accessibilityIdentifier("rewards.cards.empty")
         } else {
-            ForEach(model.cards) { card in
-                Button { onOpenBusiness(card.business.id) } label: {
-                    PunchCardView(card: card.program, progress: card.progress, businessName: card.business.name)
+            LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
+                ForEach(model.cards) { card in
+                    Button { onOpenBusiness(card.business.id) } label: {
+                        PunchCardView(card: card.program, progress: card.progress, businessName: card.business.name)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens \(card.business.name)")
+                    .accessibilityIdentifier("rewards.card.\(card.business.id)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens \(card.business.name)")
-                .accessibilityIdentifier("rewards.card.\(card.business.id)")
             }
         }
     }
@@ -120,11 +120,13 @@ struct RewardsView: View {
     @ViewBuilder
     private func giftCards(_ gifts: [GiftCardDTO]) -> some View {
         header("Gift cards")
-        ForEach(gifts) { gift in
-            Button { onOpenBusiness(gift.business.id) } label: { row(gift) }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens \(gift.business.name)")
-                .accessibilityIdentifier("rewards.giftCard.\(gift.last4)")
+        LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
+            ForEach(gifts) { gift in
+                Button { onOpenBusiness(gift.business.id) } label: { row(gift) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens \(gift.business.name)")
+                    .accessibilityIdentifier("rewards.giftCard.\(gift.last4)")
+            }
         }
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Text("Got a gift card? Add it here and it's ready in your bag.")
@@ -136,8 +138,14 @@ struct RewardsView: View {
         .padding(14)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        // A field and its words keep a form's width on a big screen.
+        .frame(maxWidth: 640, alignment: .leading)
         .accessibilityIdentifier("rewards.giftCards.add")
     }
+
+    /// One card a row on every iPhone (none is two 280 pt cards wide); two or more side by side on an iPad and the
+    /// open Duo.
+    private static let cardColumns = [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)]
 
     private func row(_ gift: GiftCardDTO) -> some View {
         HStack(alignment: .top, spacing: Spacing.s3) {

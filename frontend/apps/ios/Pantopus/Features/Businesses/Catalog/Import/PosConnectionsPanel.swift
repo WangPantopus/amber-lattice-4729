@@ -32,7 +32,13 @@ struct PosConnectionsPanel: View {
                 StorefrontNotice(icon: .wifiOff, text: message, tone: .error)
                 GhostButton(title: "Try again") { await model.load() }
             case .loaded:
-                ForEach(model.providers) { provider in card(provider) }
+                // One card a row on every iPhone and in the import sheet; side by side on a wider screen.
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
+                    spacing: Spacing.s3
+                ) {
+                    ForEach(model.providers) { provider in card(provider) }
+                }
                 Text(
                     "Prices and what's sold out follow your POS. Orders sent to it carry a first name and the order number, nothing else."
                 )
