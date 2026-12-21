@@ -64,6 +64,17 @@ enum WideLayout {
         2 * minimumColumn + gap + 2 * margin
     }
 
+    /// The narrowest window that keeps a sidebar beside its screen (the side menu, Business Mode's sub-tabs): an iPad
+    /// held sideways, a 1,024 pt window (founder, 2026-12-20: "Side menu as a sidebar", iPad windows at least 1,024 pt
+    /// wide). The open Duo (951 pt) and narrower windows keep the drawer and the top strip.
+    static let sidebarMinimumWidth: CGFloat = 1024
+
+    /// Whether a window this wide, at this text size, keeps a sidebar beside its screen. One rule for every sidebar,
+    /// so they all appear at the same width.
+    static func showsSidebar(width: CGFloat, dynamicTypeSize: DynamicTypeSize) -> Bool {
+        isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= sidebarMinimumWidth
+    }
+
     /// A grid's columns: on phones and the closed Duo, `phone` equal columns, exactly as a fixed grid; on a big screen
     /// as many as fit at `minimum` wide (pass about a phone tile's width, so there are never fewer than on a phone), so
     /// the grid grows with the iPad window or the open Duo instead of stretching its tiles. Read in a view's body.
