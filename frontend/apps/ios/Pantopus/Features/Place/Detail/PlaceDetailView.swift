@@ -121,6 +121,9 @@ struct PlaceDetailView: View {
                     .padding(.bottom, Spacing.s10)
                 }
                 .refreshable { await viewModel.refresh() }
+                // Each page lays its sections out in two columns where two fit (`PlaceColumns`), as Your Place does:
+                // there the reading column leaves it the screen's width.
+                .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
             }
         case let .error(message):
             if viewModel.accessDenied {
