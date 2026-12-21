@@ -268,7 +268,7 @@ private struct MailboxPieceList: View {
             .padding(.top, Spacing.s5)
         } else {
             VStack(alignment: .leading, spacing: Spacing.s0) {
-                // On an iPad with the round's switch on these lie in the empty pane beside the list (`MailCardsPane`).
+                // On a big screen with the round's switch on these lie in the empty pane beside the list (`MailCardsPane`).
                 let inPane = paneIsEmpty && viewModel.cardsLieInPane
                 // The mantel (experience plan Part 7): this season's opened cards, first in your own mail.
                 let mantel = inPane ? [] : viewModel.mantelCards

@@ -1036,10 +1036,11 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         if case let .signedIn(user) = AuthManager.shared.state { HolidayCardDoors.shared.note(response, account: user.id) }
     }
 
-    /// On an iPad with the round's switch on (cards on big screens, founder 2026-11-29), the mantel, the welcome strip and
-    /// the card block lie in the pane beside the Mailbox while nothing is open there, instead of at the top of its list.
+    /// On a big screen (an iPad, the open Duo held sideways) with the round's switch on (cards on big screens, founder
+    /// 2026-11-29), the mantel, the welcome strip and the card block lie in the pane beside the Mailbox while nothing is
+    /// open there, instead of at the top of its list. Where the Mailbox stands alone they stay in its list.
     var cardsLieInPane: Bool {
-        guard WideLayout.isPad, christmasCards?.improved == true else { return false }
+        guard WideLayout.isBigScreen, christmasCards?.improved == true else { return false }
         return !mantelCards.isEmpty || cardWelcome != nil || showsChristmasCardRow
     }
 
