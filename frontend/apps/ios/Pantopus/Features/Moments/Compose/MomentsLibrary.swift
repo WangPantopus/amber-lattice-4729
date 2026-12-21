@@ -126,7 +126,9 @@ struct MomentsLibraryScreen: View {
     /// "1 Post (stays)" was tapped: the picked ones are being read for the composer.
     @State private var readingPost = false
     @Environment(\.momentsDuoScreen) private var duo
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
+    /// Three across on every iPhone (375–440 pt, the closed Duo's 382 pt column included), as many as fit on the open
+    /// Duo and an iPad window: a fixed three made each photo a third of a 1,376 pt window there.
+    private let columns = [GridItem(.adaptive(minimum: 116), spacing: 2)]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -176,7 +178,7 @@ struct MomentsLibraryScreen: View {
             ) {
                 showsAlbums = false
             }
-            .presentationDetents([.large])
+            .presentationSizingPageOnIPad()
             .presentationDragIndicator(.visible)
             .task { albums = await MomentsAlbums.sections() }
         }

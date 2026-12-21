@@ -118,8 +118,7 @@ struct MomentRepliesChip: View {
             .padding(.top, Spacing.s1)
             .sheet(item: Binding(get: { prompt.open }, set: { prompt.open = $0 })) { opened in
                 MomentRepliesSheet(moment: opened, canReply: opened.together.replies?.canReply ?? false)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
         }
     }

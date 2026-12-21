@@ -234,7 +234,7 @@ struct MomentsPostSheet: View {
                     MomentsPlacePicker(model: model) { model.picksPlace = false }
                 }
             }
-            .presentationDetents(model.findsPlace ? [.large] : [.medium])
+            .presentationDetentsFittingContentOnIPad(model.findsPlace ? [.large] : [.medium])
             .presentationBackground(Theme.Color.appSurface)
         }
     }

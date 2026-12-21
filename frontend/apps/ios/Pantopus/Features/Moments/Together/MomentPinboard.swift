@@ -234,7 +234,7 @@ struct MomentPinboardListSheet: ViewModifier {
                 onDismiss: { prompt.boardClosed() },
                 content: { open in
                     MomentPinboardView(id: open.id) { prompt.addPiece(to: $0) }
-                        .presentationDetents([.large])
+                        .presentationSizingPageOnIPad()
                         .presentationDragIndicator(.visible)
                         .preferredColorScheme(prompt.returnScheme)
                 }
@@ -302,7 +302,7 @@ struct MomentPinboardView: View {
                     onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
                     onClose: { prompt.closeOverBoard() }
                 )
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationBackground(.black)
             }
         )
@@ -310,7 +310,7 @@ struct MomentPinboardView: View {
         .background {
             Color.clear.sheet(item: $endedPiece) { piece in
                 MomentPinboardKeptPiece(piece: piece, prompt: board?.prompt ?? "") { endedPiece = nil }
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
             }
         }
@@ -346,7 +346,8 @@ struct MomentPinboardView: View {
     }
 
     private func pieces(_ pieces: [PinboardDTO.Piece]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone; as many as fit in the page-sized sheet on an iPad and on the open Duo.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Spacing.s2)], spacing: Spacing.s2) {
             ForEach(pieces) { piece in
                 Button { open(piece) } label: { tile(piece) }
                     .buttonStyle(.plain)
@@ -461,7 +462,7 @@ struct MomentPinboardChip: View {
                     if rootTabs?.selected != RootTab.pulseHome { rootTabs?.selected = RootTab.pulseHome }
                     prompt.addPiece(to: board)
                 }
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
             }
         }

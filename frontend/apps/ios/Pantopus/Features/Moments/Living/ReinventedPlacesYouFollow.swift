@@ -227,7 +227,7 @@ struct ReinventedFollowedPlacesSection: View {
                 }
                 finding = false
             }
-            .presentationDetents([.large])
+            .presentationSizingPageOnIPad()
         }
         .accessibilityIdentifier("reinventedPlaces")
     }

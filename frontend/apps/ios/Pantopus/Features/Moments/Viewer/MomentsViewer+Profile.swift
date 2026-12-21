@@ -182,7 +182,7 @@ extension View {
     func momentsProfileSheet(_ profile: Binding<MomentsViewerProfile?>, systemScheme: ColorScheme) -> some View {
         sheet(item: profile) { shown in
             MomentsProfilePage(profile: shown) { profile.wrappedValue = nil }
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Theme.Color.appBg)
                 .environment(\.colorScheme, systemScheme)

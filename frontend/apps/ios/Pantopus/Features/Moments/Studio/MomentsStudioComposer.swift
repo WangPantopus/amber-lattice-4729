@@ -196,7 +196,7 @@ struct MomentsStudioComposer: View {
         }
         .sheet(isPresented: Binding(get: { model.asksAdult }, set: { model.asksAdult = $0 })) {
             MomentsAdultSheet(model: model, onDecline: close)
-                .presentationDetents([.height(300)])
+                .presentationDetentsFittingContentOnIPad([.height(300)])
                 .interactiveDismissDisabled()
         }
         .alert(
