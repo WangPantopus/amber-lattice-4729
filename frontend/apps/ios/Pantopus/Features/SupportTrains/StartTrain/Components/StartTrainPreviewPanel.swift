@@ -2,7 +2,7 @@
 //  StartTrainPreviewPanel.swift
 //  Pantopus
 //
-//  Beside the Start-a-train wizard's form on a wide iPad (`StartTrainWideStep`): the train's page as helpers will
+//  Beside the Start-a-train wizard's step on a big screen (`WizardShell.livePreview(_:)`): the train's page as helpers will
 //  open it, filled in live as the organizer picks the person, writes the note, chooses who can open it, sets the
 //  dates and adds what helpers should know. It is drawn with the train page's own pieces (the recipient card, the
 //  train card, Good to know and the slot calendar, under the page's own headings), so nothing in it is new; it only

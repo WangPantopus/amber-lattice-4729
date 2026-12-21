@@ -79,22 +79,22 @@ public struct ManageTrainView: View {
     /// The reminder card's frame on screen as of its latest height change: its editor grows
     /// a line at a time while the organizer types.
     @State private var nudgeSectionFrame: CGRect = .zero
-    /// The screen's width, for the iPad's two columns (`sendsInline`, the close card).
+    /// The screen's width, for a big screen's two columns (`sendsInline`, the close card).
     @State private var screenWidth: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The sections are in two columns on an iPad window (`WideColumns`): Send update then sits under its message,
+    /// The sections are in two columns on a big screen (`WideColumns`): Send update then sits under its message,
     /// in the left column, rather than in a bar across the whole window.
     private var sendsInline: Bool {
         WideLayout.splits(width: screenWidth, dynamicTypeSize: dynamicTypeSize)
     }
 
-    /// Close support train opens as a card in the middle of an iPad window rather than a sheet across its bottom.
+    /// Close support train opens as a card in the middle of a big screen rather than a sheet across its bottom.
     private var closesInCard: Bool {
-        WideLayout.isPad && screenWidth >= Self.closeCardWindow
+        WideLayout.isBigScreen && screenWidth >= Self.closeCardWindow
     }
 
-    /// The narrowest iPad window that shows Close as a card; narrower windows keep the phone's bottom sheet.
+    /// The narrowest window that shows Close as a card (the open Duo upright is 669 pt); narrower windows keep the phone's bottom sheet.
     private static let closeCardWindow: CGFloat = 600
     /// The close card's width.
     private static let closeCardWidth: CGFloat = 540
@@ -107,7 +107,7 @@ public struct ManageTrainView: View {
         }
         .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
-        // On an iPad window that holds two columns the screen takes the window's whole width.
+        // On a window that holds two columns the screen takes its whole width.
         .wideColumnsScreen()
         .onDisappear { viewModel.suspend() }
         .refreshesOnStoreChange(
@@ -276,8 +276,8 @@ public struct ManageTrainView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            if WideLayout.isPad {
-                // The loading shapes where the sections will be: two columns on a wide iPad window.
+            if WideLayout.mayBeBigScreen {
+                // The loading shapes where the sections will be: two columns on a wide window.
                 WideColumns {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
                         Shimmer(height: 60, cornerRadius: Radii.lg)
@@ -341,7 +341,8 @@ public struct ManageTrainView: View {
 
     private func loadedBody(_ content: ManageTrainContent) -> some View {
         ScrollView {
-            if WideLayout.isPad {
+            // Picked by device, which a fold doesn't change, so opening the Duo keeps what is typed and scrolled to.
+            if WideLayout.mayBeBigScreen {
                 twoColumnSections(content)
             } else {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -375,11 +376,11 @@ public struct ManageTrainView: View {
         .modifier(ManageReminderKeyboardReveal(isEditing: focusedCardField == .reminder, sectionFrame: nudgeSectionFrame))
     }
 
-    /// The sections on an iPad (founder, 2026-11-23: "take advantage of the iPad screen"): where the window holds two
-    /// phone-wide columns, the train at a glance, what goes out to helpers and its people on the left (status, counts,
-    /// slot fill, Send an update, Organize, helpers, co-organizers, reminders), and its setup, dates and wind-down on
-    /// the right. A narrow window
-    /// or an accessibility text size keeps the one column, in the phone's order.
+    /// The sections on an iPad and the iPhone Duo (founder, 2026-11-23: "take advantage of the iPad screen"): where the
+    /// window holds two phone-wide columns, the train at a glance, what goes out to helpers and its people on the left
+    /// (status, counts, slot fill, Send an update, Organize, helpers, co-organizers, reminders), and its setup, dates
+    /// and wind-down on the right. A narrow window, the closed Duo or an accessibility text size keeps the one column,
+    /// in the phone's order.
     private func twoColumnSections(_ content: ManageTrainContent) -> some View {
         WideColumns {
             wideSection { contextSection(content) }
@@ -473,7 +474,7 @@ public struct ManageTrainView: View {
         )
     }
 
-    /// `sendsInline`: Send update under the message (the iPad's two columns) instead of the bar along the bottom.
+    /// `sendsInline`: Send update under the message (two columns) instead of the bar along the bottom.
     @ViewBuilder
     private func sendUpdateSection(_ content: ManageTrainContent, sendsInline: Bool = false) -> some View {
         sectionOverline("Send an update")
@@ -757,7 +758,7 @@ public struct ManageTrainView: View {
             .accessibilityIdentifier("manageTrainSendUpdateCTA")
     }
 
-    /// Send update under its message, in the iPad's left column (`sendsInline`); the bar along the bottom is hidden
+    /// Send update under its message, in the left of two columns (`sendsInline`); the bar along the bottom is hidden
     /// then, so the identifier is still one button's.
     private var sendUpdateButton: some View {
         sendUpdateButtonBody
@@ -793,7 +794,8 @@ public struct ManageTrainView: View {
             EmptyView()
         case .closing:
             if case let .loaded(content) = viewModel.state, closesInCard {
-                // An iPad window: a card in the middle of the screen, as the app's other iPad sheets are.
+                // A card in the middle of the screen (off the half-folded Duo's crease), as the app's other sheets
+                // are on a big screen.
                 ZStack {
                     Color.black.opacity(0.45)
                         .ignoresSafeArea()
@@ -804,6 +806,7 @@ public struct ManageTrainView: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
                         .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
                         .padding(Spacing.s6)
+                        .centeredClearOfFold()
                         .transition(.scale(scale: 0.96).combined(with: .opacity))
                 }
                 .transition(.opacity)
