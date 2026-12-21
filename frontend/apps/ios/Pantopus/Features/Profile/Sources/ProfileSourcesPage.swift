@@ -53,6 +53,8 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     @State private var headerTop: CGFloat = 0
     /// The page's width, for whether its blocks go in two columns.
     @State private var pageWidth: CGFloat = 0
+    /// The profile's reading width, grown with the text size as the profile's column is: the tabs keep it.
+    @ScaledMetric(relativeTo: .body) private var readingWidth: CGFloat = ProfileWidth.reading
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
@@ -165,7 +167,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                                     tabsPinned = $0 < topRoom
                                 }
                         }
-                        // Two columns on a wide window, each block in the shorter one; a stack everywhere else.
+                        // Two columns on a wide window, the blocks dealt in turn; a stack everywhere else.
                         let blocksLayout = blocksSplit
                             ? AnyLayout(ProfileBlockColumns(spacing: Spacing.s3))
                             : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s3))
@@ -304,7 +306,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
             }
         }
         // The tabs keep the profile's reading width on a page as wide as the window; the bar runs across it.
-        .frame(maxWidth: ProfileWidth.reading)
+        .frame(maxWidth: readingWidth)
         .frame(maxWidth: .infinity)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
@@ -421,9 +423,10 @@ extension View {
     }
 }
 
-/// The profile's blocks in two columns on a wide window: each block goes in the shorter column, so the two end about
-/// level, and each column keeps the written order top to bottom. The blocks bring their own 16-pt sides, which make
-/// the page's margins and the gap between the columns.
+/// The profile's blocks in two columns on a wide window, dealt in turn: the first left, the second right, the third
+/// left, and so on. A block keeps its column when one above it grows or shrinks (a filter, a picked month, a picture
+/// loading), and reading by position, as VoiceOver does, follows the written order row by row. The blocks bring their
+/// own 16-pt sides, which make the page's margins and the gap between the columns.
 struct ProfileBlockColumns: Layout {
     /// Between blocks in a column, as the one-column stack has.
     let spacing: CGFloat
@@ -443,20 +446,23 @@ struct ProfileBlockColumns: Layout {
         }
     }
 
-    /// Each block's frame and the taller column's height. A block with no height (nothing to show) takes no room.
+    /// Each block's frame and the taller column's height. A block with no height (nothing to show) takes no room and
+    /// no turn.
     private func arrange(width: CGFloat, subviews: Subviews) -> (frames: [CGRect], height: CGFloat) {
         let column = (width / 2).rounded(.down)
         var heights: [CGFloat] = [0, 0]
         var started = [false, false]
+        var dealt = 0
         var frames: [CGRect] = []
         for subview in subviews {
             let height = subview.sizeThatFits(ProposedViewSize(width: column, height: nil)).height
-            let side = heights[1] < heights[0] ? 1 : 0
+            let side = dealt % 2
             let top = started[side] && height > 0 ? heights[side] + spacing : heights[side]
             frames.append(CGRect(x: side == 0 ? 0 : width - column, y: top, width: column, height: height))
             if height > 0 {
                 heights[side] = top + height
                 started[side] = true
+                dealt += 1
             }
         }
         return (frames, max(heights[0], heights[1]))

@@ -30,6 +30,8 @@ struct ProfileSourcesHeader<Actions: View>: View {
     @ViewBuilder let actions: () -> Actions
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The profile's reading width, grown with the text size as the profile's column is.
+    @ScaledMetric(relativeTo: .body) private var readingWidth: CGFloat = ProfileWidth.reading
 
     /// How much sky shows below the top bar; the mark covers its lower half.
     static var skyBelowBar: CGFloat {
@@ -61,7 +63,7 @@ struct ProfileSourcesHeader<Actions: View>: View {
             // Under the sky, the header keeps the profile's reading width on a page as wide as the window (an iPad's
             // two-column profile); narrower screens are within it, as before.
             details
-                .frame(maxWidth: ProfileWidth.reading)
+                .frame(maxWidth: readingWidth)
             Color.clear.frame(height: Spacing.s4)
         }
         .frame(maxWidth: .infinity)
