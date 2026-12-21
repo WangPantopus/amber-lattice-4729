@@ -572,6 +572,8 @@ public struct ProfileGigReviewsSection: View {
             ProfileMediaViewer(url: wrapper.url, title: "Review photo") {
                 viewModel.viewerURL = nil
             }
+            // Page-sized on an iPad, as a portfolio photo is.
+            .presentationSizingPageOnIPad()
         }
     }
 
