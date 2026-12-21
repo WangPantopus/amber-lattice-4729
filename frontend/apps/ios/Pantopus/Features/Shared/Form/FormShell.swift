@@ -153,7 +153,9 @@ public struct FormShell<Content: View>: View {
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s5) {
+                    // On a big screen the field groups flow into two columns where they fit (`FormColumnsStack`);
+                    // elsewhere the one stack.
+                    FormColumnsStack(spacing: Spacing.s5) {
                         content
                     }
                     .padding(.top, Spacing.s4)
