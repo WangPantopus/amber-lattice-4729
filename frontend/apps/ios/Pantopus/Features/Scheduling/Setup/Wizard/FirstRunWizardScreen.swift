@@ -28,6 +28,7 @@ struct FirstRunWizardScreen: View {
         WizardShell(model: model, identity: model.theme.identity) {
             content
         }
+        .livePreview { FirstRunLivePreview(model: model) }
         .navigationBarBackButtonHidden(true)
         .onChange(of: model.isFinished) { _, finished in
             if finished { dismiss() }
@@ -115,6 +116,44 @@ struct FirstRunWizardScreen: View {
 
     private func copyLink() {
         UIPasteboard.general.string = "https://\(model.shareLink)"
+    }
+}
+
+// MARK: - Live preview
+
+/// The booking page being set up, beside the steps on a big screen. Each answer shows from its own step on.
+private struct FirstRunLivePreview: View {
+    let model: FirstRunWizardModel
+
+    var body: some View {
+        BookingPageLivePreview(
+            accent: model.theme.accent,
+            accentBg: model.theme.accentBg,
+            link: model.isResuming ? nil : model.shareLink,
+            services: showsType ? [meeting] : [],
+            openDays: showsHours ? model.hoursEnabled : nil,
+            hours: model.rangeLabel,
+            placeholder: model.isResuming ? "What you set up before shows here." : "What people can book shows here."
+        )
+    }
+
+    /// Picked up at step 3, the link and the meeting type are the saved ones, which the wizard doesn't have.
+    private var showsType: Bool {
+        !model.isResuming && model.step != .link
+    }
+
+    private var showsHours: Bool {
+        model.step == .hours || model.step == .success
+    }
+
+    /// As `createStarterType` names it.
+    private var meeting: BookingPageLivePreview.Service {
+        .init(
+            id: "starter",
+            name: "\(model.duration)-minute meeting",
+            minutes: model.duration,
+            locationMode: model.locationMode
+        )
     }
 }
 
