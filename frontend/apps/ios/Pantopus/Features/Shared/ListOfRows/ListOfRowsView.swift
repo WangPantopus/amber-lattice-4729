@@ -34,6 +34,31 @@ struct OpenedRow: Hashable {
     }
 }
 
+/// Where the open row was last seen: it tells a row that has left the list from one on a page not read again yet.
+private struct OpenedRowPlace {
+    /// The rows after it.
+    private let next: Set<String>
+    /// The tab, chip and search the rows were read for.
+    private let filter: [String?]
+
+    init?(of id: String, in ids: [String], filter: [String?]) {
+        guard let index = ids.firstIndex(of: id) else { return nil }
+        next = Set(ids[(index + 1)...])
+        self.filter = filter
+    }
+
+    /// Whether `ids`, the same rows started over from the first page, stop before this place.
+    func isBeyond(_ ids: [String], filter: [String?]) -> Bool {
+        self.filter == filter && next.isDisjoint(with: ids)
+    }
+}
+
+/// The open row changed from its own screen. A later change, of the same row too, is another one.
+private struct OpenedRowChange: Equatable {
+    let rowID: String
+    private let token = UUID()
+}
+
 /// List-of-rows shell.
 ///
 /// T6.4c — extended additively with a `customHeader` view-builder slot.
@@ -62,8 +87,10 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     private var besidePlaceholder = ""
     /// The row open beside the list.
     @State private var openedRow: OpenedRow?
+    /// Where the open row was last seen in the rows.
+    @State private var openedPlace: OpenedRowPlace?
     /// The open row, just changed from its own screen: when that takes it out of the rows, it stays open this once.
-    @State private var changedRowID: String?
+    @State private var openedChange: OpenedRowChange?
 
     /// Full init — provide a custom header view that renders between the
     /// chrome strip (search / chip / tab) and the state body.
@@ -85,8 +112,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
 
     /// On a big screen wide enough, the list keeps a column and a tapped row opens beside it (`ListBesideDetail`)
     /// with the view `detail` gives for it; a row it gives none for pushes as before. Phones, the closed Duo and narrow
-    /// windows keep the list alone and push. `placeholder` shows beside the list while nothing is open. The opened
-    /// view is told `\.isOpenedBesideList`, so a screen there hides its own Back.
+    /// windows keep the list alone and push. `placeholder` shows beside the list while nothing is open, unless the list
+    /// is empty or couldn't be read. The opened view is told `\.isOpenedBesideList`, so a screen there hides its own Back.
     public func opensBeside(
         placeholder: String = "Pick one to see it here.",
         _ detail: @escaping @MainActor (RowModel) -> AnyView?
@@ -102,6 +129,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
             if let besideDetail {
                 ListBesideDetail(
                     opened: $openedRow,
+                    hasRows: mayHaveRows,
                     onItemChanged: { openedItemChanged() },
                     list: { beside in listColumn(besideTap: openingTap(beside: beside)) },
                     detail: { opened in
@@ -109,14 +137,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     },
                     placeholder: { besidePlaceholderView }
                 )
-                // The opened row closes when it leaves the list (another tab or chip, a search, a refresh that dropped
-                // it), so the right side doesn't show an item the list has let go. While the list reads its rows again
-                // (coming back from a form pushed over both) or failed to, the item stays.
                 .onChange(of: loadedRowIDs) { _, ids in
-                    guard let ids, let id = openedRow?.id else { return }
-                    let keeps = ids.contains(id) || changedRowID == id
-                    changedRowID = nil
-                    if !keeps { openedRow = nil }
+                    if let ids { closeOpenedRowOnceGone(from: ids) }
                 }
             } else {
                 listColumn(besideTap: nil)
@@ -219,25 +241,54 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     }
 
     /// The ids of the rows the list shows now, none when it is empty; nil while it loads or after it failed to.
-    private var loadedRowIDs: Set<String>? {
+    private var loadedRowIDs: [String]? {
         switch dataSource.state {
-        case let .loaded(sections, _): Set(sections.flatMap { $0.rows.map(\.id) })
+        case let .loaded(sections, _): sections.flatMap { $0.rows.map(\.id) }
         case .empty: []
         case .loading, .error: nil
+        }
+    }
+
+    /// Rows to pick one from, or still reading them.
+    private var mayHaveRows: Bool {
+        if case .error = dataSource.state { return false }
+        return loadedRowIDs?.isEmpty != true
+    }
+
+    /// The tab, chip and search the list shows its rows for.
+    private var rowFilter: [String?] {
+        [dataSource.selectedTab, dataSource.chipStrip?.selectedId, dataSource.searchBar?.text]
+    }
+
+    /// The opened row closes when it leaves the list (another tab or chip, a search, a refresh that dropped it), so the
+    /// right side doesn't show an item the list has let go. It stays while the list reads its rows again (coming back
+    /// from a form pushed over both) or failed to, when its own change took it out of them, and when they start over from
+    /// the first page and it was on a later one.
+    private func closeOpenedRowOnceGone(from ids: [String]) {
+        guard let id = openedRow?.id else { return }
+        if let place = OpenedRowPlace(of: id, in: ids, filter: rowFilter) {
+            openedPlace = place
+        } else if openedChange?.rowID == id {
+            openedChange = nil
+        } else if case .loaded(_, hasMore: true) = dataSource.state, openedPlace?.isBeyond(ids, filter: rowFilter) == true {
+            return
+        } else {
+            openedRow = nil
         }
     }
 
     /// The open item changed from its own screen, or closed itself: the rows are read again. A bill paid while "Upcoming"
     /// shows leaves those rows and stays open, as paid; the next tab or search closes it.
     private func openedItemChanged() {
-        let id = openedRow?.id
+        let change = openedRow.map { OpenedRowChange(rowID: $0.id) }
         let before = loadedRowIDs
-        changedRowID = id
+        openedChange = change
         Task {
             await dataSource.refresh()
-            // Still in the rows, or out of them since an earlier change: nothing to let pass.
-            guard let id, let after = loadedRowIDs else { return }
-            if after.contains(id) || after == before { changedRowID = nil }
+            // Still in the rows, or out of them since an earlier change: nothing to let pass. (A change made meanwhile
+            // has its own.)
+            guard let change, openedChange == change, let after = loadedRowIDs else { return }
+            if after.contains(change.rowID) || after == before { openedChange = nil }
         }
     }
 
@@ -251,6 +302,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     private func openBeside(_ row: RowModel) -> Bool {
         guard besideDetail?(row) != nil else { return false }
         openedRow = OpenedRow(row: row)
+        openedPlace = OpenedRowPlace(of: row.id, in: loadedRowIDs ?? [], filter: rowFilter)
         return true
     }
 
