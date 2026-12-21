@@ -69,6 +69,9 @@ public struct ComposeBroadcastView: View {
                 },
                 onDismiss: { showsPlacePicker = false }
             )
+            // A search list: on an iPad's fitted card a steady height, not one that grows and shrinks with the
+            // results. Phone sheets give it their detent's height, so this changes nothing there.
+            .frame(idealHeight: 560)
             .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .accessibilityIdentifier("composeBroadcast")
