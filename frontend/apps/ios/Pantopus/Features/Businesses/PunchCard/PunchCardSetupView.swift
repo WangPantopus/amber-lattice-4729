@@ -65,16 +65,16 @@ struct PunchCardSetupView: View {
             )
             .frame(maxHeight: .infinity)
         case .loaded:
-            if WideLayout.splits(width: width, dynamicTypeSize: typeSize) {
-                // A wide window: the card as customers see it stays in view on the left while its settings change on
-                // the right.
-                HStack(alignment: .top, spacing: Spacing.s0) {
+            let wide = WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+            // A wide window: the card as customers see it stays in view on the left while its settings change on the
+            // right. The form keeps its place either way, so turning or resizing the window keeps where it was scrolled
+            // to and the field being typed in; only the card's pane comes and goes.
+            HStack(alignment: .top, spacing: Spacing.s0) {
+                if wide {
                     previewPane
                     Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
-                    form(showsPreview: false)
                 }
-            } else {
-                form(showsPreview: true)
+                form(showsPreview: !wide)
             }
         }
     }
@@ -98,7 +98,6 @@ struct PunchCardSetupView: View {
             .frame(maxWidth: .infinity)
         }
         .frame(width: max(380, (width * 0.42).rounded()))
-        .accessibilityIdentifier("punchCardSetup.previewPane")
     }
 
     private var previewNotes: some View {

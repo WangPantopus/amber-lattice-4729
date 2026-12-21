@@ -146,19 +146,20 @@ public struct BusinessPageBlocksView: View {
             ) { await viewModel.refresh() }
                 .accessibilityIdentifier("businessPageBlocks.error")
         case .loaded:
-            if isWide {
-                // A wide window: the blocks on the left, the page as visitors will see it on the right, following
-                // every edit.
-                HStack(spacing: Spacing.s0) {
+            // A wide window: the blocks on the left, the page as visitors will see it on the right, following every
+            // edit. Elsewhere one or the other, as on a phone. Each keeps its place, so turning or resizing the window
+            // keeps where the list was scrolled to.
+            HStack(spacing: Spacing.s0) {
+                if isWide || !viewModel.isPreviewing {
                     editorBody
-                        .frame(width: max(380, (width * 0.42).rounded()))
-                    Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
-                    previewBody(showsExit: false)
+                        .frame(width: isWide ? max(380, (width * 0.42).rounded()) : nil)
                 }
-            } else if viewModel.isPreviewing {
-                previewBody(showsExit: true)
-            } else {
-                editorBody
+                if isWide {
+                    Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
+                }
+                if isWide || viewModel.isPreviewing {
+                    previewBody(showsExit: !isWide)
+                }
             }
         }
     }

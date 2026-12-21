@@ -23,35 +23,28 @@ struct MailCampaignComposerSheet: View {
             header
             if let outcome = viewModel.outcome {
                 MailComposerOutcomeView(outcome: outcome, onDone: onClose)
-            } else if showsTicketBeside {
-                // A wide sheet on an iPad: the ticket as people will get it stays in view beside its words.
+            } else {
+                // The words step on a wide sheet: the ticket as people will get it stays in view beside its words. The
+                // fields keep their place either way, so resizing keeps where they were scrolled to and typed.
                 HStack(alignment: .top, spacing: Spacing.s0) {
-                    ScrollView {
-                        LocalOfferTicket(model: viewModel.previewTicket)
-                            .accessibilityIdentifier("mailOffers.composer.preview")
-                            .padding(Spacing.s4)
+                    if showsTicketBeside {
+                        ScrollView {
+                            LocalOfferTicket(model: viewModel.previewTicket)
+                                .accessibilityIdentifier("mailOffers.composer.preview")
+                                .padding(Spacing.s4)
+                        }
+                        .frame(width: max(340, (width * 0.42).rounded()))
+                        .background(Theme.Color.appSurfaceSunken)
+                        Rectangle().fill(Theme.Color.appBorder).frame(width: 1)
                     }
-                    .frame(width: max(340, (width * 0.42).rounded()))
-                    .background(Theme.Color.appSurfaceSunken)
-                    Rectangle().fill(Theme.Color.appBorder).frame(width: 1)
                     ScrollView {
                         VStack(alignment: .leading, spacing: Spacing.s3) {
-                            MailComposerOfferStep(viewModel: viewModel, showsPreview: false)
+                            loadedBody
                         }
                         .padding(.horizontal, Spacing.s4)
                         .padding(.top, Spacing.s3)
                         .padding(.bottom, Spacing.s6)
                     }
-                }
-                footer
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        loadedBody
-                    }
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s6)
                 }
                 if viewModel.prefill == .ready { footer }
             }
@@ -219,7 +212,7 @@ struct MailCampaignComposerSheet: View {
     @ViewBuilder private var stepBody: some View {
         switch viewModel.step {
         case .format: MailComposerFormatStep(viewModel: viewModel)
-        case .offer: MailComposerOfferStep(viewModel: viewModel)
+        case .offer: MailComposerOfferStep(viewModel: viewModel, showsPreview: !showsTicketBeside)
         case .audience: MailComposerAudienceStep(viewModel: viewModel)
         case .budget: MailComposerBudgetStep(viewModel: viewModel)
         }
