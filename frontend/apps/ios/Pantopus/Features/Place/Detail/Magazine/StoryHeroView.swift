@@ -104,6 +104,8 @@ struct StoryHeroView: View {
             StoryMapHero(map: map, compact: compact, ink: ink) { expandedMap = map }
                 .sheet(item: $expandedMap) { map in
                     StoryMapSheet(map: map, ink: ink)
+                        // A map wants the room: page-sized on an iPad instead of a small form.
+                        .presentationSizingPageOnIPad()
                 }
         case let .stat(stat):
             statHero(stat)
