@@ -77,7 +77,9 @@ public struct HomeClaimReviewView: View {
         .onChange(of: queue.isCurrent) { _, current in if !current { queue.suspend() } }
         .sheet(item: $evidenceTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             PrivateClaimEvidenceView(model: target)
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before. The
+                // screen's reading-column margins don't apply inside it, so a bar that spans the window stays on the sheet.
+                .environment(\.readableColumnInsets, .zero)
                 .presentationSizingPageOnIPad()
         })
         .sheet(item: $relationshipTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
