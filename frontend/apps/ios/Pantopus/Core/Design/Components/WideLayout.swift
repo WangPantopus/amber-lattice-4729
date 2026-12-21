@@ -64,6 +64,21 @@ enum WideLayout {
         2 * minimumColumn + gap + 2 * margin
     }
 
+    /// A grid's columns: on phones and the closed Duo, `phone` equal columns, exactly as a fixed grid; on a big screen
+    /// as many as fit at `minimum` wide (pass about a phone tile's width, so there are never fewer than on a phone), so
+    /// the grid grows with the iPad window or the open Duo instead of stretching its tiles. Read in a view's body.
+    static func gridColumns(
+        phone: Int,
+        minimum: CGFloat,
+        spacing: CGFloat? = nil,
+        alignment: Alignment? = nil
+    ) -> [GridItem] {
+        if isBigScreen {
+            return [GridItem(.adaptive(minimum: minimum), spacing: spacing, alignment: alignment)]
+        }
+        return Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: alignment), count: max(1, phone))
+    }
+
     /// Whether a screen this wide, on this screen at this text size, lays its sections out in two columns.
     static func splits(width: CGFloat, dynamicTypeSize: DynamicTypeSize) -> Bool {
         isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= minimumScreenWidth
@@ -93,6 +108,7 @@ struct WideColumns<Content: View>: View {
     @State private var width: CGFloat = 0
     /// The Duo's fold where it runs down the sections (held sideways): each column keeps to its own side of it.
     @State private var hinge: PlaceHinge?
+    @Environment(\.readableColumnWidth) private var columnWidth
 
     var body: some View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
@@ -110,15 +126,22 @@ struct WideColumns<Content: View>: View {
         .environment(\.placeColumnsSplit, splits)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
+        // Where the reading column is too narrow for two columns (the open Duo's 672 pt), the sections ask it for the
+        // screen's width, from the width that holds two. An iPad's 840 pt column holds two already, and its screens
+        // say themselves whether they take the window's width (`wideColumnsScreen()`).
+        .readableColumnWidens(
+            from: allowed && columnWidth < WideLayout.minimumScreenWidth ? WideLayout.minimumScreenWidth : .infinity
+        )
     }
 }
 
 extension View {
-    /// For a screen whose sections are in `WideColumns`: on a big screen wide enough for two columns, the reading
-    /// column leaves it the screen's whole width (its two columns are the readable widths). Elsewhere the screen keeps
-    /// the reading column.
+    /// For a screen whose sections are in `WideColumns`: on an iPad window wide enough for two columns, the reading
+    /// column leaves it the window's whole width (its two columns are the readable widths). Elsewhere the screen keeps
+    /// the reading column. On the open Duo, whose column is narrower than two, `WideColumns` asks for the width
+    /// itself, so a screen that still draws its phone stack there keeps the column.
     @MainActor func wideColumnsScreen() -> some View {
-        readableColumnWidens(from: WideLayout.isBigScreen ? WideLayout.minimumScreenWidth : .infinity)
+        readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
     }
 
     /// The screen's side margins around `WideColumns` where it has two columns, else `narrow` (the screen's one-column

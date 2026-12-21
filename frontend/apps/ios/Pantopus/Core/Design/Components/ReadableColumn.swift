@@ -92,6 +92,12 @@ struct ReadableColumnInsets: Equatable {
     }
 }
 
+extension EnvironmentValues {
+    /// The width of the reading column around this view, at this text size; infinite outside a column. A screen that
+    /// lays out its own columns asks for the screen's width where its columns don't fit in this (`WideColumns`).
+    @Entry var readableColumnWidth: CGFloat = .infinity
+}
+
 private struct ReadableColumnInsetsKey: EnvironmentKey {
     static let defaultValue = ReadableColumnInsets.zero
 }
@@ -213,6 +219,7 @@ private struct ReadableColumn: ViewModifier {
                         )
                         : .zero
                 )
+                .environment(\.readableColumnWidth, readableWidth)
                 // Centered, as the screen is without the reader.
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }

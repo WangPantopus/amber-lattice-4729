@@ -92,6 +92,7 @@ public struct MailItemDetailShell<
     private let actionsContent: Actions
     private let wideLayout: MailItemWideLayout
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.readableColumnWidth) private var columnWidth
     /// Measured height of the sticky actions shelf; the scroll content leaves at least this much room below the last
     /// card so it can scroll clear of the shelf.
     @State private var actionsShelfHeight: CGFloat = 0
@@ -130,6 +131,11 @@ public struct MailItemDetailShell<
                     oneColumn
                 }
             }
+            // Where the reading column is narrower than the piece beside its panel (the open Duo's), the page asks it
+            // for the screen's width from there. An iPad's column holds both already.
+            .readableColumnWidens(
+                from: hasSidePanel && columnWidth < Self.sidePanelMinimumWidth ? Self.sidePanelMinimumWidth : .infinity
+            )
         } else {
             oneColumn
         }
@@ -203,8 +209,13 @@ public struct MailItemDetailShell<
     /// Whether the page lays the piece beside the panel: an iPad page wide enough, short of the largest text sizes,
     /// with something for the panel.
     private func showsSidePanel(width: CGFloat) -> Bool {
-        guard wideLayout != .oneColumn, !dynamicTypeSize.isAccessibilitySize,
-              width >= Self.sidePanelMinimumWidth else { return false }
+        hasSidePanel && width >= Self.sidePanelMinimumWidth
+    }
+
+    /// Whether the page lays the piece beside the panel where it is wide enough: short of the largest text sizes, with
+    /// something for the panel.
+    private var hasSidePanel: Bool {
+        guard wideLayout != .oneColumn, !dynamicTypeSize.isAccessibilitySize else { return false }
         return wideLayout == .letterBeside || Actions.self != EmptyView.self || aiElf != nil || attachments != nil
             || KeyFacts.self != EmptyView.self || Sender.self != EmptyView.self
     }
