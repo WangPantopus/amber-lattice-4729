@@ -21,9 +21,9 @@ struct TodayWidgetBig: View {
     let date: Date
     let wide: Bool
 
-    /// Large shows four dates under the sky; extra-large has room for six.
+    /// Large shows four dates under the sky; extra-large has room for eight beside it.
     private var maxRows: Int {
-        wide ? 6 : 4
+        wide ? 8 : 4
     }
 
     var body: some View {
