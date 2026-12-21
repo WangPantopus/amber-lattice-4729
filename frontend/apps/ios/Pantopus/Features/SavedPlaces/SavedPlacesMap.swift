@@ -1,0 +1,70 @@
+//
+//  SavedPlacesMap.swift
+//  Pantopus
+//
+//  Saved places on a big screen: the list on the left and the places on a map on the right (founder, 2026-12-20: the
+//  iPhone Duo and iPad screens are "there for a reason ... not the same as iPhone simply"; maps first). Where the
+//  window holds two columns (`WideLayout.splits`) the list keeps a phone's width and the map takes the rest of the
+//  window; a pin opens its place as the row does. Phones and narrow windows keep the list alone, as before.
+//
+
+import MapKit
+import SwiftUI
+
+/// The saved places list, with the places on a map beside it where the window holds two columns.
+struct SavedPlacesBesideMap<Rows: View>: View {
+    let rows: [SavedPlaceRow]
+    let onOpen: @MainActor (SavedPlaceRow) -> Void
+    @ViewBuilder let list: () -> Rows
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var width: CGFloat = 0
+
+    /// The list's width beside the map: a phone's.
+    private var listWidth: CGFloat {
+        420
+    }
+
+    var body: some View {
+        let wide = WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
+        HStack(spacing: Spacing.s0) {
+            list()
+                .frame(width: wide ? listWidth : nil)
+            if wide {
+                Rectangle().fill(Theme.Color.appBorder).frame(width: 1)
+                SavedPlacesMap(rows: rows, onOpen: onOpen)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // On a window that holds both, the list and the map take the window's whole width.
+        .wideColumnsScreen()
+    }
+}
+
+/// Each saved place as a pin, framed to show them all.
+private struct SavedPlacesMap: View {
+    let rows: [SavedPlaceRow]
+    let onOpen: @MainActor (SavedPlaceRow) -> Void
+    @State private var position: MapCameraPosition = .automatic
+
+    var body: some View {
+        Map(position: $position) {
+            ForEach(rows) { row in
+                Annotation(row.label, coordinate: CLLocationCoordinate2D(latitude: row.latitude, longitude: row.longitude)) {
+                    Button { onOpen(row) } label: {
+                        Icon(.mapPin, size: 18, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
+                            .frame(width: 34, height: 34)
+                            .background(Theme.Color.primarySolid, in: Circle())
+                            .overlay(Circle().stroke(Theme.Color.appSurface, lineWidth: 2))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open \(row.label) on the map")
+                    .accessibilityIdentifier("savedPlaces.map.pin.\(row.id)")
+                }
+            }
+        }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        // A filter or a removal changes the places: frame the ones left.
+        .onChange(of: rows.map(\.id)) { _, _ in position = .automatic }
+        .accessibilityIdentifier("savedPlaces.map")
+    }
+}

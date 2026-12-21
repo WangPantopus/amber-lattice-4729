@@ -101,12 +101,18 @@ public struct SavedPlacesView: View {
         case .loading:
             loadingList
         case let .loaded(rows, filters, _):
-            VStack(spacing: 0) {
-                if filters.count > 2 {
-                    filterChips(filters)
+            SavedPlacesBesideMap(
+                rows: rows,
+                onOpen: { viewModel.openMap($0.actionTarget) },
+                list: {
+                    VStack(spacing: 0) {
+                        if filters.count > 2 {
+                            filterChips(filters)
+                        }
+                        loadedList(rows)
+                    }
                 }
-                loadedList(rows)
-            }
+            )
         case .empty:
             emptyState
         case let .error(message):
