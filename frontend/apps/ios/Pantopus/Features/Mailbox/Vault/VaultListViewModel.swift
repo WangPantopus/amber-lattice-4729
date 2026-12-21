@@ -59,7 +59,7 @@ public final class VaultListViewModel: ListOfRowsDataSource {
             folders = []
             folderTotals = [:]
             openFolderId = nil
-            loadMoreError = nil
+            folderPageError = nil
             // Search results cover every drawer, so they stay on screen while
             // the new drawer's folders load behind them.
             if !showsSearchResults { phase = .loading }
@@ -194,7 +194,14 @@ public final class VaultListViewModel: ListOfRowsDataSource {
     private var folderTotals: [String: Int] = [:]
     /// The folder whose next page is being read.
     private var pagingFolderId: String?
-    public private(set) var loadMoreError: String?
+    /// Why the picked folder's next page failed.
+    private var folderPageError: String?
+    /// Shown under that folder's items only, not under a search's matches or the list of every folder.
+    public var loadMoreError: String? {
+        guard case .loaded = phase, openFolder != nil, query.isEmpty else { return nil }
+        return folderPageError
+    }
+
     /// Counts the reads of the folders, so a page asked for before one isn't added after it.
     private var folderReads = 0
     /// The person's Homes, to name their cabinets when there are several.
@@ -258,24 +265,24 @@ public final class VaultListViewModel: ListOfRowsDataSource {
         guard case .loaded = phase, let folder = openFolder, hasMore(in: folder), pagingFolderId != folder.id else { return }
         let read = folderReads
         pagingFolderId = folder.id
-        loadMoreError = nil
+        folderPageError = nil
         do {
             let page: VaultFolderItemsResponse = try await api.request(
                 MailboxVaultEndpoints.folderItems(folderId: folder.id, limit: Self.pageSize, offset: rows(in: folder).count)
             )
-            pagingFolderId = nil
+            if pagingFolderId == folder.id { pagingFolderId = nil }
             // The folders were read again meanwhile: this page may not follow what is listed now.
             guard read == folderReads, folders.contains(folder) else { return await loadMoreIfNeeded() }
             let listed = Set(allRows.map(\.id))
             let new = page.items.filter { !listed.contains($0.id) }
             allRows = Self.newestFirst(allRows + new.map { VaultListRow(id: $0.id, item: $0, folder: folder) })
-            // A page with nothing new ends the folder, whatever its count says.
-            folderTotals[folder.id] = new.isEmpty ? rows(in: folder).count : page.total
+            // An empty page ends the folder, whatever its count says.
+            folderTotals[folder.id] = page.items.isEmpty ? rows(in: folder).count : page.total
             recomputeFromCache()
         } catch {
-            pagingFolderId = nil
+            if pagingFolderId == folder.id { pagingFolderId = nil }
             guard read == folderReads, openFolder == folder else { return }
-            loadMoreError = (error as? APIError)?.errorDescription ?? "Couldn't load more from this folder."
+            folderPageError = (error as? APIError)?.errorDescription ?? "Couldn't load more from this folder."
         }
     }
 
@@ -401,13 +408,14 @@ public final class VaultListViewModel: ListOfRowsDataSource {
                     totals[folderId] = page?.total
                 }
             }
-            guard drawer == self.drawer else { return }
+            // Stopped halfway (the list was made anew or left): the next `load()` reads it all.
+            guard drawer == self.drawer, !Task.isCancelled else { return }
             isLoadingFolders = false
             folderTotals = totals
-            loadMoreError = nil
+            folderPageError = nil
             ingest(folders: folders, itemsByFolder: itemsByFolder)
         } catch {
-            guard drawer == self.drawer else { return }
+            guard drawer == self.drawer, !Task.isCancelled else { return }
             isLoadingFolders = false
             if showsSearchResults { return }
             phase = .error(
@@ -554,7 +562,7 @@ extension VaultListViewModel {
     /// Lists one folder's items, or everything saved (nil). It ends a search, whose matches come from every drawer.
     func openFolder(_ folder: VaultFolderDTO?) {
         openFolderId = folder?.id
-        loadMoreError = nil
+        folderPageError = nil
         if !query.isEmpty {
             searchTask?.cancel()
             query = ""
