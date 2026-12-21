@@ -121,7 +121,7 @@ public struct WizardShell<Content: View>: View {
         let showsPreview = allowed && layout.preview > 0
         return HStack(spacing: Spacing.s0) {
             if showsRail, let stepNames {
-                WizardStepRail(names: stepNames, current: model.chrome.progressLabel.steps?.current, accent: identity.accent)
+                WizardShellStepRail(names: stepNames, current: model.chrome.progressLabel.steps?.current, accent: identity.accent)
                     .frame(width: layout.rail)
                 Divider().background(Theme.Color.appBorderSubtle)
             }

@@ -50,7 +50,7 @@ struct WizardWideLayout {
 }
 
 /// The steps listed down the left of a wizard on a big screen, the current one marked and those before it ticked.
-struct WizardStepRail: View {
+struct WizardShellStepRail: View {
     let names: [String]
     let current: Int?
     let accent: Color
