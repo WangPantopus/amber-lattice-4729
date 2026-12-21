@@ -65,6 +65,9 @@ struct InvoiceTipSheet: View {
                 }
             }
         }
+        // The card's height on an iPad, whether or not the stack passes its content's height through; phones keep
+        // the full sheet (an ideal height only applies where the sheet asks for one).
+        .frame(idealHeight: 560)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .interactiveDismissDisabled(viewModel.isPayingWithTip)
         .accessibilityIdentifier("tipSheet")
