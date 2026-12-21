@@ -131,6 +131,9 @@ struct PlaceColumnsLayout: Layout {
     var minimumColumn = PlaceColumnsSplit.minimumColumn
     /// Each section in the column that is shorter so far, instead of the one it names (`PlaceColumns(balanced:)`).
     var balanced = false
+    /// When one of the two columns would have nothing in it (every section of that side absent), one column in the
+    /// written order instead of the other side squeezed beside a blank half. Off for Place and Today, as before.
+    var oneColumnWhenOneSided = false
 
     private func split(width: CGFloat) -> PlaceColumnsSplit? {
         PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: minimumColumn)
@@ -156,6 +159,9 @@ struct PlaceColumnsLayout: Layout {
             return CGSize(width: width, height: Self.frames(subviews[...], width: width, trims: false).height)
         }
         let columns = columns(subviews, split: split, width: width, cache: &cache)
+        if oneSided(columns, split: split) {
+            return CGSize(width: width, height: Self.frames(subviews[...], width: width, trims: false).height)
+        }
         let leading = Self.frames(columns.leading, width: split.leadingWidth, trims: true)
         let trailing = Self.frames(columns.trailing, width: split.trailingWidth, trims: true)
         return CGSize(width: width, height: max(leading.height, trailing.height))
@@ -167,6 +173,10 @@ struct PlaceColumnsLayout: Layout {
             return
         }
         let columns = columns(subviews, split: split, width: bounds.width, cache: &cache)
+        if oneSided(columns, split: split) {
+            Self.place(subviews[...], at: bounds.origin, width: bounds.width, trims: false)
+            return
+        }
         Self.place(columns.leading, at: bounds.origin, width: split.leadingWidth, trims: true)
         Self.place(
             columns.trailing,
@@ -207,6 +217,15 @@ struct PlaceColumnsLayout: Layout {
             if inLeading { leading.append(subview) } else { trailing.append(subview) }
         }
         return (leading, trailing)
+    }
+
+    /// `oneColumnWhenOneSided` and a column with no section of any height.
+    private func oneSided(_ columns: (leading: [LayoutSubview], trailing: [LayoutSubview]), split: PlaceColumnsSplit) -> Bool {
+        guard oneColumnWhenOneSided else { return false }
+        func empty(_ column: [LayoutSubview], width: CGFloat) -> Bool {
+            !column.contains { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height > 0 }
+        }
+        return empty(columns.leading, width: split.leadingWidth) || empty(columns.trailing, width: split.trailingWidth)
     }
 
     /// Each section in the column that is shorter when it comes, the leading one on a tie.
