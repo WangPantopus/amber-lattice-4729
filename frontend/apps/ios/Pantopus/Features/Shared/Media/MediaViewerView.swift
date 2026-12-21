@@ -28,12 +28,10 @@ public struct MediaViewerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// The viewer's width, for the filmstrip on a big screen.
-    @State private var width: CGFloat = 0
 
     /// On a big screen wide enough, a post with several items shows them all as a filmstrip down the trailing side, to
     /// jump between; the pages keep the rest of the screen. Phones page as before.
-    private var showsFilmstrip: Bool {
+    private func showsFilmstrip(width: CGFloat) -> Bool {
         items.count > 1 && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
             && width >= MediaViewerFilmstrip.screenWidth
     }
@@ -55,7 +53,20 @@ public struct MediaViewerView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .top) {
+        if WideLayout.mayBeBigScreen {
+            // The width read in the layout pass, so the first frame already lays the pages out beside the strip (a
+            // paged view resized just after it appears can stop between pages).
+            GeometryReader { proxy in
+                viewer(width: proxy.size.width)
+            }
+        } else {
+            viewer(width: 0)
+        }
+    }
+
+    private func viewer(width: CGFloat) -> some View {
+        let showsFilmstrip = showsFilmstrip(width: width)
+        return ZStack(alignment: .top) {
             // Fades as the media is pulled down, so the screen behind shows.
             Color.black
                 .opacity(Double(1 - pullProgress * 0.7))
@@ -85,7 +96,6 @@ public struct MediaViewerView: View {
                     .opacity(Double(1 - pullProgress))
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .presentationBackground(.clear)
         .statusBarHidden()
         .accessibilityAction(.escape) { dismiss() }
@@ -393,6 +403,8 @@ struct MediaViewerFilmstrip: View {
                 .padding(.vertical, Spacing.s3)
                 .frame(width: Self.width)
             }
+            // The item open shows in the strip: from the start, and as the pages move.
+            .onAppear { proxy.scrollTo(selection, anchor: .center) }
             .onChange(of: selection) { _, now in
                 withAnimation { proxy.scrollTo(now, anchor: .center) }
             }
