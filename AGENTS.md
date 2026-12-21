@@ -86,6 +86,22 @@ PRs, screenshots and chat. Preserve unrelated local work.
   it is the bar's last item (after Pulse while Plans is off), with the switch on or off, and opens the person's own
   profile, the page the side menu's name opens, with the side menu button on top. The desktop web sidebar keeps its
   order.
+  On December 20 the founder approved the navigation simplification (what was built:
+  [docs/product/nav-simplification](docs/product/nav-simplification/README.md)) under one rule: nothing existing is
+  removed, entries move. The Personal bottom bar above is unchanged. On iOS, Android and web the Personal side menu is
+  action first: the context card with `Switch ⌄` and a one-tap `Open <Business>` chip; `Active now`, only while
+  something needs the person; DO (Order, book & shop · Post or ask · Pay & Wallet); ACTIVITY (Orders, bookings &
+  rewards); MY PLACES (homes, businesses, Connections); a collapsed More with every other row under its own gate; and
+  `Settings | Help`. A new row goes into one of those groups or into More, never above Active now, and To pay, My
+  orders, Rewards, Orders & receipts and My bookings don't come back as rows of their own: they are segments of Orders,
+  bookings & rewards, and Pay & Wallet. On iOS and Android switching into a business opens Business Mode, with its own
+  bottom bar (Home · Orders · Catalog · Money · Customers; a tab or sub-tab shows only to someone who may open it) and a
+  menu of `← Back to Personal` and the setup rows; web pins the same five in the business sidebar, and as the bottom bar
+  at phone width. A new business screen goes inside one of the five or into setup. A personal link or notification
+  leaves Business Mode first; a business one opens in it. Today and today's Pulse have search and `+` (Create or ask)
+  beside Messages; the new Pulse keeps its own `+` and chooser and has a shopping-bag button for Order, book & shop.
+  Older addresses, `?tab=` links and notifications keep opening the matching segment or tab. None of it is behind a
+  switch.
   The founder doesn't want "Neighborhood" as a name in the app. The side menu
   (☰) is on the top screen of every tab on iOS and Android; web keeps its
   sidebar and menu. New tabs and redesigned tab screens keep the menu button,
