@@ -95,6 +95,8 @@ struct PlanBusinessPriceField: View {
                         }
                 }
                 .presentationDragIndicator(.visible)
+                // The business's payouts screen: page-sized on an iPad, not a tall narrow form.
+                .presentationSizingPageOnIPad()
             }
         }
     }
