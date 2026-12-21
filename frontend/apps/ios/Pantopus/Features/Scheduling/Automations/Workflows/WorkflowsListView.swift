@@ -130,7 +130,7 @@ struct WorkflowsListView: View {
             )
             .pantopusShadow(.sm)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s5)
         .accessibilityIdentifier("scheduling.workflows.error")
     }
@@ -141,14 +141,22 @@ struct WorkflowsListView: View {
         ScrollView {
             // JSX `Scroll` sets a 12px gap between overline-groups.
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                if model.isGated { gatedBanner }
-                if !model.isGated { remindersGroup }
-                workflowsGroup
+                if model.isGated {
+                    gatedBanner
+                    workflowsGroup
+                } else {
+                    // The reminders beside the workflows where the window holds two phone-wide columns.
+                    WideColumns {
+                        remindersGroup.schedulingSection(.leading, order: 0)
+                        workflowsGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                    }
+                }
                 Color.clear.frame(height: 80)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
+        .wideColumnsScreen()
     }
 
     private var remindersGroup: some View {

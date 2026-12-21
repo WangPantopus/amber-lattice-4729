@@ -349,7 +349,7 @@ struct EventTypeListView: View {
                 .padding(.top, Spacing.s1)
         }
         .padding(.horizontal, Spacing.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     // MARK: Copied toast
@@ -620,27 +620,68 @@ private struct EventTypesEmptyTemplates: View {
                 .tracking(0.6)
                 .foregroundStyle(Theme.Color.appTextMuted)
                 .padding(.bottom, Spacing.s2)
-            HStack(spacing: 7) {
-                ForEach([15, 30, 60], id: \.self) { mins in
-                    Button { onTemplate(mins) } label: {
-                        HStack(spacing: 5) {
-                            Icon(.clock, size: 12, color: Theme.Color.primaryInk)
-                            Text("\(mins) min")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Theme.Color.appTextStrong)
+            if WideLayout.isBigScreen {
+                // On a big screen each template is a card that says what it makes, three across where they fit.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s3) { templateCards }
+                    VStack(spacing: Spacing.s2) { templateCards }
+                }
+                .frame(maxWidth: 560)
+            } else {
+                HStack(spacing: 7) {
+                    ForEach(Self.templates, id: \.self) { mins in
+                        Button { onTemplate(mins) } label: {
+                            HStack(spacing: 5) {
+                                Icon(.clock, size: 12, color: Theme.Color.primaryInk)
+                                Text("\(mins) min")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.Color.appTextStrong)
+                            }
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
+                            .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                            .background(Theme.Color.appSurface, in: Capsule())
                         }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 7)
-                        .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-                        .background(Theme.Color.appSurface, in: Capsule())
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
         .padding(.horizontal, Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("scheduling.eventTypes.empty")
+    }
+
+    private static let templates = [15, 30, 60]
+
+    private var templateCards: some View {
+        ForEach(Self.templates, id: \.self) { mins in
+            Button { onTemplate(mins) } label: {
+                VStack(spacing: Spacing.s1) {
+                    Icon(.clock, size: 18, color: Theme.Color.primaryInk)
+                        .frame(width: 38, height: 38)
+                        .background(Theme.Color.primary50)
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .padding(.bottom, Spacing.s1)
+                    Text("\(mins) min")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Video call")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .padding(Spacing.s3)
+                .frame(minWidth: 112, maxWidth: .infinity)
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                        .stroke(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
@@ -686,7 +727,7 @@ private struct CalmEmptyState: View {
             }
         }
         .padding(.horizontal, Spacing.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("scheduling.eventTypes.empty")
     }
 }
