@@ -184,7 +184,9 @@ public struct SensitiveScreenGuard<Content: View>: View {
             }
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A reading width on a big screen, and half folded the iPhone Duo keeps it beside the crease.
+        .readableWidth()
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("sensitiveScreenGuard")
     }
