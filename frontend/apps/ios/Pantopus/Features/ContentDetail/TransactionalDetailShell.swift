@@ -176,16 +176,17 @@ public struct TransactionalDetailShell: View {
             // An invoice has nothing but its total for the panel: open beside its list it stays one page.
             let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
                 && (hasPanelParts(content) || !isOpenedBesideList)
+            let minimum = isOpenedBesideList ? ListBesideDetailWidth.minimumDetailWithPanel : TransactionalDetailPanel.minimumWidth
             GeometryReader { proxy in
                 adaptiveFrame(
                     content,
                     width: proxy.size.width,
-                    beside: allowed && proxy.size.width >= TransactionalDetailPanel.minimumWidth
+                    beside: allowed && proxy.size.width >= minimum
                 )
             }
             .readsPlaceHinge($hinge)
             // Beside, the page takes the screen's whole width (the item keeps a reading width in it).
-            .readableColumnWidens(from: allowed ? TransactionalDetailPanel.minimumWidth : .infinity)
+            .readableColumnWidens(from: allowed ? minimum : .infinity)
         } else {
             onePageFrame(content)
         }

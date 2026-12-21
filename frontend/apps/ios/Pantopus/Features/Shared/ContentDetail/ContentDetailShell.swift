@@ -48,6 +48,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     @Environment(\.opensWithItemZoom) private var opensWithItemZoom
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.readableColumnWidth) private var columnWidth
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     /// On a big screen, the header and the main button in a panel beside the body (`headerBeside()`).
     private var headerBesideOnBigScreens = false
     @State private var hinge: PlaceHinge?
@@ -91,13 +92,14 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     public var body: some View {
         if headerBesideOnBigScreens, WideLayout.mayBeBigScreen {
             let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+            let minimum = isOpenedBesideList ? ListBesideDetailWidth.minimumDetailWithPanel : ContentDetailBeside.minimumWidth
             // Read in layout, so the first pass already picks; one tree for both layouts (`adaptivePage`).
             GeometryReader { proxy in
-                adaptivePage(width: proxy.size.width, beside: allowed && proxy.size.width >= ContentDetailBeside.minimumWidth)
+                adaptivePage(width: proxy.size.width, beside: allowed && proxy.size.width >= minimum)
             }
             .readsPlaceHinge($hinge)
             // Beside, the page takes the screen's whole width (the body keeps a reading width in it).
-            .readableColumnWidens(from: allowed ? ContentDetailBeside.minimumWidth : .infinity)
+            .readableColumnWidens(from: allowed ? minimum : .infinity)
         } else {
             onePage
         }
