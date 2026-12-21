@@ -17,7 +17,6 @@ struct SendPayLinkTab: View {
     @Bindable var viewModel: BusinessSendViewModel
     let onDone: @MainActor () -> Void
     let onCopied: @MainActor () -> Void
-    let onShare: @MainActor (MoneyShareItem) -> Void
 
     var body: some View {
         if let made = viewModel.madePayLink {
@@ -90,7 +89,7 @@ struct SendPayLinkTab: View {
                 .multilineTextAlignment(.center)
                 .textSelection(.enabled)
                 .accessibilityIdentifier("createPayLink.url")
-            MoneyLinkActions(url: made.url, onCopied: onCopied, onShare: onShare)
+            MoneyLinkActions(url: made.url, onCopied: onCopied)
             if let note = made.emailNote {
                 Text(note)
                     .font(.system(size: 13))
@@ -117,7 +116,6 @@ struct SendPayLinkTab: View {
 struct CounterQRPanel: View {
     @Bindable var viewModel: BusinessSendViewModel
     let onCopied: @MainActor () -> Void
-    let onShare: @MainActor (MoneyShareItem) -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s4) {
@@ -165,8 +163,7 @@ struct CounterQRPanel: View {
                 url: url,
                 showsPrint: true,
                 printTitle: "Counter QR",
-                onCopied: onCopied,
-                onShare: onShare
+                onCopied: onCopied
             )
             if let counter = viewModel.counterQR, counter.tipsAvailable, viewModel.canManage {
                 Toggle(isOn: Binding(

@@ -28,7 +28,6 @@ struct CreateBusinessInvoiceSheet: View {
     /// "Set up payouts first" opens the Payouts (Stripe Connect) screen.
     var onOpenPayouts: (@MainActor () -> Void)?
 
-    @State private var shareItem: MoneyShareItem?
     @State private var toast: ToastMessage?
 
     var body: some View {
@@ -83,9 +82,6 @@ struct CreateBusinessInvoiceSheet: View {
         .accessibilityIdentifier("createInvoice.sheet")
         .task { await viewModel.load() }
         .onChange(of: viewModel.recipientQuery) { _, _ in viewModel.searchRecipients() }
-        .sheet(item: $shareItem) { item in
-            SystemShareSheet(items: item.items)
-        }
     }
 
     @ViewBuilder private var tabContent: some View {
@@ -96,15 +92,10 @@ struct CreateBusinessInvoiceSheet: View {
             SendPayLinkTab(
                 viewModel: viewModel,
                 onDone: { onSent("Pay-link made.") },
-                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) },
-                onShare: { shareItem = $0 }
+                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) }
             )
         case .counterQR:
-            CounterQRPanel(
-                viewModel: viewModel,
-                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) },
-                onShare: { shareItem = $0 }
-            )
+            CounterQRPanel(viewModel: viewModel) { toast = ToastMessage(text: "Link copied.", kind: .success) }
         }
     }
 
