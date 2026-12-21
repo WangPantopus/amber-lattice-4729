@@ -104,6 +104,8 @@ public struct BusinessCatalogView: View {
             )
             // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
             .presentationSizingPageOnIPad()
+            // A sheet isn't in the screen's reading column: its bar stays inside the sheet.
+            .environment(\.readableColumnInsets, .zero)
         }
         .sheet(isPresented: $showsCategories) {
             BusinessCatalogCategoriesView(
