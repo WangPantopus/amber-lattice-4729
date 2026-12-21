@@ -42,6 +42,8 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     /// Where the reader was down the page, when the screen's model keeps it through a fold (`ScrollPlace`).
     private let scrollPlace: ScrollPlace?
     /// Kept at the foot of the body (a reply box): under the whole page on one page, under the body beside the panel.
+    /// Pass it for the page's whole life, or never (with and without are two view trees), on a page with no button
+    /// at its foot (beside or not, the button would float over it).
     private let bodyBottomInset: AnyView?
     private let headerContent: HeaderView
     private let bodyContent: BodyView
