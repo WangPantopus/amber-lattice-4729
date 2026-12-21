@@ -82,6 +82,12 @@ scroll, focus and typed text are lost; so does the width form,
 `GeometryReader { if width >= X { A } else { B } }`, on every turn, resize or
 fold. Keep each part in one slot and change only its frame or arguments.
 
+**Measuring a width.** Measure the room a layout is offered, never the parts
+that width sizes: a row whose columns get their widths from its own
+`.onGeometryChange` can grow but not shrink, so it is cut off when an iPad turns
+upright. Put `.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)`
+right before the `.onGeometryChange`; `maxWidth: .infinity` alone isn't enough.
+
 | You are drawing | Use |
 |---|---|
 | Any screen in a stack | `.readableColumn()` on the stack's first screen and on every `navigationDestination` (inside the stack: outside it has no effect). A cover or sheet with its own `NavigationStack` puts it on the stack's root. |
@@ -93,6 +99,7 @@ fold. Keep each part in one slot and change only its frame or arguments.
 | A wizard | `WizardShell`; `livePreview(_:)` puts what is being made beside the step, `WizardStepNaming` lists the steps on the left. |
 | A detail page | `ContentDetailShell` (`headerBeside()` puts the header and button in a side panel) or `TransactionalDetailShell` (facts and buttons in a side panel by itself). |
 | A short sheet | `presentationDetentsFittingContentOnIPad([...])` (with `selection:` if the screen follows the detent) in place of `.presentationDetents` + `.presentationDragIndicator`: a card sized to its content on an iPad, the same detents on phones. A `.large`-only sheet with short content is `presentationDetentsFittingContentOnIPad([.large])`. A `NavigationStack`, `List` or `Form` in a sheet sized to its content needs `.frame(idealHeight:)`, or the sheet collapses. **No raw `.presentationDetents(`** in `Features/`. |
+| A panel beside a screen (Ask Pantopus, a conversation's details) | `panelBesideOrSheet(isPresented:idealWidth:panel:)`: a column at the window's trailing edge where both fit, a sheet elsewhere. What the panel opens goes in a sheet or a cover. **No `.inspector(`** anywhere: given a binding made in a `body` it lays the screen out again without end, even while closed, and froze the app at launch. |
 | A long editor or a whole section in a sheet | `presentationSizingPageOnIPad()` (a page-sized sheet). A short sheet laid out in two columns: `presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)`, given the phone's own detents and handle: page-wide and as tall as its content in a regular-width iPad window, those detents everywhere else. With no arguments a phone gets the default full-height sheet. |
 | Your own top bar (Back, Close, ☰) | `topBarSpansWindow()` on the bar, so its buttons sit in the window's corners. |
 | A bottom button or dock | `padBottomActionWidth()` (capped width) and `besideFold()` (off the half-folded Duo's crease). |
