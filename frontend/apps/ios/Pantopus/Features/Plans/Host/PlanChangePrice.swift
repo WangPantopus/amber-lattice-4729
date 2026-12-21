@@ -74,7 +74,7 @@ struct PlanChangePriceRow: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
     }
 
     private func open() {

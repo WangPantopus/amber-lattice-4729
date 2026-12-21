@@ -61,8 +61,7 @@ struct PlanSendCheckSheet: View {
                 .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planSendCheckSheet")
     }
@@ -133,8 +132,7 @@ struct PlanRefundCheckSheet: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .alert("Refund all of it?", isPresented: $confirmsAll) {
             Button("Refund all", role: .destructive) { run(nil) }
             Button("Not now", role: .cancel) {}

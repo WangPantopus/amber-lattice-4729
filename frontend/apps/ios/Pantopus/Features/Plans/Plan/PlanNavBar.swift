@@ -59,6 +59,9 @@ struct PlanNavBar: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s1)
         .frame(minHeight: 52)
+        // Back or Close in the window's corner on a big screen, as the system's bar puts it; the form stays in the
+        // column (the composer's cover, pushed Plans pages).
+        .topBarSpansWindow()
     }
 
     private func navButton(_ icon: PantopusIcon, label: String) -> some View {
