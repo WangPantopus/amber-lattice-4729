@@ -267,7 +267,7 @@ public final class RootTabModel {
         didSet { UserDefaults.standard.set(sidebarFolded, forKey: "navSidebar.folded") }
     }
 
-    /// A pick in the sidebar that would take an unfinished screen away, while the person is asked.
+    /// A pick in the menu, or a second tap on a tab, that would take an unfinished screen away, while the person is asked.
     var heldSidebarPick: HeldSidebarPick?
     /// The tabs' container, for what their stacks hold (`RootTabContainerController` sets it).
     @ObservationIgnored weak var container: RootTabContainerController?
@@ -882,7 +882,7 @@ extension RootTabView {
                 if let section = model.listedBusinessSidebar { model.openFromSidebar(subTab, of: section) }
             },
             businessSubTabs: asSidebar ? model.listedBusinessSidebar : nil,
-            onClearing: asSidebar ? model.pickInSidebar : nil
+            onClearing: model.pickInMenu
         )
     }
 
@@ -1345,11 +1345,13 @@ extension RootTabView {
             model.selected = tab
             return
         }
-        if tab == .place, model.placeAtRoot { model.placeReselectedAtRoot = UUID() }
-        if tab == .today { model.todayReselected = UUID() }
-        if tab == RootTab.pulseHome { model.pulseHomeReselected = UUID() }
-        if tab == .profile { model.profileReselected = UUID() }
-        model.reselection = RootTabReselection(tab: tab)
+        model.tapAgain(tab) {
+            if tab == .place, model.placeAtRoot { model.placeReselectedAtRoot = UUID() }
+            if tab == .today { model.todayReselected = UUID() }
+            if tab == RootTab.pulseHome { model.pulseHomeReselected = UUID() }
+            if tab == .profile { model.profileReselected = UUID() }
+            model.reselection = RootTabReselection(tab: tab)
+        }
     }
 
     /// The Profile tab on your own page: from another tab it opens where you left it; from the Profile tab, back to
@@ -1357,8 +1359,10 @@ extension RootTabView {
     func openProfileTab() {
         model.showsNavigationMenu = false
         if model.selected == .profile {
-            model.reselection = RootTabReselection(tab: .profile)
-            model.profileReselected = UUID()
+            model.tapAgain(.profile) {
+                model.reselection = RootTabReselection(tab: .profile)
+                model.profileReselected = UUID()
+            }
         } else {
             model.selected = .profile
         }
