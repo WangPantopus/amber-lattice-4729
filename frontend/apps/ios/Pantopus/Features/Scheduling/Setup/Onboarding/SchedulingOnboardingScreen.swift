@@ -30,9 +30,8 @@ struct SchedulingOnboardingScreen: View {
         .onChange(of: model.isFinished) { _, finished in
             if finished { dismiss() }
         }
-        .sheet(item: shareBinding) { item in
-            OnboardingShareSheet(items: [item.url])
-        }
+        // Opened by the Share link button in the shell's bottom bar: on an iPad a popover over the screen.
+        .systemShareSheet(item: shareBinding) { [$0.url] }
     }
 
     private var shareBinding: Binding<ShareItem?> {
@@ -797,14 +796,4 @@ private struct ShareItem: Identifiable {
     var id: String {
         url.absoluteString
     }
-}
-
-private struct OnboardingShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context _: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_: UIActivityViewController, context _: Context) {}
 }
