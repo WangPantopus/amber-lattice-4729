@@ -36,12 +36,12 @@ struct TodayEntry: TimelineEntry {
 }
 
 struct TodayProvider: TimelineProvider {
-    func placeholder(in _: Context) -> TodayEntry {
-        TodayEntry(date: Date(), snapshot: Self.sample)
+    func placeholder(in context: Context) -> TodayEntry {
+        TodayEntry(date: Date(), snapshot: Self.sample(for: context.family))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TodayEntry) -> Void) {
-        let snapshot = context.isPreview ? Self.sample : TodayWidgetSnapshotContract.load()
+        let snapshot = context.isPreview ? Self.sample(for: context.family) : TodayWidgetSnapshotContract.load()
         completion(TodayEntry(date: Date(), snapshot: snapshot))
     }
 
@@ -70,6 +70,39 @@ struct TodayProvider: TimelineProvider {
         air: .init(aqi: 42, label: "Good", source: "AirNow"),
         dates: []
     )
+
+    /// The gallery's sample for a size: small, medium and the Lock Screen keep `sample` as it is; the large and
+    /// extra-large sizes, whose room is the list of dates, get made-up dates from today on (and sun times), so their
+    /// previews show what they are for instead of "Nothing on the calendar".
+    static func sample(for family: WidgetFamily, now: Date = Date()) -> TodayWidgetSnapshot {
+        guard family == .systemLarge || family == .systemExtraLarge else { return sample }
+        let calendar = Calendar.autoupdatingCurrent
+        let format = DateFormatter()
+        format.calendar = calendar
+        format.timeZone = calendar.timeZone
+        format.dateFormat = "yyyy-MM-dd"
+        func day(_ offset: Int) -> String {
+            format.string(from: calendar.date(byAdding: .day, value: offset, to: now) ?? now)
+        }
+        let dates: [TodayWidgetSnapshot.DateItem] = [
+            .init(kind: "recycling", title: "Recycling", date: day(1), scope: "home"),
+            .init(kind: "garbage", title: "Garbage", date: day(1), scope: "home"),
+            .init(kind: "bill", title: "Water bill due", date: day(3), scope: "home"),
+            .init(kind: "event", title: "Street sweeping", date: day(5), scope: "city"),
+            .init(kind: "yard_waste", title: "Yard waste", date: day(8), scope: "home"),
+            .init(kind: "reminder", title: "Change the furnace filter", date: day(9), scope: "home"),
+            .init(kind: "garbage", title: "Garbage", date: day(8), scope: "home"),
+            .init(kind: "bill", title: "Property tax due", date: day(12), scope: "home")
+        ]
+        return TodayWidgetSnapshot(
+            generatedAt: now,
+            placeLabel: sample.placeLabel,
+            weather: sample.weather,
+            sun: .init(sunrise: "\(day(0))T07:48", sunset: "\(day(0))T16:22"),
+            air: sample.air,
+            dates: dates
+        )
+    }
 }
 
 // MARK: - The line

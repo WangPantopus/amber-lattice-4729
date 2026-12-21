@@ -168,6 +168,25 @@ struct PostcardWidgetView: View {
                         .frame(height: big ? 150 : 70)
                 }
             }
+        } else if big {
+            // No postcard yet, in the big sizes: the same words centered in a larger hand, so the card doesn't read as
+            // a scrap of text in one corner of a half-screen tile.
+            VStack(spacing: 8) {
+                Image(systemName: "envelope.open")
+                    .font(.system(size: 34, weight: .regular))
+                    .opacity(0.7)
+                    .padding(.bottom, 4)
+                Text("Postcards")
+                    .font(.system(size: 22, weight: .bold))
+                Text("Postcards from the people closest to you show here.")
+                    .font(.system(size: 15))
+                    .multilineTextAlignment(.center)
+                    .opacity(0.85)
+                    .frame(maxWidth: 320)
+            }
+            .foregroundStyle(Color(red: 0.25, green: 0.2, blue: 0.15))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(24)
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Postcards")

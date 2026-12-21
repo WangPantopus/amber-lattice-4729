@@ -40,13 +40,13 @@ struct TasksNearMeEntry: TimelineEntry {
 }
 
 struct TasksNearMeProvider: TimelineProvider {
-    func placeholder(in _: Context) -> TasksNearMeEntry {
-        TasksNearMeEntry(date: Date(), snapshot: Self.sampleSnapshot)
+    func placeholder(in context: Context) -> TasksNearMeEntry {
+        TasksNearMeEntry(date: Date(), snapshot: Self.sample(for: context.family))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TasksNearMeEntry) -> Void) {
         if context.isPreview {
-            completion(TasksNearMeEntry(date: Date(), snapshot: Self.sampleSnapshot))
+            completion(TasksNearMeEntry(date: Date(), snapshot: Self.sample(for: context.family)))
         } else {
             completion(TasksNearMeEntry(date: Date(), snapshot: Self.loadFreshSnapshot()))
         }
@@ -77,6 +77,29 @@ struct TasksNearMeProvider: TimelineProvider {
             GigWidgetTask(id: "s1", title: "Hang 3 floating shelves", price: "$60", distance: "0.2mi", categoryKey: "handyman"),
             GigWidgetTask(id: "s2", title: "Deep clean 2BR apartment", price: "$180", distance: "0.5mi", categoryKey: "cleaning"),
             GigWidgetTask(id: "s3", title: "30 min dog walk", price: "$20", distance: "0.8mi", categoryKey: "petcare")
+        ]
+    )
+
+    /// The gallery's sample for a size: small and medium keep the three tasks above; the large (6 rows) and
+    /// extra-large (two columns of 5) sizes get a fuller made-up list, so their previews don't look half empty.
+    static func sample(for family: WidgetFamily) -> GigWidgetSnapshot {
+        switch family {
+        case .systemLarge, .systemExtraLarge: bigSampleSnapshot
+        default: sampleSnapshot
+        }
+    }
+
+    static let bigSampleSnapshot = GigWidgetSnapshot(
+        generatedAt: Date(),
+        totalNearby: 14,
+        tasks: sampleSnapshot.tasks + [
+            GigWidgetTask(id: "s4", title: "Help load a moving truck", price: "$90", distance: "1.1mi", categoryKey: "moving"),
+            GigWidgetTask(id: "s5", title: "Set up a home Wi-Fi printer", price: "$40", distance: "1.3mi", categoryKey: "tech"),
+            GigWidgetTask(id: "s6", title: "Pick up a pharmacy order", price: "$15", distance: "1.4mi", categoryKey: "delivery"),
+            GigWidgetTask(id: "s7", title: "Algebra help, two evenings", price: "$70", distance: "1.6mi", categoryKey: "tutoring"),
+            GigWidgetTask(id: "s8", title: "Fix a dripping kitchen faucet", price: "$55", distance: "1.9mi", categoryKey: "handyman"),
+            GigWidgetTask(id: "s9", title: "Babysit Saturday afternoon", price: "$80", distance: "2.2mi", categoryKey: "childcare"),
+            GigWidgetTask(id: "s10", title: "Wash windows, one story", price: "$75", distance: "2.4mi", categoryKey: "cleaning")
         ]
     )
 }
