@@ -227,14 +227,20 @@ final class BigScreenWatch {
         refresh()
     }
 
+    /// The pending second look, replaced by each new change (a turn or a window move sends many).
+    @ObservationIgnored private var settling: Task<Void, Never>?
+
     /// Reads the fold now, once the move to the other screen has settled (the regions arrive with the new layout), and
-    /// again a moment later in case the layout took longer.
+    /// again a moment later in case the layout took longer. One pending look at a time.
     private func refresh() {
         update()
-        Task { @MainActor in
+        settling?.cancel()
+        settling = Task { @MainActor in
             await Task.yield()
+            guard !Task.isCancelled else { return }
             update()
             try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
             update()
         }
     }

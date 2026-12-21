@@ -356,7 +356,8 @@ extension View {
 }
 
 /// Caps its one subview at a button row's width, centered in the width offered; uncapped, it lays the subview out
-/// exactly as without it.
+/// exactly as without it. Being a layout, it hides a `.layoutPriority` set on the wrapped view from the parent: put a
+/// priority after `padBottomActionWidth()`, not before (no caller sets one today).
 private struct PadBottomActionLayout: Layout {
     let caps: Bool
     static let maximumWidth: CGFloat = 560
