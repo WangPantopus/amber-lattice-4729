@@ -150,7 +150,10 @@ struct AccessCodeCategoryGrid: View {
     let selected: AccessCategory
     let onSelect: (AccessCategory) -> Void
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 3)
+    /// The phone's three across; as many as fit on a big screen (WideLayout.gridColumns).
+    private var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 3, minimum: 100, spacing: Spacing.s2)
+    }
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: Spacing.s2) {

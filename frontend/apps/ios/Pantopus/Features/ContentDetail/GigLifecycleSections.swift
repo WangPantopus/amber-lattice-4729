@@ -1517,7 +1517,10 @@ struct GigChangeOrderSheet: View {
     @State private var submitting = false
     @State private var errorText: String?
 
-    private let typeColumns = [GridItem(.flexible()), GridItem(.flexible())]
+    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns).
+    private var typeColumns: [GridItem] {
+        WideLayout.gridColumns(phone: 2, minimum: 150)
+    }
 
     init(
         priceChangeUnavailableReason: String? = nil,

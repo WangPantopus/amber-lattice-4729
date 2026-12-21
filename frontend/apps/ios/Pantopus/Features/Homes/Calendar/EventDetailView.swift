@@ -321,7 +321,7 @@ private struct ErrorShell: View {
                     tint: Theme.Color.errorBg,
                     accent: Theme.Color.error
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }

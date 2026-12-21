@@ -552,7 +552,7 @@ struct HomeDashboardErrorView: View {
                     subcopy: message,
                     cta: EmptyState.CTA(title: "Try again") { await MainActor.run { onRetry() } }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             },
             cta: { NoCTA() }
         )

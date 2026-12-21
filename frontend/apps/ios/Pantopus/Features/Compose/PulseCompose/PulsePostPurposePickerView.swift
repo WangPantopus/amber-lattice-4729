@@ -67,7 +67,7 @@ public struct PulsePostPurposePickerView: View {
                     }
 
                     LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)],
+                        columns: WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2),
                         spacing: Spacing.s2
                     ) {
                         ForEach(purposes) { purpose in

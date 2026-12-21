@@ -103,7 +103,10 @@ struct PostGigV1PhotosGrid: View {
     let onRetry: (String) -> Void
     let onRemove: (String) -> Void
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 4)
+    /// The phone's four across; as many as fit on a big screen (WideLayout.gridColumns).
+    private var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 4, minimum: 72, spacing: Spacing.s2)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {

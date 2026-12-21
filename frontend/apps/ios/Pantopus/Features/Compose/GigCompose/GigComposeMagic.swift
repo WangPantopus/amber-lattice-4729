@@ -772,10 +772,10 @@ private struct EngagementModeControl: View {
 struct ManualPickerStep: View {
     @Bindable var viewModel: GigComposeViewModel
 
-    private let columns: [GridItem] = [
-        GridItem(.flexible(), spacing: Spacing.s2),
-        GridItem(.flexible(), spacing: Spacing.s2)
-    ]
+    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns).
+    private var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2)
+    }
 
     var body: some View {
         TryMagicBanner { viewModel.setComposeMode(.magic) }

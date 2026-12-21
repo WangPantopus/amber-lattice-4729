@@ -155,7 +155,7 @@ public struct EmergencyInfoDetailView: View {
                     subcopy: "This emergency entry may have been removed by another household member.",
                     cta: EmptyState.CTA(title: "Back") { onBack() }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -174,7 +174,7 @@ public struct EmergencyInfoDetailView: View {
                         await viewModel.load()
                     }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }

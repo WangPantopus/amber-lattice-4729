@@ -269,8 +269,9 @@ public struct MarketplaceView: View {
         .accessibilityIdentifier("marketplaceGrid")
     }
 
+    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns).
     private var gridColumns: [GridItem] {
-        [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
+        WideLayout.gridColumns(phone: 2, minimum: 160, spacing: 10)
     }
 
     private func errorFrame(message: String) -> some View {

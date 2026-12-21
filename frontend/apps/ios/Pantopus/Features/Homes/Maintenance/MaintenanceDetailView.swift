@@ -270,7 +270,7 @@ private struct ErrorBody: View {
                         onRetry()
                     }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
