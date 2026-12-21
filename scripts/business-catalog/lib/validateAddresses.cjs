@@ -265,4 +265,4 @@ async function validateRowAddresses({ run, workDir, compactDir = null, log }) {
   return { enabled: statesValidated > 0, states_validated: statesValidated, states_unavailable: statesMissing, ...stats };
 }
 
-module.exports = { validateRowAddresses, parseNormalized, DRIFT_SNAP_MIN_M, DRIFT_SNAP_MAX_M };
+module.exports = { validateRowAddresses, resolveStateParquet, parseNormalized, DRIFT_SNAP_MIN_M, DRIFT_SNAP_MAX_M };
