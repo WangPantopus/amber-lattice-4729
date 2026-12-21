@@ -23,6 +23,8 @@ import SwiftUI
 @MainActor
 public struct ProfilePortfolioSection: View {
     @State private var viewModel: ProfilePortfolioViewModel
+    /// The cards' width, for whether two fit side by side.
+    @State private var cardsWidth: CGFloat = 0
 
     /// `viewModel`: the section's model when the profile keeps it (through a fold or a turn); a new one otherwise.
     public init(userId: String, isOwnProfile: Bool, viewModel: ProfilePortfolioViewModel? = nil) {
@@ -79,6 +81,8 @@ public struct ProfilePortfolioSection: View {
             ProfileMediaViewer(url: item.fullURL ?? item.imageURL, title: item.title) {
                 viewModel.viewerItem = nil
             }
+            // Page-sized on an iPad, so the photo isn't a small form sheet's.
+            .presentationSizingPageOnIPad()
         }
     }
 
@@ -113,7 +117,11 @@ public struct ProfilePortfolioSection: View {
             filterChips
         }
 
-        VStack(spacing: Spacing.s3) {
+        // Side by side where two cards fit (Your pieces, page-sized on an iPad); one under another on a phone.
+        let layout = cardsWidth >= 2 * Self.cardMinWidth + Spacing.s3
+            ? AnyLayout(ProfileAutoFitGrid(minWidth: Self.cardMinWidth, spacing: Spacing.s3))
+            : AnyLayout(VStackLayout(spacing: Spacing.s3))
+        layout {
             ForEach(viewModel.filteredItems) { item in
                 PortfolioCard(
                     item: item,
@@ -123,7 +131,11 @@ public struct ProfilePortfolioSection: View {
                 )
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardsWidth = $0 }
     }
+
+    /// The narrowest a card gets beside another: a phone's card.
+    private static let cardMinWidth: CGFloat = 300
 
     private var filterChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
