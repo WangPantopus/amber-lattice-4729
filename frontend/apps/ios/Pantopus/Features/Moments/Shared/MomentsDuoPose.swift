@@ -95,7 +95,12 @@ struct MomentsDuoScreen: Equatable {
         let fold = fold ?? CGRect(x: size.width / 2, y: 0, width: 0, height: size.height)
         let minX = fold.maxX + 7.5
         let maxX = size.width - insets.trailing - 8
-        return CGRect(x: minX, y: 12, width: max(maxX - minX, 0), height: max(size.height - 24, 0))
+        let card = CGRect(x: minX, y: 12, width: max(maxX - minX, 0), height: max(size.height - 24, 0))
+        // A big window with no fold held upright (an iPad): the half beside the middle is narrower than a Moment's 9:16
+        // shape, so the card keeps that shape, centered top to bottom, instead of a strip the window's whole height.
+        guard self.fold == nil, pose.isWide, card.width > 0, card.height * 9 / 16 > card.width else { return card }
+        let height = (card.width * 16 / 9).rounded()
+        return CGRect(x: card.minX, y: ((size.height - height) / 2).rounded(), width: card.width, height: height)
     }
 
     /// The left half: the screen up to the fold.
