@@ -74,8 +74,10 @@ public struct BookingPageManagementView: View {
             onClose: { dismiss() },
             onCommit: { Task { await viewModel.save() } },
             content: {
+                PillarHeaderChip(theme: viewModel.theme)
+                    .padding(.horizontal, Spacing.s4)
+                // The page's cards flow into two columns on a big screen (`FormShell`), as field groups do.
                 Group {
-                    PillarHeaderChip(theme: viewModel.theme)
                     BookingMgmtStatusCard(viewModel: viewModel)
                     BookingMgmtSlugCard(viewModel: viewModel)
                     BookingMgmtHeaderCard(viewModel: viewModel)
@@ -83,6 +85,10 @@ public struct BookingPageManagementView: View {
                     BookingMgmtCopyCard(viewModel: viewModel)
                     BookingMgmtVisibilityCard(viewModel: viewModel)
                     linksCard
+                }
+                .padding(.horizontal, Spacing.s4)
+                .formColumnGroup()
+                Group {
                     BookingMgmtFooterButtons(
                         disabled: viewModel.isDraft,
                         onCopy: { BookingLinkActions.copy(viewModel.shareURL) },
