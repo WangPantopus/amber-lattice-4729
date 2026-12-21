@@ -56,39 +56,55 @@ struct WaysICanHelpView: View {
 
     private var loaded: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                DispatchNote(
-                    text: "Only you see this. Nobody can look you up or see what you said yes to, "
-                        + "and a request you pass on is never shown to anyone.",
-                    icon: .lock
-                )
-                if !model.canHelp { needsPanel }
-                DispatchPanel(identifier: "waysICanHelp.pause") {
-                    Toggle("Pause everything", isOn: $model.paused)
-                        .scaledFont(15, weight: .medium)
-                        .tint(Theme.Color.primary600)
-                        .accessibilityIdentifier("waysICanHelp.paused")
-                    DispatchNote(text: "While paused, nobody is asked to reach you.", icon: .pause)
+            // On a wide window: the note, pause, quiet hours and what was asked of you in one column, the two kinds of
+            // help (what you'd do, how far, the rates) beside them. Elsewhere one column, in this order, as on a phone.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    DispatchNote(
+                        text: "Only you see this. Nobody can look you up or see what you said yes to, "
+                            + "and a request you pass on is never shown to anyone.",
+                        icon: .lock
+                    )
+                    if !model.canHelp { needsPanel }
+                    DispatchPanel(identifier: "waysICanHelp.pause") {
+                        Toggle("Pause everything", isOn: $model.paused)
+                            .scaledFont(15, weight: .medium)
+                            .tint(Theme.Color.primary600)
+                            .accessibilityIdentifier("waysICanHelp.paused")
+                        DispatchNote(text: "While paused, nobody is asked to reach you.", icon: .pause)
+                    }
+                    .disabled(!model.canHelp)
                 }
-                .disabled(!model.canHelp)
-                WaysICanHelpPoolPanel(model: model, paidPool: false)
-                if model.saved?.showsPaid == true {
-                    WaysICanHelpPoolPanel(model: model, paidPool: true, onOpenPayouts: onOpenPayouts)
+                .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    WaysICanHelpPoolPanel(model: model, paidPool: false)
+                    if model.saved?.showsPaid == true {
+                        WaysICanHelpPoolPanel(model: model, paidPool: true, onOpenPayouts: onOpenPayouts)
+                    }
                 }
-                quietPanel
-                if !model.invites.isEmpty { invitesPanel }
-                if let problem = model.problem ?? model.blocker {
-                    DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
-                        .accessibilityIdentifier("waysICanHelp.problem")
+                // In one column the gap under Pause; beside it, level with the note.
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    quietPanel
+                    if !model.invites.isEmpty { invitesPanel }
+                    if let problem = model.problem ?? model.blocker {
+                        DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
+                            .accessibilityIdentifier("waysICanHelp.problem")
+                    }
                 }
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 2)
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
         }
         .refreshable { await model.load() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.isDirty {
                 PrimaryButton(title: "Save", isLoading: model.isSaving, isEnabled: model.blocker == nil) { await model.save() }
                     .accessibilityIdentifier("waysICanHelp.save")
+                    .padBottomActionWidth()
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, Spacing.s2)
                     .background(alignment: .top) {
@@ -98,6 +114,8 @@ struct WaysICanHelpView: View {
                     }
             }
         }
+        // Where two columns fit, the window's whole width (the loading placeholders keep the reading column).
+        .wideColumnsScreen()
     }
 
     /// Not a verified resident, or not confirmed as an adult yet: read-only, with the way on.
