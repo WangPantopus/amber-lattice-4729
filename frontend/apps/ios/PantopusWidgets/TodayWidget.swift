@@ -22,7 +22,7 @@ struct TodayWidget: Widget {
         }
         .configurationDisplayName("Today at your address")
         .description("The sky over your street, and what's next: pickup day, the air and your dates.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .accessoryRectangular, .accessoryInline])
         .contentMarginsDisabled()
     }
 }
@@ -167,6 +167,16 @@ struct TodayWidgetView: View {
         case .accessoryRectangular:
             rectangular
                 .containerBackground(.clear, for: .widget)
+        case .systemLarge, .systemExtraLarge:
+            // The big sizes (iPad, the open iPhone Duo): more of the day beside or under the sky.
+            if let snapshot = entry.snapshot {
+                let wide = family == .systemExtraLarge
+                TodayWidgetBig(snapshot: snapshot, date: entry.date, wide: wide)
+                    .containerBackground(for: .widget) { TodayWidgetBigBackground(snapshot: snapshot, date: entry.date, wide: wide) }
+            } else {
+                card
+                    .containerBackground(for: .widget) { TodayWidgetSky(snapshot: nil, date: entry.date) }
+            }
         default:
             card
                 .containerBackground(for: .widget) { TodayWidgetSky(snapshot: entry.snapshot, date: entry.date) }
