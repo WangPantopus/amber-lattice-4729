@@ -18,6 +18,9 @@ struct SavedPlacesBesideMap<Rows: View>: View {
     @ViewBuilder let list: () -> Rows
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var width: CGFloat = 0
+    /// The map's camera, kept here (for the whole list) rather than in the map, so turning or resizing between one
+    /// column and two keeps where the person panned and zoomed to.
+    @State private var camera: MapCameraPosition = .automatic
 
     /// The list's width beside the map: a phone's.
     private var listWidth: CGFloat {
@@ -31,10 +34,12 @@ struct SavedPlacesBesideMap<Rows: View>: View {
                 .frame(width: wide ? listWidth : nil)
             if wide {
                 Rectangle().fill(Theme.Color.appBorder).frame(width: 1)
-                SavedPlacesMap(rows: rows, onOpen: onOpen)
+                SavedPlacesMap(rows: rows, camera: $camera, onOpen: onOpen)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // A filter or a removal changes the places: frame the ones left.
+        .onChange(of: rows.map(\.id)) { _, _ in camera = .automatic }
         // On a window that holds both, the list and the map take the window's whole width.
         .wideColumnsScreen()
     }
@@ -43,11 +48,11 @@ struct SavedPlacesBesideMap<Rows: View>: View {
 /// Each saved place as a pin, framed to show them all.
 private struct SavedPlacesMap: View {
     let rows: [SavedPlaceRow]
+    @Binding var camera: MapCameraPosition
     let onOpen: @MainActor (SavedPlaceRow) -> Void
-    @State private var position: MapCameraPosition = .automatic
 
     var body: some View {
-        Map(position: $position) {
+        Map(position: $camera) {
             ForEach(rows) { row in
                 Annotation(row.label, coordinate: CLLocationCoordinate2D(latitude: row.latitude, longitude: row.longitude)) {
                     Button { onOpen(row) } label: {
@@ -63,8 +68,8 @@ private struct SavedPlacesMap: View {
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        // A filter or a removal changes the places: frame the ones left.
-        .onChange(of: rows.map(\.id)) { _, _ in position = .automatic }
+        // Where the person moved the map, as a camera to come back to: a moved position carries none of its own.
+        .onMapCameraChange(frequency: .onEnd) { context in camera = .camera(context.camera) }
         .accessibilityIdentifier("savedPlaces.map")
     }
 }
