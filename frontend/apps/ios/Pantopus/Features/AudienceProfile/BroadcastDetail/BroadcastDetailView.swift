@@ -489,6 +489,8 @@ public struct BroadcastDetailView: View {
             .accessibilityLabel("Reply to broadcast")
             .accessibilityIdentifier("broadcastDetailReply")
         }
+        // The screen takes a wide iPad window's width: the buttons keep a phone bar's width in its middle.
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
