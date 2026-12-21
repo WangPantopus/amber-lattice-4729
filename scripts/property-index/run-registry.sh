@@ -48,12 +48,15 @@ status=0
 for state in $states; do
   [ -n "${STATES:-}" ] && [[ ",$STATES," != *",$state,"* ]] && continue
   rm -rf "$out"
-  node --max-old-space-size=12288 scripts/property-index/build-registry.cjs --work "$work" --out "$out" --states "$state" --phase merge
+  node --max-old-space-size=12288 scripts/property-index/build-registry.cjs --work "$work" --out "$out" --states "$state" --phase merge --compact
   cp "$out/coverage.json" "$all/$state.json"
   node scripts/property-index/registry-t2.cjs --out "$out" --state "$state" --truth "$work/truth" --units "$work/unit-truth" --report "$all/t2-$state.json" || status=1
   if [ "$PUBLISH" = "true" ]; then
     node --max-old-space-size=12288 scripts/property-index/registry-lineage.cjs --out "$out" --state "$state" "${lineage[@]}"
     node scripts/property-index/publish.cjs --out "$out" "${publishing[@]}" || status=1
+    if [ -f "$out/registry-compact/$state.parquet" ]; then
+      aws s3 cp "$out/registry-compact/$state.parquet" "s3://$PROPERTY_INDEX_BUCKET/index/registry-compact/$state.parquet" --only-show-errors || status=1
+    fi
   fi
 done
 exit $status

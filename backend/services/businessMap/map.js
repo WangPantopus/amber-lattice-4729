@@ -51,12 +51,13 @@ function zoomOf(view, given) {
   return Number.isFinite(z) && z >= 0 && z <= 24 ? Math.min(z, own + ZOOM_SLACK) : own;
 }
 
-/** How sure and how full a listing is: confidence, then hours, a website and a phone. */
+/** How sure and how full a listing is: confidence, then hours, a website and a phone; down-rank unverified streets. */
 function scoreOf(row) {
   return (Number(row.confidence) || 0.5)
     + (row.hours_json ? 0.2 : 0)
     + (row.website || row.website_domain ? 0.1 : 0)
-    + (row.phone_e164 && row.phone_is_registry !== 1 ? 0.1 : 0);
+    + (row.phone_e164 && row.phone_is_registry !== 1 ? 0.1 : 0)
+    - (row.address_status === 'unverified_street' ? 0.15 : 0);
 }
 
 /** A spread-out best-first pick: the best of each small cell in turn, so a cap never empties part of the view. */
