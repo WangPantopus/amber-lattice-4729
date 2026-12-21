@@ -176,3 +176,87 @@ struct PlanSwitchRow: View {
         .tint(Theme.Color.successSolid)
     }
 }
+
+/// "How people get in": the options for this kind and place, plus "Also let
+/// in people I've hosted" where it applies.
+struct PlanApprovalOptions: View {
+    @Bindable var model: PlanComposerModel
+
+    var body: some View {
+        PlanFormCard {
+            if model.kind == .playdate {
+                optionRow(title: "You approve each family", subtitle: "Always on for playdates", selected: true, locked: true) {}
+            } else {
+                ForEach(Array(model.approvalOptions.enumerated()), id: \.element) { index, option in
+                    if index > 0 { Divider().overlay(Theme.Color.appBorder) }
+                    optionRow(
+                        title: title(option),
+                        subtitle: subtitle(option),
+                        selected: model.approval == option,
+                        locked: false
+                    ) { model.approval = option }
+                }
+                if model.kind != .pickupGame {
+                    Divider().overlay(Theme.Color.appBorder)
+                    Button { model.alsoHostedBefore.toggle() } label: {
+                        HStack(spacing: Spacing.s3) {
+                            PlanCheckbox(isOn: model.alsoHostedBefore)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("Also let in people I've hosted").planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
+                                Text("They get in right away, until the spots fill").planFont(.small)
+                                    .foregroundStyle(Theme.Color.appTextSecondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(model.alsoHostedBefore ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityIdentifier("planAlsoHosted")
+                }
+            }
+        }
+    }
+
+    private func title(_ option: PlanApproval) -> String {
+        switch option {
+        case .approveEach: "I approve each person"
+        case .verifiedAuto: "People with a verified address get in right away"
+        case .anyoneNearby: "Anyone nearby gets in right away"
+        }
+    }
+
+    private func subtitle(_ option: PlanApproval) -> String? {
+        switch option {
+        case .approveEach: model.whereKind == .home ? "Always on for plans at your place" : nil
+        case .verifiedAuto: "Others ask, and you approve"
+        case .anyoneNearby: "Until the spots fill"
+        }
+    }
+
+    private func optionRow(title: String, subtitle: String?, selected: Bool, locked: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.s3) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
+                    if let subtitle { Text(subtitle).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if locked {
+                    Icon(.lock, size: 18, color: Theme.Color.appTextSecondary)
+                } else if selected {
+                    Icon(.check, size: 22, strokeWidth: 2.6, color: Theme.Color.primary600)
+                }
+            }
+            .padding(.vertical, 10)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(locked)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+}
