@@ -114,7 +114,8 @@ struct LegalScaffold: View {
     static let topAnchorID = "sec-0"
     private let scrollSpace = "legalScroll"
 
-    /// The screen's width: where it holds two columns (an iPad window), the contents stay beside the text.
+    /// The document's width inside the reading column: where it holds two columns (an iPad window), the contents stay
+    /// beside the text.
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The text's column beside the contents: the reading width, grown with the text size.
@@ -185,7 +186,12 @@ struct LegalScaffold: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // The width the reading column leaves the document (its side padding taken off), so the contents go beside
+        // the text only where the document really has that room: an iPad window it widens on, not the open Duo's
+        // 672 pt column.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing } action: {
+            width = $0
+        }
         .background(Theme.Color.appSurface)
         // On an iPad window that holds two columns the document takes the window's whole width.
         .wideColumnsScreen()
