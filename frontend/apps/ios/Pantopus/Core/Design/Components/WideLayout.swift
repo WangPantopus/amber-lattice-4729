@@ -48,14 +48,14 @@ enum WideLayout {
 
     /// The narrowest column of two in sections the Duo's fold runs down: an iPhone SE's content width, as Place and
     /// Today's (the Duo held sideways leaves about 360 pt each side of the fold inside the margins).
-    static func minimumColumn(hinge: PlaceHinge?) -> CGFloat {
+    static func columnMinimum(hinge: PlaceHinge?) -> CGFloat {
         hinge == nil ? minimumColumn : PlaceColumnsSplit.minimumColumn
     }
 
     /// Where two columns go in sections this wide, each on its own side of a fold that runs down them; nil where two
     /// don't fit.
     static func columns(width: CGFloat, hinge: PlaceHinge?) -> PlaceColumnsSplit? {
-        PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: minimumColumn(hinge: hinge))
+        PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: columnMinimum(hinge: hinge))
     }
 
     /// The narrowest window that holds two columns with the margins: the screen asks the reading column around it for
@@ -129,7 +129,7 @@ struct WideColumns<Content: View>: View {
             splits: allowed,
             hinge: hinge,
             gap: WideLayout.gap,
-            minimumColumn: WideLayout.minimumColumn(hinge: hinge)
+            minimumColumn: WideLayout.columnMinimum(hinge: hinge)
         ) {
             content()
         }
