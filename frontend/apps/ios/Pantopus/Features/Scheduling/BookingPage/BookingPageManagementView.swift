@@ -303,14 +303,30 @@ private struct BookingMgmtSuggestionChips: View {
     let onTap: (String) -> Void
 
     var body: some View {
-        HStack(spacing: Spacing.s2) {
-            ForEach(suggestions, id: \.self) { suggestion in
-                BookingPillChip(title: suggestion, isSelected: false, mono: true) {
-                    onTap(suggestion)
-                }
-                .accessibilityIdentifier("bookingPageManagement.slugSuggestion")
+        if WideLayout.isBigScreen {
+            // A card a column wide may not hold three long handles in a row: they go one under the other there.
+            ViewThatFits(in: .horizontal) {
+                row
+                VStack(alignment: .leading, spacing: Spacing.s2) { chips }
             }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: Spacing.s2) {
+            chips
             Spacer(minLength: Spacing.s0)
+        }
+    }
+
+    private var chips: some View {
+        ForEach(suggestions, id: \.self) { suggestion in
+            BookingPillChip(title: suggestion, isSelected: false, mono: true) {
+                onTap(suggestion)
+            }
+            .accessibilityIdentifier("bookingPageManagement.slugSuggestion")
         }
     }
 }
