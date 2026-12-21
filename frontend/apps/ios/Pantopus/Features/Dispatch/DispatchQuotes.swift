@@ -228,7 +228,8 @@ struct DispatchApproveSheet: View {
                     }
             }
         }
-        .presentationDragIndicator(.visible)
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet and its handle.
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .interactiveDismissDisabled(model.working != nil)
         .accessibilityIdentifier("dispatch.approve")
     }
@@ -366,7 +367,8 @@ struct DispatchAccessSheet: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet and its handle.
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .onAppear {
             if let raw = model.dispatch?.access?.kind, let known = DispatchAccessKind(rawValue: raw) { kind = known }
             note = model.dispatch?.access?.instructions ?? ""

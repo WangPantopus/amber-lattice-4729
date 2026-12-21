@@ -197,6 +197,8 @@ struct BusinessOrderRefundSheet: View {
         .interactiveDismissDisabled(isSending)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.refundSheet")
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet (the default).
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     private var whereItGoes: String {

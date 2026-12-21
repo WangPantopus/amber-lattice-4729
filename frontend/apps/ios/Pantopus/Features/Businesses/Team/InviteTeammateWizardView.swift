@@ -35,6 +35,8 @@ public struct InviteTeammateWizardView: View {
             handle(event)
         }
         .accessibilityIdentifier("businessTeam.inviteWizard")
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet (the default).
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     @ViewBuilder

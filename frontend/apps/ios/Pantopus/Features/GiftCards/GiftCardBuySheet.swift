@@ -45,7 +45,8 @@ struct GiftCardBuySheet: View {
             }
         }
         .interactiveDismissDisabled(model.isPaying)
-        .presentationDragIndicator(.visible)
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet and its handle.
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("giftCard")
     }

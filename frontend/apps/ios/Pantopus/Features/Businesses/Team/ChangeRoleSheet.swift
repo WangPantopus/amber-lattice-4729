@@ -73,6 +73,8 @@ public struct ChangeRoleSheet: View {
             }
         }
         .accessibilityIdentifier("businessTeam.changeRoleSheet")
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet (the default).
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 }
 

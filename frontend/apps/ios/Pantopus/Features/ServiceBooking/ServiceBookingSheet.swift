@@ -203,6 +203,8 @@ struct ServiceBookingSheet: View {
         }
         .interactiveDismissDisabled(model.isSaving)
         .presentationDragIndicator(.visible)
+        // A long sheet: page-sized on an iPad; phones keep their sheet.
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("serviceBookingSheet")
         .task { await model.load() }
         .alert(

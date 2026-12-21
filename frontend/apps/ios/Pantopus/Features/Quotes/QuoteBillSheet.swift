@@ -70,7 +70,8 @@ struct QuoteBillSheet: View {
             }
         }
         .interactiveDismissDisabled(viewModel.isSending)
-        .presentationDragIndicator(.visible)
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet and its handle.
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteBill")
         .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }
     }
