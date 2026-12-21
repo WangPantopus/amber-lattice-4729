@@ -203,6 +203,8 @@ struct ProfileRoleEditor: View {
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appBg)
         }
+        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
+        .readableColumnBesideFold()
         .profileColumn()
         .navigationTitle(model.isNew ? "Where you worked or learned" : "Change it")
         .navigationBarTitleDisplayMode(.inline)
