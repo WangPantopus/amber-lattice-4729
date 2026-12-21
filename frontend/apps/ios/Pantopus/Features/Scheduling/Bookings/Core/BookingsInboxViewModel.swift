@@ -280,8 +280,26 @@ final class BookingsInboxViewModel {
         activeSheet = .cancel(booking)
     }
 
+    /// Set by the screen while bookings open beside the list (a big screen): a row's tap and "View details" open
+    /// the booking there instead of pushing it.
+    var openBeside: ((BookingDTO) -> Void)?
+
     func openDetail(_ booking: BookingDTO) {
-        push(.bookingDetail(owner: owner, bookingId: booking.id))
+        if let openBeside {
+            openBeside(booking)
+        } else {
+            openDetail(bookingId: booking.id)
+        }
+    }
+
+    /// Pushes the booking: a tap where the list is alone, or the booking open beside it when the screen narrows.
+    func openDetail(bookingId: String) {
+        push(.bookingDetail(owner: owner, bookingId: bookingId))
+    }
+
+    /// Pushes `route` onto the tab's stack: what the booking open beside the list opens goes over both.
+    func open(_ route: SchedulingRoute) {
+        push(route)
     }
 
     /// FAB / empty-state CTA — jump to the booking-page screen (C1, I4) where the
