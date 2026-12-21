@@ -59,6 +59,41 @@ be expressed as a slot in one of these. The T2.6 Transactional Detail shell
 shell for gig/listing/invoice — its sealed `ContentDetailModule` enum is the
 canonical example of how to render a backend-driven `jsonb_modules[]`.
 
+## Big screens (iPad and the iPhone Duo)
+
+Every screen uses the big screens of the open iPhone Duo and every iPad window
+(upright, sideways, narrow, Split View), "not the same as iPhone simply"
+(founder, 2026-12-20). iPhones, and the closed Duo, look exactly as before.
+The helpers live in `Core/Design/Components/` (`ReadableColumn`, `WideLayout`,
+`SheetFitsContent`, `CenteredClearOfFold`) and `Features/Shared/`; they decide
+by the window's width and the Duo's fold, so a screen on them is right on every
+size. **No device checks in `Features/`:** no `userInterfaceIdiom`, `UIDevice`
+model checks, `UIScreen.main` or size class used as "is this an iPad". Need a
+rule the helpers don't give? Add it to the helpers.
+
+| You are drawing | Use |
+|---|---|
+| Any screen in a stack | `.readableColumn()` on the stack's first screen and on every `navigationDestination` (inside the stack: outside it has no effect). A cover or sheet with its own `NavigationStack` puts it on the stack's root. |
+| A screen of sections | `WideColumns { … }` in the scroll view, `placeColumn(.leading/.trailing, order:)` on each section, `wideColumnsScreen()` + `wideColumnsMargins()` on the screen: two columns where they fit (one each side of the Duo's fold), one column in the written order elsewhere. |
+| A list that opens items | `ListOfRowsView`, or `SideBySideSplit` for a tab: the list and the opened item side by side on a wide screen. |
+| A form or wizard | `FormShell` / `WizardShell` (they lay out wide themselves). A hand-made one-column form adds `readableColumnBesideFold()`. |
+| A short sheet | `presentationDetentsFittingContentOnIPad([...])` in place of `.presentationDetents` + `.presentationDragIndicator`: a card sized to its content on big screens, the same detents on phones. **No raw `.presentationDetents(`** in `Features/`. |
+| A long editor or a whole section in a sheet | `presentationSizingPageOnIPad()` (a page-sized sheet). |
+| Your own top bar (Back, Close, ☰) | `topBarSpansWindow()` on the bar, so its buttons sit in the window's corners. |
+| A bottom button or dock | `padBottomActionWidth()` (capped width) and `besideFold()` (off the half-folded Duo's crease). |
+| A placeholder, empty state or short centered note | `centeredClearOfFold()` (or `centeredClearOfFold(minHeight:)` in a scroll view) in place of `.frame(maxWidth: .infinity, maxHeight: .infinity)`. |
+| A grid or carousel | `GridItem(.adaptive(minimum:))`, not a fixed column count; cards and loading frames follow the width, not fixed 200–400 pt. |
+| Share, web page, camera | `ShareLink` or `SystemShareSheet` (a popover from its button on iPad); `SFSafariViewController` page-sized; the shared scanners turn with the iPad. |
+| The fold itself | `readsPlaceHinge` / `readsActiveFold` (Core) or `MomentsDuoScreen` (Moments); never a width guess. |
+
+The shells' wide modes and the share sheet's popover land during the big
+screens build (December 2026): build on the shell anyway and the screen gets
+them when they land.
+
+Check every changed screen on the iPad (13" sideways at least) and the open
+Duo (sideways, upright, half folded like a book), and on an iPhone to confirm it
+is unchanged.
+
 ## Design tokens — **never hardcode**
 
 - Colour: `Theme.Color.<token>` (`primary600`, `appText`, `successBg`,

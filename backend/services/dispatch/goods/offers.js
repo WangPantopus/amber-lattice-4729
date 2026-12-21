@@ -97,7 +97,7 @@ function termsOf(row, { amountCents, window, days }, zone) {
     const out = slots.outAndBack(slot, wanted, zone);
     // A card hold lasts seven days: a paid rental is back, with a day to confirm it, inside that.
     if (row.route_mode === 'item_rent' && Date.parse(out.end_at) > Date.now() + LIMITS.paid_back_within_days * 24 * HOUR) {
-      throw fail(400, 'RENTAL_TOO_LONG', 'Choose an earlier pickup or fewer days: it must be back within 6 days of today.', { field: 'days' });
+      throw fail(400, 'RENTAL_TOO_LONG', 'Choose an earlier pickup or fewer days: it must be back within five and a half days from now.', { field: 'days' });
     }
     return {
       amountCents: row.route_mode === 'item_rent' ? wanted * Number(terms.rent_day_cents) : 0,

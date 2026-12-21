@@ -362,9 +362,11 @@ async function follow(dispatch, invite, fresh) {
 }
 
 /** A plain close of an invite that is still open (the database allows sent|quoted → declined|expired). */
-async function closeInvite(invite, status) {
-  const { error } = await supabaseAdmin.from('DispatchInvite').update({ status, responded_at: new Date().toISOString() })
+async function closeInvite(invite, status, { expiredAt = null } = {}) {
+  let query = supabaseAdmin.from('DispatchInvite').update({ status, responded_at: new Date().toISOString() })
     .eq('id', invite.id).in('status', ['sent', 'quoted']);
+  if (expiredAt) query = query.lte('expires_at', expiredAt);
+  const { error } = await query;
   if (error) throw unavailable();
 }
 
@@ -515,6 +517,43 @@ async function settleInvite(dispatch, invite, quote, newer, depth = 0) {
 }
 
 /**
+ * A Crew Day home's price is on its invite (no Wave C quote to follow), so nothing else ends it: once every invite
+ * that still stands has run out with nothing booked, an approval that was never paid for is undone (its card hold let
+ * go), the invites are closed, and the dispatch waits for a price again; its routing window, long over, then ends it
+ * as unfilled (reconcile's last step). Answers whether anything moved.
+ */
+async function endUnbookedCrewHome(dispatch, invites) {
+  if (dispatch.route_mode !== 'crew_day' || dispatch.status !== 'offers_ready') return false;
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const standing = invites.filter((invite) => ['sent', 'quoted', 'accepted'].includes(invite.status));
+  if (standing.some((invite) => !invite.expires_at || Date.parse(invite.expires_at) > now)) return false;
+  if (dispatch.accepted_fulfiller_id) {
+    const payments = require('./payments');
+    // Paid for at this very moment: the booking is finishing (crewDays.finish), not lapsing.
+    if (await payments.holdCovers(dispatch)) return false;
+    let undone;
+    try {
+      undone = await store.transition(dispatch.id, ['offers_ready'], 'offers_ready', {
+        actor: 'system', unapprove: 'expired',
+        ...(dispatch.terms_digest ? { expected_terms_digest: dispatch.terms_digest } : {}),
+      });
+    } catch (err) {
+      if (err.code === 'TERMS_CHANGED' || err.code === 'INVALID_STATE') return false;
+      throw err;
+    }
+    for (const paymentId of Object.values(undone.payments_detached || {}).filter(Boolean)) {
+      await payments.release(paymentId).catch((err) => logger.warn('dispatch.crew_hold_not_released', { dispatchId: dispatch.id, paymentId, error: err.message }));
+    }
+  }
+  for (const invite of standing.filter((one) => ['sent', 'quoted'].includes(one.status))) {
+    await closeInvite(invite, 'expired', { expiredAt: nowIso });
+  }
+  await backToRouting(dispatch.id);
+  return true;
+}
+
+/**
  * Puts a dispatch in step with Wave C and the clock before it is read: quotes replaced, taken back, accepted or run
  * out; an approval whose last step never ran; a routing window that ended with no quote. Never throws: a dispatch that
  * can't be brought up to date is answered as it is (and tried again on the next read).
@@ -548,9 +587,13 @@ async function reconcile(dispatch, { depth = 0 } = {}) {
       const open = letGo.length ? [...(await newestOf(letGo.map((invite) => invite.quote_id))).values()] : [];
       if (open.some(isOpen)) await afterScheduled(dispatch);
     }
+    const crewEnded = await endUnbookedCrewHome(dispatch, invites);
+    if (crewEnded) moved = true;
     let now = moved ? await store.readDispatch(dispatch.id) : dispatch;
     // The window to answer ended with nobody having quoted: nobody could take it. (With a quote in hand it stays open.)
-    if (now?.status === 'routing' && now.routing_expires_at && Date.parse(now.routing_expires_at) <= Date.now()) {
+    // A Crew Day home whose invites all ran out closes here too, even when its older routing_expires_at is still ahead.
+    const routingExpired = now?.routing_expires_at && Date.parse(now.routing_expires_at) <= Date.now();
+    if (now?.status === 'routing' && (routingExpired || crewEnded)) {
       const done = await store.transition(now.id, ['routing'], 'unfilled', { actor: 'system' });
       if (!done.replayed) await notices.unfilled(done.dispatch);
       now = done.dispatch;

@@ -103,6 +103,18 @@ async function record(row) {
 }
 
 /**
+ * The money of an item that was confirmed before a pause and is `recorded` again: settled first (a deposit an earlier
+ * try left held is released, or its agreed part kept and the rest given back; every step answers a repeat as done),
+ * and only then do held payouts get their time. → whether it is settled (the sweeper asks again while it is not)
+ */
+async function settleRecorded(row) {
+  if (!isPaid(row.route_mode)) return true;
+  if (!(await money().settleConfirmed(row))) return false;
+  await money().unfreeze(row);
+  return true;
+}
+
+/**
  * POST /goods/:id/handoff.
  * @returns {Promise<object>} the Dispatch row
  */
@@ -232,6 +244,12 @@ async function reopen(row, actor) {
       dispatchId: row.id, ownerId: row.origin_user_id, homeId: row.home_id, title: row.scope_packet.item_specs.title,
       askCents: Number(terms.ask_cents) || 0, floorCentsWanted: rule?.config?.floor_cents ?? null,
     }).catch((err) => logger.warn('dispatch.goods.floor_not_resumed', { dispatchId: row.id, error: err.message }));
+  }
+  // Back on offer: the people watching for one like it are told (once each; not waited for).
+  if (!moved.replayed) {
+    // eslint-disable-next-line global-require
+    void Promise.resolve().then(() => require('./wants').tellWatchers(moved.dispatch))
+      .catch((err) => logger.warn('dispatch.goods.watchers_untold', { dispatchId: row.id, error: err.message }));
   }
   return moved.dispatch;
 }
@@ -485,6 +503,55 @@ async function disputed(row) {
 }
 
 /**
+ * The bank closed its dispute on a payment of an item (the rail's 'dispute_won' / 'dispute_lost'). All of the item's
+ * price (or rent) went back to the payer: whatever else is held is let go and the item ends as refunded. Otherwise
+ * the pause the dispute made ends: an earlier problem of the two is theirs again; else the item goes back to where it
+ * stood (recorded, once it was confirmed, with its money settled and its payout on again). Never throws.
+ */
+async function disputeClosed(row, { payment, won }) {
+  try {
+    const rail = money().rail();
+    const stillDisputed = async (dispatch) => (rail ? (await rail.paymentsOf(dispatch)).some((one) => one.payment_status === 'disputed') : false);
+    const proof = { ...(row.completion_proof || {}), resolved: { by: 'system', outcome: won ? 'dispute_won' : 'dispute_lost', at: new Date().toISOString() } };
+    if (payment?.payment_status === 'refunded_full' && same(payment.id, row.payment_id)) {
+      if (['needs_attention', 'confirmed', 'recorded'].includes(row.status)) {
+        await money().giveBackAll(row).catch((err) => logger.warn('dispatch.goods.dispute_rest_not_given_back', { dispatchId: row.id, error: err.message }));
+        await store.transition(row.id, ['needs_attention', 'confirmed', 'recorded'], 'refunded', { actor: 'system', completion_proof: proof });
+        await floor.endFloor(row.id);
+      }
+      return;
+    }
+    if (row.status === 'recorded') {
+      // A redelivery after the move succeeded and settlement failed: finish settling once nothing is still disputed.
+      if (!(await stillDisputed(row))) await settleRecorded(row);
+      return;
+    }
+    const problem = row.completion_proof?.problem;
+    if (row.status !== 'needs_attention' || problem?.kind !== 'dispute') return;
+    // Keep the item paused if another payment on it (e.g. rent or deposit) is still under dispute.
+    if (await stillDisputed(row)) return;
+    if (problem.earlier) {
+      let now = row;
+      for (let attempt = 0; attempt < 3 && now.status === 'needs_attention' && now.completion_proof?.problem?.kind === 'dispute' && now.completion_proof?.problem?.earlier; attempt += 1) {
+        try {
+          now = await saveProof(now, { ...now.completion_proof, problem: now.completion_proof.problem.earlier });
+          return;
+        } catch (err) {
+          if (err?.code !== 'INVALID_STATE') throw err;
+          now = (await store.readDispatch(row.id)) || now;
+        }
+      }
+      return;
+    }
+    const to = row.confirmed_at ? 'recorded' : stoodAt(row);
+    const moved = await store.transition(row.id, ['needs_attention'], to, { actor: 'system', completion_proof: proof });
+    if (to === 'recorded') await settleRecorded(moved.dispatch);
+  } catch (err) {
+    logger.error('dispatch.goods.dispute_not_closed', { dispatchId: row.id, error: err.message });
+  }
+}
+
+/**
  * POST /goods/:id/resolve. The two people end a problem themselves, without the team, in the two ways that cannot
  * take anything from the one who did not ask:
  *
@@ -508,7 +575,7 @@ async function resolve({ user, dispatchId, outcome }) {
   if (row.status !== 'needs_attention') {
     // Done already. A payout a first try left held is let go now (the status first, then the release).
     if (outcome === 'sorted' && paid && ['recorded', 'confirmed'].includes(row.status) && row.completion_proof?.resolved?.outcome === 'sorted') {
-      await money().unfreeze(row);
+      await settleRecorded(row);
     }
     if (['scheduled', 'changed', 'in_motion', 'reported_done', 'confirmed', 'recorded', 'cancelled', 'refunded'].includes(row.status) && row.completion_proof?.resolved) return row;
     throw invalidState(row.id);
@@ -524,7 +591,9 @@ async function resolve({ user, dispatchId, outcome }) {
     // The status first, then the release: a move that fails never leaves a payout going out on a paused item.
     const to = confirmedBefore ? 'recorded' : stoodAt(row);
     const moved = await store.transition(row.id, ['needs_attention'], to, { actor: 'system', completion_proof: proof });
-    if (paid) await money().unfreeze(moved.dispatch).catch((err) => logger.warn('dispatch.goods.unfreeze_later', { dispatchId: row.id, error: err.message }));
+    // Confirmed before the pause: what its first confirm may have left unsettled (the deposit) is settled before any
+    // held payout goes on. Where it only goes back to where it stood there is nothing to let go yet.
+    if (paid && to === 'recorded') await settleRecorded(moved.dispatch).catch((err) => logger.warn('dispatch.goods.unfreeze_later', { dispatchId: row.id, error: err.message }));
     if (!moved.replayed) {
       await notices.update(moved.dispatch, party.side === 'owner' ? 'other' : 'owner', { key: `sorted:${note.at}`, title: 'Sorted',
         body: `The problem with the ${notices.titleOf(row)} was settled between you. It carries on where it was.` });
@@ -633,6 +702,6 @@ async function answerDeposit({ user, dispatchId, accept, termsDigest = null }) {
 }
 
 module.exports = {
-  ATTENTION_KINDS, partyOf, handoff, cancel, reopen, finishPickup, unfreezeUnlessPaused, stoodAt, disputed, askWindow, answerWindow, attention, resolve, proposeDeposit, answerDeposit, depositDigest,
+  ATTENTION_KINDS, partyOf, handoff, cancel, reopen, finishPickup, unfreezeUnlessPaused, stoodAt, disputed, disputeClosed, settleRecorded, askWindow, answerWindow, attention, resolve, proposeDeposit, answerDeposit, depositDigest,
   record, saveProof, proofWith,
 };

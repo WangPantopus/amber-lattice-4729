@@ -114,19 +114,36 @@ function metersBetween(a, b) {
  */
 async function openNear({ user, home, category }) {
   try {
-    const { data, error } = await supabaseAdmin.from('Dispatch').select('id, crew_day_group_id, home_id, origin_user_id, scope_packet, scheduled_start_at, scheduled_end_at, status, updated_at')
+    if (!Number.isFinite(home?.lat) || !Number.isFinite(home?.lon)) return null;
+    // Only homes around this one are read (a square a little wider than the 0.3 mile a joining home may be from one
+    // of the group), newest move first: the limit then cuts among homes nearby, never among every city's.
+    const dLat = 0.012;
+    const dLng = dLat / Math.max(0.2, Math.cos((home.lat * Math.PI) / 180));
+    const { data, error } = await supabaseAdmin.from('Dispatch')
+      .select('id, crew_day_group_id, home_id, origin_user_id, scope_packet, scheduled_start_at, scheduled_end_at, status, updated_at, home:Home!inner(map_center_lat, map_center_lng)')
       .eq('route_mode', 'crew_day').not('crew_day_group_id', 'is', null).in('status', FORMING)
-      .eq('scope_packet->>category', category).neq('origin_user_id', user.id).limit(200);
-    if (error || !data?.length) return null;
+      .eq('scope_packet->>category', category).neq('origin_user_id', user.id)
+      .gte('home.map_center_lat', home.lat - dLat).lte('home.map_center_lat', home.lat + dLat)
+      .gte('home.map_center_lng', home.lon - dLng).lte('home.map_center_lng', home.lon + dLng)
+      .order('updated_at', { ascending: false }).limit(200);
+    if (error) {
+      logger.warn('dispatch.crew_day_unread', { error: error.message, code: error.code });
+      return null;
+    }
+    if (!data?.length) return null;
     const points = await pointsOf([...new Set(data.map((row) => row.home_id).filter(Boolean))]);
     const here = { latitude: home.lat, longitude: home.lon };
     const blocked = await require('../blockService').blockedUserIds(user.id);
     const groups = new Map();
     for (const row of data) groups.set(row.crew_day_group_id, [...(groups.get(row.crew_day_group_id) || []), row]);
-    for (const [groupId, rows] of groups) {
+    for (const [groupId, nearby] of groups) {
+      if (!nearby.some((row) => { const point = points.get(String(row.home_id).toLowerCase()); return point && metersBetween(here, point) <= JOIN_METERS; })) continue;
+      // The whole group, for its day and its room: only the homes around this one were read above.
+      const all = await groupRows(groupId);
+      if (all.some((row) => same(row.home_id, home.id))) continue;
+      const rows = all.filter((row) => FORMING.includes(row.status));
       const window = groupWindow(rows);
-      if (!window?.start_at || Date.parse(window.start_at) <= Date.now() || rows.length >= MAX_HOMES) continue;
-      if (!rows.some((row) => { const point = points.get(String(row.home_id).toLowerCase()); return point && metersBetween(here, point) <= JOIN_METERS; })) continue;
+      if (!window?.start_at || Date.parse(window.start_at) <= Date.now() || all.length >= MAX_HOMES) continue;
       const crewId = await crewOf(rows);
       if (!crewId || blocked.has(crewId)) continue;
       const { data: crew } = await supabaseAdmin.from('User').select('id, name, username, profile_picture_url').eq('id', crewId).maybeSingle();
@@ -230,6 +247,15 @@ async function quote({ dispatch, invite, body }) {
     expires_at: window.start_at,
   };
   const moved = await store.transition(dispatch.id, ['routing', 'offers_ready'], 'offers_ready', { actor: 'candidate', actor_id: invite.candidate_id, invite: terms });
+  // Keep routing_expires_at in step with the quoted start_at (after transition, so SQL's ROUTING_EXPIRED check still
+  // runs against the original routing window on routing -> offers_ready): dispatchSweep reads crew_day offers_ready by it.
+  try {
+    const { error: expErr } = await supabaseAdmin.from('Dispatch').update({ routing_expires_at: window.start_at })
+      .eq('id', dispatch.id).eq('status', 'offers_ready');
+    if (expErr) logger.warn('dispatch.crew_expiry_not_synced', { dispatchId: dispatch.id, error: expErr.message });
+  } catch (expErr) {
+    logger.warn('dispatch.crew_expiry_not_synced', { dispatchId: dispatch.id, error: expErr.message });
+  }
   // A new price undid the home's approval: the card hold made for the old one is let go at once, not left on the card
   // until the home comes back.
   // (The database may have emptied the dispatch's payment ids itself at the undo, and then answers them.)
@@ -420,7 +446,9 @@ async function moveOpenHome(row, invite, crewId, moved) {
         expires_at: moved.start_at,
       };
       if (invite.terms_digest === terms.terms_digest) return;
-      const done = await store.transition(row.id, ['routing', 'offers_ready'], 'offers_ready', { actor: 'candidate', actor_id: crewId, invite: terms, scope_packet: packet });
+      const done = await store.transition(row.id, ['offers_ready'], 'offers_ready', {
+        actor: 'candidate', actor_id: crewId, invite: terms, scope_packet: packet, routing_expires_at: moved.start_at,
+      });
       if (done.unapproved) await letGoDetached(done, row.id);
       await notices.toRequester(done.dispatch, {
         type: 'dispatch_status', title: 'The crew day moved', body: `${notices.what(row)} is now ${dayOf(moved.start_at, row)}. Look at it and approve it if the new day works for you.`,

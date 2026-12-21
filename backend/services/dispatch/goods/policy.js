@@ -40,8 +40,10 @@ const LIMITS = Object.freeze({
   pickup_within_days: 5,
   // A paid item: a day less, so the hold (seven days at Stripe) outlives the pickup and the day after it.
   paid_pickup_within_days: 4,
-  // A paid rental is back within this many days of the offer, for the same reason.
-  paid_back_within_days: 6,
+  // A paid rental is back within this many days of the offer, for the same reason. Five and a half: the hold made
+  // when it is paid for (never before the offer) must outlive the day it is due back and the day after it, with half
+  // a day to spare (money.pay checks the same number).
+  paid_back_within_days: 5.5,
   hold_release_after_days: 6,
   offer_hours: 48,
   pay_hours: 24,
@@ -82,6 +84,15 @@ function notAllowed(...texts) {
   return null;
 }
 
+// What follows a number that is a size or a count, never a house number: "1500 sq ft", "512 GB solid state drive",
+// "3 bedroom 2 bath place". Every reading of words for a street address (here, the request's summary in ../scope.js,
+// the assistant's own checks) leaves such a number alone.
+const MEASURE_WORDS = 'sq|square|ft|foot|feet|in|inch|inches|yd|yards?|mm|cm|gb|tb|mb|kb|lbs?|pounds?|oz|kg|gal|gallons?|qt|quarts?|liters?|btu|watts?|volts?|amps?|hp|cc|psi'
+  + '|pcs?|pieces?|packs?|x|by|beds?|bedrooms?|br|ba|baths?|bathrooms?|rooms?|drawers?|doors?|seats?|seater|model|coats?|percent|days?|hours?|hrs?|weeks?|months?|years?|times?|of|or|and|to';
+const NOT_A_MEASURE = `(?!(?:${MEASURE_WORDS})\\b)`;
+// Transform only the words (never the trailing \\b boundary) for case-sensitive street regexes.
+const NOT_A_MEASURE_ANY_CASE = `(?!(?:${MEASURE_WORDS.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`)})\\b)`;
+
 // Nothing an owner writes may carry a way to reach them or find the home: the handoff is arranged by the dispatch.
 const STREET = '(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pl|place|ter|terrace|cir|circle|loop|pkwy|parkway|hwy|highway)';
 // The same words in any case, written out letter by letter: the street words above must be capitalised and the
@@ -95,8 +106,8 @@ const CONTACT = [
   /\b[a-z0-9-]+\.(?:com|net|org|io|co|me|app|us)\b/i, // a bare site name
   // A street address: a house number of three digits or more, or a shorter one before capitalised street words
   // ("12 Oak St"), so "12 drawers in the way" and "2 way radio" pass.
-  new RegExp(`\\b\\d{3,6}\\s+(?:[nsew]{1,2}\\.?\\s+)?(?:[a-z0-9']+\\s+){1,3}${STREET}\\b`, 'i'),
-  new RegExp(`\\b\\d{1,2}\\s+(?:[NSEW]{1,2}\\.?\\s+)?(?:[A-Z][a-z0-9']*\\s+){1,3}${STREET_ANY_CASE}\\b`),
+  new RegExp(`\\b\\d{3,6}\\s+${NOT_A_MEASURE}(?:[nsew]{1,2}\\.?\\s+)?(?:[a-z0-9']+\\s+){1,3}${STREET}\\b`, 'i'),
+  new RegExp(`\\b\\d{1,2}\\s+${NOT_A_MEASURE_ANY_CASE}(?:[NSEW]{1,2}\\.?\\s+)?(?:[A-Z][a-z0-9']*\\s+){1,3}${STREET_ANY_CASE}\\b`),
   /\b(?:text|call|dm|message|whats\s?app|venmo|zelle|cash\s?app|paypal|telegram|signal) me\b/i,
   // "find me on …", "my …": the places people name to be found.
   new RegExp(`\\b(?:(?:find|add|reach|contact|follow|look) (?:me )?(?:up )?on|my) (?:${ELSEWHERE})\\b`, 'i'),
@@ -139,6 +150,6 @@ const comesBack = (mode) => RETURN_MODES.has(mode);
 const pickupDays = (mode) => (PAID_MODES.has(mode) ? LIMITS.paid_pickup_within_days : LIMITS.pickup_within_days);
 
 module.exports = {
-  MODES, PAID_MODES, RETURN_MODES, CATEGORIES, CONDITIONS, LIMITS, CATEGORY_LABELS, CONDITION_LABELS, MODE_LABELS,
+  MEASURE_WORDS, NOT_A_MEASURE, MODES, PAID_MODES, RETURN_MODES, CATEGORIES, CONDITIONS, LIMITS, CATEGORY_LABELS, CONDITION_LABELS, MODE_LABELS,
   notAllowed, hasContactDetails, isMode, isPaid, comesBack, pickupDays, feeOf, stoodAt, disputed, depositSettleable,
 };

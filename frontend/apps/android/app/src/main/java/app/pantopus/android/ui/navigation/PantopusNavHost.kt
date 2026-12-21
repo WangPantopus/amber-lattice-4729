@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
  */
 private suspend fun openParkedLink(userId: String): Boolean {
     val parked = withContext(NonCancellable) { PendingDeepLinkStore.takeAsync(userId = userId) }
-    if (parked != null) DeepLinkRouter.handle(parked)
+    if (parked != null) DeepLinkRouter.handleArrival(parked)
     return parked != null
 }
 
