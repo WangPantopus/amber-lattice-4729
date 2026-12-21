@@ -137,6 +137,8 @@ struct BusinessSubTabHub<Content: View>: View {
         .onChange(of: context.requestedSubTab) { _, asked in
             if let asked { show(asked) }
         }
+        // The one a tab first shows stays open behind the others too: what was typed in it, and where it was, are kept.
+        .onChange(of: current, initial: true) { _, shown in if let shown { opened.insert(shown) } }
         // What the side menu lists: said again whenever it turns to this tab, since the last tab on screen said its own.
         .onChange(of: inMenu ? menuSection : nil, initial: true) { _, section in
             if let section { rootTabs?.businessSidebar = section }
