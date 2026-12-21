@@ -25,7 +25,8 @@ struct PlanPhotosCard: View {
     @State private var adding: (done: Int, of: Int)?
     @State private var open: PlanPhotoDTO?
     @State private var line: String?
-    @State private var isReading = false
+    /// The read of the grid on its way; whoever needs links meanwhile waits for it.
+    @State private var reading: Task<Void, Never>?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 4)
 
@@ -47,10 +48,9 @@ struct PlanPhotosCard: View {
                 if let pictures = grid?.photos, !pictures.isEmpty {
                     LazyVGrid(columns: columns, spacing: Spacing.s2) {
                         ForEach(pictures) { photo in
-                            Button { openFresh(photo) } label: { PlanPhotoTile(photo: photo) }
+                            // A page left open past the links' time reads the grid again as tiles come on screen.
+                            Button { openFresh(photo) } label: { PlanPhotoTile(photo: photo, current: current) }
                                 .buttonStyle(.plain)
-                                // A page left open past the links' time reads the grid again as tiles come on screen.
-                                .onAppear { Task { await loadIfNeeded() } }
                                 .accessibilityLabel(photo.byName.map { "Photo from \($0)" } ?? "Photo")
                                 .accessibilityHint("Opens it")
                                 .accessibilityIdentifier("planPhoto")
@@ -76,7 +76,7 @@ struct PlanPhotosCard: View {
             PlanPhotoViewer(
                 photos: grid?.photos ?? [photo],
                 opened: photo,
-                freshLinks: readFresh,
+                current: current,
                 onRemove: remove
             ) { open = nil }
         }
@@ -107,23 +107,29 @@ struct PlanPhotosCard: View {
         .accessibilityIdentifier("planPhotosAdd")
     }
 
-    /// Reads the grid when there is none yet or its links have run out.
+    /// Reads the grid when there is none yet or its links have run out. One read at a time, on its own task: a picture
+    /// swiped or scrolled past mid-read doesn't end it for the others.
     private func loadIfNeeded() async {
-        guard grid == nil || Date() >= linksEnd, !isReading else { return }
-        isReading = true
-        defer { isReading = false }
-        do {
-            let answer: PlanPhotosGridDTO = try await api.request(PlansEndpoints.planPhotos(planId: planId))
-            show(answer)
-        } catch is CancellationError {
-        } catch {
-            line = PlanErrors.sentence(for: error)
+        if let reading { return await reading.value }
+        guard grid == nil || Date() >= linksEnd else { return }
+        let read = Task {
+            do {
+                let answer: PlanPhotosGridDTO = try await api.request(PlansEndpoints.planPhotos(planId: planId))
+                show(answer)
+            } catch is CancellationError {
+            } catch {
+                line = PlanErrors.sentence(for: error)
+            }
+            reading = nil
         }
+        reading = read
+        await read.value
     }
 
-    /// The same from the viewer, on its own task: a picture swiped past mid-read must not end the read for the others.
-    private func readFresh() async {
-        await Task { await loadIfNeeded() }.value
+    /// A picture as the grid has it now, its links read again first if they have run out.
+    private func current(_ photo: PlanPhotoDTO) async -> PlanPhotoDTO {
+        await loadIfNeeded()
+        return grid?.photos.first { $0.id == photo.id } ?? photo
     }
 
     /// Opens a picture by a link that still works: past the links' time, the grid is read again first.
@@ -181,9 +187,26 @@ struct PlanPhotosCard: View {
     }
 }
 
+private extension PlanPhotoDTO {
+    /// One of the picture's copies: from memory when it is there, else by a link that still works.
+    @MainActor func picture(
+        at link: (PlanPhotoDTO) -> String,
+        maxPixelSize: Int,
+        current: (PlanPhotoDTO) async -> PlanPhotoDTO
+    ) async -> UIImage? {
+        let pipeline = PantopusImagePipeline.shared
+        if let url = URL(string: link(self)), let kept = pipeline.cachedImage(for: url, maxPixelSize: maxPixelSize) { return kept }
+        let fresh = await current(self)
+        guard !Task.isCancelled, let url = URL(string: link(fresh)) else { return nil }
+        return await pipeline.image(for: url, keepsOnDisk: false, maxPixelSize: maxPixelSize)
+    }
+}
+
 /// One square of the grid: the picture's small copy, by its signed link, kept in memory only.
 private struct PlanPhotoTile: View {
     let photo: PlanPhotoDTO
+    /// The picture with links that work.
+    let current: (PlanPhotoDTO) async -> PlanPhotoDTO
     @State private var image: UIImage?
 
     var body: some View {
@@ -198,8 +221,8 @@ private struct PlanPhotoTile: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .task(id: photo.thumbUrl ?? photo.url) {
-                guard let url = URL(string: photo.thumbUrl ?? photo.url) else { return }
-                image = await PantopusImagePipeline.shared.image(for: url, keepsOnDisk: false, maxPixelSize: 300)
+                guard image == nil else { return }
+                image = await photo.picture(at: { $0.thumbUrl ?? $0.url }, maxPixelSize: 300, current: current)
             }
     }
 }
@@ -209,13 +232,14 @@ private struct PlanPhotoTile: View {
 private struct PlanPhotoViewer: View {
     let photos: [PlanPhotoDTO]
     let opened: PlanPhotoDTO
-    /// Reads the pictures' links again once they have run out.
-    let freshLinks: () async -> Void
+    /// The picture with links that work, read again once they have run out.
+    let current: (PlanPhotoDTO) async -> PlanPhotoDTO
     let onRemove: (PlanPhotoDTO) -> Void
     let onClose: () -> Void
 
     @State private var shownId: String
-    @State private var asksRemove = false
+    /// The picture "Remove this photo?" is about, whatever is on screen when it is answered.
+    @State private var removing: PlanPhotoDTO?
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -225,13 +249,13 @@ private struct PlanPhotoViewer: View {
     init(
         photos: [PlanPhotoDTO],
         opened: PlanPhotoDTO,
-        freshLinks: @escaping () async -> Void,
+        current: @escaping (PlanPhotoDTO) async -> PlanPhotoDTO,
         onRemove: @escaping (PlanPhotoDTO) -> Void,
         onClose: @escaping () -> Void
     ) {
         self.photos = photos
         self.opened = opened
-        self.freshLinks = freshLinks
+        self.current = current
         self.onRemove = onRemove
         self.onClose = onClose
         _shownId = State(initialValue: opened.id)
@@ -256,7 +280,7 @@ private struct PlanPhotoViewer: View {
                 .accessibilityIdentifier("planPhotoClose")
                 Spacer()
                 if shown.canRemove {
-                    Button("Remove") { asksRemove = true }
+                    Button("Remove") { removing = shown }
                         .planButton(.textDanger, size: .small)
                         .fixedSize()
                         .accessibilityLabel("Remove this photo")
@@ -268,21 +292,31 @@ private struct PlanPhotoViewer: View {
                 HStack(spacing: 0) {
                     TabView(selection: $shownId) {
                         ForEach(photos) { photo in
-                            PlanPhotoPage(photo: photo, freshLinks: freshLinks).tag(photo.id)
+                            PlanPhotoPage(photo: photo, current: current).tag(photo.id)
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
-                    PlanPhotoStrip(photos: photos, shownId: $shownId)
+                    PlanPhotoStrip(photos: photos, current: current, shownId: $shownId)
                 }
             } else {
-                PlanPhotoPage(photo: shown, freshLinks: freshLinks)
+                PlanPhotoPage(photo: shown, current: current)
                     .id(shown.id)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Color.appBg)
-        .confirmationDialog("Remove this photo?", isPresented: $asksRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { onRemove(shown) }
+        .onChange(of: photos.map(\.id)) { before, now in
+            // Someone took away the picture swiped to: the one that takes its place. A phone keeps the one it opened.
+            guard WideLayout.isBigScreen, !now.isEmpty, !now.contains(shownId), let index = before.firstIndex(of: shownId) else { return }
+            shownId = now[min(index, now.count - 1)]
+        }
+        .confirmationDialog(
+            "Remove this photo?",
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            titleVisibility: .visible,
+            presenting: removing
+        ) { photo in
+            Button("Remove", role: .destructive) { onRemove(photo) }
             Button("Cancel", role: .cancel) {}
         }
         .accessibilityElement(children: .contain)
@@ -293,7 +327,7 @@ private struct PlanPhotoViewer: View {
 /// One picture, as large as fits, over the name of who added it.
 private struct PlanPhotoPage: View {
     let photo: PlanPhotoDTO
-    let freshLinks: () async -> Void
+    let current: (PlanPhotoDTO) async -> PlanPhotoDTO
     @State private var image: UIImage?
 
     var body: some View {
@@ -318,16 +352,17 @@ private struct PlanPhotoPage: View {
         // A new link (the old ones ran out while the viewer was open) loads the picture again if it isn't here yet.
         .task(id: photo.url) {
             guard image == nil else { return }
-            await freshLinks()
-            guard !Task.isCancelled, let url = URL(string: photo.url) else { return }
-            image = await PantopusImagePipeline.shared.image(for: url, keepsOnDisk: false, maxPixelSize: 2048)
+            image = await photo.picture(at: { $0.url }, maxPixelSize: 2048, current: current)
         }
+        // A plan keeps up to 200 pictures: one swiped past is let go, and comes back from memory or its link.
+        .onDisappear { image = nil }
     }
 }
 
 /// The plan's pictures down the viewer's trailing side: tap one to show it.
 private struct PlanPhotoStrip: View {
     let photos: [PlanPhotoDTO]
+    let current: (PlanPhotoDTO) async -> PlanPhotoDTO
     @Binding var shownId: String
 
     var body: some View {
@@ -337,7 +372,7 @@ private struct PlanPhotoStrip: View {
                     ForEach(photos) { photo in
                         let isShown = photo.id == shownId
                         Button { withAnimation(.easeOut(duration: 0.2)) { shownId = photo.id } } label: {
-                            PlanPhotoTile(photo: photo)
+                            PlanPhotoTile(photo: photo, current: current)
                                 .overlay(
                                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                         .strokeBorder(isShown ? Theme.Color.primary600 : Color.clear, lineWidth: 2.5)
