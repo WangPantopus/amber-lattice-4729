@@ -165,7 +165,10 @@ async function listMine({ user, status = 'active', cursor = null, limit = 20 }) 
     (query) => query.eq('origin_user_id', user.id).eq('dispatch_kind', 'service').in('status', statuses), { cursor, limit });
   if (!rows.length) return { dispatches: [], next_cursor: null };
   // Each one as it stands now; one that just closed stays on this page (the next read lists it under closed).
-  for (let i = 0; i < rows.length; i += 1) rows[i] = await upToDate(rows[i]);
+  // Only a request that can still move is brought into step with Wave C and the clock, a few at a time. A confirmed
+  // job's held payout and its home record are the single read's (upToDate), never a list's.
+  const fresh = await store.inTurns(rows, 5, (row) => (store.ACTIVE.includes(row.status) ? require('./quoteLink').reconcile(row) : row));
+  fresh.forEach((row, index) => { rows[index] = row; });
   const invites = await store.invitesOf(rows.map((row) => row.id));
   const context = await serializer.load(rows, { role: 'requester', userId: user.id }, invites);
   await serializer.loadLicences(context, invites, rows);

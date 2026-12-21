@@ -29,7 +29,7 @@ const { money: dollars } = require('../../businessMoney/shared');
 const store = require('../store');
 const flag = require('../flag');
 const { fail, notFound, unavailable, invalidState, notAvailable, isUuid, same } = require('../errors');
-const { isPaid, feeOf } = require('./policy');
+const { LIMITS, isPaid, feeOf } = require('./policy');
 const scope = require('./scope');
 const { sameDigest } = require('./digest');
 
@@ -157,7 +157,8 @@ async function pay({ user, dispatchId, termsDigest }) {
     throw fail(409, 'TERMS_CHANGED', 'The terms changed since you looked. Check them again.', { dispatchId: row.id });
   }
   // A card hold lasts seven days: it must outlive the pickup (or the day it is due back) and the day after.
-  if (Date.parse(invite.proposed_window.end_at) + AFTER_END_MS > Date.now() + 6.5 * 24 * HOUR) {
+  // The same limit an offer is held to when it is made (offers.termsOf), so an approved offer can always be paid for.
+  if (Date.parse(invite.proposed_window.end_at) + AFTER_END_MS > Date.now() + (LIMITS.paid_back_within_days + 1) * 24 * HOUR) {
     throw fail(409, 'OFFER_NOT_OPEN', 'These dates are now too far off for a card hold. Offer again with nearer dates.', { dispatchId: row.id });
   }
   const pays = [];
@@ -249,12 +250,14 @@ async function finishDeal(row) {
  */
 async function onPaymentEvent({ payment, event }) {
   try {
-    if (!['authorized', 'disputed'].includes(event)) return;
+    if (!['authorized', 'disputed', 'dispute_won', 'dispute_lost'].includes(event)) return;
     const dispatchId = payment?.sold_id || payment?.metadata?.dispatch_id;
     const row = isUuid(dispatchId) ? await store.readDispatch(dispatchId) : null;
     if (!row || !scope.isOffer(row)) return;
     // eslint-disable-next-line global-require
     if (event === 'disputed') await require('./handoff').disputed(row);
+    // eslint-disable-next-line global-require
+    else if (event !== 'authorized') await require('./handoff').disputeClosed(row, { payment, won: event === 'dispute_won' });
     else await finishDeal(row);
   } catch (err) {
     logger.warn('dispatch.goods.payment_event_skipped', { paymentId: payment?.id, event, error: err.message });
@@ -414,7 +417,10 @@ async function settleConfirmed(row) {
         // Nothing to keep and nothing to give back.
       } else if (!['captured', 'refunded_part', 'refunded'].includes(state)) settled = false;
       else if (kept < row.deposit_cents && state === 'captured') {
-        await payments.refund(row.deposit_payment_id, { amountCents: row.deposit_cents - kept, actor: 'team', reason: 'requested_by_customer', requestId: requestId(row.id, 'deposit-rest', kept) });
+        const dep = await payments.readPayment(row.deposit_payment_id);
+        if (dep && !dep.transfer_completed_at && (dep.refunded_amount || 0) < row.deposit_cents - kept) {
+          await payments.refund(row.deposit_payment_id, { amountCents: row.deposit_cents - kept, actor: 'team', reason: 'requested_by_customer', requestId: requestId(row.id, 'deposit-rest', kept) });
+        }
       }
     }
   }

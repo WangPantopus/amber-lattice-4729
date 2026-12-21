@@ -61,6 +61,14 @@ const released = (dispatch, invite) => toTeam(invite.candidate_id, {
 /** Nobody quoted (or, a favor or paid help, nobody said yes) in time. */
 const unfilled = (dispatch) => {
   const people = ['favor', 'individual_paid'].includes(dispatch.route_mode);
+  // A Crew Day home that was priced and never booked before its day: not "no quotes".
+  if (dispatch.route_mode === 'crew_day') {
+    return toRequester(dispatch, {
+      type: 'dispatch_unfilled', title: "The crew day wasn't booked",
+      body: "This wasn't booked for your home in time, so it was closed. Nothing was charged. You can ask again any time.",
+      idempotencyKey: `dispatch-unfilled:${dispatch.id}`,
+    });
+  }
   return toRequester(dispatch, {
     type: 'dispatch_unfilled',
     title: people ? 'Nobody could take this one' : 'No quotes came in',
