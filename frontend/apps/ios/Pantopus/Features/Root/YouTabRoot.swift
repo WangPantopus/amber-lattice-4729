@@ -743,6 +743,7 @@ public struct YouTabRoot: View {
         case let .person(userId): .publicProfile(userId: userId)
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
+        case .businessListing: .discoverBusinesses
         case let .home(homeId): .homeDashboard(homeId: homeId)
         }
     }
@@ -2444,29 +2445,38 @@ public struct YouTabRoot: View {
                 )
             )
         case .discoverBusinesses:
-            DiscoverBusinessesView(
-                viewModel: DiscoverBusinessesViewModel { target in
-                    Task { @MainActor in
-                        switch target {
-                        case let .business(businessId, _):
-                            path.append(.businessProfile(businessId: businessId))
-                        case .setHomeAddress:
-                            path.append(.addHome)
-                        case .inviteBusiness:
-                            let draft = MailDraft(
-                                subject: "Join Pantopus",
-                                body: "I'd love to see your business on Pantopus — people near me are "
-                                    + "looking for trusted local pros. \(PersonalInviteLink.shared.url.absoluteString)"
-                            )
-                            if MailDraft.canSendMail {
-                                systemSheet = .mail(draft)
-                            } else if let url = draft.mailtoURL {
-                                UIApplication.shared.open(url)
+            if BusinessMapFlags.shared.isOn {
+                BusinessMapView(actions: BusinessMapActions(
+                    openBusiness: { businessId in path.append(.businessProfile(businessId: businessId)) },
+                    openChat: { destination in path.append(.chatConversation(destination)) },
+                    claim: { _ in path.append(.createBusiness) }
+                ))
+                .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
+            } else {
+                DiscoverBusinessesView(
+                    viewModel: DiscoverBusinessesViewModel { target in
+                        Task { @MainActor in
+                            switch target {
+                            case let .business(businessId, _):
+                                path.append(.businessProfile(businessId: businessId))
+                            case .setHomeAddress:
+                                path.append(.addHome)
+                            case .inviteBusiness:
+                                let draft = MailDraft(
+                                    subject: "Join Pantopus",
+                                    body: "I'd love to see your business on Pantopus — people near me are "
+                                        + "looking for trusted local pros. \(PersonalInviteLink.shared.url.absoluteString)"
+                                )
+                                if MailDraft.canSendMail {
+                                    systemSheet = .mail(draft)
+                                } else if let url = draft.mailtoURL {
+                                    UIApplication.shared.open(url)
+                                }
                             }
                         }
                     }
-                }
-            )
+                )
+            }
         case .businessWaitlist, .createBusiness:
             // Waitlist is retired — both routes open the create wizard.
             CreateBusinessWizardView(

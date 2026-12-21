@@ -5,11 +5,13 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingRep
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestResponse
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessDiscoveryApi
 import app.pantopus.android.data.pulse.ReinventedBox
+import app.pantopus.android.data.pulse.ReinventedPoint
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToInt
@@ -45,6 +47,7 @@ class BusinessDiscoveryRepository
             radiusMiles: Double? = null,
             openNow: Boolean? = null,
             ratingMin: Double? = null,
+            listings: Boolean = false,
         ): NetworkResult<BusinessDiscoverySearchResponse> =
             safeApiCall {
                 val query =
@@ -57,6 +60,7 @@ class BusinessDiscoveryRepository
                         radiusMiles?.let { put("radius_miles", it.toString()) }
                         if (openNow == true) put("open_now", "true")
                         ratingMin?.let { put("rating_min", it.toString()) }
+                        if (listings) put("listings", "1")
                     }
                 api.search(query)
             }
@@ -100,6 +104,29 @@ class BusinessDiscoveryRepository
                         put("page_size", PAGE_SIZE.toString())
                     }
                 api.searchMap(query)
+            }
+
+        /** Instant mixed autocomplete for the business map (`GET /api/businesses/suggest`). */
+        suspend fun suggest(
+            q: String,
+            center: ReinventedPoint?,
+            box: ReinventedBox?,
+            includeAddresses: Boolean = true,
+            limit: Int = SUGGEST_LIMIT,
+        ): NetworkResult<BusinessSuggestResponse> =
+            safeApiCall {
+                val query =
+                    buildMap {
+                        put("q", q.trim())
+                        if (center != null) {
+                            put("lat", center.latitude.toString())
+                            put("lon", center.longitude.toString())
+                        }
+                        if (box != null) putBox(box)
+                        if (includeAddresses) put("include_addresses", "1")
+                        put("limit", limit.toString())
+                    }
+                api.suggest(query)
             }
 
         /**
@@ -159,6 +186,7 @@ class BusinessDiscoveryRepository
 
         private companion object {
             const val PAGE_SIZE = 30
+            const val SUGGEST_LIMIT = 8
 
             /** A street-level view still looks this far for an item, and a wide one no farther than the server does. */
             const val LEAST_ITEM_MILES = 10

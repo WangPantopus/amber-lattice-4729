@@ -19,11 +19,12 @@ struct BusinessMapView: View {
 
     let actions: BusinessMapActions
 
-    @State private var map = BusinessMapModel()
-    @State private var list = BusinessMapListModel()
-    @State private var height: Height = .half
+    @State var map = BusinessMapModel()
+    @State var list = BusinessMapListModel()
+    @State var suggest = BusinessMapSuggestModel()
+    @State var height: Height = .half
     /// Whose card the sheet shows (nil: the list).
-    @State private var card: BusinessMapCardTarget?
+    @State var card: BusinessMapCardTarget?
     /// 700 pt wide or more: the panel is put away at the left edge.
     @State private var folded = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -72,6 +73,7 @@ struct BusinessMapView: View {
         .onChange(of: list.listings) { _, _ in showSearchOnMap() }
         .onChange(of: list.results) { _, _ in showSearchOnMap() }
         .onChange(of: list.items) { _, _ in showSearchOnMap() }
+        .onChange(of: list.expandedNonce) { _, _ in flyToExpandedResult() }
         // A business's card opened (a pin, a card of the deck, a row of the list): once per opening, for its funnel.
         .onChange(of: card?.id) { _, _ in
             if case let .business(marker) = card {
@@ -120,11 +122,49 @@ struct BusinessMapView: View {
             .background(height == .full ? Theme.Color.appBg : Color.clear)
     }
 
-    /// The top line, the chips under it, and "Search this area" once the map has moved from the area searched.
+    /// The top line, the chips under it, optional located-address pill, autocomplete overlay, and "Search this area".
     private var header: some View {
-        VStack(spacing: Spacing.s2) {
-            BusinessMapTopLine(list: list, map: map, onSearch: search, onClear: clearSearch)
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            BusinessMapTopLine(
+                list: list,
+                map: map,
+                onSearch: search,
+                onClear: clearSearch,
+                onFocusChange: { focused in
+                    if focused {
+                        suggest.isOpen = true
+                        suggest.update(
+                            query: list.text,
+                            region: map.region,
+                            box: map.box,
+                            origin: map.origin?.coordinate,
+                            filters: map.filters
+                        )
+                    } else {
+                        suggest.close()
+                    }
+                },
+                onTextChange: { text in
+                    if text.isEmpty, list.isSearching {
+                        list.clearSearch(in: map.box)
+                        map.show(search: nil)
+                    }
+                    if suggest.isOpen {
+                        suggest.update(
+                            query: text,
+                            region: map.region,
+                            box: map.box,
+                            origin: map.origin?.coordinate,
+                            filters: map.filters
+                        )
+                    }
+                }
+            )
             BusinessMapChips(filters: map.filters, findsItems: list.findsItems, onItems: findItems, onChange: apply)
+            if let addr = map.searchedAddress, !suggest.isOpen {
+                BusinessMapAddressPill(address: addr) { map.clearSearchedAddress() }
+                    .padding(.horizontal, Spacing.s3)
+            }
         }
         // Grows with the person's text size, but leaves the map most of the screen.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -138,10 +178,23 @@ struct BusinessMapView: View {
                     .onChange(of: geo.size.height) { _, now in headerHeight = now }
             }
         }
+        .overlay(alignment: .top) {
+            if suggest.isOpen, !list.findsItems {
+                BusinessMapSuggestOverlay(
+                    model: suggest,
+                    query: list.text,
+                    onPickItem: pickSuggestion,
+                    onPickRecent: pickRecent,
+                    onSubmit: search
+                )
+                .padding(.top, Spacing.s2 + Spacing.s12 + Spacing.s2)
+                .transition(.opacity)
+            }
+        }
         .overlay(alignment: .bottom) {
             // Moved by its own height under the chips: an alignment guide isn't followed in an overlay's conditional
             // content (as `ReinventedPulseSheet` notes).
-            if list.isSearching, map.rests != searchedAtRest, list.movedAway(from: map.restedBox) {
+            if !suggest.isOpen, list.isSearching, map.rests != searchedAtRest, list.movedAway(from: map.restedBox) {
                 BusinessMapSearchThisArea(action: search)
                     .offset(y: 44 + Spacing.s1)
                     .transition(.opacity)
@@ -187,7 +240,8 @@ struct BusinessMapView: View {
             if list.isEmpty, list.loading { return "Looking for \u{201C}\(searched)\u{201D}\u{2026}" }
             if list.isEmpty, list.failed { return "Couldn\u{2019}t look for \u{201C}\(searched)\u{201D}" }
             let found = list.results.count + (list.listingsTotal ?? list.listings.count)
-            return "\(BusinessMapWords.count(found)) for \u{201C}\(searched)\u{201D}"
+            let suffix = list.expandedSearch ? " nearby for \u{201C}\(searched)\u{201D}" : " for \u{201C}\(searched)\u{201D}"
+            return "\(BusinessMapWords.count(found))\(suffix)"
         }
         switch map.mode {
         case .loading:
@@ -266,7 +320,7 @@ struct BusinessMapView: View {
     }
 
     /// A card of the deck, or a pin: its card in the sheet.
-    private func open(_ item: BusinessMapItem, wide: Bool = false) {
+    func open(_ item: BusinessMapItem, wide: Bool = false) {
         withAnimation(.snappy(duration: 0.2)) { card = BusinessMapCardTarget(item) }
         if wide {
             if folded { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded = false } }
@@ -292,7 +346,7 @@ struct BusinessMapView: View {
         map.glide(to: item.coordinate, openTop: top, openBottom: max(bottom, top + 0.1))
     }
 
-    private func apply(_ filters: BusinessMapEndpoints.Filters) {
+    func apply(_ filters: BusinessMapEndpoints.Filters) {
         map.apply(filters: filters)
         list.apply(filters: filters, in: map.box)
     }
@@ -305,9 +359,12 @@ struct BusinessMapView: View {
         if on, height == .peek { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
     }
 
-    private func search() {
+    func search() {
+        suggest.close()
         searchedAtRest = map.rests
         Keyboard.close()
+        let trimmed = list.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { suggest.recordRecent(label: trimmed, kind: "query") }
         card = nil
         map.chosen = nil
         list.search(in: map.box)
@@ -315,6 +372,7 @@ struct BusinessMapView: View {
     }
 
     private func clearSearch() {
+        suggest.close()
         list.clearSearch(in: map.box)
         map.show(search: nil)
     }

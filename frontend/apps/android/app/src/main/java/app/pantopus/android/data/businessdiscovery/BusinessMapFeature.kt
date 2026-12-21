@@ -86,9 +86,32 @@ class BusinessMapFeature
                 }
         }
 
+        /** Reads recent business-map search strings for the signed-in account. */
+        fun readRecents(): List<String> {
+            val id = userId ?: return emptyList()
+            val raw = prefs.getString("$RECENTS_PREFIX$id", null).orEmpty()
+            if (raw.isBlank()) return emptyList()
+            return raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.take(MAX_RECENTS)
+        }
+
+        /** Saves recent business-map search strings scoped to the signed-in account. */
+        fun saveRecents(items: List<String>) {
+            val id = userId ?: return
+            val cleaned = items.map { it.replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.take(MAX_RECENTS)
+            val editor = prefs.edit()
+            if (cleaned.isEmpty()) {
+                editor.remove("$RECENTS_PREFIX$id")
+            } else {
+                editor.putString("$RECENTS_PREFIX$id", cleaned.joinToString("\n"))
+            }
+            editor.apply()
+        }
+
         companion object {
             /** The server switch's name (`FeatureFlag.name`). */
             const val FLAG = "business_map"
             private const val PREFS = "pantopus.businessMap.flag"
+            private const val RECENTS_PREFIX = "recents:"
+            private const val MAX_RECENTS = 5
         }
     }

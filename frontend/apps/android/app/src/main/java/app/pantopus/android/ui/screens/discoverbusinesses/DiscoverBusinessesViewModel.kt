@@ -13,9 +13,11 @@ package app.pantopus.android.ui.screens.discoverbusinesses
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryItem
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businessdiscovery.BusinessDiscoveryRepository
+import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.ui.screens.shared.list_of_rows.ChipStripConfig
 import app.pantopus.android.ui.screens.shared.list_of_rows.GradientPair
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
@@ -74,6 +76,9 @@ object DiscoverBusinessesSection {
 sealed interface DiscoverBusinessesTarget {
     data class Business(val businessId: String, val name: String) : DiscoverBusinessesTarget
 
+    /** A nearby directory listing from the catalog: opens the Business Map. */
+    data class Listing(val listingId: String, val name: String) : DiscoverBusinessesTarget
+
     /** No-location empty state — host pushes the Add Home wizard. Radius
      * widening for the no-results state stays in the top-bar filter sheet. */
     data object SetHomeAddress : DiscoverBusinessesTarget
@@ -117,10 +122,12 @@ class DiscoverBusinessesViewModel
     @Inject
     constructor(
         private val repo: BusinessDiscoveryRepository,
+        private val feature: BusinessMapFeature? = null,
     ) : ViewModel() {
         private val pageSize: Int = 50
 
         private var results: List<BusinessDiscoveryItem> = emptyList()
+        private var listings: List<BusinessSearchListing> = emptyList()
         private var loadedOnce: Boolean = false
         private var searchDebounceJob: Job? = null
 
@@ -234,6 +241,7 @@ class DiscoverBusinessesViewModel
                 val filters = _filters.value
                 val radiusParam =
                     filters.radiusMiles.takeIf { it != DiscoverBusinessFilters.DEFAULT_RADIUS_MILES }
+                val includeListings = feature?.on?.value == true && !q.isNullOrBlank()
                 val result =
                     repo.search(
                         q = q,
@@ -242,10 +250,12 @@ class DiscoverBusinessesViewModel
                         radiusMiles = radiusParam,
                         openNow = if (filters.openNow) true else null,
                         ratingMin = filters.ratingFloor,
+                        listings = includeListings,
                     )
                 when (result) {
                     is NetworkResult.Success -> {
                         results = result.data.results
+                        listings = if (includeListings) result.data.listings else emptyList()
                         loadedOnce = true
                         applyState()
                     }
@@ -266,18 +276,29 @@ class DiscoverBusinessesViewModel
         }
 
         internal fun applyState() {
-            if (results.isEmpty()) {
+            if (results.isEmpty() && listings.isEmpty()) {
                 _state.value = noResultsEmpty()
                 return
             }
 
+            val listingsSection =
+                listings.takeIf { it.isNotEmpty() }?.let { rows ->
+                    RowSection(
+                        id = "catalog_listings",
+                        header = "More nearby businesses",
+                        rows = rows.map { rowForListing(it) },
+                        count = rows.size,
+                        style = SectionStyle.Card,
+                    )
+                }
+
             if (_selectedChip.value != DiscoverBusinessesChip.ALL) {
                 val spec = categorySpec(_selectedChip.value)
                 val rows = results.map { rowForBusiness(it, categoryOverride = _selectedChip.value) }
-                _state.value =
-                    ListOfRowsUiState.Loaded(
-                        sections =
-                            listOf(
+                val sections =
+                    buildList {
+                        if (rows.isNotEmpty()) {
+                            add(
                                 RowSection(
                                     id = _selectedChip.value,
                                     header = spec.label,
@@ -285,9 +306,11 @@ class DiscoverBusinessesViewModel
                                     count = rows.size,
                                     style = SectionStyle.Card,
                                 ),
-                            ),
-                        hasMore = false,
-                    )
+                            )
+                        }
+                        if (listingsSection != null) add(listingsSection)
+                    }
+                _state.value = ListOfRowsUiState.Loaded(sections = sections, hasMore = false)
                 return
             }
 
@@ -315,8 +338,40 @@ class DiscoverBusinessesViewModel
                         count = rows.size,
                         style = SectionStyle.Card,
                     )
-                }
+                } + listOfNotNull(listingsSection)
             _state.value = ListOfRowsUiState.Loaded(sections = sections, hasMore = false)
+        }
+
+        private fun rowForListing(item: BusinessSearchListing): RowModel {
+            val spec = categorySpec(DiscoverBusinessesSection.OTHER)
+            val dist =
+                item.distanceM?.let { m ->
+                    val mi = m / 1_609.344
+                    when {
+                        mi < 0.1 -> "<0.1 mi"
+                        mi < 10.0 -> "%.1f mi".format(mi)
+                        else -> "${mi.toInt()} mi"
+                    }
+                }
+            val subtitle =
+                listOfNotNull(
+                    item.category?.takeIf { it.isNotBlank() },
+                    item.city?.takeIf { it.isNotBlank() },
+                    dist,
+                ).joinToString(" · ")
+            return RowModel(
+                id = "listing-${item.id}",
+                title = item.name,
+                subtitle = subtitle.ifBlank { "Nearby business" },
+                template = RowTemplate.FileChevron,
+                leading =
+                    RowLeading.CategoryGradientIcon(
+                        icon = PantopusIcon.MapPin,
+                        gradient = spec.gradient,
+                    ),
+                trailing = RowTrailing.Chevron,
+                onTap = { onSelect(DiscoverBusinessesTarget.Listing(listingId = item.id, name = item.name)) },
+            )
         }
 
         private fun noResultsEmpty(): ListOfRowsUiState.Empty =

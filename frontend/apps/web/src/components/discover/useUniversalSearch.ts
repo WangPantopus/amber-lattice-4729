@@ -86,7 +86,12 @@ export function useUniversalSearch(
 
       if (shouldSearchBiz) {
         promises.push(
-          api.businesses.discoverBusinesses({ q: trimmed, limit }).then((res) => {
+          api.businesses.discoverBusinesses({
+            q: trimmed,
+            limit,
+            include_listings: 1,
+            ...(center ? { lat: center.lat, lon: center.lng } : {}),
+          }).then((res) => {
             for (const b of res?.businesses || []) {
               unified.push({
                 id: b.id,
@@ -96,6 +101,17 @@ export function useUniversalSearch(
                 meta: [b.city, b.state].filter(Boolean).join(', ') || undefined,
                 imageUrl: b.profile_picture_url || null,
                 href: b.username ? `/business/${b.username}` : '/app/discover',
+              });
+            }
+            for (const l of res?.listings || []) {
+              unified.push({
+                id: `listing:${l.id}`,
+                type: 'business',
+                title: l.name,
+                subtitle: l.category || undefined,
+                meta: l.city || (l.serves_area ? 'Serves this area' : undefined),
+                imageUrl: null,
+                href: '/app/discover',
               });
             }
           }).catch(() => {}),

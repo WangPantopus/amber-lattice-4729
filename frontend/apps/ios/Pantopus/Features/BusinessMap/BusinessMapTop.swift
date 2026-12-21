@@ -14,6 +14,8 @@ struct BusinessMapTopLine: View {
     let map: BusinessMapModel
     let onSearch: () -> Void
     let onClear: () -> Void
+    var onFocusChange: (Bool) -> Void = { _ in }
+    var onTextChange: (String) -> Void = { _ in }
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -22,6 +24,8 @@ struct BusinessMapTopLine: View {
             searchBox
         }
         .padding(.horizontal, Spacing.s3)
+        .onChange(of: typing) { _, now in onFocusChange(now) }
+        .onChange(of: list.text) { _, now in onTextChange(now) }
     }
 
     private var searchBox: some View {
@@ -29,14 +33,17 @@ struct BusinessMapTopLine: View {
         return HStack(spacing: Spacing.s2) {
             Icon(.search, size: 18, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                 .allowsHitTesting(false)
-            TextField(list.findsItems ? "Sourdough, latte, haircut\u{2026}" : "Coffee, plumber, a name\u{2026}", text: $list.text)
+            TextField(
+                list.findsItems ? "Sourdough, latte, haircut\u{2026}" : "Search businesses, services, or addresses\u{2026}",
+                text: $list.text
+            )
                 .pulseFont(sized: 15)
                 .foregroundStyle(Theme.Color.appText)
                 .focused($typing)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .onSubmit(onSearch)
-                .accessibilityLabel(list.findsItems ? "Search items nearby" : "Search businesses")
+                .accessibilityLabel(list.findsItems ? "Search items nearby" : "Search businesses or addresses")
                 .accessibilityIdentifier("businessMap.search")
             if !list.text.isEmpty || list.isSearching {
                 Button {

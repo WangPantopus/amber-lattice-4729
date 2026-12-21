@@ -47,6 +47,7 @@ final class OrderBookShopModel {
     var query = ""
     var intent: OrderBookShopIntent?
     private(set) var businesses: [BusinessDiscoverySearchResponse.Item] = []
+    private(set) var listings: [BusinessMapSearchListing] = []
     private(set) var items: [BusinessItemSearchResponse.Item] = []
     private(set) var loading = false
     private(set) var failed = false
@@ -57,6 +58,7 @@ final class OrderBookShopModel {
     /// The query the results are for (items need two letters).
     private(set) var searched = ""
     private var reads = 0
+    private var debounceTask: Task<Void, Never>?
     private let api: APIClient
 
     init(api: APIClient = .shared) {
@@ -80,6 +82,26 @@ final class OrderBookShopModel {
         intent == .openNow ? businesses.filter { $0.isOpenNow == true } : businesses
     }
 
+    var shownListings: [BusinessMapSearchListing] {
+        intent == .openNow ? listings.filter { $0.openNow == true } : listings
+    }
+
+    /// Debounced search as the user types (250 ms); Submit bypasses debounce.
+    func scheduleSearch() {
+        debounceTask?.cancel()
+        debounceTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self else { return }
+            await self.search(cancellingDebounce: false)
+        }
+    }
+
+    func clearQuery() {
+        debounceTask?.cancel()
+        query = ""
+        Task { await search() }
+    }
+
     /// The shortcuts, read once a visit: both are extra.
     func loadShortcuts() async {
         async let pastRead: MyStorefrontOrdersResponse? = try? await StorefrontAPI.send(
@@ -97,8 +119,9 @@ final class OrderBookShopModel {
         if let cards { punchCards = cards.cards }
     }
 
-    /// Reads what matches: businesses (with the query, near the person's home), and items once there are two letters.
-    func search() async {
+    /// Reads what matches: businesses + catalog listings (with the query, near the person's home), and items once there are two letters.
+    func search(cancellingDebounce: Bool = true) async {
+        if cancellingDebounce { debounceTask?.cancel() }
         reads += 1
         let read = reads
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -106,8 +129,14 @@ final class OrderBookShopModel {
         failed = false
         let client = api
         let openNow = intent == .openNow
-        async let businessRead: BusinessDiscoverySearchResponse? = try? await client.request(
-            BusinessDiscoveryEndpoints.search(q: text.isEmpty ? nil : text, sort: text.isEmpty ? "distance" : nil, openNow: openNow)
+        let includeListings = BusinessMapFlags.shared.isOn && !text.isEmpty
+        async let businessRead: BusinessMapSearchResponse? = try? await client.request(
+            BusinessDiscoveryEndpoints.search(
+                q: text.isEmpty ? nil : text,
+                sort: text.isEmpty ? "distance" : nil,
+                openNow: openNow,
+                listings: includeListings
+            )
         )
         async let itemsRead = Self.items(matching: text, api: client)
         let (found, matched) = await (businessRead, itemsRead)
@@ -115,6 +144,7 @@ final class OrderBookShopModel {
         loading = false
         searched = text
         businesses = found?.results ?? []
+        listings = includeListings ? (found?.listings ?? []) : []
         items = matched?.items ?? []
         failed = found == nil && matched == nil
     }
@@ -172,6 +202,7 @@ struct OrderBookShopView: View {
             _ = await (shortcuts, first)
         }
         .onChange(of: model.intent) { _, _ in Task { await model.search() } }
+        .onChange(of: model.query) { _, _ in model.scheduleSearch() }
         .sheet(isPresented: $asking) {
             DispatchNeedSheet(homeId: nil) { asking = false }
         }
@@ -191,6 +222,16 @@ struct OrderBookShopView: View {
                     .onSubmit { Task { await model.search() } }
                     .font(.system(size: 15))
                     .accessibilityIdentifier("orderBookShop.field")
+                if !model.query.isEmpty {
+                    Button { model.clearQuery() } label: {
+                        Icon(.x, size: 15, strokeWidth: 2.2, color: Theme.Color.appTextMuted)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                    .accessibilityIdentifier("orderBookShop.clear")
+                }
             }
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 44)
@@ -319,7 +360,7 @@ struct OrderBookShopView: View {
     // MARK: Results
 
     @ViewBuilder private var results: some View {
-        if model.loading, model.businesses.isEmpty, model.items.isEmpty {
+        if model.loading, model.businesses.isEmpty, model.items.isEmpty, model.listings.isEmpty {
             ForEach(0..<3, id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
         } else if model.failed {
             EmptyState(
@@ -334,10 +375,14 @@ struct OrderBookShopView: View {
                 ForEach(model.shownItems) { item in itemRow(item) }
             }
             if !model.shownBusinesses.isEmpty {
-                heading(model.searched.isEmpty ? "Businesses near you" : "Businesses")
+                heading(model.searched.isEmpty ? "Businesses near you" : "Businesses on Pantopus")
                 ForEach(model.shownBusinesses) { business in businessRow(business) }
             }
-            if model.shownItems.isEmpty, model.shownBusinesses.isEmpty, !model.loading {
+            if !model.shownListings.isEmpty {
+                heading("More nearby businesses")
+                ForEach(model.shownListings) { listing in listingRow(listing) }
+            }
+            if model.shownItems.isEmpty, model.shownBusinesses.isEmpty, model.shownListings.isEmpty, !model.loading {
                 Text(model.searched.isEmpty
                     ? "No businesses nearby yet."
                     : "Nothing matches \u{201C}\(model.searched)\u{201D} here yet.")
@@ -369,16 +414,16 @@ struct OrderBookShopView: View {
             .padding(.top, Spacing.s2)
             .accessibilityAddTraits(.isHeader)
     }
+}
 
-    /// A row's action pill: its words and colours.
-    private struct Pill {
+private extension OrderBookShopView {
+    struct Pill {
         let label: String
         let background: Color
         let foreground: Color
     }
 
-    /// An item's pill: Order (orderable, in stock), Sold out, Book, or Ask quote.
-    private func pill(_ item: BusinessItemSearchResponse.Item) -> Pill {
+    func pill(_ item: BusinessItemSearchResponse.Item) -> Pill {
         if item.match.isOrderable {
             return item.match.inStock
                 ? Pill(label: "Order", background: Theme.Color.successBg, foreground: Theme.Color.success)
@@ -391,7 +436,7 @@ struct OrderBookShopView: View {
         return Pill(label: "View", background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
     }
 
-    private func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
+    func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
         Button {
             StorefrontOpening.want(.item(item.id), businessId: item.business.id)
             actions.openBusiness(item.business.id)
@@ -407,7 +452,7 @@ struct OrderBookShopView: View {
         .accessibilityIdentifier("orderBookShop.item")
     }
 
-    private func businessRow(_ business: BusinessDiscoverySearchResponse.Item) -> some View {
+    func businessRow(_ business: BusinessDiscoverySearchResponse.Item) -> some View {
         let open = business.isOpenNow == true ? "Open now" : nil
         let label = model.intent?.businessPill ?? "View"
         return Button { actions.openBusiness(business.businessUserId) } label: {
@@ -422,7 +467,22 @@ struct OrderBookShopView: View {
         .accessibilityIdentifier("orderBookShop.business")
     }
 
-    private func row(title: String, subtitle: String, pill: Pill) -> some View {
+    func listingRow(_ listing: BusinessMapSearchListing) -> some View {
+        let dist = listing.distanceM.map { BusinessMapWords.distance(meters: $0) }
+        let whereText = listing.servesArea ? (listing.city.map { "Serves \($0)" } ?? "Serves this area") : (dist ?? listing.city)
+        let open = listing.openNow == true ? "Open now" : nil
+        return Button { actions.openMap?() } label: {
+            row(
+                title: listing.name,
+                subtitle: [listing.category, whereText, open].compactMap { $0 }.joined(separator: " \u{00B7} "),
+                pill: Pill(label: "On map", background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("orderBookShop.listing")
+    }
+
+    func row(title: String, subtitle: String, pill: Pill) -> some View {
         HStack(spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)

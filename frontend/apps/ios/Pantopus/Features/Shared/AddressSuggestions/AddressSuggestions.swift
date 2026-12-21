@@ -39,7 +39,7 @@ final class AddressSuggestions {
     func textChanged(_ text: String) {
         searchTask?.cancel()
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard query.count >= 4, text != pickedText else {
+        guard query.count >= 3, text != pickedText else {
             suggestions = []
             return
         }

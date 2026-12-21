@@ -27,6 +27,10 @@ final class BusinessMapListModel {
     private(set) var hasMore = false
     private(set) var loading = false
     private(set) var failed = false
+    /// True when the last search widened outside the panned box via FTS5 around center.
+    private(set) var expandedSearch = false
+    /// Incremented each time a search response lands with `expandedSearch == true`, so the map can fly to results once.
+    private(set) var expandedNonce = 0
     /// "Items nearby" (Wave D): a search finds what people sell, not who they are.
     private(set) var findsItems = false
     private(set) var items: [BusinessItemSearchResponse.Item] = []
@@ -142,6 +146,7 @@ final class BusinessMapListModel {
         items = []
         itemsTotal = 0
         hasMore = false
+        expandedSearch = false
     }
 
     private func read(box: ReinventedMapBox, page: Int) {
@@ -221,6 +226,8 @@ final class BusinessMapListModel {
         if page == 1 {
             results = answer.results
             listings = found
+            expandedSearch = answer.expandedSearch
+            if answer.expandedSearch { expandedNonce += 1 }
         } else {
             let known = Set(results.map(\.id))
             results += answer.results.filter { !known.contains($0.id) }

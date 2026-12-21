@@ -1646,6 +1646,7 @@ public struct HubTabRoot: View {
         case let .person(userId): .publicProfile(userId: userId)
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
+        case .businessListing: .businessMap
         // Home rows come from `/api/homes/discover`, which only returns
         // `public_preview` homes the viewer may not belong to. The home
         // dashboard falls back to the public profile for non-members
@@ -2314,7 +2315,11 @@ public struct HubTabRoot: View {
                         Task { @MainActor in push(.businessOwner(businessId: businessId)) }
                     },
                     onRegister: { Task { @MainActor in push(.createBusiness) } },
-                    onClaim: { Task { @MainActor in push(.discoverBusinesses) } }
+                    onClaim: {
+                        Task { @MainActor in
+                            push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses)
+                        }
+                    }
                 )
             )
         case .myListings:
@@ -3379,7 +3384,11 @@ public struct HubTabRoot: View {
                 onOpen: { destination in
                     Task { @MainActor in push(Self.route(forUniversalSearch: destination)) }
                 },
-                onBrowseNearbyBusinesses: { Task { @MainActor in push(.discoverBusinesses) } },
+                onBrowseNearbyBusinesses: {
+                    Task { @MainActor in
+                        push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses)
+                    }
+                },
                 onBack: pop
             )
         case let .gigDetail(gigId):
@@ -3724,7 +3733,7 @@ public struct HubTabRoot: View {
                             case .seeAllPeople:
                                 push(.connections(initialTab: nil))
                             case .seeAllBusinesses:
-                                push(.discoverBusinesses)
+                                push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses)
                             case .seeAllGigs:
                                 push(.gigsFeed)
                             case .seeAllListings:

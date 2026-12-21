@@ -38,6 +38,17 @@ struct BusinessMapListingRef: Equatable {
         openNow = found.openNow
     }
 
+    init(suggestion: BusinessSuggestion, listingId: String) {
+        id = listingId
+        name = suggestion.title
+        category = suggestion.category
+        group = suggestion.group
+        coordinate = suggestion.servesArea
+            ? nil
+            : zip(suggestion.lat, suggestion.lng).map { CLLocationCoordinate2D(latitude: $0, longitude: $1) }
+        openNow = suggestion.openNow
+    }
+
     static func == (one: Self, other: Self) -> Bool {
         one.id == other.id
     }

@@ -836,7 +836,10 @@ export async function discoverBusinesses(params: {
   q: string;
   limit?: number;
   offset?: number;
-}): Promise<{ businesses: BusinessDiscoverItem[] }> {
+  include_listings?: 1;
+  lat?: number;
+  lon?: number;
+}): Promise<{ businesses: BusinessDiscoverItem[]; listings?: SearchListing[] }> {
   return get('/api/businesses/discover', params);
 }
 
@@ -1127,6 +1130,54 @@ export interface BusinessMapSearchResponse extends DiscoverySearchResponse {
   listings_total?: number;
   listings_page?: number;
   listings_has_more?: boolean;
+  /** True when nothing matched in the panned box and the server widened via FTS5 around center. */
+  expanded_search?: boolean;
+}
+
+export type BusinessSuggestKind = 'business' | 'listing' | 'category' | 'address' | 'place';
+
+export interface BusinessSuggestion {
+  id: string;
+  kind: BusinessSuggestKind;
+  title: string;
+  subtitle: string | null;
+  category: string | null;
+  group: BusinessMapGroup | null;
+  query_text?: string | null;
+  lat: number | null;
+  lng: number | null;
+  distance_m: number | null;
+  serves_area: boolean;
+  open_now: boolean | null;
+  on_pantopus: boolean;
+  verified: boolean;
+  business_user_id: string | null;
+  username: string | null;
+  listing_id: string | null;
+  place_id: string | null;
+}
+
+export interface BusinessSuggestResponse {
+  query: string;
+  suggestions: BusinessSuggestion[];
+}
+
+export async function suggestBusinesses(params: {
+  q: string;
+  lat?: number;
+  lng?: number;
+  south?: number;
+  west?: number;
+  north?: number;
+  east?: number;
+  groups?: string;
+  open_now?: boolean;
+  on_pantopus?: boolean;
+  verified?: boolean;
+  include_addresses?: 1;
+  limit?: number;
+}, options?: { signal?: AbortSignal }): Promise<BusinessSuggestResponse> {
+  return get('/api/businesses/suggest', params, options);
 }
 
 export async function searchBusinessMap(params: {
