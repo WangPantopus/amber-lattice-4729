@@ -1,25 +1,36 @@
 'use strict';
 
-// The listings the business map leaves out beyond the catalog's own rules (CONTRACT.md §4, §8):
+// The listings the business map leaves out or corrects beyond the catalog's own rules (CONTRACT.md §4, §8;
+// business-catalog-v2 Step 2):
 //   - claimed: a Pantopus business holds the listing's id (attributes.catalog_ids.pantopus_id, after a claim); its own
 //     marker stands for it.
 //   - suppressed: an admin accepted a report of kind closed, not_a_business, duplicate or remove_my_listing.
-// Both are read whole and kept a minute, so a claim or an accepted report shows everywhere within minutes, and each id
-// is followed through the live catalog file's aliases (a folded id lives on as another), so they outlive the monthly
-// rebuild.
+//   - overrides: an admin accepted a wrong_place report with corrected fields or saved a direct listing override.
+// All three are read whole and kept a minute (with <1 s cross-instance invalidation via Postgres LISTEN/NOTIFY on the
+// shared sync_changed channel), and every id is followed through the live catalog file's aliases so claims,
+// suppressions and overrides outlive monthly rebuilds.
 
 const logger = require('../../utils/logger');
+const { encodeGeohash } = require('../../utils/geohash');
 const catalog = require('../businessCatalog');
+const cache = require('./cache');
 
 const TTL_MS = 60 * 1000;
 const HIDING_KINDS = ['closed', 'not_a_business', 'duplicate', 'remove_my_listing'];
 const PAGE = 1000;
+const OVERRIDE_SELECT = [
+  'id', 'pantopus_id', 'note', 'reviewed_at', 'reviewed_by',
+  'override_name', 'override_street', 'override_city', 'override_state', 'override_zipcode',
+  'override_lat', 'override_lng', 'override_serves_area', 'override_phone_e164',
+  'override_website', 'override_source', 'override_updated_at',
+].join(', ');
 
 // { version, at, release, claimed: Map(id → business_user_id), byBusiness: Map(business_user_id → id),
-//   suppressed: Set(id), where: Map(id → { geohash6, group }) }
+//   suppressed: Set(id), overrides: Map(id → Override), where: Map(id → { geohash6, group, pinnable }) }
 let state = null;
 let loading = null;
 let version = 0;
+let syncSubscribed = false;
 
 async function readAll(build) {
   const out = [];
@@ -31,10 +42,56 @@ async function readAll(build) {
   }
 }
 
+function shapeOverride(row, liveId) {
+  const hasCoords = Number.isFinite(Number(row.override_lat)) && Number.isFinite(Number(row.override_lng))
+    && row.override_lat != null && row.override_lng != null;
+  const lat = hasCoords ? Number(row.override_lat) : null;
+  const lng = hasCoords ? Number(row.override_lng) : null;
+  const geohash6 = hasCoords ? encodeGeohash(lat, lng, 6) : null;
+  return {
+    pantopus_id: liveId,
+    name: row.override_name || null,
+    street: row.override_street || null,
+    city: row.override_city || null,
+    state: row.override_state || null,
+    zipcode: row.override_zipcode || null,
+    lat,
+    lng,
+    geohash6,
+    geohash5: geohash6 ? geohash6.slice(0, 5) : null,
+    serves_area: typeof row.override_serves_area === 'boolean' ? row.override_serves_area : null,
+    phone_e164: row.override_phone_e164 || null,
+    website: row.override_website || null,
+    source: row.override_source || 'admin',
+    source_report_id: row.id || null,
+    note: row.note || null,
+    updated_at: row.override_updated_at || row.reviewed_at || null,
+    updated_by: row.reviewed_by || null,
+  };
+}
+
+async function readOverrides(supabaseAdmin) {
+  try {
+    return await readAll(() => supabaseAdmin.from('BusinessListingReport')
+      .select(OVERRIDE_SELECT)
+      .eq('status', 'accepted')
+      .not('override_source', 'is', null)
+      .order('override_updated_at', { ascending: false, nullsFirst: false })
+      .order('reviewed_at', { ascending: false, nullsFirst: false }));
+  } catch (err) {
+    // Backwards-compatible during rolling deploys before the additive override columns are migrated.
+    if (err && (err.code === '42703' || /override_source/i.test(String(err.message || '')))) {
+      logger.warn('business_map.override_columns_unavailable', { error: err.message });
+      return [];
+    }
+    throw err;
+  }
+}
+
 async function load() {
   // eslint-disable-next-line global-require
   const supabaseAdmin = require('../../config/supabaseAdmin');
-  const [claims, reports] = await Promise.all([
+  const [claims, reports, overrideRows] = await Promise.all([
     readAll(() => supabaseAdmin.from('BusinessProfile')
       .select('business_user_id, pantopus_id:attributes->catalog_ids->>pantopus_id')
       .not('attributes->catalog_ids->>pantopus_id', 'is', null)
@@ -45,22 +102,60 @@ async function load() {
       .eq('status', 'accepted')
       .in('kind', HIDING_KINDS)
       .order('pantopus_id')),
+    readOverrides(supabaseAdmin),
   ]);
-  const rawIds = [...new Set([...claims.map((c) => c.pantopus_id), ...reports.map((r) => r.pantopus_id)].filter(Boolean))];
+  const rawIds = [...new Set([
+    ...claims.map((c) => c.pantopus_id),
+    ...reports.map((r) => r.pantopus_id),
+    ...overrideRows.map((o) => o.pantopus_id),
+  ].filter(Boolean))];
   const resolved = await catalog.resolveIds(rawIds);
   const idOf = (raw) => resolved.get(raw)?.id || raw;
   const claimed = new Map();
   for (const c of claims) if (c.pantopus_id && !claimed.has(idOf(c.pantopus_id))) claimed.set(idOf(c.pantopus_id), c.business_user_id);
   const byBusiness = new Map([...claimed].map(([id, business]) => [business, id]));
   const suppressed = new Set(reports.map((r) => idOf(r.pantopus_id)));
+  const overrides = new Map();
+  for (const row of overrideRows) {
+    if (!row.pantopus_id) continue;
+    const liveId = idOf(row.pantopus_id);
+    // Rows are ordered newest-first, so the first active override per live id wins.
+    if (!overrides.has(liveId)) overrides.set(liveId, shapeOverride(row, liveId));
+  }
   const where = new Map();
-  for (const value of resolved.values()) where.set(value.id, { geohash6: value.geohash6, group: value.group });
+  for (const value of resolved.values()) {
+    where.set(value.id, { geohash6: value.geohash6, group: value.group, pinnable: value.pinnable });
+  }
   version += 1;
-  return { version, at: Date.now(), release: catalog.status().release, claimed, byBusiness, suppressed, where };
+  return { version, at: Date.now(), release: catalog.status().release, claimed, byBusiness, suppressed, overrides, where };
 }
 
-/** The current exclusions (read again after a minute, or when the catalog file changed). */
+/**
+ * Subscribe once to the shared Postgres LISTEN/NOTIFY channel (syncChangedService) so admin overrides,
+ * accepted hiding reports and business claims invalidate every API instance in <1 s.
+ */
+function ensureSyncListener() {
+  if (syncSubscribed || process.env.NODE_ENV === 'test') return;
+  syncSubscribed = true;
+  try {
+    // eslint-disable-next-line global-require
+    const syncChanged = require('../syncChangedService');
+    if (typeof syncChanged.onChange === 'function') {
+      syncChanged.onChange((change) => {
+        if (!change) return;
+        if (change.t === 'BusinessListingReport' || change.t === 'BusinessClaim') {
+          invalidate(typeof change.b === 'string' && change.b ? change.b : null);
+        }
+      });
+    }
+  } catch (err) {
+    logger.debug('business_map.sync_listener_skipped', { error: err.message });
+  }
+}
+
+/** The current exclusions & overrides (read again after a minute, on notify, or when the catalog file changed). */
 async function current() {
+  ensureSyncListener();
   const release = catalog.status().release;
   if (state && Date.now() - state.at < TTL_MS && state.release === release) return state;
   if (!loading) {
@@ -77,12 +172,93 @@ async function current() {
   return loading;
 }
 
-/** Forget the cache (a claim or an accepted report just changed it). */
-function invalidate() {
+/** Forget the exclusions snapshot and evict affected L1 caches (claim, accepted report, override or catalog swap). */
+function invalidate(pantopusId = null) {
   state = null;
+  cache.invalidateCard(pantopusId);
+  cache.clearMapCaches();
 }
 
 /** Is this live id hidden from the map's listings (claimed or suppressed)? */
-const hides = (ex, id) => ex.claimed.has(id) || ex.suppressed.has(id);
+const hides = (ex, id) => Boolean(ex?.claimed?.has(id) || ex?.suppressed?.has(id));
 
-module.exports = { current, invalidate, hides, HIDING_KINDS };
+/**
+ * Spatial index of active non-hidden overrides with coordinates, grouped by geohash-5 prefix.
+ * Built once per snapshot (in readsWorker on sync_ex and lazily on main-thread calls) so viewport
+ * injection is O(cells in view) rather than scanning every override nationwide.
+ */
+function indexOverrides(ex) {
+  if (!ex) return new Map();
+  if (ex.overridesByCell5) return ex.overridesByCell5;
+  const byCell5 = new Map();
+  if (ex.overrides && ex.overrides.size > 0) {
+    for (const [id, ov] of ex.overrides) {
+      if (hides(ex, id)) continue;
+      const g5 = ov.geohash5
+        || (ov.lat != null && ov.lng != null ? encodeGeohash(ov.lat, ov.lng, 5) : null)
+        || ex.where?.get(id)?.geohash6?.slice(0, 5)
+        || null;
+      if (!g5) continue;
+      if (!byCell5.has(g5)) byCell5.set(g5, []);
+      byCell5.get(g5).push(ov);
+    }
+  }
+  ex.overridesByCell5 = byCell5;
+  return byCell5;
+}
+
+/** Overlay non-null override fields onto a raw catalog SQLite row (for map.js / search.js). */
+function applyOverrideToRow(row, ov) {
+  if (!ov) return row;
+  const nextLat = ov.lat != null ? ov.lat : row.lat;
+  const nextLng = ov.lng != null ? ov.lng : row.lng;
+  const nextGeohash6 = ov.geohash6 || (ov.lat != null && ov.lng != null ? encodeGeohash(nextLat, nextLng, 6) : row.geohash6);
+  const nextHomeLike = ov.serves_area === true ? 1 : (ov.serves_area === false ? 0 : row.is_home_like);
+  return {
+    ...row,
+    name: ov.name || row.name,
+    street: ov.street !== null && ov.street !== undefined ? ov.street : row.street,
+    city: ov.city !== null && ov.city !== undefined ? ov.city : row.city,
+    state: ov.state !== null && ov.state !== undefined ? ov.state : row.state,
+    zipcode: ov.zipcode !== null && ov.zipcode !== undefined ? ov.zipcode : row.zipcode,
+    lat: nextLat,
+    lng: nextLng,
+    geohash6: nextGeohash6,
+    is_home_like: nextHomeLike,
+    phone_e164: ov.phone_e164 || row.phone_e164,
+    phone_is_registry: ov.phone_e164 ? 0 : row.phone_is_registry,
+    website: ov.website || row.website,
+    source_date: ov.updated_at ? String(ov.updated_at).slice(0, 10) : row.source_date,
+  };
+}
+
+/** Overlay non-null override fields onto a shaped CatalogPlace (for listing.js / businessClaim/enrich.js). */
+function applyOverrideToPlace(place, ov) {
+  if (!ov || !place) return place;
+  const homeLike = ov.serves_area === true ? true : (ov.serves_area === false ? false : Boolean(place.home_like));
+  return {
+    ...place,
+    name: ov.name || place.name,
+    street: homeLike ? null : (ov.street !== null && ov.street !== undefined ? ov.street : place.street),
+    city: ov.city !== null && ov.city !== undefined ? ov.city : place.city,
+    state: ov.state !== null && ov.state !== undefined ? ov.state : place.state,
+    zipcode: ov.zipcode !== null && ov.zipcode !== undefined ? ov.zipcode : place.zipcode,
+    lat: homeLike ? null : (ov.lat != null ? ov.lat : place.lat),
+    lng: homeLike ? null : (ov.lng != null ? ov.lng : place.lng),
+    phone_e164: ov.phone_e164 || place.phone_e164,
+    website: ov.website || place.website,
+    home_like: homeLike,
+    source_date: ov.updated_at ? String(ov.updated_at).slice(0, 10) : place.source_date,
+  };
+}
+
+module.exports = {
+  current,
+  invalidate,
+  hides,
+  indexOverrides,
+  applyOverrideToRow,
+  applyOverrideToPlace,
+  shapeOverride,
+  HIDING_KINDS,
+};

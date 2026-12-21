@@ -240,6 +240,7 @@ async function installRelease(store, dir, current) {
   tracing.endSpan(warmupSpan, false);
   const prevStatus = catalog.status();
   const oldFile = catalog.swap(nextPrimary, nextReg);
+  try { require('../businessMap/exclusions').invalidate(); } catch { /* best-effort */ }
   const freeAfter = await freeBytes(dir).catch(() => null);
   metrics.recordBusinessCatalogStatus({
     rows: nextPrimary.rows + (nextReg ? nextReg.rows : 0),

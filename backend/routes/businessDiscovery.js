@@ -561,6 +561,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
 
     if (listingsOn) {
       const businessMap = require('../services/businessMap/map');
+      res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=120');
       return res.json({
         markers, count: markers.length, nearest_activity_center,
         ...(listings || {

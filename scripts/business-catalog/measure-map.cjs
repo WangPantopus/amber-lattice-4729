@@ -58,16 +58,27 @@ function percentile(sorted, p) {
 
 async function runConcurrentLoad({ views, concurrency, durationSec, enforceSlo }) {
   const reads = require('../../backend/services/businessMap/reads');
-  const ex = { version: 1, claimed: new Map(), byBusiness: new Map(), suppressed: new Set(), where: new Map() };
+  const cache = require('../../backend/services/businessMap/cache');
+  const ex = { version: 1, claimed: new Map(), byBusiness: new Map(), suppressed: new Set(), overrides: new Map(), where: new Map() };
   const handle = catalog.mapHandle().handle;
   const populated = Object.entries(views).filter(([, at]) => catalog.roughCount(handle, viewAt(at, 15), 1) > 0);
   const entries = populated.length ? populated : Object.entries(views);
+  // Realistic overlapping user pans: 8 distinct jittered viewports (~+/-350 m) around each center so geohash-5
+  // quantization and prefix-cell caching are exercised across distinct bounding boxes, not identical URLs.
+  const JITTER = [
+    [0, 0], [0.002, 0.002], [-0.002, 0.003], [0.003, -0.002],
+    [-0.003, -0.002], [0.001, -0.003], [-0.001, 0.002], [0.002, -0.001],
+  ];
   const scenarios = [];
   for (const [, at] of entries) {
-    scenarios.push({ kind: 'cells', run: () => reads.listingsForMap({ view: viewAt(at, 12), zoom: 12, ex }) });
-    scenarios.push({ kind: 'pins', run: () => reads.listingsForMap({ view: viewAt(at, 16), zoom: 16, ex }) });
-    scenarios.push({ kind: 'search', run: () => reads.listingsForSearch({ q: 'coffee', view: viewAt(at, 15), center: { lat: at[0], lng: at[1] }, ex }) });
+    for (const [dLat, dLng] of JITTER) {
+      const shifted = [at[0] + dLat, at[1] + dLng];
+      scenarios.push({ kind: 'cells', run: () => reads.listingsForMap({ view: viewAt(shifted, 12), zoom: 12, ex }) });
+      scenarios.push({ kind: 'pins', run: () => reads.listingsForMap({ view: viewAt(shifted, 16), zoom: 16, ex }) });
+      scenarios.push({ kind: 'search', run: () => reads.listingsForSearch({ q: 'coffee', view: viewAt(shifted, 15), center: { lat: shifted[0], lng: shifted[1] }, ex }) });
+    }
   }
+  cache.clearAll();
   // Prime worker pool & ex snapshot before measuring steady-state concurrent throughput.
   await Promise.all(scenarios.slice(0, Math.min(4, scenarios.length)).map((s) => s.run()));
 
@@ -97,7 +108,9 @@ async function runConcurrentLoad({ views, concurrency, durationSec, enforceSlo }
   const elapsedSec = (performance.now() - started) / 1000;
   const totalOk = samples.cells.length + samples.pins.length + samples.search.length;
   const stats = reads.poolStats();
+  const cstats = cache.stats();
   console.log(`\nconcurrent load: concurrency=${concurrency}, duration=${elapsedSec.toFixed(1)}s, pool_size=${stats.size}, completed=${totalOk} (${(totalOk / elapsedSec).toFixed(1)} req/s), timeouts=${timeouts}, errors=${errors}`);
+  console.log(`l1 cache: cells(hits=${cstats.cells.hits}, misses=${cstats.cells.misses}, entries=${cstats.cells.entries}) pins(hits=${cstats.pins.hits}, misses=${cstats.pins.misses}, coalesced=${cstats.pins.coalesced}, entries=${cstats.pins.entries}, rows=${cstats.pins.weight}) search(hits=${cstats.search.hits}, misses=${cstats.search.misses}, coalesced=${cstats.search.coalesced}, entries=${cstats.search.entries}, rows=${cstats.search.weight})`);
   console.log('mode      count    p50 ms    p95 ms    p99 ms    max ms');
   const breaches = [];
   for (const kind of ['cells', 'pins', 'search']) {
@@ -169,7 +182,7 @@ async function main() {
     for (const [k, n] of Object.entries(otherKinds).sort((a, b) => b[1] - a[1]).slice(0, 60)) console.log(`  ${k.padEnd(40)} ${n}`);
   }
 
-  const ex = { version: 1, claimed: new Map(), byBusiness: new Map(), suppressed: new Set(), where: new Map() };
+  const ex = { version: 1, claimed: new Map(), byBusiness: new Map(), suppressed: new Set(), overrides: new Map(), where: new Map() };
   console.log('\nview                         zoom  mode     shown  total    first ms  best ms  rough rows');
   for (const [name, at] of Object.entries(views)) {
     for (const zoom of ZOOMS) {

@@ -188,6 +188,12 @@ const businessCatalogSwapWarmupSeconds = new client.Gauge({
   help: 'Pre-swap SQLite page-cache warmup time for the live catalog file',
   registers: [registry],
 });
+const businessCatalogCacheEvents = new client.Counter({
+  name: 'pantopus_business_catalog_cache_events_total',
+  help: 'Business catalog cache lookups by layer, surface and outcome',
+  labelNames: ['layer', 'surface', 'outcome'],
+  registers: [registry],
+});
 
 let catalogBuiltAtMs = null;
 new client.Gauge({
@@ -205,6 +211,9 @@ const BIZ_ENDPOINTS = new Set(['map', 'search', 'card']);
 const BIZ_MODES = new Set(['pins', 'cells', 'zoom_in', 'search', 'card', 'other']);
 const BIZ_OUTCOMES = new Set(['ok', 'timeout', 'rejected', 'error']);
 const BIZ_POOLS = new Set(['map', 'word_search']);
+const BIZ_CACHE_LAYERS = new Set(['l1', 'l2']);
+const BIZ_CACHE_SURFACES = new Set(['card', 'cells', 'pins', 'search']);
+const BIZ_CACHE_OUTCOMES = new Set(['hit', 'miss', 'coalesced', 'evicted']);
 
 function observeBusinessMap(endpoint, mode, outcome, seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return;
@@ -233,6 +242,14 @@ function recordBusinessCatalogStatus({ rows = null, diskFreeBytes = null, builtA
     const parsed = Date.parse(builtAt);
     if (Number.isFinite(parsed)) catalogBuiltAtMs = parsed;
   }
+}
+
+function countBusinessCatalogCache(layer, surface, outcome) {
+  businessCatalogCacheEvents.inc({
+    layer: BIZ_CACHE_LAYERS.has(layer) ? layer : 'l1',
+    surface: BIZ_CACHE_SURFACES.has(surface) ? surface : 'pins',
+    outcome: BIZ_CACHE_OUTCOMES.has(outcome) ? outcome : 'miss',
+  });
 }
 
 // ── Socket.IO ────────────────────────────────────────────────────────────
@@ -313,5 +330,6 @@ module.exports = {
   observeBusinessCatalogPoolWait,
   setBusinessCatalogPoolQueue,
   recordBusinessCatalogStatus,
+  countBusinessCatalogCache,
   startServer,
 };

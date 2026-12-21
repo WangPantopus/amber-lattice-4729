@@ -1,9 +1,14 @@
 'use strict';
 
-// One catalog listing's card (CONTRACT.md §6): the public fields of its row, hours from the listing or from the map's
-// venues index (OpenStreetMap, joined at read time as Find's prefill does), and official lines only when the catalog
-// tied the listing to the official record and only the good ones (a listing nobody has claimed can't answer a bad
-// one yet). Never a registry's phone, an owner's name or an email; a home-like listing never has a street or a point.
+// One catalog listing's card (CONTRACT.md §6): the public fields of its row (with any accepted admin override applied),
+// hours from the listing or from the map's venues index (OpenStreetMap, joined at read time as Find's prefill does),
+// and official lines only when the catalog tied the listing to the official record and only the good ones (a listing
+// nobody has claimed can't answer a bad one yet). Never a registry's phone, an owner's name or an email; a home-like
+// listing never has a street or a point.
+//
+// L1 cache (cache.js): caches the base card, resolved OSM hours, official_lines and claimedBy for 15 minutes
+// (evicted immediately via LISTEN/NOTIFY on override/claim/report), while recomputing `open_now` and `open_line`
+// dynamically on every request so open status is always exact to the minute.
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
@@ -14,6 +19,7 @@ const sources = require('../businessClaim/sources');
 const { recordFromCatalog } = require('../businessClaim/proofs');
 const { osmHoursNear } = require('../businessClaim/osmHours');
 const exclusions = require('./exclusions');
+const cache = require('./cache');
 const { openState } = require('./hours');
 const { ATTRIBUTION } = require('./map');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
@@ -99,8 +105,31 @@ async function claimedByOf(ex, pantopusId) {
   };
 }
 
-/** @returns {Promise<{ listing, attribution } | null>} null: answer 404 */
-async function listingCard(id) {
+function buildEtag(release, id, overrideUpdatedAt, claimedBusinessId) {
+  const ovStamp = overrideUpdatedAt ? String(Date.parse(overrideUpdatedAt) || overrideUpdatedAt) : '0';
+  const claimTag = claimedBusinessId ? String(claimedBusinessId).slice(0, 8) : '0';
+  return `W/"${release || 'none'}-${id}-${ovStamp}-${claimTag}"`;
+}
+
+function materializeCard(entry) {
+  const open = entry.hours
+    ? openState(entry.hours, entry.openLat, entry.openLng)
+    : { open_now: null, open_line: null };
+  return {
+    card: {
+      listing: {
+        ...entry.baseListing,
+        open_now: open.open_now,
+        open_line: open.open_line,
+      },
+      attribution: ATTRIBUTION,
+    },
+    etag: entry.etag,
+  };
+}
+
+/** @returns {Promise<{ card: { listing, attribution }, etag: string } | null>} null: answer 404 */
+async function listingCardWithMeta(id) {
   const started = performance.now();
   const span = tracing.startChildSpan('business_map.card');
   try {
@@ -110,47 +139,73 @@ async function listingCard(id) {
       tracing.endSpan(span, false);
       return null;
     }
-    const { place, group, ex } = found;
-    const { claimedBy, addressPrivate } = await claimedByOf(ex, place.pantopus_id);
-    const servesArea = Boolean(place.home_like) || addressPrivate;
-    const [{ hours, source }, lines] = await Promise.all([
-      hoursOf(place, servesArea),
-      officialLines(place),
-    ]);
-    const open = hours ? openState(hours, place.lat, place.lng) : { open_now: null, open_line: null };
-    const card = {
-      listing: {
-        id: place.pantopus_id,
-        name: place.name,
-        brand: place.brand,
+    const { handle, place, group, ex } = found;
+    const liveId = place.pantopus_id;
+    const release = handle.release || 'none';
+    const ov = ex.overrides?.get(liveId) || null;
+    const overrideUpdatedAt = ov?.updated_at || null;
+    const claimedBusinessId = ex.claimed.get(liveId) || null;
+    const key = cache.cardKey(release, liveId);
+
+    const hit = cache.cards.get(key);
+    if (hit && hit.overrideUpdatedAt === overrideUpdatedAt && hit.claimedBusinessId === claimedBusinessId) {
+      const result = materializeCard(hit);
+      metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
+      tracing.endSpan(span, false);
+      return result;
+    }
+
+    const flightKey = `${key}:${overrideUpdatedAt || '0'}:${claimedBusinessId || '0'}`;
+    const entry = await cache.flights.card.run(flightKey, async () => {
+      const effective = exclusions.applyOverrideToPlace(place, ov);
+      const { claimedBy, addressPrivate } = await claimedByOf(ex, liveId);
+      const servesArea = Boolean(effective.home_like) || addressPrivate;
+      const [{ hours, source }, lines] = await Promise.all([
+        hoursOf(effective, servesArea),
+        officialLines(effective),
+      ]);
+      const baseListing = {
+        id: liveId,
+        name: effective.name,
+        brand: effective.brand,
         group,
-        category: place.category,
-        street: servesArea ? null : place.street,
-        city: place.city,
-        state: place.state,
-        zipcode: place.zipcode,
-        lat: servesArea ? null : place.lat,
-        lng: servesArea ? null : place.lng,
+        category: effective.category,
+        street: servesArea ? null : effective.street,
+        city: effective.city,
+        state: effective.state,
+        zipcode: effective.zipcode,
+        lat: servesArea ? null : effective.lat,
+        lng: servesArea ? null : effective.lng,
         serves_area: servesArea,
-        phone_e164: place.phone_e164,
-        website: place.website,
-        socials: place.socials || {},
+        phone_e164: effective.phone_e164,
+        website: effective.website,
+        socials: effective.socials || {},
         hours,
         hours_source: source,
-        open_now: open.open_now,
-        open_line: open.open_line,
         official_lines: lines,
-        source_label: place.source_label || 'Business listing',
-        source_date: place.source_date,
+        source_label: effective.source_label || 'Business listing',
+        source_date: effective.source_date,
         // A listing somebody has claimed is nobody else's to claim.
-        claim_candidate_id: ex.claimed.has(place.pantopus_id) ? null : `cat:${place.pantopus_id}`,
+        claim_candidate_id: ex.claimed.has(liveId) ? null : `cat:${liveId}`,
         claimed_by: claimedBy,
-      },
-      attribution: ATTRIBUTION,
-    };
+      };
+      const built = {
+        baseListing,
+        hours,
+        openLat: effective.lat,
+        openLng: effective.lng,
+        overrideUpdatedAt,
+        claimedBusinessId,
+        etag: buildEtag(release, liveId, overrideUpdatedAt, claimedBusinessId),
+      };
+      cache.cards.set(key, built);
+      return built;
+    }, { onCoalesced: () => cache.cards.noteCoalesced() });
+
+    const result = materializeCard(entry);
     metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
     tracing.endSpan(span, false);
-    return card;
+    return result;
   } catch (err) {
     metrics.observeBusinessMap('card', 'card', 'error', (performance.now() - started) / 1000);
     tracing.endSpan(span, true);
@@ -158,4 +213,10 @@ async function listingCard(id) {
   }
 }
 
-module.exports = { listingCard, showableRow };
+/** @returns {Promise<{ listing, attribution } | null>} null: answer 404 */
+async function listingCard(id) {
+  const result = await listingCardWithMeta(id);
+  return result ? result.card : null;
+}
+
+module.exports = { listingCard, listingCardWithMeta, showableRow };
