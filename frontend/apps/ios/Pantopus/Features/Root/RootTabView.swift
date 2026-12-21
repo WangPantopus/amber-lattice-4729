@@ -397,6 +397,9 @@ public struct RootTabView: View {
     /// The side menu's model, made once (a view model made in `body` can
     /// write observed state while the bar draws: the Xcode 16.4 render loop).
     @State private var drawerModel = NavigationDrawerViewModel(context: .personal(name: ""))
+    /// A personal link or push (not Messages) opened since launch: a relaunch kept in Business Mode stays in Personal,
+    /// as such a link leaves Business Mode while the app is open.
+    @State private var openedPersonalLink = false
     private let mailBadgeStore = MailBadgeStore.shared
 
     public init() {}
@@ -566,6 +569,7 @@ public struct RootTabView: View {
     private func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         guard let pending, pending == router.pending else { return }
         guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
+        defer { if !pending.isBusinessLink, model.selected != .messages { openedPersonalLink = true } }
         // The profile cover sits above every tab: close it for a link that
         // lands in a tab (or presents its own cover), or the destination
         // opens hidden underneath.
@@ -935,16 +939,17 @@ extension RootTabView {
     }
 
     /// A cold launch kept on a business: Business Mode again only while the person still has access there (R6); while
-    /// that is read the app is in Personal, and a refusal or failed read stays there.
+    /// that is read the app is in Personal, and a refusal or failed read stays there. A launch that opened a personal
+    /// link or push stays in Personal too (with the app open, such a link leaves Business Mode).
     private func restoreBusinessMode() async {
         guard model.businessMode == nil, case let .business(id, _, _) = drawerModel.context else { return }
-        guard let target = drawerModel.businesses.first(where: { $0.id == id }) else {
+        guard !openedPersonalLink, let target = drawerModel.businesses.first(where: { $0.id == id }) else {
             drawerModel.pick(.personal)
             return
         }
         let read = await NavigationDrawerAccess.read(for: drawerModel.context)
         guard model.businessMode == nil, case .business = drawerModel.context else { return }
-        guard let read, read.hasAccess else {
+        guard !openedPersonalLink, let read, read.hasAccess else {
             drawerModel.pick(.personal)
             return
         }
