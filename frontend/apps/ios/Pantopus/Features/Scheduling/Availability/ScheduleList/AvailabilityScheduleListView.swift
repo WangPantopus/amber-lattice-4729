@@ -130,12 +130,23 @@ struct AvailabilityScheduleListView: View {
     private func loadedList(_ rows: [AvailabilityScheduleListViewModel.ScheduleRowDisplay]) -> some View {
         ScrollView {
             VStack(spacing: 10) {
-                ForEach(rows) { row in
-                    ScheduleCard(
-                        row: row,
-                        onOpen: { viewModel.openEditor(id: row.id) },
-                        onMenu: { viewModel.openMenu(id: row.id) }
-                    )
+                if !rows.isEmpty {
+                    // Two across where the window holds two phone-wide columns; one under another elsewhere.
+                    WideColumns {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                            ScheduleCard(
+                                row: row,
+                                onOpen: { viewModel.openEditor(id: row.id) },
+                                onMenu: { viewModel.openMenu(id: row.id) }
+                            )
+                            .schedulingSection(
+                                index.isMultiple(of: 2) ? .leading : .trailing,
+                                order: index,
+                                spacing: 10,
+                                alignment: .center
+                            )
+                        }
+                    }
                 }
                 if rows.count == 1 {
                     scheduleNote(
