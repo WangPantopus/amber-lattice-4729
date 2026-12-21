@@ -30,6 +30,7 @@ struct BookingFollowUpSheet: View {
         }
         .background(Theme.Color.appSurface)
         .presentationDetents([.large])
+        .presentationSizingPageOnIPad()
         .presentationDragIndicator(.hidden)
         .accessibilityIdentifier("scheduling.followUp")
         .task(id: viewModel.didSend) {
