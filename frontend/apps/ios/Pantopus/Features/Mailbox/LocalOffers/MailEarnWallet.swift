@@ -156,6 +156,8 @@ struct MailEarnWalletView: View {
             // swiftlint:disable:next trailing_closure
             WalletView(onBack: { showsWallet = false })
                 .toolbar(.hidden, for: .navigationBar)
+                // Its two columns (`wideColumnsScreen`) are laid out inside a reading column, which a push doesn't carry.
+                .readableColumn()
         }
         .onChange(of: showsWallet) { _, showing in
             if !showing { Task { await viewModel.load() } }

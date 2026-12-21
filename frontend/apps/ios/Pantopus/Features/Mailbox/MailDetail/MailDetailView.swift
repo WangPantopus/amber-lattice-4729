@@ -697,8 +697,7 @@ struct MailVaultFolderPickers: ViewModifier {
                 set: { if !$0 { closePickers() } }
             )) {
                 accessiblePicker
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             }
     }
 
