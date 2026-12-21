@@ -15,9 +15,6 @@
 
 import SwiftUI
 
-// The discover page and the live session each keep an iPad layout beside the phone's (big screens, 2026-12-20).
-// swiftlint:disable file_length
-
 // swiftlint:disable type_body_length
 
 @MainActor
@@ -438,25 +435,6 @@ struct MailPartyView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func rosterEmptyCard(restricted: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text(restricted ? "Member assignment unavailable" : "No one to hand this to")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-            Text(restricted
-                ? "You can still take part. Your home permissions don't include the household member list."
-                : "Only household members can take this item. Invite someone to your home first.")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.s3)
-        .background(Theme.Color.appSurfaceSunken)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("mailParty_rosterEmpty")
-    }
-
     private func memberRow(_ member: MailPartyMember) -> some View {
         let busy = viewModel.isAssigning(member)
         return Button(action: { Task { await viewModel.assign(to: member) } }, label: {
@@ -494,25 +472,6 @@ struct MailPartyView: View {
         .disabled(viewModel.assigningMemberId != nil)
         .accessibilityLabel("Hand it to \(member.name)")
         .accessibilityIdentifier("mailParty_assign.\(member.id)")
-    }
-
-    // MARK: - Shared chrome
-
-    private func sectionHeader(_ text: String) -> some View {
-        Text(text, style: .overline)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private var skeleton: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Shimmer(width: 160, height: 14, cornerRadius: Radii.xs)
-            ForEach(0..<3, id: \.self) { _ in
-                Shimmer(height: 84, cornerRadius: Radii.lg)
-            }
-        }
-        .padding(.horizontal, Spacing.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var toastOverlay: some View {

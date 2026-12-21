@@ -46,6 +46,9 @@ struct HolidayCardPhotoStudio: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let maxZoom: CGFloat = 4
+    /// What the window keeps above and below the card in two columns: the status bar, the title row and its gap, and
+    /// a bottom margin.
+    private static let aboveAndBelowCard: CGFloat = 150
 
     init(viewModel: HolidayCardFlowViewModel, spec: HolidayCardPhotoCardSpec, year: Int) {
         self.viewModel = viewModel
@@ -135,7 +138,7 @@ struct HolidayCardPhotoStudio: View {
         let half = (min(HolidayCardPad.twoColumnsWidth, size.width - 2 * WideLayout.margin) - WideLayout.gap) / 2
         let column = cardColumn > 0 ? min(cardColumn, half) : half
         // The window's height, not the screen's: the keyboard coming up for the caption leaves the card as it is.
-        let byHeight = ((AppWindow.height ?? size.height) - 150) * CardTableShape.aspect
+        let byHeight = ((AppWindow.height ?? size.height) - Self.aboveAndBelowCard) * CardTableShape.aspect
         return max(min(340, column), min(column, 520, byHeight)).rounded(.down)
     }
 

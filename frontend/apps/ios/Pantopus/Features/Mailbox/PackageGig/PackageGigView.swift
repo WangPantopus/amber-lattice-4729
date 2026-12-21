@@ -26,6 +26,9 @@ import SwiftUI
 
 public struct PackageGigView: View {
     @State private var viewModel: PackageGigViewModel
+    /// The form's width, for keeping one column at a form's width where two don't fit.
+    @State private var pageWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(viewModel: PackageGigViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -44,7 +47,7 @@ public struct PackageGigView: View {
         // One column of fields and a button: half folded like a book, the iPhone Duo keeps it on the page beside the fold.
         .readableColumnBesideFold()
         // The form beside the package it's about, across an iPad window wide enough.
-        .readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
+        .wideColumnsScreen()
         .accessibilityIdentifier("packageGig")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .alert(
@@ -154,10 +157,15 @@ public struct PackageGigView: View {
                     .padding(.top, Spacing.s3)
                     .placeColumn(.leading, order: 5)
             }
+            // One column (an iPad mini upright, a window beside another app) keeps a form's width, as the phone body.
+            .mailPadFormWidth(
+                WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize) ? .infinity : MailPadLayout.formWidth
+            )
             .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s4)
             .padding(.bottom, Spacing.s10)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
     }
 
     private var formTitle: some View {
