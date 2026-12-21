@@ -97,8 +97,12 @@ struct CardTableReplySheet: View {
                     // A window wide enough for two columns: the card they sent beside the reply being written.
                     // Level with the sheet's top and sized by the window, so the keyboard coming up leaves it where it is.
                     HStack(alignment: .top, spacing: Spacing.s10) {
-                        card(width: Self.cardWidth(page: (geo.size.width - Spacing.s10) / 2, height: AppWindow.height ?? geo.size.height))
-                            .padding(.top, 64)
+                        // The card takes what the reply's column leaves, so the two always fit the window.
+                        card(width: Self.cardWidth(
+                            page: geo.size.width - Spacing.s10 - (Self.deskWidth + 2 * Spacing.s4),
+                            height: AppWindow.height ?? geo.size.height
+                        ))
+                        .padding(.top, 64)
                         desk
                             .frame(width: Self.deskWidth + 2 * Spacing.s4)
                     }
