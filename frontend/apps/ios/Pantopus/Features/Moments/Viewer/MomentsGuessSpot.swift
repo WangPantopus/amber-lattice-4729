@@ -96,7 +96,7 @@ struct MomentsViewerPills: View {
                     } onClose: {
                         prompt.open = nil
                     }
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                 }
         }
         // "Pulse, reinvented" phase 2: the Moment's voice or place sound (`MomentSoundLayer`).

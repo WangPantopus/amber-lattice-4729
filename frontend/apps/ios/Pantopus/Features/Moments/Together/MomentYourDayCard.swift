@@ -44,7 +44,7 @@ struct YourDayCard: View {
                                 declinedAdult = true
                                 adult.asksAdult = false
                             }
-                            .presentationDetents([.height(300)])
+                            .presentationDetentsFittingContentOnIPad([.height(300)])
                             .interactiveDismissDisabled()
                         }
                     }

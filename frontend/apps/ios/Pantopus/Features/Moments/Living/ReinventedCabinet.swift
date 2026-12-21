@@ -178,7 +178,7 @@ struct ReinventedCabinet: View {
         .task { await read() }
         .sheet(isPresented: $poster) {
             ReinventedPosterView(year: Self.year)
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
         }
     }
 
