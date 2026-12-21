@@ -71,10 +71,7 @@ struct QuoteDetailSheet: View {
                 }
             }
         }
-        // The card's height on an iPad (a NavigationStack doesn't pass its content's height up); grows with
-        // the text size. Phones ignore it.
         .frame(idealHeight: cardHeight)
-        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet and its handle.
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteDetail")
         // Read again when the card changes (a deposit paid, accepted elsewhere): what is owed goes with it.

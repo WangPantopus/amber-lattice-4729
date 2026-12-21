@@ -62,8 +62,6 @@ struct BusinessCustomerHistorySheet: View {
 
     var body: some View {
         page
-            // The card's height on an iPad (a NavigationStack doesn't pass its content's height up); grows with
-            // the text size. Phones ignore it.
             .frame(idealHeight: cardHeight)
             .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .accessibilityIdentifier("customerHistory.sheet")

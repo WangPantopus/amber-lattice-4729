@@ -119,7 +119,6 @@ struct StorefrontStockSheet: View {
         .task { await model.load() }
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.stockSheet")
-        // A long sheet: page-sized on an iPad; phones keep the full-height sheet (the default).
         .presentationSizingPageOnIPad()
     }
 

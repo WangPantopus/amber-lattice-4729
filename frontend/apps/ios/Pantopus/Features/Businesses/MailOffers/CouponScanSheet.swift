@@ -72,7 +72,6 @@ struct CouponScanSheet: View {
         .task { await requestCameraIfNeeded() }
         .onChange(of: viewModel.codeText) { _, _ in viewModel.tidyCode() }
         .onChange(of: viewModel.subtotalText) { _, _ in viewModel.subtotalChanged() }
-        // A long sheet: page-sized on an iPad; phones keep the full-height sheet (the default).
         .presentationSizingPageOnIPad()
     }
 

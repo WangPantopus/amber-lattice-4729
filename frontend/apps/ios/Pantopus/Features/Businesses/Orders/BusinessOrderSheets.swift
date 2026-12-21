@@ -28,8 +28,15 @@ struct BusinessOrderDeclineSheet: View {
         return order.items.filter { $0.catalogItemId.map { seen.insert($0).inserted } ?? false }
     }
 
-    /// The iPad card's height for this form at the default text size.
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 640
+    /// The iPad card's height at the default text size: the reasons, the note and the button, and a row for each item to
+    /// stop selling. The same whichever reason is picked, so the card doesn't move while picking one.
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 510
+    @ScaledMetric(relativeTo: .body) private var itemsTitleHeight: CGFloat = 40
+    @ScaledMetric(relativeTo: .body) private var itemHeight: CGFloat = 56
+
+    private var cardHeight: CGFloat {
+        items.isEmpty ? formHeight : formHeight + itemsTitleHeight + itemHeight * CGFloat(items.count)
+    }
 
     var body: some View {
         NavigationStack {
@@ -91,8 +98,6 @@ struct BusinessOrderDeclineSheet: View {
         }
         .onAppear { if items.count == 1, let only = items.first?.catalogItemId { soldOut = [only] } }
         .interactiveDismissDisabled(isSending)
-        // The card's height on an iPad (a NavigationStack doesn't pass its content's height up); grows with
-        // the text size. Phones ignore it.
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
         .dismissesKeyboardOnTapOutside()
@@ -206,10 +211,7 @@ struct BusinessOrderRefundSheet: View {
         .interactiveDismissDisabled(isSending)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.refundSheet")
-        // The card's height on an iPad (a NavigationStack doesn't pass its content's height up); grows with
-        // the text size. Phones ignore it.
         .frame(idealHeight: cardHeight)
-        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet (the default).
         .presentationDetentsFittingContentOnIPad([.large])
     }
 

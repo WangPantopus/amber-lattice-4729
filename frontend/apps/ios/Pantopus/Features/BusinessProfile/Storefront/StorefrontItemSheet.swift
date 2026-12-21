@@ -80,7 +80,8 @@ struct StorefrontItemSheet: View {
         .modifier(ItemSheetSize(
             sizesItself: sizesItself,
             detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large],
-            hasChoices: !item.options.isEmpty
+            groups: item.options.count,
+            choices: item.options.reduce(0) { $0 + $1.options.count }
         ))
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefront.itemSheet")
@@ -290,18 +291,18 @@ struct StorefrontQuantity: View {
 private struct ItemSheetSize: ViewModifier {
     let sizesItself: Bool
     let detents: Set<PresentationDetent>
-    let hasChoices: Bool
-    /// The iPad card's height at the default text size: an item with choices, and one without (the picture, a note,
-    /// how many).
-    @ScaledMetric(relativeTo: .body) private var choicesHeight: CGFloat = 680
+    let groups: Int
+    let choices: Int
+    /// The iPad card's height at the default text size: the picture, a note, how many and the button, and a title for
+    /// each group of choices with a row for each choice.
     @ScaledMetric(relativeTo: .body) private var plainHeight: CGFloat = 440
+    @ScaledMetric(relativeTo: .body) private var groupHeight: CGFloat = 46
+    @ScaledMetric(relativeTo: .body) private var choiceHeight: CGFloat = 54
 
     func body(content: Content) -> some View {
         if sizesItself {
-            // The card's height on an iPad (a NavigationStack doesn't pass its content's height up); grows with the
-            // text size. Phones ignore it.
             content
-                .frame(idealHeight: hasChoices ? choicesHeight : plainHeight)
+                .frame(idealHeight: plainHeight + groupHeight * CGFloat(groups) + choiceHeight * CGFloat(choices))
                 .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
         } else {
             content.presentationDragIndicator(.visible)

@@ -116,8 +116,6 @@ struct PickupTimeSheet: View {
                     }
                 }
         }
-        // The card's height on an iPad (a NavigationStack doesn't pass its content's height up); grows with
-        // the text size. Phones ignore it.
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .task { await onRead() }

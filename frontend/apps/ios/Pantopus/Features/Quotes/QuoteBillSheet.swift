@@ -71,7 +71,6 @@ struct QuoteBillSheet: View {
         }
         .interactiveDismissDisabled(viewModel.isSending)
         .presentationDragIndicator(.visible)
-        // A long sheet: page-sized on an iPad; phones keep the full-height sheet and its handle.
         .presentationSizingPageOnIPad()
         .accessibilityIdentifier("quoteBill")
         .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }

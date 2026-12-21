@@ -100,8 +100,6 @@ public struct EditBusinessPageView: View {
                 BusinessCatalogView(businessId: businessId) { viewModel.showsCatalog = false }
                     // A whole section in a sheet: page-sized on an iPad; phones keep their sheet.
                     .presentationSizingPageOnIPad()
-                    // A sheet isn't in the screen's reading column: the catalog's bar stays inside the sheet.
-                    .environment(\.readableColumnInsets, .zero)
             }
         )
         .alert(

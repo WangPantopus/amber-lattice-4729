@@ -25,7 +25,7 @@ public struct InviteTeammateWizardView: View {
     }
 
     /// The iPad card's height for the tallest step at the default text size.
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 600
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 640
 
     public var body: some View {
         WizardShell(model: viewModel) {
@@ -41,7 +41,6 @@ public struct InviteTeammateWizardView: View {
         // One height for every step on an iPad (the tallest's), so Continue stays put from step to step; grows with
         // the text size. Phones ignore it.
         .frame(idealHeight: cardHeight)
-        // A short sheet: a card on an iPad; phones keep the full-height sheet (the default).
         .presentationDetentsFittingContentOnIPad([.large])
     }
 
