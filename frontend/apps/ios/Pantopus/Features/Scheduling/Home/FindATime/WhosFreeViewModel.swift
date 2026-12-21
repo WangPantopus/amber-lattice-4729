@@ -47,6 +47,24 @@ final class WhosFreeViewModel {
         }
     }
 
+    /// One day of the week a big screen shows whole, with the phone's rows for that day alone.
+    struct WeekDay: Identifiable, Hashable {
+        /// Days from today.
+        let offset: Int
+        /// Its first moment, in the home's time zone.
+        let start: Date
+        /// "Today", "Tomorrow", "Tue, Dec 23".
+        let title: String
+        let rows: [GridRow]
+        var id: Int {
+            offset
+        }
+
+        func only(memberId: String) -> WeekDay {
+            WeekDay(offset: offset, start: start, title: title, rows: rows.filter { $0.member.id == memberId })
+        }
+    }
+
     /// 2-hour buckets the design columns map to (8a … 6p).
     static let bucketHours = [8, 10, 12, 14, 16, 18]
     static let columnLabels = ["8a", "10a", "12p", "2p", "4p", "6p"]
@@ -65,10 +83,18 @@ final class WhosFreeViewModel {
     private(set) var phase: Phase = .loading
     private(set) var rows: [GridRow] = []
     private(set) var hasUnknownMember = false
+    /// The seven days from today, day by day; empty until a big screen shows the whole week.
+    private(set) var week: [WeekDay] = []
     var viewMode: ViewMode = .day
     private(set) var isActing = false
     var actionMessage: String?
     var actionError: String?
+
+    private var showsWholeWeek = false
+    /// The last answer, to draw the whole week from when a phone-wide Week becomes wide.
+    private var loaded: (occupants: OccupantsResponse, free: MemberFreeResponse)?
+    /// Counts the loads, so an answer for a day or week no longer shown is dropped.
+    private var loadCount = 0
 
     init(
         homeId: String,
@@ -103,6 +129,8 @@ final class WhosFreeViewModel {
 
     func load() async {
         phase = .loading
+        loadCount += 1
+        let load = loadCount
         let calendar = tzCalendar
         let startOfDay = calendar.startOfDay(for: Date())
         let days = viewMode == .day ? 1 : 7
@@ -122,9 +150,12 @@ final class WhosFreeViewModel {
                     tz: tz
                 )
             )
+            guard load == loadCount else { return }
+            loaded = (occupants, free)
             buildGrid(occupants: occupants, free: free)
             phase = .ready
         } catch {
+            guard load == loadCount else { return }
             phase = .error(message: Self.message(for: error))
         }
     }
@@ -144,6 +175,68 @@ final class WhosFreeViewModel {
         Task { await load() }
     }
 
+    /// A big screen shows the whole week, day by day; anything narrower goes back to the phone's Week.
+    func showWholeWeek(_ shows: Bool) {
+        guard shows != showsWholeWeek else { return }
+        showsWholeWeek = shows
+        guard shows else { return }
+        guard viewMode == .week else {
+            viewMode = .week
+            // Before the first load there is nothing to load again: it asks for the week itself.
+            if loadCount > 0 { Task { await load() } }
+            return
+        }
+        if let loaded { buildWeek(occupants: loaded.occupants, free: loaded.free) }
+    }
+
+    private func buildWeek(occupants: OccupantsResponse, free: MemberFreeResponse) {
+        let calendar = tzCalendar
+        let today = calendar.startOfDay(for: Date())
+        let members = occupants.occupants.filter(\.isActive).map(FindATimeMember.init(occupant:))
+        let sharedIds = Set(free.members)
+        // Each member's free slots by the day they start on.
+        let slotsByDay = free.freeByMember.mapValues { slots in
+            Dictionary(grouping: slots) { slot -> Int? in
+                SchedulingTime.parseUTC(slot.start).flatMap { calendar.dateComponents([.day], from: today, to: $0).day }
+            }
+        }
+        week = (0..<7).map { offset in
+            let start = calendar.date(byAdding: .day, value: offset, to: today) ?? today
+            let rows = members.map { member in
+                guard sharedIds.contains(member.id) else { return Self.unknownRow(member) }
+                return Self.row(member, slots: slotsByDay[member.id]?[offset] ?? [], tz: tz)
+            }
+            let title = Self.dayTitle(offset: offset, start: start, tz: calendar.timeZone)
+            return WeekDay(offset: offset, start: start, title: title, rows: rows)
+        }
+    }
+
+    private static func dayTitle(offset: Int, start: Date, tz: TimeZone) -> String {
+        switch offset {
+        case 0: return "Today"
+        case 1: return "Tomorrow"
+        default:
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = tz
+            formatter.dateFormat = "EEE, MMM d"
+            return formatter.string(from: start)
+        }
+    }
+
+    private static func unknownRow(_ member: FindATimeMember) -> GridRow {
+        GridRow(member: member, cells: Array(repeating: .unknown, count: bucketHours.count))
+    }
+
+    private static func row(_ member: FindATimeMember, slots: [SlotDTO], tz: String) -> GridRow {
+        let freeHours = freeHours(slots: slots, tz: tz)
+        let cells = bucketHours.map { hour -> CellState in
+            let bucket = Set(hour..<(hour + 2))
+            return bucket.isDisjoint(with: freeHours) ? .busy : .free
+        }
+        return GridRow(member: member, cells: cells)
+    }
+
     private func buildGrid(occupants: OccupantsResponse, free: MemberFreeResponse) {
         let members = occupants.occupants.filter(\.isActive).map(FindATimeMember.init(occupant:))
         let sharedIds = Set(free.members)
@@ -152,15 +245,11 @@ final class WhosFreeViewModel {
         rows = members.map { member in
             if !sharedIds.contains(member.id) {
                 hasUnknownMember = true
-                return GridRow(member: member, cells: Array(repeating: .unknown, count: Self.bucketHours.count))
+                return Self.unknownRow(member)
             }
-            let freeHours = Self.freeHours(slots: free.freeByMember[member.id] ?? [], tz: tz)
-            let cells = Self.bucketHours.map { hour -> CellState in
-                let bucket = Set(hour..<(hour + 2))
-                return bucket.isDisjoint(with: freeHours) ? .busy : .free
-            }
-            return GridRow(member: member, cells: cells)
+            return Self.row(member, slots: free.freeByMember[member.id] ?? [], tz: tz)
         }
+        if showsWholeWeek { buildWeek(occupants: occupants, free: free) }
     }
 
     /// The set of local hours a member is free, derived from their free slots.
@@ -185,17 +274,18 @@ final class WhosFreeViewModel {
 
     // MARK: - Cell tap actions
 
-    func rangeLabel(member: FindATimeMember, bucketIndex: Int) -> String {
+    func rangeLabel(member: FindATimeMember, bucketIndex: Int, day: WeekDay? = nil) -> String {
         let hour = Self.bucketHours[bucketIndex]
-        return "\(member.displayName) · \(Self.hourLabel(hour))–\(Self.hourLabel(hour + 2)) · free"
+        let hours = "\(Self.hourLabel(hour))–\(Self.hourLabel(hour + 2))"
+        return [member.displayName, day?.title, hours, "free"].compactMap(\.self).joined(separator: " · ")
     }
 
     /// "Find a time here" — seed a single-member find-a-time anchored on the
     /// tapped day and open F5.
-    func findATimeHere(member: FindATimeMember) {
+    func findATimeHere(member: FindATimeMember, day: WeekDay? = nil) {
         let calendar = tzCalendar
-        let startOfDay = calendar.startOfDay(for: Date())
-        let to = calendar.date(byAdding: .day, value: viewMode == .day ? 0 : 6, to: startOfDay) ?? startOfDay
+        let startOfDay = day?.start ?? calendar.startOfDay(for: Date())
+        let to = calendar.date(byAdding: .day, value: viewMode == .day || day != nil ? 0 : 6, to: startOfDay) ?? startOfDay
         FindATimeDraftStore.draft = FindATimeDraft(
             homeId: homeId,
             title: "Family time",
@@ -211,13 +301,13 @@ final class WhosFreeViewModel {
         push(.findATimeSuggested(homeId: homeId, tz: tz))
     }
 
-    /// "Add event" — quick-add a 1-hour household event at the tapped block today.
-    func addEvent(member: FindATimeMember, bucketIndex: Int) async {
+    /// "Add event" — quick-add a 1-hour household event at the tapped block, today unless a day was tapped.
+    func addEvent(member: FindATimeMember, bucketIndex: Int, day: WeekDay? = nil) async {
         guard !isActing else { return }
         isActing = true
         actionError = nil
         let calendar = tzCalendar
-        let startOfDay = calendar.startOfDay(for: Date())
+        let startOfDay = day?.start ?? calendar.startOfDay(for: Date())
         let hour = Self.bucketHours[bucketIndex]
         guard let start = calendar.date(byAdding: .hour, value: hour, to: startOfDay),
               let end = calendar.date(byAdding: .hour, value: 1, to: start) else {
@@ -236,7 +326,11 @@ final class WhosFreeViewModel {
             let _: HomeEventResponse = try await client.request(
                 HomesEndpoints.createHomeEvent(homeId: homeId, request: request)
             )
-            actionMessage = "Added “Family time” at \(Self.hourLabel(hour)) for \(member.displayName)."
+            actionMessage = if let day {
+                "Added “Family time” for \(member.displayName): \(day.title), \(Self.hourLabel(hour))."
+            } else {
+                "Added “Family time” at \(Self.hourLabel(hour)) for \(member.displayName)."
+            }
         } catch {
             actionError = Self.message(for: error)
         }
