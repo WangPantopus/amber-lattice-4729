@@ -39,38 +39,67 @@ private func overline(_ text: String) -> some View {
 @MainActor
 struct StatementTiles: View {
     let totals: BusinessStatementDTO.Totals
+    @State private var width: CGFloat = 0
 
     var body: some View {
+        // Where the sections below are in two columns, the four tiles are one row; else two by two.
+        let oneRow = WideLayout.isPad && width >= 2 * WideLayout.minimumColumn + WideLayout.gap
         Grid(horizontalSpacing: Spacing.s3, verticalSpacing: Spacing.s3) {
-            GridRow {
-                tile(
-                    "Sales",
-                    value: "\(totals.sales)",
-                    sub: "to \(totals.customers) \(totals.customers == 1 ? "customer" : "customers")",
-                    id: "sales"
-                )
-                tile(
-                    "Paid by customers",
-                    value: money(totals.paidCents),
-                    sub: totals.refundedCents > 0 ? "\(money(totals.refundedCents)) refunded" : nil,
-                    id: "paid"
-                )
-            }
-            GridRow {
-                tile(
-                    "Pantopus kept",
-                    value: money(totals.pantopusFeeCents),
-                    sub: totals.cardFeeCents > 0 ? "+ \(money(totals.cardFeeCents)) card fees" : nil,
-                    id: "kept"
-                )
-                tile(
-                    "Paid out to you",
-                    value: money(totals.paidOutCents),
-                    sub: "\(money(totals.waitingCents)) on its way",
-                    id: "paidOut"
-                )
+            if oneRow {
+                GridRow {
+                    sales
+                    paid
+                    kept
+                    paidOut
+                }
+            } else {
+                GridRow {
+                    sales
+                    paid
+                }
+                GridRow {
+                    kept
+                    paidOut
+                }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private var sales: some View {
+        tile(
+            "Sales",
+            value: "\(totals.sales)",
+            sub: "to \(totals.customers) \(totals.customers == 1 ? "customer" : "customers")",
+            id: "sales"
+        )
+    }
+
+    private var paid: some View {
+        tile(
+            "Paid by customers",
+            value: money(totals.paidCents),
+            sub: totals.refundedCents > 0 ? "\(money(totals.refundedCents)) refunded" : nil,
+            id: "paid"
+        )
+    }
+
+    private var kept: some View {
+        tile(
+            "Pantopus kept",
+            value: money(totals.pantopusFeeCents),
+            sub: totals.cardFeeCents > 0 ? "+ \(money(totals.cardFeeCents)) card fees" : nil,
+            id: "kept"
+        )
+    }
+
+    private var paidOut: some View {
+        tile(
+            "Paid out to you",
+            value: money(totals.paidOutCents),
+            sub: "\(money(totals.waitingCents)) on its way",
+            id: "paidOut"
+        )
     }
 
     private func tile(_ label: String, value: String, sub: String?, id: String) -> some View {
