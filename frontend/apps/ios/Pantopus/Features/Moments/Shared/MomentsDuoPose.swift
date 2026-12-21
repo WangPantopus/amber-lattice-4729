@@ -104,12 +104,18 @@ struct MomentsDuoScreen: Equatable {
         // Moment's 9:16, as big as fits and centred in the half: the camera's frame, the Post picture and the marks
         // editor take its size, and match the Moment people see.
         let top = max(12, insets.top + Spacing.s1)
-        let bottom = size.height - max(12, insets.bottom + Spacing.s2)
+        // A resting inset only: the keyboard (taller than any bar) is left out, so the card keeps its size while typing;
+        // whoever types ends it at the keyboard (the map's card does, board O5).
+        let resting = insets.bottom > Self.keyboardOver ? 0 : insets.bottom
+        let bottom = size.height - max(12, resting + Spacing.s2)
         let room = CGRect(x: minX, y: top, width: max(maxX - minX, 0), height: max(bottom - top, 0))
         let width = min(room.width, (room.height * 9 / 16).rounded())
         let height = min(room.height, (width * 16 / 9).rounded())
         return CGRect(x: (room.midX - width / 2).rounded(), y: (room.midY - height / 2).rounded(), width: width, height: height)
     }
+
+    /// A bottom inset taller than this is the keyboard, not a bar (the iPad's floating tab bar takes about 83 pt).
+    private static let keyboardOver: CGFloat = 150
 
     /// The left half: the screen up to the fold.
     var leftHalf: CGRect {
