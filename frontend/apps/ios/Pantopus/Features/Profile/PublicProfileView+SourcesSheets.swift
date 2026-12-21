@@ -149,11 +149,10 @@ struct SourcesSheets: ViewModifier {
         }
     }
 
-    /// "Shake hands" (boards 18 and 19). At the largest text sizes it takes the whole height.
+    /// "Shake hands" (boards 18 and 19): the whole height on a phone (a sheet's default), page-sized on an iPad.
     @ViewBuilder private var handshake: some View {
         if let model = page.handshake {
             ProfileHandshakeSheet(model: model) { page.closeHandshake() }
-                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .presentationSizingPageOnIPad()
                 .interactiveDismissDisabled(model.offer?.state == .waitingForThem || model.offer?.state == .waitingForYou)
@@ -164,7 +163,6 @@ struct SourcesSheets: ViewModifier {
     @ViewBuilder private var ask: some View {
         if let model = page.ask {
             ProfileAskRecordScreen(model: model) { page.closeAsk() }
-                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .presentationSizingPageOnIPad()
         }
