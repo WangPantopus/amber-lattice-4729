@@ -82,6 +82,21 @@ public struct MapListHybridShell<
     @State private var dragTranslation: CGFloat = 0
     @State private var cameraPosition: MapCameraPosition = .automatic
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The narrowest screen that keeps the list in a panel beside the map instead of a sheet over it.
+    private static var panelScreenWidth: CGFloat {
+        720
+    }
+
+    /// The list panel's width, and its margin from the screen's edges.
+    private static var panelWidth: CGFloat {
+        380
+    }
+
+    private static var panelMargin: CGFloat {
+        12
+    }
 
     /// Vertical room below the safe-area top for the Post-task FAB when
     /// the sheet is at the expanded (90%) stop.
@@ -163,7 +178,11 @@ public struct MapListHybridShell<
     }
 
     public var body: some View {
+        let allowsPanel = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         GeometryReader { geo in
+            // On a big screen wide enough the list is a panel down the leading side and the map fills the rest, as
+            // Maps does on an iPad; the same views either way (only their frames change), so the map keeps its camera.
+            let panel: CGFloat? = allowsPanel && geo.size.width >= Self.panelScreenWidth ? Self.panelWidth : nil
             let sheetHeight = max(120, detent.height(in: geo.size.height) + dragTranslation)
             let mapStripTop = geo.safeAreaInsets.top
             let maxControlsBottom = max(
@@ -174,21 +193,34 @@ public struct MapListHybridShell<
                 fabLiftAboveSheet,
                 geo.size.height - mapStripTop - Self.fabTopReserve
             )
-            let controlsInset = min(sheetHeight + Self.sheetToControlsGap, maxControlsBottom)
-            let fabInset = min(sheetHeight + fabLiftAboveSheet, maxFabBottom)
+            let bottomClearance = geo.safeAreaInsets.bottom + Self.sheetToControlsGap
+            let controlsInset = panel == nil ? min(sheetHeight + Self.sheetToControlsGap, maxControlsBottom) : bottomClearance
+            let fabInset = panel == nil
+                ? min(sheetHeight + fabLiftAboveSheet, maxFabBottom)
+                : bottomClearance + controlsStackHeight + Self.sheetToControlsGap
+            // Over the map beside the panel, not over the panel.
+            let besidePanel = panel.map { $0 + 2 * Self.panelMargin } ?? 0
             ZStack(alignment: .top) {
                 mapLayer
                     .mapFillsPadWindow()
                 topPill()
+                    .padding(.leading, besidePanel)
                     .accessibilityIdentifier("mapListHybridTopPill")
                 categoryChips()
+                    .padding(.leading, besidePanel)
                     .accessibilityIdentifier("mapListHybridChips")
                 mapControlsLayer(bottomInset: controlsInset)
                 floatingActionLayer(bottomInset: fabInset)
-                bottomSheet(height: sheetHeight, containerHeight: geo.size.height)
+                bottomSheet(
+                    height: panel == nil ? sheetHeight : geo.size.height - geo.safeAreaInsets.bottom - 2 * Self.panelMargin,
+                    containerHeight: geo.size.height,
+                    panel: panel
+                )
             }
             .ignoresSafeArea(edges: .bottom)
         }
+        // The panel and the map take the screen's whole width, not the reading column's.
+        .readableColumnWidens(from: allowsPanel ? Self.panelScreenWidth : .infinity)
         .accessibilityIdentifier("mapListHybridShell")
         .onAppear {
             recenterCamera()
@@ -310,22 +342,29 @@ public struct MapListHybridShell<
 
     // MARK: - Bottom sheet
 
-    private func bottomSheet(height: CGFloat, containerHeight: CGFloat) -> some View {
+    /// The list: a sheet over the bottom of the map that drags between its stops, or with `panel` set, a panel that
+    /// wide down the leading side, the map's full height, that doesn't drag.
+    private func bottomSheet(height: CGFloat, containerHeight: CGFloat, panel: CGFloat?) -> some View {
         VStack(spacing: Spacing.s0) {
             Spacer(minLength: Spacing.s0)
             VStack(spacing: Spacing.s0) {
-                MapListHybridSheetGrabber()
+                if panel == nil {
+                    MapListHybridSheetGrabber()
+                }
                 sheetHeader()
                     .accessibilityIdentifier("mapListHybridSheetHeader")
                 sheetBody()
                     .frame(maxHeight: .infinity, alignment: .top)
                     .accessibilityIdentifier("mapListHybridSheetBody")
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: panel ?? .infinity)
             .frame(height: height)
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: -10)
+            .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: panel == nil ? -10 : 4)
+            .padding(.leading, panel == nil ? 0 : Self.panelMargin)
+            .padding(.bottom, panel == nil ? 0 : Self.panelMargin)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .gesture(
                 DragGesture()
                     .onChanged { gesture in
@@ -352,7 +391,9 @@ public struct MapListHybridShell<
                             detent = target
                             dragTranslation = 0
                         }
-                    }
+                    },
+                // The panel doesn't drag; its list still scrolls.
+                including: panel == nil ? .all : .subviews
             )
         }
         .accessibilityIdentifier(sheetIdentifier)
