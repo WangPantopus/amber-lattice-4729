@@ -181,13 +181,14 @@ extension View {
     /// before dropping a draft asks here too).
     func closesOnEscape(_ title: String = "Close", enabled: Bool = true, perform: @escaping @MainActor () -> Void) -> some View {
         unseenShortcut(title, KeyboardShortcut(.escape, modifiers: []), enabled: enabled, action: perform)
+            .modifier(AnswersEscape())
     }
 
     /// Esc closes this sheet or cover, for one whose close is a swipe or a drawn ✕ without an action to hand
     /// `closesOnEscape`. It does what a swipe down does: a sheet that can't be swiped away now
     /// (`interactiveDismissDisabled`, while it holds unsaved work) stays. A cover has no swipe, so one that holds unsaved
     /// work passes `enabled: false` while it has some, or uses `closesOnEscape` with its Cancel's action. Put it on the
-    /// sheet's root, and use one of the two per sheet.
+    /// sheet's root. It rests while a screen in the sheet closes on Esc by itself, so a shared sheet style can carry it.
     func dismissesOnEscape(enabled: Bool = true) -> some View {
         modifier(DismissesOnEscape(enabled: enabled))
     }
@@ -233,11 +234,42 @@ private struct UnseenShortcut: ViewModifier {
 private struct DismissesOnEscape: ViewModifier {
     let enabled: Bool
     @Environment(\.dismiss) private var dismiss
+    @State private var sheet = SheetEscape()
 
     func body(content: Content) -> some View {
-        content.modifier(UnseenShortcut(title: "Close", shortcut: KeyboardShortcut(.escape, modifiers: []), enabled: enabled) { place in
-            if place.sheetCanBeSwipedAway { dismiss() }
-        })
+        content
+            .environment(\.sheetEscape, sheet)
+            .modifier(UnseenShortcut(
+                title: "Close",
+                shortcut: KeyboardShortcut(.escape, modifiers: []),
+                enabled: enabled && sheet.answering.isEmpty
+            ) { place in
+                if place.sheetCanBeSwipedAway { dismiss() }
+            })
+            .modifier(AnswersEscape())
+    }
+}
+
+/// What answers Esc inside a sheet that `dismissesOnEscape`. Of two buttons with one key SwiftUI presses the first it
+/// finds, so the sheet's own rests while there is another.
+@MainActor
+@Observable
+final class SheetEscape {
+    fileprivate var answering: Set<UUID> = []
+}
+
+private extension EnvironmentValues {
+    @Entry var sheetEscape: SheetEscape?
+}
+
+private struct AnswersEscape: ViewModifier {
+    @Environment(\.sheetEscape) private var sheet
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { sheet?.answering.insert(id) }
+            .onDisappear { sheet?.answering.remove(id) }
     }
 }
 
