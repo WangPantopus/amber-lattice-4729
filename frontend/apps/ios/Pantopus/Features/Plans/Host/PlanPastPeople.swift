@@ -196,6 +196,8 @@ struct PlanPastPeopleScreen: View {
                 HStack(spacing: 0) {
                     page { plansList }
                         .frame(maxWidth: .infinity)
+                        // The answer to one plan's invitations never lands under another's names.
+                        .disabled(model.isSending)
                     Divider().overlay(Theme.Color.appBorder)
                     chosenPane
                         .frame(maxWidth: .infinity)
@@ -305,7 +307,11 @@ struct PlanPastPeopleScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
-            Button("Invite all") { model.choose(plan) }
+            Button("Invite all") {
+                // Its names are already open beside the list: who was taken out stays out.
+                guard model.chosenPlan?.postId != plan.postId || model.done != nil else { return }
+                model.choose(plan)
+            }
                 .planButton(.secondary, size: .small)
                 .fixedSize()
                 .accessibilityLabel("Invite all from \(plan.title)")
