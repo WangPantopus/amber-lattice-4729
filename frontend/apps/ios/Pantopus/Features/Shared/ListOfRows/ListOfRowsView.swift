@@ -62,6 +62,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     private var besidePlaceholder = ""
     /// The row open beside the list.
     @State private var openedRow: OpenedRow?
+    /// The open row, just changed from its own screen: when that takes it out of the rows, it stays open this once.
+    @State private var changedRowID: String?
 
     /// Full init — provide a custom header view that renders between the
     /// chrome strip (search / chip / tab) and the state body.
@@ -100,6 +102,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
             if let besideDetail {
                 ListBesideDetail(
                     opened: $openedRow,
+                    onItemChanged: { openedItemChanged() },
                     list: { beside in listColumn(besideTap: openingTap(beside: beside)) },
                     detail: { opened in
                         besideDetail(opened.row) ?? AnyView(besidePlaceholderView)
@@ -107,9 +110,13 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     placeholder: { besidePlaceholderView }
                 )
                 // The opened row closes when it leaves the list (another tab or chip, a search, a refresh that dropped
-                // it), so the right side never shows an item the list doesn't.
+                // it), so the right side doesn't show an item the list has let go. While the list reads its rows again
+                // (coming back from a form pushed over both) or failed to, the item stays.
                 .onChange(of: loadedRowIDs) { _, ids in
-                    if let id = openedRow?.id, !ids.contains(id) { openedRow = nil }
+                    guard let ids, let id = openedRow?.id else { return }
+                    let keeps = ids.contains(id) || changedRowID == id
+                    changedRowID = nil
+                    if !keeps { openedRow = nil }
                 }
             } else {
                 listColumn(besideTap: nil)
@@ -211,10 +218,27 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         }
     }
 
-    /// The ids of the rows the list shows now; none while it loads, is empty or failed.
-    private var loadedRowIDs: Set<String> {
-        guard case let .loaded(sections, _) = dataSource.state else { return [] }
-        return Set(sections.flatMap { $0.rows.map(\.id) })
+    /// The ids of the rows the list shows now, none when it is empty; nil while it loads or after it failed to.
+    private var loadedRowIDs: Set<String>? {
+        switch dataSource.state {
+        case let .loaded(sections, _): Set(sections.flatMap { $0.rows.map(\.id) })
+        case .empty: []
+        case .loading, .error: nil
+        }
+    }
+
+    /// The open item changed from its own screen, or closed itself: the rows are read again. A bill paid while "Upcoming"
+    /// shows leaves those rows and stays open, as paid; the next tab or search closes it.
+    private func openedItemChanged() {
+        let id = openedRow?.id
+        let before = loadedRowIDs
+        changedRowID = id
+        Task {
+            await dataSource.refresh()
+            // Still in the rows, or out of them since an earlier change: nothing to let pass.
+            guard let id, let after = loadedRowIDs else { return }
+            if after.contains(id) || after == before { changedRowID = nil }
+        }
     }
 
     /// The tap that opens a row beside the list, while the list has the item beside it.
@@ -1246,7 +1270,11 @@ struct RowView: View {
             HStack(alignment: .top, spacing: Spacing.s3) {
                 rowContent
                 Spacer(minLength: Spacing.s2)
-                TrailingView(trailing: row.trailing, onSecondary: row.onSecondary, rowTitle: row.accessibleName)
+                TrailingView(
+                    trailing: row.trailing,
+                    onSecondary: row.secondaryOpensRow ? row.onTap : row.onSecondary,
+                    rowTitle: row.accessibleName
+                )
             }
             .frame(minHeight: row.title.isEmpty && row.body != nil ? 0 : 60)
             if let note = row.note {
@@ -1256,7 +1284,7 @@ struct RowView: View {
                 EngagementStrip(engagement: engagement)
             }
             if let footer = row.footer {
-                FooterStack(footer: footer)
+                FooterStack(footer: footer, onOpenRow: row.onTap)
             }
         }
     }
@@ -2039,6 +2067,8 @@ private struct NoteBlock: View {
 
 private struct FooterStack: View {
     let footer: RowFooter
+    /// The row's own tap, for a button that opens the same page (`RowFooterAction.opensRow`).
+    let onOpenRow: @Sendable () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -2051,9 +2081,10 @@ private struct FooterStack: View {
                             title: action.title,
                             icon: action.icon,
                             variant: action.variant,
-                            size: .footer,
-                            action: action.handler
-                        )
+                            size: .footer
+                        ) {
+                            if action.opensRow { onOpenRow() } else { action.handler() }
+                        }
                         .layoutPriority(Double(action.flex))
                         .accessibilityIdentifier(action.identifier ?? "rowFooterAction_\(action.title)")
                     }
