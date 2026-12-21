@@ -134,7 +134,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
 
     private func loadedFrame(_ groups: [GroupedListGroup]) -> some View {
         ScrollView {
-            if WideLayout.isPad, groups.count > 1 {
+            if WideLayout.mayBeBigScreen, groups.count > 1 {
                 padLoadedStack(groups)
             } else {
                 phoneLoadedStack(groups)
@@ -147,7 +147,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
         .onChange(of: groups) { _, _ in optimisticOverrides.removeAll() }
         .accessibilityIdentifier("groupedListContent")
         // On an iPad window wide enough, the groups are in two columns and the screen takes the window's width.
-        .modifier(GroupedListWidens(active: WideLayout.isPad && groups.count > 1))
+        .modifier(GroupedListWidens(active: WideLayout.mayBeBigScreen && groups.count > 1))
     }
 
     /// The groups in one column, as on a phone (and in a narrow iPad window or with one group).
@@ -762,10 +762,10 @@ private struct GroupedListWidens: ViewModifier {
 
 extension View {
     /// The column this section goes in on an iPad window wide enough for two (`WideColumns`, through
-    /// `PadSectionStack`); a phone and the iPhone Duo keep their one column untouched.
+    /// `PadSectionStack`); a phone and the closed iPhone Duo keep their one column untouched.
     @MainActor @ViewBuilder
     func padSectionColumn(_ column: PlaceColumn, order: Int, trimsTop: CGFloat = 0) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             placeColumn(column, order: order, trimsTop: trimsTop)
         } else {
             self
@@ -776,7 +776,7 @@ extension View {
     /// own), and a phone keeps its layout untouched.
     @MainActor @ViewBuilder
     func padWideMargins() -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             wideColumnsMargins(Spacing.s0)
         } else {
             self
@@ -787,7 +787,7 @@ extension View {
     /// columns fit; elsewhere nothing changes.
     @MainActor @ViewBuilder
     func padSectionScreen() -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             wideColumnsScreen()
         } else {
             self
@@ -796,14 +796,14 @@ extension View {
 }
 
 /// A screen's sections: on an iPad in `WideColumns` (two columns where the window holds them, else one in the written
-/// order), on a phone and the iPhone Duo in the one stack they had. Each section names its column with
+/// order), on a phone and the closed iPhone Duo in the one stack they had. Each section names its column with
 /// `padSectionColumn(_:order:)`.
 struct PadSectionStack<Content: View>: View {
     var alignment: HorizontalAlignment = .leading
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             WideColumns(content: content)
         } else {
             VStack(alignment: alignment, spacing: Spacing.s0, content: content)
