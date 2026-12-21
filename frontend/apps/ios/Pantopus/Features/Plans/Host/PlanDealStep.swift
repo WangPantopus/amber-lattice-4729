@@ -36,7 +36,7 @@ struct PlanDealStepScreen: View {
                     .padding(.bottom, Spacing.s6)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .frame(maxWidth: previewBeside ? 600 : .infinity)
+                .frame(maxWidth: previewBeside ? PlanDetailsPreviewColumn.formWidth : .infinity)
                 if previewBeside { PlanDetailsPreviewColumn(model: model) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
