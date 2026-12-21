@@ -90,10 +90,14 @@ struct MailComposerFormatStep: View {
 @MainActor
 struct MailComposerOfferStep: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
+    /// False where the sheet draws the ticket beside the fields (a wide sheet on an iPad).
+    var showsPreview = true
 
     var body: some View {
-        LocalOfferTicket(model: viewModel.previewTicket)
-            .accessibilityIdentifier("mailOffers.composer.preview")
+        if showsPreview {
+            LocalOfferTicket(model: viewModel.previewTicket)
+                .accessibilityIdentifier("mailOffers.composer.preview")
+        }
         if viewModel.isCoupon { offerCard }
         wordsCard
         MailComposerPhotoCard(viewModel: viewModel)
