@@ -69,6 +69,7 @@ struct WorkflowEditorView: View {
                 channel: model.previewDraft.channel
             ) { model.showPreview = false }
                 .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
         .confirmationDialog(

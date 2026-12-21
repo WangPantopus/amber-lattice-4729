@@ -34,8 +34,7 @@ struct VariablePickerSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("scheduling.templates.variablePicker")
     }
 

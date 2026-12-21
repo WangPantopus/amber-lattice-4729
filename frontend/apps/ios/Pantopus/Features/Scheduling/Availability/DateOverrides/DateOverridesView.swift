@@ -467,8 +467,7 @@ struct DateOverridesView: View {
             Spacer()
         }
         .padding(Spacing.s4)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 
     // MARK: Overrides list

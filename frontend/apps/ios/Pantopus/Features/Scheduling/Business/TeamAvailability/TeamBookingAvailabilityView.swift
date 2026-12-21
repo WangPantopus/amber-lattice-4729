@@ -53,8 +53,7 @@ struct TeamBookingAvailabilityView: View {
                 onSelect: { model.chooseAssignment($0) },
                 onClose: { model.showAssignmentPicker = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .sheet(item: Binding(get: { model.assignmentTarget }, set: { model.assignmentTarget = $0 })) { target in
             if target.collective {

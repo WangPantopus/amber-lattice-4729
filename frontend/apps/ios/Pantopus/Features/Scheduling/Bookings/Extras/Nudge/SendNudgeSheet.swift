@@ -29,8 +29,7 @@ struct SendNudgeSheet: View {
             if viewModel.didSend { successOverlay }
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         .accessibilityIdentifier("scheduling.sendNudge")
         .task(id: viewModel.didSend) {
             guard viewModel.didSend else { return }
