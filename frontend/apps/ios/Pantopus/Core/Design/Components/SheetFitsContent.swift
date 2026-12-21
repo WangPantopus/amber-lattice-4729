@@ -63,20 +63,36 @@ private struct PageSheetOnIPad: ViewModifier {
 }
 
 public extension View {
-    /// A short sheet whose content lays out across a page's width (two `WideColumns`, a wide preview) on an iPad:
-    /// Apple's page-wide sheet, as tall as its content (it scrolls when taller than the window), so the columns show
-    /// without a half-empty page. Phones and the iPhone Duo keep their sheet.
-    func presentationSizingPageFittedOnIPad() -> some View {
-        modifier(PageFittedSheetOnIPad())
+    /// A short sheet whose content lays out across a page's width (two `WideColumns`, a wide preview): in a
+    /// regular-width iPad window, Apple's page-wide sheet as tall as its content (it scrolls when taller than the
+    /// window), with no drag handle, so the columns show without a half-empty page. Elsewhere (phones, the iPhone Duo,
+    /// a narrow iPad window) the sheet keeps `detents` and `dragIndicator`, or with none given, the default sheet.
+    func presentationSizingPageFittedOnIPad(
+        _ detents: Set<PresentationDetent>? = nil,
+        dragIndicator: Visibility = .automatic
+    ) -> some View {
+        modifier(PageFittedSheetOnIPad(detents: detents, dragIndicator: dragIndicator))
     }
 }
 
 private struct PageFittedSheetOnIPad: ViewModifier {
+    let detents: Set<PresentationDetent>?
+    let dragIndicator: Visibility
+    /// Read so a resize across the regular/compact line makes the choice below again (`SheetFitsContentOnIPad`).
+    @Environment(\.horizontalSizeClass) private var sheetWidthClass
+
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad {
+        if #available(iOS 18.0, *), SheetFitsContentOnIPad.fitsContent(sheetWidthClass) {
             content
                 .sheetLeavesScreenColumn()
+                .environment(\.sheetIsFittedCard, true)
                 .presentationSizing(.page.fitted(horizontal: false, vertical: true))
+                .presentationDragIndicator(.hidden)
+        } else if let detents {
+            content
+                .sheetLeavesScreenColumn()
+                .presentationDetents(detents)
+                .presentationDragIndicator(dragIndicator)
         } else {
             content.sheetLeavesScreenColumn()
         }
@@ -106,7 +122,7 @@ private struct SheetFitsContentOnIPad: ViewModifier {
     @Environment(\.horizontalSizeClass) private var sheetWidthClass
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), fitsContent(sheetWidthClass) {
+        if #available(iOS 18.0, *), Self.fitsContent(sheetWidthClass) {
             content
                 .sheetLeavesScreenColumn()
                 .environment(\.sheetIsFittedCard, true)
@@ -127,7 +143,7 @@ private struct SheetFitsContentOnIPad: ViewModifier {
 
     /// An iPad whose app window is regular width. The sheet's own width class isn't the window's: a form sheet can be compact
     /// inside a regular window.
-    private func fitsContent(_: UserInterfaceSizeClass?) -> Bool {
+    static func fitsContent(_: UserInterfaceSizeClass?) -> Bool {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return false }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
