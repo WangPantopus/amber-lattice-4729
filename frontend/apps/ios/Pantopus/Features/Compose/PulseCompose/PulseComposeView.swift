@@ -163,8 +163,9 @@ public struct PulseComposeView: View {
                 },
                 onDismiss: { showsPlacePicker = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            // As a card sized to its content the search list would grow and shrink with its results: a steady height.
+            .frame(idealHeight: 560)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {

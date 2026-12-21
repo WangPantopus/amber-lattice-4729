@@ -69,8 +69,8 @@ struct GigPickerSheetHost: View {
             case .effort: GigEffortSheet(viewModel: viewModel)
             }
         }
-        .presentationDetents(sheet.detents)
-        .presentationDragIndicator(.hidden)
+        // A card sized to the picker in the middle of an iPad window; the tuned detents on phones and the iPhone Duo.
+        .presentationDetentsFittingContentOnIPad(sheet.detents, dragIndicator: .hidden)
         .presentationCornerRadius(Radii.xl2)
         .presentationBackground(Theme.Color.appSurface)
     }
@@ -174,7 +174,14 @@ private struct PickerSheetScaffold<Content: View>: View {
 }
 
 private struct SheetGrabHandle: View {
+    /// A card in the middle of an iPad window isn't dragged from an edge, so it shows no handle.
+    @Environment(\.sheetIsFittedCard) private var fittedCard
+
     var body: some View {
+        if !fittedCard { handle }
+    }
+
+    private var handle: some View {
         Capsule()
             .fill(Theme.Color.appBorderStrong)
             .frame(width: 38, height: 5)
