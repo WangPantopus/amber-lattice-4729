@@ -133,7 +133,7 @@ struct MomentsLibraryNext: View {
 /// the first one in view is put back at the top. Kept outside the view's state, so scrolling draws nothing again.
 @MainActor
 final class MomentsLibraryPlace {
-    /// Between the grid's photos, and the narrowest one on a big screen (3 across from 320 pt).
+    /// The library grid's own spacing and narrowest photo on a big screen (`MomentsLibraryScreen.columns`).
     static let spacing: CGFloat = 2
     static let smallest: CGFloat = 104
     fileprivate var frame: CGRect = .zero

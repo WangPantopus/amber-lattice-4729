@@ -129,7 +129,7 @@ struct MomentsLibraryScreen: View {
     @State private var readingPost = false
     @Environment(\.momentsDuoScreen) private var duo
     private var columns: [GridItem] { // 3 across on phones and the closed Duo; as many as fit on the open Duo and iPads
-        WideLayout.gridColumns(phone: 3, minimum: MomentsLibraryPlace.smallest, spacing: MomentsLibraryPlace.spacing)
+        WideLayout.gridColumns(phone: 3, minimum: 104, spacing: 2) // 3 across from 320 pt
     }
 
     var body: some View {
