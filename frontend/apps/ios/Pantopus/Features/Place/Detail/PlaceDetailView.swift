@@ -60,8 +60,7 @@ struct PlaceDetailView: View {
                         }
                     }
                 )
-                .presentationDetents([.large])
-                .presentationDragIndicator(.hidden)
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
             }
     }
 
