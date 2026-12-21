@@ -26,8 +26,14 @@ private struct PageKeys: ViewModifier {
         content
             .onAppear { isShowing = WideLayout.mayBeBigScreen }
             .onDisappear { isShowing = false }
-            .focusedSceneValue(\.appSearchCommand, isShowing ? search : nil)
-            .focusedSceneValue(\.appNewPostCommand, isShowing ? create : nil)
+            // Views that are there only while the page shows: a hidden page offers nothing at all, never an empty key
+            // that could stand in for the showing page's.
+            .background { if isShowing, let search { key.focusedSceneValue(\.appSearchCommand, search) } }
+            .background { if isShowing, let create { key.focusedSceneValue(\.appNewPostCommand, create) } }
+    }
+
+    private var key: some View {
+        Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
     }
 }
 

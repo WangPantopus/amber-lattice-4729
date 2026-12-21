@@ -17,6 +17,8 @@ import UIKit
 extension MomentsComposerModel {
     func use(shared file: URL, isVideo: Bool) async {
         error = nil
+        // A photo dropped after an album one was put back: that one's height is not this one's.
+        captureHeight = nil
         // The file was written for this one hand-over: it goes once it has been read or copied below, opened or not.
         defer { MomentsDraftFiles.dropHandedOver(file) }
         if isVideo {

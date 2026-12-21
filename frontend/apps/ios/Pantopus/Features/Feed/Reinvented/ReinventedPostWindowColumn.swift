@@ -248,6 +248,7 @@ struct ReinventedPostWindowColumn: View {
             }
             .buttonStyle(.plain)
             .disabled(replies.sending || empty)
+            .sendsOnCommandReturn(enabled: !(replies.sending || empty)) { Task { await replies.send() } }
             .accessibilityIdentifier("reinventedPulse.window.replySend")
         }
         .padding(.horizontal, Spacing.s3)

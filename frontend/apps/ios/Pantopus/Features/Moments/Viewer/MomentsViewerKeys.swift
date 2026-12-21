@@ -2,9 +2,9 @@
 //  MomentsViewerKeys.swift
 //  Pantopus
 //
-//  Watching on an iPad with a keyboard: Escape closes, ← and → go to the Moment before and after. While a reply is
-//  typed the arrows are the text's and Escape only ends the typing. The keys rest while a sheet or a dialog is up over
-//  the viewer. Phones have none of this.
+//  Watching on an iPad with a keyboard: Escape closes, ← and → go to the Moment before and after. While anything is
+//  typed (a reply, a public reply beside the Moment, the search over the map) the arrows are the text's and Escape only
+//  ends the typing. The keys rest while a sheet or a dialog is up over the viewer. Phones have none of this.
 //
 
 import SwiftUI
@@ -12,10 +12,10 @@ import SwiftUI
 /// The viewer's keys, unseen, behind it: the whole screen, a card beside the Moments map, or the new Pulse's window.
 struct MomentsViewerKeys: View {
     let session: MomentsWatchSession
-    let isTyping: Bool
 
     var body: some View {
         if WideLayout.mayBeBigScreen {
+            let isTyping = TextEditingState.shared.isEditing
             Color.clear
                 .frame(width: 1, height: 1)
                 .closesOnEscape { if isTyping { Keyboard.close() } else { session.model.close() } }
