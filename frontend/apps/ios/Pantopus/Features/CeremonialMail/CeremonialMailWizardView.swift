@@ -45,7 +45,7 @@ public struct CeremonialMailWizardView: View {
                 .accessibilityIdentifier("ceremonialSubmitError")
             }
         }
-        // On a big screen the letter as it will look, beside the step, filling in as it is written.
+        // On a big screen the letter as its reader gets it, beside the step, filling in as it is written.
         .livePreview { CeremonialLetterPreview(viewModel: viewModel) }
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
@@ -631,69 +631,84 @@ public struct CeremonialMailWizardView: View {
     }
 }
 
-/// The letter as it will look (paper, ink, wax seal and the note), beside the wizard's step on a big screen
-/// (`WizardShell.livePreview`). It fills in as the steps are done: who it's for, then the stationery, then the words.
+/// The letter as its reader gets it, beside the wizard's step on a big screen (`WizardShell.livePreview`): the sealed
+/// envelope on their porch and the words on its paper, filling in as the steps are done. Both are the reader's own
+/// drawing (`CeremonialLetterParts`), its greeting and closing included, so a writer doesn't write them twice.
 private struct CeremonialLetterPreview: View {
     let viewModel: CeremonialMailViewModel
 
-    private var paper: CeremonialMailStationeryTone {
-        CeremonialMailStationeryTone(wire: viewModel.stationery.rawValue)
+    /// The name the letter is signed with: the account's.
+    private var senderName: String {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return "" }
+        return user.displayName ?? user.username
     }
 
-    private var ink: Color {
-        CeremonialMailInkTone(wire: viewModel.ink.rawValue).color
-    }
-
-    private var firstName: String? {
+    /// "How it arrives for Maya" once someone is picked.
+    private var arrivesCaption: String {
         let name = viewModel.selectedRecipient?.name ?? viewModel.selectedRecipient?.username
-        return name?.split(separator: " ").first.map(String.init)
-    }
-
-    private var note: String {
-        viewModel.bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let first = name?.split(separator: " ").first.map(String.init)
+        return "How it arrives" + (first.map { " for \($0)" } ?? "")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Text("Your letter")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .kerning(0.6)
-                .textCase(.uppercase)
-                .accessibilityAddTraits(.isHeader)
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Text(firstName.map { "Dear \($0)," } ?? "Dear …,")
-                    .font(.system(size: 20, weight: .medium, design: .serif))
-                Text(note.isEmpty ? "Your note shows here as you write it." : note)
-                    .font(.system(size: 16, design: .serif))
-                    .lineSpacing(5)
-                    .opacity(note.isEmpty ? 0.45 : 1)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("ceremonialPreviewNote")
+        let letter = viewModel.draftLetter(from: senderName)
+        VStack(alignment: .leading, spacing: Spacing.s5) {
+            if viewModel.step == .compose {
+                // The words first while they're being written, so they stay in view above the keyboard.
+                paper(letter)
+                envelope(letter)
+            } else {
+                envelope(letter)
+                paper(letter)
             }
-            .foregroundStyle(ink)
-            .padding(Spacing.s5)
-            .frame(maxWidth: .infinity, minHeight: 320, alignment: .topLeading)
-            .background(
-                LinearGradient(colors: [paper.paperColor, paper.paperEdgeColor], startPoint: .top, endPoint: .bottom),
-                in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-            )
-            .overlay(alignment: .bottomTrailing) { seal }
-            .shadow(color: Color.black.opacity(0.12), radius: 10, y: 6)
-            .accessibilityElement(children: .combine)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ceremonialLetterPreview")
     }
 
-    @ViewBuilder private var seal: some View {
-        if viewModel.seal != .none {
-            Circle()
-                .fill(CeremonialMailSealTone(wire: viewModel.seal.rawValue).color)
-                .frame(width: 36, height: 36)
-                .overlay(Circle().stroke(Color.black.opacity(0.25), lineWidth: 0.6))
-                .padding(Spacing.s4)
-                .accessibilityLabel(viewModel.seal.title)
+    private func envelope(_ letter: CeremonialMailLetter) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            caption(arrivesCaption)
+            VStack(spacing: Spacing.s5) {
+                Text("A letter has\narrived for you")
+                    .font(.system(size: 20, weight: .medium, design: .serif))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.white)
+                CeremonialEnvelope(letter: letter)
+                    .shadow(color: Color.black.opacity(0.42), radius: 14, y: 10)
+            }
+            .padding(.vertical, Spacing.s6)
+            .frame(maxWidth: .infinity)
+            .background { CeremonialPorchBackground(stationery: letter.stationery) }
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("The sealed envelope. \(viewModel.stationery.title) paper, \(viewModel.seal.title.lowercased()).")
         }
+    }
+
+    private func paper(_ letter: CeremonialMailLetter) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            caption("How it reads")
+            CeremonialLetterWords(letter: letter, emptyNote: "Your words go here as you write them.")
+                .foregroundColor(letter.ink.color)
+                // The reader's own side margin.
+                .padding(.horizontal, 22)
+                .padding(.bottom, Spacing.s5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { CeremonialPaperBackground(stationery: letter.stationery) }
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .shadow(color: Color.black.opacity(0.12), radius: 10, y: 6)
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .kerning(0.6)
+            .textCase(.uppercase)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
