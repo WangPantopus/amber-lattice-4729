@@ -141,6 +141,7 @@ public struct EmergencyInfoDetailView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 
     private var missingShell: some View {
@@ -203,6 +204,8 @@ public struct EmergencyInfoDetailView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        // On a big screen: the item in a panel, what it says beside it.
+        .headerBeside()
     }
 }
 

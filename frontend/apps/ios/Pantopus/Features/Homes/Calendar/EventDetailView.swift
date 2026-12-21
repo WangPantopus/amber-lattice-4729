@@ -256,6 +256,7 @@ private struct LoadingShell: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 
     private func skeletonCard(
@@ -352,6 +353,11 @@ private struct LoadedShell: View {
         requestsRsvp && (myRsvp == nil || myRsvp == .noReply)
     }
 
+    /// People, a reply or notes to show beside the panel. With none, the when and where stay in the body.
+    private var hasMoreThanFacts: Bool {
+        event.assignedTo?.isEmpty == false || requestsRsvp || event.description?.isEmpty == false
+    }
+
     var body: some View {
         let category = CalendarEventCategory.from(eventType: event.eventType)
         return ContentDetailShell(
@@ -364,12 +370,21 @@ private struct LoadedShell: View {
                 Task { @MainActor in onEdit() }
             },
             header: {
-                EventHeader(event: event, category: category)
-                    .padding(.horizontal, Spacing.s4)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    EventHeader(event: event, category: category)
+                    if hasMoreThanFacts {
+                        HomeDetailPart(.panel) { DetailGrid(event: event, category: category) }
+                    }
+                }
+                .padding(.horizontal, Spacing.s4)
             },
             body: {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
-                    DetailGrid(event: event, category: category)
+                    if hasMoreThanFacts {
+                        HomeDetailPart(.page) { DetailGrid(event: event, category: category) }
+                    } else {
+                        DetailGrid(event: event, category: category)
+                    }
                     if let assigned = event.assignedTo, !assigned.isEmpty {
                         AttendeesSection(
                             ids: assigned,
@@ -411,6 +426,8 @@ private struct LoadedShell: View {
                 }
             }
         )
+        // On a big screen: the event, its when and where and its buttons in a panel; who's coming and the notes beside it.
+        .headerBeside()
         .confirmationDialog(
             "Delete this event?",
             isPresented: $showsDeleteConfirm,

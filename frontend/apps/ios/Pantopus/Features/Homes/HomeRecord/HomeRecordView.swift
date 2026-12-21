@@ -46,6 +46,8 @@ struct HomeRecordView: View {
             header: { header },
             body: { content }
         )
+        // On an iPad window that holds two columns of the record, the page takes the window's whole width.
+        .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .refreshFailureToast($viewModel.refreshFailureMessage)
         .task { await viewModel.load() }
@@ -74,6 +76,7 @@ struct HomeRecordView: View {
                         showsClaim: !record.drawnBlocks.contains { if case .promise = $0 { true } else { false } },
                         onOpen: open
                     )
+                    .frame(maxWidth: WideLayout.isBigScreen ? 480 : .infinity)
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -89,10 +92,8 @@ struct HomeRecordView: View {
         switch viewModel.state {
         case let .loaded(record):
             HomeRecordBlocksView(record: record, onOpen: open)
-                .padding(.horizontal, Spacing.s4)
         case .loading:
             HomeRecordSkeleton.body
-                .padding(.horizontal, Spacing.s4)
         case let .error(headline, message):
             ErrorState(headline: headline, message: message) { await viewModel.refresh() }
                 .padding(.top, Spacing.s10)
@@ -262,7 +263,7 @@ enum HomeRecordSkeleton {
     }
 
     static var body: some View {
-        VStack(spacing: Spacing.s3) {
+        HomeRecordColumns {
             VStack(spacing: Spacing.s3) {
                 Shimmer(height: 42, cornerRadius: Radii.lg)
                 Shimmer(height: 230, cornerRadius: Radii.lg)
@@ -270,6 +271,7 @@ enum HomeRecordSkeleton {
             }
             .padding(Spacing.s3)
             .homeRecordCard()
+            .homeRecordColumnPart()
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 HStack(spacing: Spacing.s2) {
                     ForEach(0..<3, id: \.self) { _ in Shimmer(height: 66, cornerRadius: Radii.lg) }
@@ -279,12 +281,14 @@ enum HomeRecordSkeleton {
             }
             .padding(Spacing.s4)
             .homeRecordCard()
+            .homeRecordColumnPart()
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(0..<5, id: \.self) { _ in Shimmer(height: 18) }
             }
             .padding(Spacing.s4)
             .homeRecordCard()
             .padding(.top, Spacing.s3)
+            .homeRecordColumnPart()
         }
         .accessibilityHidden(true)
     }

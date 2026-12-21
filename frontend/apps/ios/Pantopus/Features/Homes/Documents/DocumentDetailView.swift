@@ -422,6 +422,7 @@ private struct LoadingShell: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 }
 
@@ -465,36 +466,29 @@ private struct LoadedShell: View {
     var body: some View {
         let fileType = DocumentFileType.from(mimeType: dto.mimeType, filename: dto.title)
         let category = DocumentCategory.from(docType: dto.docType)
-        let projection = DocumentsViewModel.project(dto: dto, now: Date())
-        let tags = DocumentDetailView.parseTags(from: dto.details)
-        let linked = DocumentLinkedEntity.from(details: dto.details)
 
         return ContentDetailShell(
             title: "Document",
             onBack: onBack,
             header: {
-                DocumentHeaderCard(
-                    dto: dto,
-                    fileType: fileType,
-                    category: category
-                )
-                .padding(.horizontal, Spacing.s4)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    DocumentHeaderCard(
+                        dto: dto,
+                        fileType: fileType,
+                        category: category
+                    )
+                    .padding(.horizontal, Spacing.s4)
+                    HomeDetailPart(.panel) { DocumentFacts(dto: dto) }
+                }
             },
             body: {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     PreviewPane(dto: dto, fileType: fileType, bytes: content) { onOpenExternally() }
                         .padding(.horizontal, Spacing.s4)
-                    MetadataGrid(dto: dto, projection: projection)
-                        .padding(.horizontal, Spacing.s4)
-                    if !tags.isEmpty {
-                        TagsRow(tags: tags)
-                            .padding(.horizontal, Spacing.s4)
+                    HomeDetailPart(.page) {
+                        DocumentFacts(dto: dto)
+                        Color.clear.frame(height: Spacing.s16)
                     }
-                    if let linked {
-                        LinkedToCard(link: linked)
-                            .padding(.horizontal, Spacing.s4)
-                    }
-                    Color.clear.frame(height: Spacing.s16)
                 }
             },
             cta: {
@@ -510,6 +504,28 @@ private struct LoadedShell: View {
                 )
             }
         )
+        // On a big screen: the document's name, details and buttons in a panel, the document itself beside it.
+        .headerBeside()
+    }
+}
+
+/// Who added it and when, its tags and what it is linked to: under the preview on a phone, in the panel beside a
+/// taller preview on a big screen.
+private struct DocumentFacts: View {
+    let dto: HomeDocumentDTO
+
+    var body: some View {
+        let tags = DocumentDetailView.parseTags(from: dto.details)
+        MetadataGrid(dto: dto, projection: DocumentsViewModel.project(dto: dto, now: Date()))
+            .padding(.horizontal, Spacing.s4)
+        if !tags.isEmpty {
+            TagsRow(tags: tags)
+                .padding(.horizontal, Spacing.s4)
+        }
+        if let linked = DocumentLinkedEntity.from(details: dto.details) {
+            LinkedToCard(link: linked)
+                .padding(.horizontal, Spacing.s4)
+        }
     }
 }
 
@@ -590,7 +606,7 @@ private struct PreviewPane: View {
                 Theme.Color.appSurfaceSunken
                 content
             }
-            .frame(height: 260)
+            .modifier(PreviewHeight())
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg)
@@ -615,6 +631,26 @@ private struct PreviewPane: View {
         } else {
             // A document saved with details only has no file for another app to open.
             UnsupportedPreview(fileType: fileType, onOpenExternally: dto.contentURL != nil ? onOpenExternally : nil)
+        }
+    }
+}
+
+/// The preview's height: a phone's 260 pt, and beside the document's details on a big screen, down to the foot of the
+/// page.
+private struct PreviewHeight: ViewModifier {
+    private static let phoneHeight: CGFloat = 260
+    /// The page's own room above and below its body.
+    private static let pageRoom: CGFloat = 2 * Spacing.s4 + Spacing.s4 + Spacing.s10
+
+    @Environment(\.contentDetailIsBeside) private var isBeside
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content.containerRelativeFrame(.vertical) { height, _ in
+                isBeside ? max(Self.phoneHeight, height - Self.pageRoom) : Self.phoneHeight
+            }
+        } else {
+            content.frame(height: Self.phoneHeight)
         }
     }
 }

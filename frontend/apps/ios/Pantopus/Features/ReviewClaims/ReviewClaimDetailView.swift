@@ -125,6 +125,7 @@ public struct ReviewClaimDetailView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 
     private func errorShell(message: String) -> some View {
@@ -153,9 +154,19 @@ public struct ReviewClaimDetailView: View {
             title: "Review claim",
             onBack: onClose,
             header: {
-                HomeCard(home: detail.home)
-                    .padding(.horizontal, Spacing.s4)
-                    .accessibilityIdentifier("reviewClaimDetail_home")
+                VStack(alignment: .leading, spacing: Spacing.s5) {
+                    HomeCard(home: detail.home)
+                        .accessibilityIdentifier("reviewClaimDetail_home")
+                    if isReviewable {
+                        HomeDetailPart(.panel) {
+                            approvalSection(detail)
+                            approveAsSection(detail)
+                                // The panel keeps 96 pt free for its button; the verdict's card is taller.
+                                .padding(.bottom, max(0, verdictBarHeight - Spacing.s16))
+                        }
+                    }
+                }
+                .padding(.horizontal, Spacing.s4)
             },
             body: {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
@@ -163,12 +174,8 @@ public struct ReviewClaimDetailView: View {
                         ClaimantCard(model: ReviewClaimMap.claimantModel(detail, reviewable: isReviewable))
                             .accessibilityIdentifier("reviewClaimDetail_claimant")
                     }
-                    if isReviewable, let approval = detail.approval {
-                        OverlineSection(title: "Before you approve") {
-                            ReviewClaimApprovalSection(approval: approval, detail: detail, viewModel: viewModel)
-                        }
-                    }
                     if isReviewable {
+                        HomeDetailPart(.page) { approvalSection(detail) }
                         OverlineSection(title: evidenceOverline(detail.evidence.count)) {
                             evidenceContent(detail.evidence)
                                 .accessibilityIdentifier("reviewClaimDetail_evidence")
@@ -195,8 +202,10 @@ public struct ReviewClaimDetailView: View {
                         TerminalStateBanner(state: detail.claim.state)
                             .accessibilityIdentifier("reviewClaimDetail_terminal")
                     } else {
-                        OverlineSection(title: "Approve as") { ApprovalChoiceCard(detail: detail, viewModel: viewModel) }
-                            .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 0 : verdictBarHeight)
+                        HomeDetailPart(.page) {
+                            approveAsSection(detail)
+                                .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 0 : verdictBarHeight)
+                        }
                         if dynamicTypeSize.isAccessibilitySize { verdictBar(detail) }
                     }
                 }
@@ -211,6 +220,22 @@ public struct ReviewClaimDetailView: View {
                 }
             }
         )
+        // On a big screen: the Home, what approving needs and the verdict in a panel, the claimant and the evidence
+        // beside it.
+        .headerBeside()
+    }
+
+    @ViewBuilder
+    private func approvalSection(_ detail: AdminClaimDetailResponse) -> some View {
+        if let approval = detail.approval {
+            OverlineSection(title: "Before you approve") {
+                ReviewClaimApprovalSection(approval: approval, detail: detail, viewModel: viewModel)
+            }
+        }
+    }
+
+    private func approveAsSection(_ detail: AdminClaimDetailResponse) -> some View {
+        OverlineSection(title: "Approve as") { ApprovalChoiceCard(detail: detail, viewModel: viewModel) }
     }
 
     private func verdictBar(_ detail: AdminClaimDetailResponse) -> some View {
@@ -406,25 +431,6 @@ enum ReviewClaimMap {
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return parser.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
-    }
-}
-
-// MARK: - Section header
-
-private struct OverlineSection<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(title)
-                .scaledFont(11, weight: .semibold)
-                .tracking(0.06 * 11) // overline tracking +0.06em
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .accessibilityAddTraits(.isHeader)
-            content()
-        }
     }
 }
 
