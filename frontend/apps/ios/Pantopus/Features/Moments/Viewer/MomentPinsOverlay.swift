@@ -20,57 +20,65 @@ struct MomentPinsOverlay: View {
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, moment.together.replies?.shown == true {
-            GeometryReader { geo in
-                let frame = picture.map { MomentMarks.fill($0, in: geo.size) } ?? CGRect(origin: .zero, size: geo.size)
-                ZStack {
-                    if store.dropping == moment.id, store.spot == nil {
-                        catcher(frame)
-                    }
-                    if !store.hidden {
-                        ForEach(store.pins[moment.id] ?? []) { pin in
-                            pinButton(pin)
-                                .position(x: frame.minX + pin.x * frame.width, y: frame.minY + pin.y * frame.height)
-                        }
-                    }
-                    if store.dropping == moment.id, let spot = store.spot {
-                        Icon(.pin, size: 30, strokeWidth: 2.4, color: .white)
-                            .shadow(color: .black.opacity(0.5), radius: 3)
-                            .position(x: frame.minX + spot.x * frame.width, y: frame.minY + spot.y * frame.height - 14)
-                            .accessibilityHidden(true)
-                    }
-                    if let card = cardKind {
-                        // Beside its pin or spot, as a dot's card sits (above it in the lower half, below it in the
-                        // upper), so the Moment's own caption at the bottom never covers it; always inside what
-                        // shows on the screen.
-                        let anchor = anchor(card, in: frame)
-                        let shown = Self.shown(in: geo)
-                        let width = min(shown.width - 32, 320)
-                        let half = width / 2 + 16
-                        let gap = max(110, cardHeight / 2 + 24)
-                        cardView(card)
-                            .frame(width: width)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-                            .position(
-                                x: min(max(anchor.x, shown.minX + half), max(shown.maxX - half, shown.minX + half)),
-                                y: anchor.y > shown.minY + shown.height * 0.55 ? anchor.y - gap : anchor.y + gap
-                            )
-                    }
-                }
+            reportDialog(pins, at: .screen)
+        }
+    }
+
+    /// The report reasons: over the picture on phones, from the pin's own Report on a big screen.
+    private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            "Why are you reporting this pin?",
+            isPresented: place.isPresented($reporting),
+            titleVisibility: .visible,
+            presenting: reporting
+        ) { pin in
+            ForEach(MomentsViewer.reportReasons, id: \.token) { reason in
+                Button(reason.label) { Task { await store.report(pin, on: moment.id, reason: reason.token) } }
             }
-            .task(id: moment.id) { await store.load(moment) }
-            .confirmationDialog(
-                "Why are you reporting this pin?",
-                isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),
-                titleVisibility: .visible,
-                presenting: reporting
-            ) { pin in
-                ForEach(MomentsViewer.reportReasons, id: \.token) { reason in
-                    Button(reason.label) { Task { await store.report(pin, on: moment.id, reason: reason.token) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private var pins: some View {
+        GeometryReader { geo in
+            let frame = picture.map { MomentMarks.fill($0, in: geo.size) } ?? CGRect(origin: .zero, size: geo.size)
+            ZStack {
+                if store.dropping == moment.id, store.spot == nil {
+                    catcher(frame)
                 }
-                Button("Cancel", role: .cancel) {}
+                if !store.hidden {
+                    ForEach(store.pins[moment.id] ?? []) { pin in
+                        pinButton(pin)
+                            .position(x: frame.minX + pin.x * frame.width, y: frame.minY + pin.y * frame.height)
+                    }
+                }
+                if store.dropping == moment.id, let spot = store.spot {
+                    Icon(.pin, size: 30, strokeWidth: 2.4, color: .white)
+                        .shadow(color: .black.opacity(0.5), radius: 3)
+                        .position(x: frame.minX + spot.x * frame.width, y: frame.minY + spot.y * frame.height - 14)
+                        .accessibilityHidden(true)
+                }
+                if let card = cardKind {
+                    // Beside its pin or spot, as a dot's card sits (above it in the lower half, below it in the
+                    // upper), so the Moment's own caption at the bottom never covers it; always inside what
+                    // shows on the screen.
+                    let anchor = anchor(card, in: frame)
+                    let shown = Self.shown(in: geo)
+                    let width = min(shown.width - 32, 320)
+                    let half = width / 2 + 16
+                    let gap = max(110, cardHeight / 2 + 24)
+                    cardView(card)
+                        .frame(width: width)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                        .position(
+                            x: min(max(anchor.x, shown.minX + half), max(shown.maxX - half, shown.minX + half)),
+                            y: anchor.y > shown.minY + shown.height * 0.55 ? anchor.y - gap : anchor.y + gap
+                        )
+                }
             }
         }
+        .task(id: moment.id) { await store.load(moment) }
     }
 
     /// Takes the tap that chooses where the new pin goes (on the picture only). The tap is read in the picture's own
@@ -221,6 +229,7 @@ struct MomentPinsOverlay: View {
             if !pin.mine {
                 Button("Report") { reporting = pin }
                     .accessibilityIdentifier("moments.pins.report")
+                    .dialogsOpenHere { reportDialog($0, at: .button(pin.id)) }
             }
         }
         .font(.system(size: 14, weight: .semibold))

@@ -294,6 +294,8 @@ public struct PulsePostCard: View {
     /// Opens the card's overflow menu (save / repost / share / hide /
     /// mute / report / delete). `nil` hides the affordance.
     private let onOverflow: (@MainActor () -> Void)?
+    /// The dialogs of that menu on a big screen, on a clear view that sits behind the ⋯. `nil`: the screen presents them.
+    private let optionsDialogs: AnyView?
     /// Dismisses a cold-start seeded fact. `nil` hides the affordance.
     private let onDismissSeeded: (@MainActor () -> Void)?
     /// Save toggle in the engagement strip. `nil` hides the affordance.
@@ -317,6 +319,7 @@ public struct PulsePostCard: View {
         onPickReaction: @escaping @MainActor (PostReactionEmoji) -> Void,
         onRSVP: (@MainActor () -> Void)? = nil,
         onOverflow: (@MainActor () -> Void)? = nil,
+        optionsDialogs: AnyView? = nil,
         onDismissSeeded: (@MainActor () -> Void)? = nil,
         onToggleSave: (@MainActor () -> Void)? = nil,
         onToggleRepost: (@MainActor () -> Void)? = nil,
@@ -332,6 +335,7 @@ public struct PulsePostCard: View {
         self.onPickReaction = onPickReaction
         self.onRSVP = onRSVP
         self.onOverflow = onOverflow
+        self.optionsDialogs = optionsDialogs
         self.onDismissSeeded = onDismissSeeded
         self.onToggleSave = onToggleSave
         self.onToggleRepost = onToggleRepost
@@ -462,6 +466,7 @@ public struct PulsePostCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Post options")
             .accessibilityIdentifier("pulsePostOverflow_\(content.id)")
+            .background { optionsDialogs }
         }
     }
 
