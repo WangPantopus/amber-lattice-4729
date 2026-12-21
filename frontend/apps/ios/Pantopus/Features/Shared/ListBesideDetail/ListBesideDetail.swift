@@ -158,7 +158,9 @@ enum ListBesideDetailWidth {
 
 extension EnvironmentValues {
     /// This screen is open beside the list it was opened from (`ListBesideDetail`): it hides its own Back, since the
-    /// list is right there.
+    /// list is right there. A screen it pushes doesn't inherit this; a sheet or cover it presents does, and isn't beside
+    /// the list. The sheet helpers (`presentationDetentsFittingContentOnIPad` and the page-sized ones) turn it off; a
+    /// plain `.sheet` or `.fullScreenCover` puts `.environment(\.isOpenedBesideList, false)` on its content.
     @Entry var isOpenedBesideList = false
 }
 
