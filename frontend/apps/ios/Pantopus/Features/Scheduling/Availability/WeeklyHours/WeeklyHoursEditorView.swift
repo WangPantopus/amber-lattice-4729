@@ -240,6 +240,8 @@ struct WeeklyHoursEditorView: View {
         switch sheet {
         case .dateOverrides:
             DateOverridesView(viewModel: viewModel.makeDateOverridesViewModel())
+                // Page-sized on an iPad, so the month sits beside the overrides and holidays.
+                .presentationSizingPageOnIPad()
         case .blockOff:
             BlockOffTimeView(viewModel: viewModel.makeBlockOffViewModel())
         }
