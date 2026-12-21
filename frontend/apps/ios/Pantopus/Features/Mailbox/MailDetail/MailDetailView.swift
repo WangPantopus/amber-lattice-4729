@@ -726,6 +726,9 @@ struct MailVaultFolderPickers: ViewModifier {
                         .textCase(nil)
                 }
             }
+            // A list has no height of its own: as a card sized to its content on an iPad it says how tall its rows are
+            // (large text, about 64 pt each, with the header).
+            .frame(idealHeight: CGFloat(folders.count) * 64 + 120)
             .navigationTitle(isLetter ? "File in the Vault" : "Save to vault")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
