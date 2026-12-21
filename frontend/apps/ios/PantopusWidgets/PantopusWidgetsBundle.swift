@@ -15,6 +15,7 @@ import WidgetKit
 struct PantopusWidgetsBundle: WidgetBundle {
     var body: some Widget {
         TodayWidget()
+        PostcardWidget()
         TasksNearMeWidget()
         GigActivityWidget()
         PostingActivityWidget()
