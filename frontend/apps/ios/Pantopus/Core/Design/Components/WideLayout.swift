@@ -191,7 +191,13 @@ final class BigScreenWatch {
     private init() {
         // Only an iPhone can be a Duo; an iPad and the Mac never need the watch.
         guard UIDevice.current.userInterfaceIdiom == .phone else { return }
-        for name in [UIScene.willConnectNotification, UIScene.didActivateNotification, UIScene.willEnterForegroundNotification] {
+        // A window's fold is reported once it is on screen and laid out, which can come after its scene connects or
+        // activates (a launch on the open Duo), so a window becoming visible or key reads it again too.
+        let names = [
+            UIScene.willConnectNotification, UIScene.didActivateNotification, UIScene.willEnterForegroundNotification,
+            UIWindow.didBecomeVisibleNotification, UIWindow.didBecomeKeyNotification
+        ]
+        for name in names {
             tokens.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { BigScreenWatch.shared.watchScenes() }
             })
@@ -210,11 +216,14 @@ final class BigScreenWatch {
         refresh()
     }
 
-    /// Reads the fold now and once the move to the other screen has settled (the regions arrive with the new layout).
+    /// Reads the fold now, once the move to the other screen has settled (the regions arrive with the new layout), and
+    /// again a moment later in case the layout took longer.
     private func refresh() {
         update()
         Task { @MainActor in
             await Task.yield()
+            update()
+            try? await Task.sleep(for: .milliseconds(500))
             update()
         }
     }
