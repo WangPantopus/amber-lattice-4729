@@ -157,9 +157,12 @@ public struct MembershipDetailView: View {
 
     private func loadedScroll(_ loaded: MembershipDetailContent, slaMissed: Bool) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            // On a wide iPad: who you support, your plan and its buttons on the left; what you get, messages and the
+            // refund beside them. A phone and the iPhone Duo keep the one stack, 16 pt between sections.
+            PadSectionStack {
                 if let alert = loaded.slaAlert {
                     slaBanner(alert)
+                        .padSectionColumn(.leading, order: 0)
                 }
                 labeledSection("You support") {
                     PersonaCard(
@@ -173,37 +176,59 @@ public struct MembershipDetailView: View {
                         onTap: onOpenPersona
                     )
                 }
+                .padding(.top, loaded.slaAlert == nil ? Spacing.s0 : Spacing.s4)
+                .padSectionColumn(.leading, order: 1, trimsTop: Spacing.s4)
                 labeledSection("Your membership") {
                     tierCard(loaded, slaMissed: slaMissed)
                 }
+                .padding(.top, Spacing.s4)
+                .padSectionColumn(.leading, order: 2, trimsTop: Spacing.s4)
                 labeledSection("What you get") {
                     benefitsCard(loaded.benefits)
                 }
+                .padding(.top, Spacing.s4)
+                .padSectionColumn(.trailing, order: 3, trimsTop: Spacing.s4)
                 labeledSection("Messages") {
                     inboxCard(loaded)
                 }
+                .padding(.top, Spacing.s4)
+                .padSectionColumn(.trailing, order: 4, trimsTop: Spacing.s4)
                 if loaded.hasScheduledTierChange {
                     scheduledChangeBanner(loaded)
+                        .padding(.top, Spacing.s4)
+                        .padSectionColumn(.leading, order: 5, trimsTop: Spacing.s4)
                 }
                 if let confirmation = viewModel.tierChangeConfirmation {
                     inlineNotice(confirmation, identifier: "membershipDetailTierChangeConfirmation")
+                        .padding(.top, Spacing.s4)
+                        .padSectionColumn(.leading, order: 6, trimsTop: Spacing.s4)
                 }
                 if let confirmation = viewModel.refundConfirmation {
                     inlineNotice(confirmation, identifier: "membershipDetailRefundConfirmation")
+                        .padding(.top, Spacing.s4)
+                        .padSectionColumn(.trailing, order: 7, trimsTop: Spacing.s4)
                 }
                 if !loaded.isTerminal {
                     changeTierButton
-                        .padding(.top, Spacing.s1)
+                        .padding(.top, Spacing.s4 + Spacing.s1)
+                        .padSectionColumn(.leading, order: 8, trimsTop: Spacing.s4)
                     cancelBlock
+                        .padding(.top, Spacing.s4)
+                        .padSectionColumn(.leading, order: 9, trimsTop: Spacing.s4)
                 }
                 requestRefundLink
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 10, trimsTop: Spacing.s4)
                 policyFootnote(loaded.policyFootnote)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 11, trimsTop: Spacing.s4)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
             .padding(.bottom, Spacing.s5)
         }
         .accessibilityIdentifier("membershipDetailContent")
+        .padSectionScreen()
     }
 
     private func labeledSection(
