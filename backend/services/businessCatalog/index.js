@@ -873,7 +873,12 @@ function extrasOf(handle) {
       precisions = handle.db.prepare('SELECT DISTINCT precision FROM cell_counts ORDER BY precision').all()
         .map((r) => r.precision);
     }
-    handle.extras = { group: columns.includes('category_group'), cellCounts: precisions.length > 0, precisions };
+    handle.extras = {
+      group: columns.includes('category_group'),
+      addressStatus: columns.includes('address_status'),
+      cellCounts: precisions.length > 0,
+      precisions,
+    };
   }
   return handle.extras;
 }
@@ -948,7 +953,7 @@ function roughCount(handle, view, most = Number.MAX_SAFE_INTEGER - 1) {
 
 const MAP_COLUMNS = (handle) => `rid, pantopus_id, name, brand, category, categories_json, lat, lng, hours_json,
   confidence, phone_e164, website, website_domain, geohash6${handle.schema >= 2 ? ', phone_is_registry' : ''}${
-  extrasOf(handle).group ? ', category_group' : ''}`;
+  extrasOf(handle).group ? ', category_group' : ''}${extrasOf(handle).addressStatus ? ', address_status' : ''}`;
 
 /**
  * Every pinnable row in a view, each as { row, group }, with `groups` (keys) applied and the business map's never-shown

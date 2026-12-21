@@ -245,6 +245,7 @@ function applyOverrideToRow(row, ov) {
     phone_e164: ov.phone_e164 || row.phone_e164,
     phone_is_registry: ov.phone_e164 ? 0 : row.phone_is_registry,
     website: ov.website || row.website,
+    address_status: (ov.street != null || (ov.lat != null && ov.lng != null)) ? 'verified' : row.address_status,
     source_date: ov.updated_at ? String(ov.updated_at).slice(0, 10) : row.source_date,
   };
 }

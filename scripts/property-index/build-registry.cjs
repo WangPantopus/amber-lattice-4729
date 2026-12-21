@@ -18,6 +18,7 @@ const { registryId } = require('../../backend/services/propertyRecords/registryF
 const { writeRelease } = require('./lib/release.cjs');
 const { loadCounties } = require('./lib/counties.cjs');
 const { mergeCounty } = require('./lib/registry.cjs');
+const { createCompactStateCollector } = require('./lib/exportCompact.cjs');
 const { download } = require('./lib/tables.cjs');
 const { log } = require('./lib/log.cjs');
 
@@ -34,13 +35,14 @@ const NOT_GIVEN = /^(0+|N\/?A|NONE|NULL)$/i;
 const US = (lng, lat) => (lat > 17 && lat < 72 && lng > -180 && lng < -64) || (lat > -15 && lat < 21 && (lng > 144 || lng < -168));
 
 function parseArgs(argv) {
-  const opts = { sources: ALL_SOURCES, states: null, phase: 'all' };
+  const opts = { sources: ALL_SOURCES, states: null, phase: 'all', compact: false };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--out') opts.out = argv[++i];
     else if (argv[i] === '--work') opts.work = argv[++i];
     else if (argv[i] === '--sources') opts.sources = argv[++i].split(',');
     else if (argv[i] === '--states') opts.states = new Set(argv[++i].split(','));
     else if (argv[i] === '--phase') opts.phase = argv[++i];
+    else if (argv[i] === '--compact') opts.compact = true;
     else throw new Error('Unknown argument: see the top of build-registry.cjs');
   }
   if (!opts.out || !opts.work) throw new Error('usage: see the top of build-registry.cjs');
@@ -176,6 +178,7 @@ async function merge(opts) {
   const files = fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl.gz')).sort();
   fs.mkdirSync(path.join(opts.out, 'counties'), { recursive: true });
   const coverage = [];
+  const compactByState = opts.compact ? new Map() : null;
   const census = zipsOfCounties(opts.work);
   for (const name of files) {
     const fips = name.slice(0, 5);
@@ -233,7 +236,18 @@ async function merge(opts) {
     // A sample of its IDs, for the next release's retention check (publish.cjs). All of them would cost more than the addresses.
     const sample = records.map((record) => registryId(fips, record.kind, record.address)).filter((id) => id.endsWith('a')).sort();
     fs.writeFileSync(path.join(opts.out, 'releases', fips, release, 'ids.json.gz'), zlib.gzipSync(JSON.stringify(sample)));
+    if (compactByState) {
+      if (!compactByState.has(state)) compactByState.set(state, createCompactStateCollector(state, opts.work));
+      compactByState.get(state).addRecords(records);
+    }
     coverage.push({ fips, state, name: entry.name, records: report.records, bytes: report.bytes, ...counts, sources: Object.keys(sources).length });
+  }
+  if (compactByState) {
+    for (const [st, collector] of compactByState) {
+      const compactPath = path.join(opts.out, 'registry-compact', `${st}.parquet`);
+      const written = collector.writeParquet(compactPath);
+      log(`compact ${st}: ${written} addresses -> registry-compact/${st}.parquet (${(fs.statSync(compactPath).size / 1e6).toFixed(1)} MB)`);
+    }
   }
   fs.writeFileSync(path.join(opts.out, 'coverage.json'), JSON.stringify(coverage));
   const total = coverage.reduce((sum, county) => sum + county.records, 0);

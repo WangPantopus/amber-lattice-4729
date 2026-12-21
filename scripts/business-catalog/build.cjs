@@ -44,6 +44,7 @@ const {
   homeLikeSql, notBusinessSql, notCommercialKindSql, isPractitionerSql, streetKeySql, categoryLabelSql,
 } = require('./lib/categories.cjs');
 const { foldBlocks, RULE: TIE_RULE } = require('./lib/tie.cjs');
+const { validateRowAddresses } = require('./lib/validateAddresses.cjs');
 const { checkBuild } = require('./lib/checks.cjs');
 const { createSearchFile, finishSearchFile } = require('./lib/sqlite.cjs');
 const census = require('./lib/census.cjs');
@@ -68,7 +69,13 @@ const SHARED_DOMAINS = [
 ];
 
 function parseArgs(argv) {
-  const opts = { atp: true, acceptChanges: false, allowUnverifiedTerms: false, registryFiles: {} };
+  const opts = {
+    atp: true,
+    acceptChanges: false,
+    allowUnverifiedTerms: false,
+    registryFiles: {},
+    registryCompactDir: (process.env.ADDRESS_REGISTRY_COMPACT_DIR || '').trim() || null,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--out') opts.out = argv[++i];
@@ -79,6 +86,7 @@ function parseArgs(argv) {
     else if (arg === '--month') opts.month = argv[++i];
     else if (arg === '--atp-zip') opts.atpZip = argv[++i];
     else if (arg === '--no-atp') opts.atp = false;
+    else if (arg === '--registry-compact-dir') opts.registryCompactDir = path.resolve(argv[++i]);
     else if (arg === '--accept-changes') opts.acceptChanges = true;
     else if (arg === '--allow-unverified-terms') opts.allowUnverifiedTerms = true;
     else if (arg === '--registry-file') {
@@ -479,6 +487,11 @@ async function main() {
   const notBusiness = rowsOf(await run('SELECT sum(not_business)::BIGINT AS n FROM loaded_counts'))[0].n;
   log(`rows loaded: ${loaded.map((r) => `${r.source} ${r.n}`).join(', ')}; kept in scope: ${kept.map((r) => `${r.source} ${r.n}`).join(', ')}; ${notBusiness} not businesses`);
 
+  // 2.5. Build-time Address Registry (NAD) validation & bad-pin snapping (Step 4):
+  //      Runs BEFORE foldBlocks so verified drifted pins (>250 m) snap to rooftop coordinates and bad-pin duplicates
+  //      collapse naturally inside the tie pass, while unverified streets are flagged (never snapped to neighbors).
+  const addrVal = await validateRowAddresses({ run, workDir: opts.work, compactDir: opts.registryCompactDir, log });
+
   // 3. Fold listings and registry records that are one business (lib/tie.cjs).
   const blocksFile = path.join(opts.work, 'blocks.ndjson');
   const linksFile = path.join(opts.work, 'links.ndjson');
@@ -570,7 +583,9 @@ async function main() {
       SELECT r.rid AS g, 1::BIGINT AS members, r.skey AS min_skey, [r.skey] AS skeys, r.source, r.name, r.brand,
         r.category AS category_code, r.categories,
         {street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode, lat: r.lat, lng: r.lng,
-         source_date: r.source_date, is_frozen_msft: ${frozenMsftExpr}} AS addr,
+         source_date: r.source_date, is_frozen_msft: ${frozenMsftExpr},
+         ovt_dataset: r.ovt_dataset, ovt_version: r.ovt_version,
+         address_status: r.address_status, pin_drift_m: r.pin_drift_m} AS addr,
         CASE WHEN r.is_place THEN r.phone_e164 END AS place_phone_e164,
         CASE WHEN NOT r.is_place THEN r.phone_e164 END AS reg_phone_e164,
         CASE WHEN r.website_domain IS NOT NULL THEN r.website END AS owned_website, r.website AS any_website,
@@ -594,6 +609,11 @@ async function main() {
         {pl: base.is_place,
          hs: base.has_real_street,
          l: base.lat IS NOT NULL AND base.lng IS NOT NULL,
+         valid: CASE
+           WHEN base.address_status IN ('verified', 'pin_corrected') THEN 2
+           WHEN base.address_status IS NULL THEN 1
+           ELSE 0
+         END,
          tier: CASE
            WHEN base.source = 'alltheplaces' AND base.has_real_street AND base.lat IS NOT NULL AND base.lng IS NOT NULL
                 AND base.city IS NOT NULL AND base.state IS NOT NULL AND base.zip5 IS NOT NULL THEN 40
@@ -638,7 +658,9 @@ async function main() {
         arg_max(r.category, r.prio) AS category_code,
         list_distinct(flatten(list(r.categories ORDER BY r.prio DESC))) AS categories,
         arg_max({street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode,
-                 lat: r.lat, lng: r.lng, source_date: r.source_date, is_frozen_msft: r.is_frozen_msft},
+                 lat: r.lat, lng: r.lng, source_date: r.source_date, is_frozen_msft: r.is_frozen_msft,
+                 ovt_dataset: r.ovt_dataset, ovt_version: r.ovt_version,
+                 address_status: r.address_status, pin_drift_m: r.pin_drift_m},
                 r.addr_prio) AS addr,
         arg_max(r.phone_e164, r.prio) FILTER (WHERE r.is_place) AS place_phone_e164,
         arg_max(r.phone_e164, r.prio) FILTER (WHERE NOT r.is_place) AS reg_phone_e164,
@@ -700,6 +722,10 @@ async function main() {
     CREATE VIEW shaped AS SELECT g.* EXCLUDE (source_date),
       coalesce(addr.source_date, g.source_date) AS source_date,
       addr.is_frozen_msft AS addr_frozen_msft,
+      addr.ovt_dataset AS addr_ovt_dataset,
+      addr.ovt_version AS addr_ovt_version,
+      addr.address_status AS address_status_raw,
+      addr.pin_drift_m AS pin_drift_m,
       addr.street AS street_raw, addr.city AS city, addr.state AS state, addr.zip5 AS zipcode,
       addr.lat AS lat_raw, addr.lng AS lng_raw,
       coalesce(place_phone_e164, reg_phone_e164) AS phone_e164,
@@ -717,6 +743,7 @@ async function main() {
       FROM shaped WHERE has_place_listing AND zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
     CREATE TABLE shown AS SELECT s.*,
       CASE WHEN s.home_like OR s.is_individual THEN NULL ELSE s.street_raw END AS street,
+      CASE WHEN NOT s.has_place_listing OR s.home_like OR s.is_individual THEN NULL ELSE s.address_status_raw END AS address_status,
       CASE WHEN NOT s.has_place_listing OR s.is_individual THEN NULL
            WHEN s.home_like THEN coalesce(z.lat, z3.lat)
            ELSE s.lat_raw END AS lat,
@@ -797,6 +824,7 @@ async function main() {
       s.phone_e164, s.phone_is_registry, s.extra_reg_phone_e164,
       coalesce(s.owned_website, s.any_website) AS website, s.website_domain, s.socials,
       s.hours_json, s.store_url, s.open_status, s.confidence, s.source_date, s.home_like,
+      s.address_status, s.pin_drift_m, s.addr_frozen_msft, s.addr_ovt_dataset, s.addr_ovt_version,
       s.has_place_listing, s.is_individual, s.individual_credential,
       s.not_commercial_kind, s.is_practitioner,
       s.reg_source, s.reg_source_id, s.reg_kind, s.reg_status, s.reg_since, s.reg_licence,
@@ -807,6 +835,22 @@ async function main() {
     DROP TABLE shown; DROP TABLE gid; DROP TABLE new_alias;
     COPY (SELECT * FROM final ORDER BY state, zipcode, pantopus_id) TO ${literal(path.join(buildDir, 'businesses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     COPY (SELECT * FROM ids ORDER BY source_key) TO ${literal(path.join(buildDir, 'ids.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
+    COPY (
+      SELECT pantopus_id, name, state, city, zipcode, street, lat, lng, website, website_domain,
+        source, addr_ovt_dataset AS ovt_dataset, addr_ovt_version AS ovt_version,
+        CAST(source_date AS VARCHAR) AS source_date, address_status,
+        CASE
+          WHEN address_status = 'unverified_street' THEN 'unverified_street'
+          WHEN addr_frozen_msft THEN 'frozen_microsoft'
+          ELSE 'pin_corrected'
+        END AS flag_reason,
+        pin_drift_m
+      FROM final
+      WHERE has_place_listing AND NOT is_individual AND NOT home_like
+        AND coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL
+        AND (address_status IN ('unverified_street', 'pin_corrected') OR addr_frozen_msft)
+      ORDER BY state, zipcode, pantopus_id
+    ) TO ${literal(path.join(buildDir, 'flagged_addresses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     DROP TABLE keys; DROP TABLE ids; DROP TABLE prev_ids;
     CREATE TABLE final_classified AS
       WITH base AS (
@@ -850,7 +894,13 @@ async function main() {
       count(*) FILTER (WHERE NOT has_place_listing) AS registry_only,
       count(*) FILTER (WHERE reg_source IS NOT NULL) AS with_registry_record,
       count(*) FILTER (WHERE has_place_listing AND reg_source IS NOT NULL) AS tied_place_and_registry,
-      count(*) FILTER (WHERE is_individual) AS individuals
+      count(*) FILTER (WHERE is_individual) AS individuals,
+      count(*) FILTER (WHERE has_place_listing AND address_status = 'verified') AS addr_verified,
+      count(*) FILTER (WHERE has_place_listing AND address_status = 'pin_corrected') AS addr_pin_corrected,
+      count(*) FILTER (WHERE has_place_listing AND address_status = 'unverified_street') AS addr_unverified_street,
+      count(*) FILTER (WHERE has_place_listing AND NOT is_individual AND NOT home_like
+        AND coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL
+        AND (address_status IN ('unverified_street', 'pin_corrected') OR addr_frozen_msft)) AS flagged_addresses
     FROM final`))[0];
   const honest = rowsOf(await run(`
     SELECT
@@ -890,6 +940,14 @@ async function main() {
     counts: {
       ...counts,
       frozen_microsoft_addresses: frozenMsftCount,
+      address_validation: {
+        enabled: addrVal.enabled,
+        states_validated: addrVal.states_validated,
+        verified: counts.addr_verified,
+        pin_corrected: counts.addr_pin_corrected,
+        unverified_street: counts.addr_unverified_street,
+        flagged_exported: counts.flagged_addresses,
+      },
       total_listings: counts.businesses,
       ...honest,
       not_commercial_by_kind: notCommercialByKind,
@@ -959,7 +1017,8 @@ async function main() {
       CASE WHEN is_individual THEN 1 ELSE 0 END,
       CASE WHEN phone_is_registry THEN 1 ELSE 0 END,
       -- The business map's group (lib/sqlite.cjs fills it): none for a row never on the map.
-      CASE WHEN NOT has_place_listing OR is_individual OR not_commercial_kind IS NOT NULL THEN NULL ELSE '' END
+      CASE WHEN NOT has_place_listing OR is_individual OR not_commercial_kind IS NOT NULL THEN NULL ELSE '' END,
+      address_status
       FROM numbered WHERE ${whereClause} ORDER BY rid;
     INSERT INTO cat.registry_meta SELECT rid,
       CASE WHEN NOT has_place_listing THEN NULL ELSE reg_source END,
@@ -1047,8 +1106,9 @@ async function main() {
     fs.renameSync(from, to);
   };
   const home = publishable ? opts.out : path.join(opts.out, 'quarantine');
-  for (const name of ['businesses.parquet', 'ids.parquet', 'report.json']) {
-    place(path.join(buildDir, name), path.join(home, 'build', opts.month, name));
+  for (const name of ['businesses.parquet', 'ids.parquet', 'flagged_addresses.parquet', 'report.json']) {
+    const srcPath = path.join(buildDir, name);
+    if (fs.existsSync(srcPath)) place(srcPath, path.join(home, 'build', opts.month, name));
   }
   place(gzFile, path.join(home, 'search', opts.month, 'catalog.sqlite.gz'));
   if (regGzFile) place(regGzFile, path.join(home, 'search', opts.month, 'registries.sqlite.gz'));
