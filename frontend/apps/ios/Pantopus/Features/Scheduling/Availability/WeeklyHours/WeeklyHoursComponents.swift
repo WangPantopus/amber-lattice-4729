@@ -135,6 +135,9 @@ struct WeekdayHoursRow: View {
     var allowsPastMidnight = false
     /// How many blocks a day can have.
     var maxRanges = Int.max
+    /// Opens each range's picker from its own button, in place of `onEditRange`: a popover pointing at the button on
+    /// iPad, the sheet it always was on phones (`pickerPopover`).
+    var rangePicker: WeekdayRangePicker?
     let onToggle: (Bool) -> Void
     let onAddRange: () -> Void
     let onCopy: ([Int]) -> Void
@@ -184,9 +187,10 @@ struct WeekdayHoursRow: View {
                             label: allowsPastMidnight && range.isAllDay ? "Open 24 hours" : range.display,
                             isValid: isValid(range),
                             disabled: disabled,
-                            onTap: { onEditRange(range) },
+                            onTap: { openPicker(for: range) },
                             onRemove: day.ranges.count > 1 ? { onRemoveRange(range.id) } : nil
                         )
+                        .modifier(WeekdayRangePickerPopover(range: range, picker: rangePicker))
                         if !isValid(range) {
                             Text(allowsPastMidnight ? "Opening and closing times must be different" : "End must be after start")
                                 .pantopusTextStyle(.caption)
@@ -206,6 +210,14 @@ struct WeekdayHoursRow: View {
 
     private func isValid(_ range: TimeRange) -> Bool {
         allowsPastMidnight ? range.start != range.end : range.isValid
+    }
+
+    private func openPicker(for range: TimeRange) {
+        if let rangePicker {
+            rangePicker.openRange.wrappedValue = range.id
+        } else {
+            onEditRange(range)
+        }
     }
 
     /// Icon button that opens the per-day checkbox copy popover (JSX `copy` glyph).

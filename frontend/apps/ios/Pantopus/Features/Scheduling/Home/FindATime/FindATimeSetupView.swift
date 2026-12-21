@@ -40,7 +40,6 @@ struct FindATimeSetupView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
             .accessibilityIdentifier("scheduling.findATimeSetup")
-            .sheet(isPresented: $viewModel.showDateSheet) { dateSheet }
             .alert("Couldn't check times", isPresented: computeErrorPresented) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -443,6 +442,8 @@ struct FindATimeSetupView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.findATimeSetup.dateWindow")
+            // Points at the field on iPad; the half sheet on phones.
+            .pickerPopover(isPresented: $viewModel.showDateSheet, idealHeight: 240) { dateSheet }
             if !viewModel.dateRangeValid {
                 FindATimeInlineError(message: "End date is before the start date")
             }
