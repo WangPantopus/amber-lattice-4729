@@ -33,7 +33,7 @@ struct ProfilePieceEditor: View {
     @State private var confirmingRemove = false
     @State private var proving: ProfilePieceEditorModel.Link?
     @State private var addingCredit = false
-    /// The screen's width: on a wide iPad window the preview stands beside the form (`previewBeside`).
+    /// The form's width inside the reading column: where it holds two columns the preview stands beside it.
     @State private var editorWidth: CGFloat = 0
     @FocusState private var linkFocused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -63,7 +63,11 @@ struct ProfilePieceEditor: View {
                 form
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { editorWidth = $0 }
+        // The width the reading column leaves the form (its side padding taken off): an iPad window it widens on,
+        // the open Duo's whole screen once its two columns ask for it, its one page half folded.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing } action: {
+            editorWidth = $0
+        }
         .background(Theme.Color.appBg)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { bottomBar }
