@@ -255,6 +255,14 @@ private struct PorchFrame: View {
     let onTapOpen: @MainActor () -> Void
     let onSkipAnimation: @MainActor () -> Void
     let onClose: @MainActor () -> Void
+    /// The porch's size, for the envelope's.
+    @State private var size: CGSize = .zero
+
+    /// The envelope grows with a big window (an iPad, the open Duo) instead of staying phone-sized in its middle: by the
+    /// window's size past 600 by 900, up to half again. Every phone is narrower than that, so it stays as drawn there.
+    private var heroScale: CGFloat {
+        max(1, min(size.width / 600, size.height / 900, 1.5))
+    }
 
     var body: some View {
         ZStack {
@@ -287,6 +295,7 @@ private struct PorchFrame: View {
             .padding(.horizontal, Spacing.s6)
         }
         .foregroundColor(Color.white.opacity(0.92))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
     }
 
     private var topChrome: some View {
@@ -347,6 +356,9 @@ private struct PorchFrame: View {
                 .offset(y: envelopeLift)
                 .shadow(color: Color.black.opacity(0.42), radius: 22, y: 16)
         }
+        // Scaled with its room, so the words above and below keep clear of it.
+        .scaleEffect(heroScale)
+        .frame(width: 320 * heroScale, height: 220 * heroScale)
         .padding(.bottom, 22)
         .contentShape(Rectangle())
         .onTapGesture { onTapOpen() }
