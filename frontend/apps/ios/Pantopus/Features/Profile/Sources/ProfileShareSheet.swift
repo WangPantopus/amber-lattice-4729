@@ -276,9 +276,12 @@ struct ProfileShareSheet: View {
                 }
                 .padding(Spacing.s4)
             }
+            // A page-sized sheet on an iPad: the profile's column, not the sheet's whole width.
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationDestination(isPresented: $whoSeesWhat) {
                 ProfileWhoSeesWhat(model: model, onPreviewAs: onPreviewAs, onChangeCity: onChangeCity)
+                    .profileColumn()
             }
             .navigationTitle("Share your profile")
             .navigationBarTitleDisplayMode(.inline)

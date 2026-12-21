@@ -8,7 +8,9 @@
 
 import SwiftUI
 
-/// The page's sheets: a month, a piece, the posts and the share sheet.
+/// The page's sheets: a month, a piece, the posts and the share sheet. The long ones (a piece, the circle, Known for,
+/// the handshakes, Ask the record, the posts, your pieces and the share sheet) are page-sized on an iPad, so they show
+/// the profile's column instead of a small form; phones keep their sheets.
 struct SourcesSheets: ViewModifier {
     let view: PublicProfileView
     let payload: PublicProfileContent
@@ -47,8 +49,9 @@ struct SourcesSheets: ViewModifier {
                     onClose: { page.closePiece() }
                 )
                 .presentationDragIndicator(.visible)
+                .presentationSizingPageOnIPad()
             }
-            .sheet(isPresented: view.$showOwnerPieces) { ownerPieces }
+            .sheet(isPresented: view.$showOwnerPieces) { ownerPieces.presentationSizingPageOnIPad() }
             .sheet(isPresented: Binding(get: { page.circleOpen }, set: { if !$0 { page.closeCircle() } })) { circle }
             .sheet(isPresented: Binding(get: { page.knownFor != nil }, set: { if !$0 { page.closeKnownFor() } })) { knownFor }
             .sheet(isPresented: Binding(get: { page.leaveCard != nil }, set: { if !$0 { page.closeLeaveCard() } })) { leaveCard }
@@ -57,6 +60,7 @@ struct SourcesSheets: ViewModifier {
             .sheet(isPresented: Binding(get: { page.ask != nil }, set: { if !$0 { page.closeAsk() } })) { ask }
             .sheet(isPresented: view.$showSourcesPosts) {
                 view.sourcesPostsSheet(payload)
+                    .presentationSizingPageOnIPad()
             }
             .sheet(isPresented: view.$showProfileShare) {
                 ProfileShareSheet(
@@ -98,6 +102,7 @@ struct SourcesSheets: ViewModifier {
                     }
                 )
                 .presentationDragIndicator(.visible)
+                .presentationSizingPageOnIPad()
             }
     }
 
@@ -112,6 +117,7 @@ struct SourcesSheets: ViewModifier {
                 )
                 .padding(Spacing.s4)
             }
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationTitle("Your pieces")
             .navigationBarTitleDisplayMode(.inline)
@@ -139,6 +145,7 @@ struct SourcesSheets: ViewModifier {
                 onClose: { page.closeKnownFor() }
             )
             .presentationDragIndicator(.visible)
+            .presentationSizingPageOnIPad()
         }
     }
 
@@ -148,6 +155,7 @@ struct SourcesSheets: ViewModifier {
             ProfileHandshakeSheet(model: model) { page.closeHandshake() }
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+                .presentationSizingPageOnIPad()
                 .interactiveDismissDisabled(model.offer?.state == .waitingForThem || model.offer?.state == .waitingForYou)
         }
     }
@@ -158,6 +166,7 @@ struct SourcesSheets: ViewModifier {
             ProfileAskRecordScreen(model: model) { page.closeAsk() }
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+                .presentationSizingPageOnIPad()
         }
     }
 
@@ -181,6 +190,7 @@ struct SourcesSheets: ViewModifier {
             onClose: { page.handshakesOpen = false }
         )
         .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
     }
 
     /// "Leave your card for Maria" (board 20).
@@ -206,5 +216,6 @@ struct SourcesSheets: ViewModifier {
             }
         }
         .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
     }
 }
