@@ -17,6 +17,8 @@ struct PulseConversationDetailContent: View {
     let onMenu: (PulseReplyDTO) -> Void
     /// The dialogs of a reply's ⋯ on a big screen (`PulseConversationReplyView.menuDialogs`).
     var menuDialogs: ((PulseReplyDTO) -> AnyView)?
+    /// The dialogs of the post's own ⋯ on a big screen (`ContentDetailTopBarAction.dialogs`).
+    var optionsDialogs: (@MainActor () -> AnyView)?
     let onOfferRequests: () -> Void
     let onPrivateMessage: () -> Void
     let onFollowSettings: @MainActor () -> Void
@@ -35,7 +37,11 @@ struct PulseConversationDetailContent: View {
             ContentDetailShell(
                 title: "Conversation",
                 onBack: onBack,
-                topBarAction: ContentDetailTopBarAction(icon: .moreHorizontal, accessibilityLabel: "Post options") {
+                topBarAction: ContentDetailTopBarAction(
+                    icon: .moreHorizontal,
+                    accessibilityLabel: "Post options",
+                    dialogs: optionsDialogs
+                ) {
                     Task { @MainActor in viewModel.showsOverflowMenu = true }
                 },
                 topBarSecondaryAction: followAction,
@@ -43,10 +49,12 @@ struct PulseConversationDetailContent: View {
                 scalesType: true,
                 scrollOverlay: newRepliesPill(proxy),
                 scrollPlace: viewModel.scrollPlace,
+                // At the foot of the replies: under the whole page on one page, under them alone beside the post.
+                bodyBottomInset: AnyView(composer),
                 header: { header },
                 body: { replies }
             )
-            .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+            .headerBeside()
         }
     }
 
@@ -241,6 +249,7 @@ struct PulseConversationDetailContent: View {
         .foregroundStyle(Theme.Color.appTextSecondary)
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s2)
+        .keepsRepliesWidthBeside()
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Divider() }
     }

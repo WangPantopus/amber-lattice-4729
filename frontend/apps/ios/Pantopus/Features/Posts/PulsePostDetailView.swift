@@ -71,50 +71,7 @@ public struct PulsePostDetailView: View {
 
     public var body: some View {
         @Bindable var bindable = viewModel
-        return commentReportDialog(replyDialogs(baseContent, at: .screen))
-            .confirmationDialog(
-                "Post options",
-                isPresented: $bindable.showsOverflowMenu,
-                titleVisibility: .hidden
-            ) {
-                Button(viewModel.isSaved ? "Remove from Saved" : "Save post") {
-                    Task { await viewModel.toggleSave() }
-                }
-                if viewModel.conversation != nil {
-                    Button("Why am I seeing this?") { showsWhy = true }
-                        .accessibilityIdentifier("pulseConversationWhy")
-                }
-                if viewModel.conversation != nil {
-                    if viewModel.canShareConversation {
-                        Button("Share post", action: requestShare)
-                            .disabled(viewModel.isPreparingShare)
-                    }
-                } else if viewModel.canSharePost {
-                    // Opens the Repost chooser (contract §2).
-                    Button(viewModel.isReposted ? "Undo repost" : "Repost") { viewModel.openRepostChooser() }
-                }
-                if viewModel.isOwner {
-                    authorOptions
-                } else {
-                    // Build spec §7's words on a Pulse conversation; the older post page keeps its own.
-                    Button(viewModel.conversation != nil ? "Report a problem" : "Report post", role: .destructive) {
-                        showsReportDialog = true
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
-            .confirmationDialog(
-                "Why are you reporting this post?",
-                isPresented: $showsReportDialog,
-                titleVisibility: .visible
-            ) {
-                ForEach(Self.reportReasons, id: \.token) { reason in
-                    Button(reason.label) {
-                        Task { await viewModel.reportPost(reason: reason.token) }
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
+        return overflowDialogs(commentReportDialog(replyDialogs(baseContent, at: .screen), at: .screen), at: .screen)
             .alert("Close this question?", isPresented: $bindable.showsCloseAskConfirm) {
                 Button("Close", role: .destructive) {
                     Task { await viewModel.closeAsk() }
@@ -147,7 +104,8 @@ public struct PulsePostDetailView: View {
                 }
                 Button("Cancel", role: .cancel) { commentPendingDelete = nil }
             }
-            .sheet(isPresented: $showsShareSheet) { shareSheet }
+            // On an iPad the button that asked for it opens it (`shareDialogs`).
+            .sheet(isPresented: WideLayout.isPad ? .constant(false) : $showsShareSheet) { shareSheet }
             .sheet(isPresented: $showsOfferRequests) {
                 PulseOfferRequestsSheet(viewModel: viewModel)
             }
@@ -181,6 +139,7 @@ public struct PulsePostDetailView: View {
     private var baseContent: some View {
         ZStack(alignment: .bottom) {
             content
+                .modifier(PulsePostPagePresentations())
             if let toast = viewModel.toastMessage {
                 let action = savedToastAction
                 ToastView(message: ToastMessage(text: toast, kind: viewModel.toastKind), action: action)
@@ -262,7 +221,7 @@ public struct PulsePostDetailView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            LoadingLayout(onBack: onBack)
+            PulsePostPageLoading(onBack: onBack)
         case let .loaded(detail):
             loadedLayout(detail)
         case let .conversation(detail):
@@ -275,6 +234,7 @@ public struct PulsePostDetailView: View {
                 menuDialogs: WideLayout.mayBeBigScreen
                     ? { reply in AnyView(replyDialogs(Color.clear, at: .button(reply.id))) }
                     : nil,
+                optionsDialogs: optionsDialogs,
                 onOfferRequests: { showsOfferRequests = true },
                 onPrivateMessage: {
                     Task {
@@ -326,6 +286,7 @@ extension PulsePostDetailView {
             onCommentLike: { id in Task { await viewModel.toggleCommentLike(commentId: id) } },
             onCommentDelete: { id in commentPendingDelete = id },
             onCommentReport: { id in commentPendingReport = id },
+            reportDialogs: reportDialogs,
             onRefresh: { [viewModel] in await viewModel.refresh() },
             onAsk: askAction(detail.post),
             onOpenQuotedPost: openQuotedPost,
@@ -508,11 +469,104 @@ extension PulsePostDetailView {
 }
 
 extension PulsePostDetailView {
-    /// "Report" under someone else's reply on the October 13 page: the post's reasons, for that reply.
-    private func commentReportDialog(_ content: some View) -> some View {
-        content.confirmationDialog(
+    /// The post's ⋯: its options, why it is being reported, and the Repost chooser. Over the page on phones, from the ⋯
+    /// itself on a big screen.
+    private func overflowDialogs(_ view: some View, at place: DialogPlace) -> some View {
+        view
+            .confirmationDialog(
+                "Post options",
+                isPresented: place.isPresented(viewModel.showsOverflowMenu ? viewModel.postId : nil) {
+                    viewModel.showsOverflowMenu = false
+                },
+                titleVisibility: .hidden
+            ) {
+                overflowOptions
+            }
+            .confirmationDialog(
+                "Why are you reporting this post?",
+                isPresented: place.isPresented(showsReportDialog ? viewModel.postId : nil) { showsReportDialog = false },
+                titleVisibility: .visible
+            ) {
+                ForEach(Self.reportReasons, id: \.token) { reason in
+                    Button(reason.label) {
+                        Task { await viewModel.reportPost(reason: reason.token) }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .pulseRepostChooser(
+                Binding(
+                    get: { place.shows(viewModel.repostChooser?.id) ? viewModel.repostChooser : nil },
+                    set: { shown in
+                        if shown == nil, place.shows(viewModel.repostChooser?.id) { viewModel.repostChooser = nil }
+                    }
+                ),
+                onToggle: { _ in Task { await viewModel.toggleRepost() } },
+                onQuote: { _ in viewModel.beginQuote() }
+            )
+    }
+
+    /// Those dialogs for the ⋯ itself; nil on phones, where the page has them.
+    private var optionsDialogs: (@MainActor () -> AnyView)? {
+        guard WideLayout.mayBeBigScreen else { return nil }
+        return {
+            AnyView(
+                overflowDialogs(Color.clear, at: .button(viewModel.postId))
+                    // A conversation has no Share button: its "Share post" is one of these options.
+                    .background { if viewModel.conversation != nil { shareDialogs?() } }
+            )
+        }
+    }
+
+    /// The share sheet as a popover from its button, on an iPad; nil where the page opens it as a sheet.
+    private var shareDialogs: (@MainActor () -> AnyView)? {
+        guard WideLayout.isPad else { return nil }
+        return {
+            let sessionId = shareSessionId
+            return AnyView(
+                Color.clear.systemShareSheet(
+                    isPresented: $showsShareSheet,
+                    onCompleted: { Task { await viewModel.recordCompletedShare(sessionId: sessionId) } },
+                    items: { viewModel.shareURL.map { [$0] } ?? [] }
+                )
+            )
+        }
+    }
+
+    @ViewBuilder private var overflowOptions: some View {
+        Button(viewModel.isSaved ? "Remove from Saved" : "Save post") {
+            Task { await viewModel.toggleSave() }
+        }
+        if viewModel.conversation != nil {
+            Button("Why am I seeing this?") { showsWhy = true }
+                .accessibilityIdentifier("pulseConversationWhy")
+        }
+        if viewModel.conversation != nil {
+            if viewModel.canShareConversation {
+                Button("Share post", action: requestShare)
+                    .disabled(viewModel.isPreparingShare)
+            }
+        } else if viewModel.canSharePost {
+            // Opens the Repost chooser (contract §2).
+            Button(viewModel.isReposted ? "Undo repost" : "Repost") { viewModel.openRepostChooser() }
+        }
+        if viewModel.isOwner {
+            authorOptions
+        } else {
+            // Build spec §7's words on a Pulse conversation; the older post page keeps its own.
+            Button(viewModel.conversation != nil ? "Report a problem" : "Report post", role: .destructive) {
+                showsReportDialog = true
+            }
+        }
+        Button("Cancel", role: .cancel) {}
+    }
+
+    /// "Report" under someone else's reply on the October 13 page: the post's reasons, for that reply. Over the page on
+    /// phones, from the reply's own Report on a big screen.
+    private func commentReportDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Why are you reporting this reply?",
-            isPresented: Binding(get: { commentPendingReport != nil }, set: { if !$0 { commentPendingReport = nil } }),
+            isPresented: place.isPresented(commentPendingReport) { commentPendingReport = nil },
             titleVisibility: .visible,
             presenting: commentPendingReport
         ) { commentId in
@@ -521,6 +575,12 @@ extension PulsePostDetailView {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    /// That dialog for a reply's own Report; nil on phones, where the page has it.
+    private var reportDialogs: (@MainActor (String) -> AnyView)? {
+        guard WideLayout.mayBeBigScreen else { return nil }
+        return { id in AnyView(commentReportDialog(Color.clear, at: .button(id))) }
     }
 
     /// The author's "Post options". A plan's own post opens its plan, where
@@ -662,14 +722,16 @@ extension PulsePostDetailView {
     private var overflowAction: ContentDetailTopBarAction {
         ContentDetailTopBarAction(
             icon: .moreHorizontal,
-            accessibilityLabel: "Post options"
+            accessibilityLabel: "Post options",
+            dialogs: optionsDialogs
         ) { Task { @MainActor in viewModel.showsOverflowMenu = true } }
     }
 
     private var shareAction: ContentDetailTopBarAction {
         ContentDetailTopBarAction(
             icon: .share,
-            accessibilityLabel: "Share post"
+            accessibilityLabel: "Share post",
+            dialogs: shareDialogs
         ) { Task { @MainActor in requestShare() } }
     }
 
@@ -687,31 +749,6 @@ extension PulsePostDetailView {
         ("safety", "Safety concern"),
         ("other", "Something else")
     ]
-}
-
-private struct LoadingLayout: View {
-    let onBack: @MainActor () -> Void
-    @Environment(\.pulsePostShowsBack) private var showsBack
-
-    var body: some View {
-        VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Post", onBack: showsBack ? { onBack() } : nil, action: nil)
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(width: 220, height: 22, cornerRadius: Radii.sm)
-                Shimmer(height: 16, cornerRadius: Radii.sm)
-                Shimmer(height: 16, cornerRadius: Radii.sm)
-                Shimmer(height: 160, cornerRadius: Radii.lg)
-                HStack(spacing: Spacing.s2) {
-                    Shimmer(width: 80, height: 32, cornerRadius: Radii.pill)
-                    Shimmer(width: 80, height: 32, cornerRadius: Radii.pill)
-                    Shimmer(width: 80, height: 32, cornerRadius: Radii.pill)
-                }
-            }
-            .padding(Spacing.s4)
-            Spacer()
-        }
-        .background(Theme.Color.appBg)
-    }
 }
 
 private struct ErrorLayout: View {
