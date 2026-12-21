@@ -86,15 +86,15 @@ public struct HomeClaimReviewView: View {
             HomeRelationshipView(model: target)
                 // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
                 // doesn't pass its content's height to the card); the full sheet on phones, as before.
-                .frame(idealHeight: 520)
+                .frame(idealHeight: 760)
                 .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(item: $residencyTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             HomeResidencyReviewView(model: target)
-                // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
-                // doesn't pass its content's height to the card); the full sheet on phones, as before.
-                .frame(idealHeight: 560)
-                .presentationDetentsFittingContentOnIPad([.large])
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before. The
+                // screen's reading-column margins don't apply inside it, so a bar that spans the window stays on the sheet.
+                .environment(\.readableColumnInsets, .zero)
+                .presentationSizingPageOnIPad()
         })
         .sheet(isPresented: $showingResidencyHistory, onDismiss: { Task { await viewModel.refresh() } }, content: {
             HomeResidencyHistoryView(homeId: viewModel.homeId) { showingResidencyHistory = false }
