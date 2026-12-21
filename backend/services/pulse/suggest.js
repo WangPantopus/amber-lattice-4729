@@ -6,13 +6,14 @@
 // Query text arrives in POST body only, never in URLs or logs.
 
 const { DateTime } = require('luxon');
-const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { displayNameFromUser } = require('../../utils/identityProfiles');
+const { chosenUsernameOrNull } = require('../../utils/personalUsername');
 const geoProvider = require('../geo');
 const { geoCache } = require('../../utils/geoCache');
 const businessMapSuggest = require('../businessMap/suggest');
 const businessCatalog = require('../businessCatalog');
-const momentStore = require('../moments/momentStore');
+const { findPersonCandidates, checkedSearchPeople } = require('../personSearch');
 const pulseMap = require('./map');
 const pulseSearch = require('./search');
 const { haversineMeters } = require('../../utils/trustState');
@@ -76,11 +77,6 @@ function textExcerpt(text, max = 90) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
-}
-
-function ilikeContains(raw) {
-  const safe = String(raw || '').replace(/[%_,()]/g, '').trim();
-  return `%${safe}%`;
 }
 
 /** Source 1: Cached Mapbox places & street addresses. */
@@ -369,60 +365,61 @@ async function suggestPlans(user, q, box, intent, topicWords, limit = 3) {
   }
 }
 
-/** Source 5: People / neighbors (never exposes private addresses or blocked accounts). */
+const folded = (text) => String(text || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
+ * True when what was typed is about this person, not only where they live or what their tagline says: "camas" must not
+ * list whoever shows Camas on their profile. Someone found by a name they let people find them by stays; `tier` 4 is a
+ * close spelling, which has to be close to the name or username they show.
+ */
+function matchesPerson(typed, { tier, name, handle, profile }) {
+  const words = folded(typed).split(/\s+/).filter(Boolean);
+  const own = `${folded(name)} ${folded(handle)}`;
+  if (words.every((word) => own.includes(word))) return true;
+  if (tier === 4) {
+    const ownWords = own.split(/[\s_.-]+/).filter(Boolean);
+    return words.every((word) => ownWords.some((w) => businessMapSuggest.editDistanceBounded(word, w, word.length >= 6 ? 2 : 1) <= (word.length >= 6 ? 2 : 1)));
+  }
+  const about = folded([profile?.tagline, profile?.public_city, profile?.public_state, profile?.public_neighborhood].filter(Boolean).join(' '));
+  return !words.every((word) => about.includes(word));
+}
+
+/**
+ * Source 5: people. The main people search's own index and checks (services/personSearch.js), so the same rules hold
+ * here: a block either way, who each person lets find them, private profiles, and only the name, username and place
+ * their profile shows (never the account's own name or city). A read that fails lists no one.
+ */
 async function suggestPeople(user, q, intent, limit = 2) {
   if (intent === 'overview' || intent === 'weekend' || intent === 'tonight') return [];
-  const trimmed = q.trim();
-  if (trimmed.length < 2 || /^\d+\s/.test(trimmed) || trimmed.split(/\s+/).length > 3 || /\?$/.test(trimmed)) return [];
-  const cleanHandle = trimmed.replace(/^@/, '');
-  const term = ilikeContains(cleanHandle);
-  if (term.length < 4) return [];
+  const typed = q.trim().replace(/^@+/, '').trim();
+  if (typed.length < 2 || /^\d+\s/.test(typed) || typed.split(/\s+/).length > 3 || /\?$/.test(typed)) return [];
   try {
     const viewerId = String(user.id);
-    const [{ data: users, error }, knownIds, { data: blocks }] = await Promise.all([
-      supabaseAdmin
-        .from('User')
-        .select('id, username, name, profile_picture_url, city, state, account_type')
-        .neq('id', viewerId)
-        .neq('account_type', 'business')
-        .or(`name.ilike.${term},username.ilike.${term}`)
-        .limit(12),
-      momentStore.connectionIds(viewerId).catch(() => []),
-      supabaseAdmin
-        .from('UserBlock')
-        .select('blocker_id, blocked_id')
-        .or(`blocker_id.eq.${viewerId},blocked_id.eq.${viewerId}`)
-        .limit(200),
-    ]);
-    if (error || !users?.length) return [];
-    const blocked = new Set();
-    for (const b of blocks || []) {
-      blocked.add(String(b.blocker_id));
-      blocked.add(String(b.blocked_id));
-    }
-    const known = new Set((knownIds || []).map(String));
-    const qLower = cleanHandle.toLowerCase();
-    return users
-      .filter((u) => !blocked.has(String(u.id)) && u.username)
-      .sort((a, b) => {
-        const ka = known.has(String(a.id)) ? 1 : 0;
-        const kb = known.has(String(b.id)) ? 1 : 0;
-        if (ka !== kb) return kb - ka;
-        const pa = String(a.name || a.username || '').toLowerCase().startsWith(qLower) ? 1 : 0;
-        const pb = String(b.name || b.username || '').toLowerCase().startsWith(qLower) ? 1 : 0;
-        return pb - pa;
+    // Null: a database without the index (a local stack before that migration).
+    const candidates = await findPersonCandidates({ viewerId, query: typed, kind: 'people', limit: 8 });
+    if (!candidates?.length) return [];
+    const connected = new Set(candidates.filter((c) => c.connected).map((c) => c.userId));
+    const people = await checkedSearchPeople({ candidates, viewerId });
+    return people
+      .map(({ userId, tier, account, profile }) => {
+        const handle = profile ? profile.handle : account.username;
+        const name = displayNameFromUser(profile ? { display_name: profile.display_name, username: handle } : account);
+        return { userId, tier, account, profile, handle, name };
       })
+      .filter((person) => person.handle && matchesPerson(typed, person))
       .slice(0, limit)
-      .map((u) => {
-        const loc = [u.city, u.state].filter(Boolean).join(', ');
+      .map(({ userId, account, profile, handle, name }) => {
+        const chosen = chosenUsernameOrNull(handle);
+        const place = profile?.show_neighborhood === true
+          ? [profile.public_city, profile.public_state].filter(Boolean).join(', ') : null;
         return {
-          id: String(u.id),
+          id: String(userId),
           kind: 'person',
-          title: u.name || u.username,
-          subtitle: [u.username ? `@${u.username}` : null, known.has(String(u.id)) ? 'Connection' : loc || null]
-            .filter(Boolean).join(' · '),
-          username: u.username,
-          avatar_url: u.profile_picture_url || null,
+          title: name,
+          subtitle: [chosen ? `@${chosen}` : null, connected.has(userId) ? 'Connection' : place || null]
+            .filter(Boolean).join(' · ') || 'On Pantopus',
+          username: handle,
+          avatar_url: (profile ? profile.avatar_url : account.profile_picture_url) || null,
         };
       });
   } catch (err) {
