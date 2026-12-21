@@ -414,6 +414,9 @@ struct FeedLocationSwitcherSheet: View {
                 }
             }
         }
+        // A card on an iPad (a plain sheet there is a window-tall card), given a height: a list has none of its own.
+        .frame(idealHeight: 480)
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     private var useMyLocationRow: some View {

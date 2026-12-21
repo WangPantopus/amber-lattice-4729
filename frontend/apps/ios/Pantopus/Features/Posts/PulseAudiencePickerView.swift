@@ -64,6 +64,8 @@ struct PulseAudiencePickerView: View {
             }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         }
+        // A card as tall as what it holds on an iPad (a plain sheet there is a window-tall card); phones keep the sheet.
+        .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("pulseAudiencePicker")
     }
 

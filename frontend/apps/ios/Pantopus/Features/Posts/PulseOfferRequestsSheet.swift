@@ -55,6 +55,8 @@ struct PulseOfferRequestsSheet: View {
                 Text("The other requesters will be told someone else got this one.")
             }
         }
+        // A card as tall as what it holds on an iPad (a plain sheet there is a window-tall card); phones keep the sheet.
+        .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("pulseOfferRequests")
     }
 

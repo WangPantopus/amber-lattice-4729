@@ -32,6 +32,8 @@ struct PulsePrivateMessageSheet: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .readableColumn()
         }
+        // A whole conversation: page-sized on an iPad (a plain sheet there is a narrow window-tall card).
+        .presentationSizingPageOnIPad()
     }
 }
 
