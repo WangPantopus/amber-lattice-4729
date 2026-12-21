@@ -191,8 +191,7 @@ struct RelicsNearSection: View {
         .task { await model.read() }
         .sheet(item: $model.opened) { moment in
             MomentRelicOpened(moment: moment)
-                .presentationSizingPageOnIPad()
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
         .accessibilityIdentifier("reinventedPulse.relics")
     }
@@ -235,53 +234,36 @@ struct MomentRelicOpened: View {
 
     var body: some View {
         ScrollView {
-            // Where the sheet holds two phone-wide columns (a page sheet on an iPad), the picture on the left and the
-            // words on the right; elsewhere one column, as before.
-            WideColumns {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    Label {
-                        Text("Opened where it was left")
-                    } icon: {
-                        Icon(.lock, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryTint)
-                    }
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Label { Text("Opened where it was left") } icon: { Icon(.lock, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryTint) }
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryTint)
-                    picture
-                }
-                .placeColumn(.leading, order: 0)
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    if let caption = moment.caption, !caption.isEmpty {
-                        Text(caption)
-                            .font(.system(size: 16))
-                            .foregroundStyle(Theme.Color.appText)
+                switch moment.kind {
+                case .text:
+                    MomentsTextCard(text: moment.text ?? "", background: moment.background)
+                        .frame(height: 420)
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                case .photo, .video:
+                    AsyncImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: {
+                        Theme.Color.appSurfaceSunken.frame(height: 320)
                     }
-                    Text("Left by \(moment.author.name.isEmpty ? "someone" : moment.author.name)")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 }
-                .padding(.top, Spacing.s3)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                if let caption = moment.caption, !caption.isEmpty {
+                    Text(caption)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.Color.appText)
+                }
+                Text("Left by \(moment.author.name.isEmpty ? "someone" : moment.author.name)")
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
             }
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("reinventedPulse.relics.opened")
-    }
-
-    @ViewBuilder private var picture: some View {
-        switch moment.kind {
-        case .text:
-            MomentsTextCard(text: moment.text ?? "", background: moment.background)
-                .frame(height: 420)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-        case .photo, .video:
-            AsyncImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
-                Theme.Color.appSurfaceSunken.frame(height: 320)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-        }
     }
 }
 

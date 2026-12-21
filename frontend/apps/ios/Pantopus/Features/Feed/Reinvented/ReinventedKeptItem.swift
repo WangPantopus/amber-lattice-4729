@@ -18,58 +18,45 @@ struct ReinventedKeptItem: View {
 
     var body: some View {
         ScrollView {
-            // Where the sheet holds two phone-wide columns (a page sheet on an iPad), the picture on the left and who,
-            // when and the words on the right; elsewhere one column, as before.
-            WideColumns {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    Text(moment.together.retake?.tag ?? moment.together.convergence?.tag ?? moment.together.pinboard?.tag ?? "Kept · stays")
-                        .pulseFont(12.5, weight: .bold)
-                        .foregroundStyle(Theme.Color.primaryTint)
-                    ReinventedAtlasPicture(moment: moment, large: true)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 420)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Text(moment.together.retake?.tag ?? moment.together.convergence?.tag ?? moment.together.pinboard?.tag ?? "Kept · stays")
+                    .pulseFont(12.5, weight: .bold)
+                    .foregroundStyle(Theme.Color.primaryTint)
+                ReinventedAtlasPicture(moment: moment, large: true)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 420)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .accessibilityHidden(true)
+                ReinventedMomentAuthor(moment: moment, onAuthor: onAuthor) {
+                    HStack(spacing: Spacing.s2) {
+                        MomentAvatar(author: moment.author, size: 28)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(moment.author.name)
+                                .pulseFont(15, weight: .semibold)
+                                .foregroundStyle(Theme.Color.appText)
+                                .lineLimit(1)
+                            Text(when)
+                                .pulseFont(12)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .lineLimit(1)
+                        }
+                    }
                 }
-                .placeColumn(.leading, order: 0)
-                details
-                    .padding(.top, Spacing.s3)
-                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                if let caption = moment.caption, !caption.isEmpty {
+                    Text(caption)
+                        .pulseFont(15)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button("Close", action: onClose)
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("reinventedPulse.keptItem.close")
             }
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("reinventedPulse.keptItem")
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            ReinventedMomentAuthor(moment: moment, onAuthor: onAuthor) {
-                HStack(spacing: Spacing.s2) {
-                    MomentAvatar(author: moment.author, size: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(moment.author.name)
-                            .pulseFont(15, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
-                        Text(when)
-                            .pulseFont(12)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            if let caption = moment.caption, !caption.isEmpty {
-                Text(caption)
-                    .pulseFont(15)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button("Close", action: onClose)
-                .buttonStyle(.bordered)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("reinventedPulse.keptItem.close")
-        }
     }
 
     /// "Thursday · 3:10 PM · Camas": the day and time it was posted, and where.

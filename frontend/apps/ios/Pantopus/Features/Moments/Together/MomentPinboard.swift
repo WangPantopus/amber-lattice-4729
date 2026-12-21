@@ -310,8 +310,7 @@ struct MomentPinboardView: View {
         .background {
             Color.clear.sheet(item: $endedPiece) { piece in
                 MomentPinboardKeptPiece(piece: piece, prompt: board?.prompt ?? "") { endedPiece = nil }
-                    .presentationSizingPageOnIPad()
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             }
         }
     }
