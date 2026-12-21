@@ -66,11 +66,15 @@ struct InviteeManageBookingView: View {
 
     private var loadedScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // Where the screen holds two phone-wide columns: the booking and its money on the left, what they can do
+            // on the right; elsewhere one column in this order.
+            WideColumns {
                 if let banner = viewModel.inlineBanner {
                     ConfirmBanner(tone: .error, icon: .alertTriangle, title: "Couldn't cancel", message: banner)
+                        .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
                 }
                 SchedulingStatusPill(status: viewModel.pillStatus)
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s3, isFirst: viewModel.inlineBanner == nil)
                 BookingSummaryCard(
                     summary: viewModel.summary,
                     dimmed: viewModel.lifecycle == .cancelled || viewModel.lifecycle == .past,
@@ -78,13 +82,16 @@ struct InviteeManageBookingView: View {
                     hostPrefix: false,
                     showPillar: true
                 )
+                .schedulingSection(.leading, order: 2, spacing: Spacing.s3)
                 if let money = viewModel.response?.money {
                     BookingMoneyCard(money: money, payNow: viewModel.payNow) { bill = InvoiceSheetItem(id: $0) }
+                        .schedulingSection(.leading, order: 3, spacing: Spacing.s3)
                 }
                 // Its link's 90 days are up: the customer who booked it still reads it here (booking links, decision 6).
                 if viewModel.response?.readOnly == true {
                     note("This booking is closed.", icon: .lock)
                         .accessibilityIdentifier("scheduling.inviteeManageBooking.readOnly")
+                        .schedulingSection(.leading, order: 4, spacing: Spacing.s3)
                 }
                 if let error = viewModel.payError {
                     Text(error)
@@ -92,30 +99,39 @@ struct InviteeManageBookingView: View {
                         .foregroundStyle(Theme.Color.error)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("scheduling.inviteeManageBooking.payError")
+                        .schedulingSection(.leading, order: 5, spacing: Spacing.s3)
                 }
-                if let label = viewModel.messageLabel { messageRow(label) }
-
-                switch viewModel.lifecycle {
-                case .confirmed:
-                    actionRegion
-                    policyCard(viewModel.windowClosed ? viewModel.windowClosedPolicySentence : viewModel.policySentence)
-                case .pending:
-                    if let line = viewModel.pendingLine { note(line, icon: .hourglass) }
-                    if viewModel.offersReschedule || viewModel.offersCancel { actionRegion }
-                    policyCard(viewModel.policySentence)
-                case .past:
-                    note("This has already happened.", icon: .check)
-                    if viewModel.canBookAgain {
-                        actionButton(icon: .rotateCcw, label: "Book again", identifier: "bookAgain") { viewModel.bookAgain() }
-                    }
-                    policyCard(nil)
-                case .cancelled:
-                    cancelledBanner
-                    QuoteJobCard(viewModel: viewModel)
+                if let label = viewModel.messageLabel {
+                    // A Group, so each of its rows is a card of its own.
+                    Group { messageRow(label) }.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
                 }
+                Group { lifecycleSections }.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s3)
+        }
+    }
+
+    /// What they can do with the booking at this stage (each its own card in `WideColumns`).
+    @ViewBuilder
+    private var lifecycleSections: some View {
+        switch viewModel.lifecycle {
+        case .confirmed:
+            actionRegion
+            policyCard(viewModel.windowClosed ? viewModel.windowClosedPolicySentence : viewModel.policySentence)
+        case .pending:
+            if let line = viewModel.pendingLine { note(line, icon: .hourglass) }
+            if viewModel.offersReschedule || viewModel.offersCancel { actionRegion }
+            policyCard(viewModel.policySentence)
+        case .past:
+            note("This has already happened.", icon: .check)
+            if viewModel.canBookAgain {
+                actionButton(icon: .rotateCcw, label: "Book again", identifier: "bookAgain") { viewModel.bookAgain() }
+            }
+            policyCard(nil)
+        case .cancelled:
+            cancelledBanner
+            QuoteJobCard(viewModel: viewModel)
         }
     }
 
