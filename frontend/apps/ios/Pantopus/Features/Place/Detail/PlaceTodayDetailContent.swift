@@ -2173,8 +2173,7 @@ private struct PickupReminderPrimer: View {
         .background(Theme.Color.appSurface)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { primerHeight = $0 }
         .accessibilityIdentifier("pickupReminderPrimer")
-        .presentationDetents([.height(primerHeight)])
-        .presentationDragIndicator(.hidden)
+        .presentationDetentsFittingContentOnIPad([.height(primerHeight)], dragIndicator: .hidden)
         .interactiveDismissDisabled(primerBusy)
         .onAppear { lifecycleVersion += 1
             primerBusy = false
@@ -2781,7 +2780,7 @@ private struct RadonTodaySheet: View {
         }
         .background(Theme.Color.appSurface)
         .interactiveDismissDisabled(state.busy)
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
     }
 
     private var valid: Bool {
@@ -2839,6 +2838,8 @@ private struct RadonReportControl: View {
                 captured = ListingPhotoProcessor.uploadData(from: image)
             }
             .ignoresSafeArea()
+            // A page-sized sheet on an iPad, so the camera isn't a small form over Today.
+            .presentationSizingPageOnIPad()
         }
         // `.compatible` hands over a JPEG for an iPhone's HEIC photo, which the reader can't open.
         .photosPicker(isPresented: $library, selection: $item, matching: .images, preferredItemEncoding: .compatible)

@@ -71,8 +71,7 @@ struct MagazineTopicsSheet: View {
             }
         }
         .task { await model.loadPreferences() }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("aroundYouTopicsSheet")
     }
 

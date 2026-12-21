@@ -230,7 +230,7 @@ struct PlaceDashboardView: View {
                     },
                     onClose: { showsChanges = false }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
         }
         .sheet(item: $ballotGovernments) { sheet in
@@ -257,8 +257,7 @@ struct PlaceDashboardView: View {
                     viewModel.onOpenVerificationStatus()
                 }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         }
     }
 
