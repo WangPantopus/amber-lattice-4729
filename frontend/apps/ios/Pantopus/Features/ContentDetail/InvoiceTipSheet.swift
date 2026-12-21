@@ -65,8 +65,7 @@ struct InvoiceTipSheet: View {
                 }
             }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .interactiveDismissDisabled(viewModel.isPayingWithTip)
         .accessibilityIdentifier("tipSheet")
     }
