@@ -298,24 +298,42 @@ public struct NewMessageView: View {
             .padding(.top, Spacing.s1)
             .padding(.bottom, 10)
             .accessibilityIdentifier("newMessageSection_\(section.id.rawValue)")
-            VStack(spacing: Spacing.s0) {
-                ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
-                    NewMessageContactRowView(row: row) { viewModel.tap(row: row) }
-                    if index < section.rows.count - 1 {
-                        Rectangle()
-                            .fill(Theme.Color.appBorder.opacity(0.6))
-                            .frame(height: 1)
-                            .padding(.leading, 14)
+            if WideLayout.isBigScreen {
+                // A card for each person, two side by side where they fit.
+                WideColumns {
+                    ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
+                        contactCard {
+                            NewMessageContactRowView(row: row) { viewModel.tap(row: row) }
+                                .frame(minHeight: 68)
+                        }
+                        .padding(.bottom, 10)
+                        .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                    }
+                }
+            } else {
+                contactCard {
+                    ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
+                        NewMessageContactRowView(row: row) { viewModel.tap(row: row) }
+                        if index < section.rows.count - 1 {
+                            Rectangle()
+                                .fill(Theme.Color.appBorder.opacity(0.6))
+                                .frame(height: 1)
+                                .padding(.leading, 14)
+                        }
                     }
                 }
             }
+        }
+    }
+
+    private func contactCard(@ViewBuilder rows: () -> some View) -> some View {
+        VStack(spacing: Spacing.s0) { rows() }
             .background(Theme.Color.appSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        }
     }
 }
 
@@ -401,95 +419,5 @@ extension NewMessageView {
         .padding(.horizontal, Spacing.s6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("newMessageError")
-    }
-}
-
-// MARK: - Row view
-
-private struct NewMessageContactRowView: View {
-    let row: NewMessageContactRow
-    let onTap: @MainActor () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(alignment: .center, spacing: 11) {
-                avatar
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.name)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
-                    if let locality = row.locality {
-                        HStack(spacing: Spacing.s1) {
-                            Icon(.mapPin, size: 10, color: Theme.Color.appTextSecondary)
-                            Text(locality)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    if let sub = row.sub {
-                        HStack(spacing: Spacing.s1) {
-                            if let icon = row.subIcon {
-                                Icon(icon, size: 10, color: Theme.Color.appTextMuted)
-                            }
-                            Text(sub)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.Color.appTextMuted)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-                Spacer(minLength: Spacing.s0)
-                Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-            .frame(minHeight: 56)
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("newMessageRow_\(row.userId)")
-    }
-
-    private var avatar: some View {
-        ZStack(alignment: .bottomTrailing) {
-            ZStack {
-                Circle().fill(Theme.Color.primarySolid)
-                Text(row.initials)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Theme.Color.appTextInverse)
-                AvatarPhoto(url: row.avatarURL)
-            }
-            .frame(width: 38, height: 38)
-            if row.verified {
-                Icon(.check, size: 8, strokeWidth: 3.5, color: Theme.Color.appTextInverse)
-                    .frame(width: 14, height: 14)
-                    .background(badgeColor)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(Theme.Color.appSurface, lineWidth: 2))
-                    .offset(x: 2, y: 2)
-            }
-        }
-        .frame(width: 42, height: 42)
-    }
-
-    private var badgeColor: Color {
-        switch row.identity {
-        case .personal: Theme.Color.personal
-        case .home: Theme.Color.home
-        case .business: Theme.Color.business
-        }
-    }
-
-    private var accessibilityLabel: String {
-        var parts = [row.name]
-        if let locality = row.locality { parts.append(locality) }
-        if let sub = row.sub { parts.append(sub) }
-        if row.verified { parts.append("verified") }
-        return parts.joined(separator: ", ")
     }
 }

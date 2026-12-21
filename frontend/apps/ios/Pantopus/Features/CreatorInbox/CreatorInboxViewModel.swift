@@ -26,6 +26,8 @@ public final class CreatorInboxViewModel {
 
     private let api: APIClient
     private var threads: [PersonaThreadDTO] = []
+    /// The thread opened beside the list from the filter it shows: it keeps its row there though it is read now.
+    private var keptThreadId: String?
     /// Persona whose inbox this is — the `:id` path segment every
     /// `/api/personas/:id/dms/...` call from a row needs, and the Beacon
     /// the "Send a broadcast" prompt composes for.
@@ -79,8 +81,25 @@ public final class CreatorInboxViewModel {
         await load()
     }
 
+    /// Reads the threads again without the loading frame, for a thread that was read or answered beside the list. The
+    /// rows stay as they are when it fails.
+    public func refreshThreads() async {
+        guard case .loaded = state else { return }
+        guard let response: PersonaThreadsResponse =
+            try? await api.request(PersonaDmEndpoints.threads(personaId: personaId)) else { return }
+        guard case .loaded = state else { return }
+        threads = response.threads
+        rebuild()
+    }
+
+    public func threadOpenedBeside(id: String) {
+        keptThreadId = id
+        rebuild()
+    }
+
     public func selectFilter(_ filter: CreatorInboxFilter) {
         activeFilter = filter
+        keptThreadId = nil
         rebuild()
     }
 
@@ -115,7 +134,7 @@ public final class CreatorInboxViewModel {
             flagged: rows.filter(\.flagged).count
         )
         let chips = Self.chips(rows: rows, counts: counts)
-        let filtered = rows.filter { Self.matches($0, filter: activeFilter) }
+        let filtered = rows.filter { Self.matches($0, filter: activeFilter) || $0.id == keptThreadId }
         let loaded = CreatorInboxLoaded(
             header: header,
             rows: filtered,
