@@ -26,8 +26,6 @@ struct LocalOfferDetailView: View {
     @State private var pageWidth: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The page's content at most where it holds two columns (the Earn wallet's too).
-    static let twoColumnsWidth: CGFloat = 1040
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     /// The saved copy in the Vault, for an offer that is no longer there to open.
@@ -55,6 +53,8 @@ struct LocalOfferDetailView: View {
             topBar
             content
         }
+        // Measured in every state, so the loaded offer is laid out at its width from the start.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -111,8 +111,6 @@ struct LocalOfferDetailView: View {
                 ? "You won't get mail from this business again."
                 : "Your household won't get offers from this business again. Unopened ones leave now.")
         }
-        // The ticket beside its actions across an iPad window wide enough.
-        .wideColumnsScreen()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("localOfferDetail")
     }
@@ -218,9 +216,11 @@ struct LocalOfferDetailView: View {
                         .padding(Spacing.s4)
                         // A form's width in one column; wider where the ticket sits beside its actions.
                         .mailPadFormWidth(WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
-                            ? Self.twoColumnsWidth : MailPadLayout.formWidth)
+                            ? MailPadLayout.twoColumnsWidth : MailPadLayout.formWidth)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+                // The ticket beside its actions across an iPad window wide enough; the other states keep the reading
+                // column.
+                .wideColumnsScreen()
                 // The code opens under the ticket, below the fold when the offer has a photo: bring it into view.
                 .onChange(of: viewModel.showsQR) { _, shows in
                     guard shows else { return }

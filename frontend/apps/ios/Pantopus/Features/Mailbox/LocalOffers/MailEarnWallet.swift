@@ -150,6 +150,8 @@ struct MailEarnWalletView: View {
             topBar
             content
         }
+        // Measured in every state, so the loaded page is laid out at its width from the start.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -163,8 +165,6 @@ struct MailEarnWalletView: View {
         .onChange(of: showsWallet) { _, showing in
             if !showing { Task { await viewModel.load() } }
         }
-        // The balance beside the history across an iPad window wide enough.
-        .wideColumnsScreen()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailEarn")
     }
@@ -193,6 +193,13 @@ struct MailEarnWalletView: View {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
         .topBarSpansWindow()
+    }
+
+    /// Earnings clearing or paid: the history is worth a column beside the balance. A new earner's page (the balance
+    /// and a footnote) keeps one column.
+    private var showsHistoryBeside: Bool {
+        guard case let .loaded(summary) = viewModel.state else { return false }
+        return !summary.clearing.items.isEmpty || !summary.recent.isEmpty
     }
 
     @ViewBuilder private var content: some View {
@@ -229,11 +236,10 @@ struct MailEarnWalletView: View {
                 loaded(summary)
                     .padding(Spacing.s4)
                     // A form's width in one column; wider where the balance sits beside the history.
-                    .mailPadFormWidth(WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
-                        ? LocalOfferDetailView.twoColumnsWidth : MailPadLayout.formWidth)
+                    .mailPadFormWidth(showsHistoryBeside && WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
+                        ? MailPadLayout.twoColumnsWidth : MailPadLayout.formWidth)
             }
             .refreshable { await viewModel.load() }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         }
     }
 
@@ -307,11 +313,15 @@ struct MailEarnWalletView: View {
             section("Clearing", rows: summary.clearing.items) { item in
                 MailDates.parse(item.clearsAt).map { "Clears \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Clearing"
             }
+            // A history to show: the page takes an iPad window's width for it beside the balance. The other states,
+            // and a new earner's page (the balance and a footnote), keep the reading column.
+            .wideColumnsScreen()
         }
         if !summary.recent.isEmpty {
             section("Paid to your Wallet", rows: summary.recent) { item in
                 MailDates.parse(item.paidAt).map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "Paid"
             }
+            .wideColumnsScreen()
         }
         Text(
             "You earn when your home is the first to read a local mailer, once per home per mailer. "

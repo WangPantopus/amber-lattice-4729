@@ -41,6 +41,10 @@ enum MailPadLayout {
     static func panelWidth(in width: CGFloat) -> CGFloat {
         width >= 1000 ? 340 : 300
     }
+
+    /// A page in two columns (an offer's ticket beside its actions, Earn's balance beside its history): its content at
+    /// most, so a big window adds margin rather than stretching the two.
+    static let twoColumnsWidth: CGFloat = 1040
 }
 
 /// A page with a side panel on an iPad page wide enough (`wide`, handed the panel's width), and the phone's layout
