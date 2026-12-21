@@ -18,6 +18,9 @@ struct QuoteSendSheet: View {
     let onOpenPayouts: @MainActor () -> Void
     /// Answering a quote request (Track A dispatch): the quote went to whoever asked.
     var onAnswered: (@MainActor (DispatchRespondResponse) -> Void)?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width, for the quote as the customer will see it beside the form on a wide sheet.
+    @State private var width: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -36,6 +39,9 @@ struct QuoteSendSheet: View {
         }
         .interactiveDismissDisabled(viewModel.isSending || viewModel.isWritten)
         .presentationDragIndicator(.visible)
+        // A long form: a page-sized sheet on an iPad, where the quote shows beside it; phones keep their sheet.
+        .presentationSizingPageOnIPad()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityIdentifier("quoteSheet")
         .task { await viewModel.load() }
         .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }
@@ -62,19 +68,31 @@ struct QuoteSendSheet: View {
 
     private var form: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Text(viewModel.dispatch?.forText ?? "For \(viewModel.customer?.name ?? "your customer")")
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .accessibilityIdentifier("quoteSheet.customer")
-                if viewModel.showsServices { services }
-                lines
-                extras
-                chips
-                money
+            // On a wide sheet: the lines and terms in one column, the quote as the customer will see it beside them.
+            // Elsewhere one column, in this order, as on a phone.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text(viewModel.dispatch?.forText ?? "For \(viewModel.customer?.name ?? "your customer")")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityIdentifier("quoteSheet.customer")
+                    if viewModel.showsServices { services }
+                    lines
+                    extras
+                    chips
+                }
+                .placeColumn(.leading, order: 0)
+                if showsMoney {
+                    VStack(alignment: .leading, spacing: Spacing.s0) {
+                        money
+                    }
+                    // In one column the gap is the stack's own; beside the other column it is left out.
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                }
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: 640)
+            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -255,6 +273,11 @@ struct QuoteSendSheet: View {
     }
 
     // MARK: - The money
+
+    /// The money block has something to say: the server's figures, their shimmer, or why they didn't come.
+    private var showsMoney: Bool {
+        viewModel.preview.map { !$0.quote.lines.isEmpty } == true || viewModel.isPreviewing || viewModel.previewError != nil
+    }
 
     @ViewBuilder private var money: some View {
         if let preview = viewModel.preview, !preview.quote.lines.isEmpty {
