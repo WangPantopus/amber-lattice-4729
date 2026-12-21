@@ -33,6 +33,8 @@ struct ProfilePieceEditor: View {
     @State private var confirmingRemove = false
     @State private var proving: ProfilePieceEditorModel.Link?
     @State private var addingCredit = false
+    /// The screen's width: on a wide iPad window the preview stands beside the form (`previewBeside`).
+    @State private var editorWidth: CGFloat = 0
     @FocusState private var linkFocused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -61,6 +63,7 @@ struct ProfilePieceEditor: View {
                 form
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { editorWidth = $0 }
         .background(Theme.Color.appBg)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { bottomBar }
@@ -127,6 +130,11 @@ struct ProfilePieceEditor: View {
         }
         .task { await model.load() }
         .accessibilityIdentifier("profilePieceEditor")
+    }
+
+    /// The form's two columns: the same rule the screen widens by, so the preview's column is never left empty.
+    var previewBeside: Bool {
+        WideLayout.splits(width: editorWidth, dynamicTypeSize: typeSize)
     }
 
     private var room: Int {
@@ -400,9 +408,12 @@ extension ProfilePieceEditor {
             .gapAbove(order: 7)
             whoSees
                 .gapAbove(order: 8)
-            if !model.howItWillShow.isEmpty {
-                ProfileHowItWillShow(lines: model.howItWillShow)
-                    .gapAbove(order: 9, column: .trailing)
+            // Beside the form it holds its place before the first preview arrives (a new piece).
+            if !model.howItWillShow.isEmpty || previewBeside {
+                ProfileHowItWillShow(
+                    lines: model.howItWillShow.isEmpty ? ["Add a title to see how this piece will show."] : model.howItWillShow
+                )
+                .gapAbove(order: 9, column: .trailing)
             }
             if let problem = model.problem {
                 Text(problem)
