@@ -141,15 +141,15 @@ struct WorkflowsListView: View {
         ScrollView {
             // JSX `Scroll` sets a 12px gap between overline-groups.
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                if model.isGated {
-                    gatedBanner
-                    workflowsGroup
-                } else {
-                    // The reminders beside the workflows where the window holds two phone-wide columns.
-                    WideColumns {
+                // The reminders (or why they can't be changed) beside the workflows where the window holds two
+                // phone-wide columns.
+                WideColumns {
+                    if model.isGated {
+                        gatedBanner.schedulingSection(.leading, order: 0)
+                    } else {
                         remindersGroup.schedulingSection(.leading, order: 0)
-                        workflowsGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
                     }
+                    workflowsGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
                 }
                 Color.clear.frame(height: 80)
             }

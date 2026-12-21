@@ -621,30 +621,15 @@ private struct EventTypesEmptyTemplates: View {
                 .foregroundStyle(Theme.Color.appTextMuted)
                 .padding(.bottom, Spacing.s2)
             if WideLayout.isBigScreen {
-                // On a big screen each template is a card that says what it makes, three across where they fit.
+                // On a big screen each template is a card that says what it makes, three across; a narrow window keeps
+                // the chips.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Spacing.s3) { templateCards }
-                    VStack(spacing: Spacing.s2) { templateCards }
+                    templateChips
                 }
                 .frame(maxWidth: 560)
             } else {
-                HStack(spacing: 7) {
-                    ForEach(Self.templates, id: \.self) { mins in
-                        Button { onTemplate(mins) } label: {
-                            HStack(spacing: 5) {
-                                Icon(.clock, size: 12, color: Theme.Color.primaryInk)
-                                Text("\(mins) min")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Theme.Color.appTextStrong)
-                            }
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 7)
-                            .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-                            .background(Theme.Color.appSurface, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                templateChips
             }
         }
         .padding(.horizontal, Spacing.s6)
@@ -653,6 +638,26 @@ private struct EventTypesEmptyTemplates: View {
     }
 
     private static let templates = [15, 30, 60]
+
+    private var templateChips: some View {
+        HStack(spacing: 7) {
+            ForEach(Self.templates, id: \.self) { mins in
+                Button { onTemplate(mins) } label: {
+                    HStack(spacing: 5) {
+                        Icon(.clock, size: 12, color: Theme.Color.primaryInk)
+                        Text("\(mins) min")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.Color.appTextStrong)
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 7)
+                    .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .background(Theme.Color.appSurface, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
 
     private var templateCards: some View {
         ForEach(Self.templates, id: \.self) { mins in
