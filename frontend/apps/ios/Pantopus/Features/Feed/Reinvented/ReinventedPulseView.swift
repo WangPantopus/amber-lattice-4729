@@ -131,7 +131,9 @@ struct ReinventedPulseView: View {
         .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
-                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+                // Page-sized on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns).
+                .presentationSizingPageOnIPad()
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: $atlasItem) { moment in
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
