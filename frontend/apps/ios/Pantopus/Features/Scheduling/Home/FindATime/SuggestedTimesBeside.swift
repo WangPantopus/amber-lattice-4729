@@ -16,6 +16,7 @@ struct SuggestedTimesSplit<ListContent: View, Panel: View>: View {
     @ViewBuilder let panel: () -> Panel
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.readableColumnWidth) private var columnWidth
     @State private var width: CGFloat = 0
     @State private var hinge: PlaceHinge?
 
@@ -35,7 +36,10 @@ struct SuggestedTimesSplit<ListContent: View, Panel: View>: View {
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
-        .readableColumnWidens(from: allowed ? WideLayout.minimumScreenWidth : .infinity)
+        // As `WideColumns`: an iPad's reading column holds the two already; the open Duo's is asked to widen.
+        .readableColumnWidens(
+            from: allowed && columnWidth < WideLayout.minimumScreenWidth ? WideLayout.minimumScreenWidth : .infinity
+        )
     }
 }
 

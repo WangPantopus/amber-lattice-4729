@@ -558,10 +558,12 @@ struct HubEmptyState: View {
     }
 
     var body: some View {
-        VStack(spacing: Spacing.s0) {
-            hero
-            banner.padding(.top, 18)
-            placeholders.padding(.top, 22)
+        // The steps beside the hero where the window holds two phone-wide columns; elsewhere one column in this order.
+        WideColumns {
+            hero.schedulingSection(.leading, order: 0, alignment: .center)
+            HubSetupBanner(owner: owner, ctaTitle: ctaTitle, onSetUp: onSetUp)
+                .schedulingSection(.trailing, order: 1, spacing: 18)
+            placeholders.schedulingSection(.leading, order: 2, spacing: 22)
         }
         .padding(.bottom, Spacing.s10)
     }
@@ -596,38 +598,6 @@ struct HubEmptyState: View {
         }
         .padding(.horizontal, Spacing.s6)
         .padding(.top, 34)
-    }
-
-    private var banner: some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                setupIconTile(.wandSparkles, bg: Theme.Color.warmAmberBg, fg: Theme.Color.warmAmber, size: 38, glyph: 19)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Three quick steps").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.Color.appText)
-                    Text(stepsLine)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextStrong)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Spacing.s0)
-            }
-            SetupPrimaryCTA(title: ctaTitle, icon: .arrowRight, owner: owner, height: 46, action: onSetUp)
-                .padding(.top, 14)
-        }
-        .padding(Spacing.s4)
-        .background(Theme.Color.warningBg)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
-    }
-
-    private var stepsLine: String {
-        switch owner {
-        case .personal: "Set your hours, add a meeting type, then share your link."
-        case .home: "Pick members, choose how times combine, then share your link."
-        case .business: "Claim your link, add a service, then share it with clients."
-        }
     }
 
     private var placeholders: some View {

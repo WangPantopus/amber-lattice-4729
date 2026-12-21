@@ -128,6 +128,10 @@ struct TeamBookingAvailabilityView: View {
 
                     Group { coverageView }.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
 
+                    if let week = model.weekHours {
+                        TeamWeekHeatMapBeside(week: week).schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                    }
+
                     if model.isGated {
                         HStack(spacing: 7) {
                             Icon(.lock, size: 13, color: Theme.Color.appTextMuted)
@@ -136,7 +140,7 @@ struct TeamBookingAvailabilityView: View {
                                 .foregroundStyle(Theme.Color.appTextMuted)
                         }
                         .padding(.horizontal, Spacing.s1)
-                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                     }
                 }
 
