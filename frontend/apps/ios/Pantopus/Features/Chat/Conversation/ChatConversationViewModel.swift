@@ -57,8 +57,10 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// then sends the question again.
     /// `dispatch`: "What do you need?" cards (Track A, addendum `ta-ai` B), offered by the server only while it is on
     /// for the person; their taps are the draft and route requests in `AIActionAllowlist`.
+    /// `new_menu`: this app has the simpler side menu (Pay & Wallet, one activity screen, Business Mode), so the
+    /// assistant names its rows, not the old ones.
     public static let supportedCards = [
-        "pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch"
+        "pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"
     ]
     /// Added to `cards` when this phone's identity check for Mail and the
     /// Wallet (Face ID or the passcode) would pass right now. The server reads

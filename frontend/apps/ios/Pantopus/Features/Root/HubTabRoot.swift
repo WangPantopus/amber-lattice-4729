@@ -228,6 +228,8 @@ public enum HubRoute: Hashable {
     /// "Search" row; gig-only search stays reachable from its Tasks tab
     /// and from the Gigs feed search bar.
     case universalSearch
+    /// The same on the words typed in "Order, book & shop".
+    case universalSearchFor(words: String)
     /// Gig detail target — placeholder until the Transactional Detail (T2.6) ships.
     case gigDetail(gigId: String)
     /// Map+List Hybrid opened from the Gigs feed map-toggle. Carries the
@@ -329,6 +331,8 @@ public enum HubRoute: Hashable {
     /// The business map (founder, 2026-12-09): every business in the catalog and on Pantopus on one map, opened from
     /// the side menu's "Discover businesses" while the server switch `business_map` is on (`BusinessMapView`).
     case businessMap
+    /// The business map on what "Order, book & shop" asked for: one place's card, or what was typed there.
+    case businessMapAt(BusinessMapOpening)
     /// Create business at "Is this you?" with a listing of the business map already chosen (`cat:<pantopus_id>`).
     case claimListing(candidateId: String)
     /// Push the chat conversation for a given counterparty. Used by the
@@ -568,7 +572,7 @@ public enum HubRoute: Hashable {
     case businessPunchCard(businessId: String)
     /// The business's inbox, from the side menu's Inbox row (the owner screen
     /// draws the same view in place).
-    case businessInbox(businessId: String)
+    case businessInbox(businessId: String, section: BusinessInboxSection = .messages)
     /// A18.5 — "View as" identity preview. `pantopus://identity/preview`.
     case viewAs
     /// A18.4 — Persistent "waiting for approval" room.
@@ -655,9 +659,8 @@ public struct HubTabRoot: View {
     @State private var laidOpenBookletId: String?
     /// "Verify your home" from a Home letter that waits for proof of address.
     @State private var mailVerifyHome: MailVerifyHome?
-    /// Business Mode: the sub-tab and order a request asked this tab for.
-    @State private var businessSubTab: BusinessSubTab?
-    @State private var businessOrderId: String?
+    /// Business Mode: what this tab was last asked for (a sub-tab, an order).
+    @State private var businessAsked: BusinessTabRequest?
     #if DEBUG
     @State private var debugSheet: HubRoute?
     #endif
@@ -667,14 +670,18 @@ public struct HubTabRoot: View {
     /// (the audience profile) live in that cover's stack, not in this one.
     private let onOpenProfileScreen: @MainActor (YouRoute) -> Void
     private let mode: HubStackMode
+    /// Business Mode: the business this stack is for (`BusinessTabStack` starts another for another business).
+    private let businessId: String?
 
     public init(
         mode: HubStackMode = .hub,
+        businessId: String? = nil,
         onOpenProfile: @escaping @MainActor () -> Void = {},
         onOpenProfileScreen: @escaping @MainActor (YouRoute) -> Void = { _ in },
         addHomeRequest: Binding<UUID?> = .constant(nil)
     ) {
         self.mode = mode
+        self.businessId = businessId
         self.onOpenProfile = onOpenProfile
         self.onOpenProfileScreen = onOpenProfileScreen
         _addHomeRequest = addHomeRequest
@@ -754,15 +761,60 @@ public struct HubTabRoot: View {
     /// "Order, book & shop" (spec 2.1b): its rows open their screens on this stack.
     private func orderBookShop(push: @escaping @MainActor @Sendable (HubRoute) -> Void) -> some View {
         // The business map while `business_map` is on for the person.
-        var openMap: (@MainActor () -> Void)?
-        if BusinessMapFlags.shared.isOn { openMap = { push(HubRoute.businessMap) } }
+        var openMap: (@MainActor (BusinessMapOpening?) -> Void)?
+        if BusinessMapFlags.shared.isOn { openMap = { push($0.map(HubRoute.businessMapAt) ?? .businessMap) } }
         let actions = OrderBookShopActions(
             openBusiness: { businessId in push(HubRoute.businessProfile(businessId: businessId)) },
             openMap: openMap,
-            openSearch: { push(HubRoute.universalSearch) },
-            openRewards: { push(HubRoute.rewards) }
+            openSearch: { words in push(words.isEmpty ? HubRoute.universalSearch : .universalSearchFor(words: words)) },
+            openRewards: { push(HubRoute.rewards) },
+            addHome: { push(HubRoute.addHome) }
         )
         return OrderBookShopView(actions: actions)
+    }
+
+    /// Search across people, homes, tasks and more; on the words typed in "Order, book & shop" when it came from there.
+    private func universalSearch(
+        tab: UniversalSearchTab = .all,
+        words: String = "",
+        push: @escaping @MainActor @Sendable (HubRoute) -> Void
+    ) -> some View {
+        UniversalSearchView(
+            viewModel: UniversalSearchViewModel(initialTab: tab, words: words),
+            onOpen: { destination in push(Self.route(forUniversalSearch: destination)) },
+            onBrowseNearbyBusinesses: { push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses) },
+            onBack: { pop() }
+        )
+    }
+
+    /// The business map, where it was left or on what a door asked for.
+    private func businessMap(
+        opening: BusinessMapOpening? = nil,
+        push: @escaping @MainActor @Sendable (HubRoute) -> Void
+    ) -> some View {
+        BusinessMapView(
+            actions: BusinessMapActions(
+                openBusiness: { businessId in push(.businessProfile(businessId: businessId)) },
+                openChat: { destination in push(.chatConversation(destination)) },
+                claim: { candidateId in push(.claimListing(candidateId: candidateId)) }
+            ),
+            opening: opening
+        ) { pop() }
+            .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
+    }
+
+    /// A request ("What do you need?") as the person or, with `businessId`, the business sees it; the business's chat
+    /// with the customer opens over it.
+    private func requestPage(
+        id: String,
+        businessId: String?,
+        push: @escaping @MainActor @Sendable (HubRoute) -> Void
+    ) -> some View {
+        var page = DispatchDetailView(dispatchId: id, businessId: businessId) { pop() }
+        page.onOpenBusinessChat = { business, room in
+            Task { @MainActor in await push(.chatConversation(Self.businessThread(businessId: business, roomId: room))) }
+        }
+        return page
     }
 
     /// "Orders, bookings & rewards" (spec 2.4) on `segment`: each segment's rows open their screens on this stack.
@@ -778,8 +830,8 @@ public struct HubTabRoot: View {
             openOrder: { push(.order(id: $0)) },
             openBusiness: { push(.businessProfile(businessId: $0)) },
             openScheduling: { push(.scheduling($0)) },
-            // "Explore local shops & services": the business map while it is on, else Search.
-            explore: { push(BusinessMapFlags.shared.isOn ? .businessMap : .universalSearch) },
+            // "Explore local shops & services": the same "Order, book & shop" every other door opens (the map is in it).
+            explore: { push(.orderBookShop) },
             payOrRequest: { push(.wallet) },
             back: { pop() }
         ))
@@ -789,6 +841,12 @@ public struct HubTabRoot: View {
     /// re-reads on `.businessClosed`), or onto it when the editor was opened another way.
     @MainActor
     private func showMyBusinesses(afterClosing businessId: String) {
+        // Closed from Business Mode, which has nothing left to run: Personal again, on My businesses.
+        if case .business = mode {
+            rootTabs.pendingMenuAction = .open(.myBusinesses)
+            rootTabs.selected = .place
+            return
+        }
         if path.contains(.myBusinesses) {
             while let last = path.last, last != .myBusinesses {
                 path.removeLast()
@@ -948,6 +1006,7 @@ public struct HubTabRoot: View {
                 .cardTableCoverSlot(cardTableSlot)
         }
         .onChange(of: path.routes) { old, routes in
+            if mode == .hub { rootTabs.placeStackChanged(from: old, to: routes) }
             mailScreenModels.retain(routes)
             cardTableSlot.keep { mailScreenModels.holds($0) }
             // Laid open, a booklet stays so while it's the piece open beside the Mailbox.
@@ -1311,7 +1370,7 @@ public struct HubTabRoot: View {
              .businessOrders, .order, .businessPunchCard, .dispatchDetail,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
-             .homeClaimReview, .christmasCards, .mailSentCard, .businessMap:
+             .homeClaimReview, .christmasCards, .mailSentCard, .businessMap, .businessMapAt:
             true
         // Forms and wizards with their own Close.
         case .logMaintenance, .editMaintenance, .startPoll, .editAccessCode, .addCalendarEvent,
@@ -1367,9 +1426,12 @@ public struct HubTabRoot: View {
                 businessId: business.id,
                 businessName: business.name,
                 access: business.access,
+                accessFailed: business.accessFailed,
+                retryAccess: { [rootTabs] in rootTabs.businessAccessRetry = UUID() },
                 push: { path.append($0) },
-                requestedSubTab: businessSubTab,
-                orderId: businessOrderId
+                asked: businessAsked,
+                openPublicPage: business.isPublished == true ? { path.append(.businessProfile(businessId: business.id)) } : nil,
+                shareText: business.shareText
             )
             Group {
                 switch tab {
@@ -1390,13 +1452,15 @@ public struct HubTabRoot: View {
     private func businessHomeActions(_ business: BusinessModeState) -> BusinessHomeActions {
         let access = business.access
         let tabs = rootTabs
-        func open(_ sub: BusinessSubTab) -> (@MainActor () -> Void)? {
+        func open(_ sub: BusinessSubTab, waiting: Bool = false) -> (@MainActor () -> Void)? {
             guard let access, access.allows(sub) else { return nil }
-            let action: @MainActor () -> Void = { tabs.openBusinessTab(sub.tab, subTab: sub) }
+            let action: @MainActor () -> Void = { tabs.openBusinessTab(sub.tab, subTab: sub, waiting: waiting) }
             return action
         }
         return BusinessHomeActions(
-            openOrders: open(.orders),
+            openOrders: open(.orders, waiting: true),
+            openBookingRequests: open(.bookings, waiting: true),
+            openQuoteRequests: open(.quotes, waiting: true),
             takePayment: open(.money) ?? open(.invoices),
             openInbox: open(.inbox),
             markSoldOut: open(.items),
@@ -1408,10 +1472,9 @@ public struct HubTabRoot: View {
     /// A sub-tab or screens asked for in this Business Mode tab (a link, a side-menu row, Home's buttons).
     private func consumeBusinessRequestIfNeeded() {
         guard case let .business(tab) = mode, navigationReady, rootTabs.selected == tab,
-              let request = rootTabs.businessRequest, request.tab == tab else { return }
+              let request = rootTabs.businessRequest, request.tab == tab, request.businessId == businessId else { return }
         rootTabs.businessRequest = nil
-        businessSubTab = request.subTab
-        businessOrderId = request.orderId
+        businessAsked = request
         path.removeAll { _ in true }
         for route in request.routes {
             path.append(route)
@@ -1514,6 +1577,7 @@ public struct HubTabRoot: View {
         case .rewards: return .rewards
         case .myBookings: return .activityHub(segment: .bookings)
         case .myHomes: return .myHomes
+        case .addHome: return .addHome
         case .myBusinesses: return .myBusinesses
         case .connections: return .connections(initialTab: nil)
         case .mailbox: return .mailboxRoot
@@ -1593,6 +1657,8 @@ public struct HubTabRoot: View {
         case .activity: [owner, .businessActivity(businessId: businessId)]
         case .profile, .settings: [owner, .editBusinessPage(businessId: businessId)]
         case .pages: [owner, .businessPages(businessId: businessId)]
+        case .locations: [owner, .businessLocations(businessId: businessId)]
+        case .registers: [owner, .businessCatalog(businessId: businessId)]
         }
     }
 
@@ -1646,7 +1712,7 @@ public struct HubTabRoot: View {
         case let .person(userId): .publicProfile(userId: userId)
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
-        case .businessListing: .businessMap
+        case let .businessListing(listing): .businessMapAt(.place(listing))
         // Home rows come from `/api/homes/discover`, which only returns
         // `public_preview` homes the viewer may not belong to. The home
         // dashboard falls back to the public profile for non-members
@@ -1698,8 +1764,8 @@ public struct HubTabRoot: View {
         // mount task in the same frame. Never push that stale value twice.
         guard let pending, pending == router.pending,
               Self.ownsDeepLink(pending, tab: owningTab) else { return }
-        // A business's link waits until the person's businesses are known: it may open in Business Mode instead.
-        guard rootTabs.businessesKnown || !pending.isBusinessLink else { return }
+        // A business's link waits until the person's businesses are known; one of theirs is Business Mode's.
+        if let id = pending.businessLinkId, !rootTabs.businessesKnown || rootTabs.ownBusinessIds.contains(id) { return }
         // Mailbox is off for launch: a mailbox link or mail push opens the
         // "not in the app yet" placeholder (the mailbox root's launch scope).
         if pending.opensMailbox, !LaunchFeatures.mailbox {
@@ -2232,7 +2298,7 @@ public struct HubTabRoot: View {
     /// thread is headed with the room's member who isn't the business, as
     /// its inbox row is; "Conversation" when the room can't be read (the
     /// thread then shows its own error).
-    private static func businessThread(businessId: String, roomId: String) async -> InboxConversationDestination {
+    static func businessThread(businessId: String, roomId: String) async -> InboxConversationDestination {
         let detail = try? await APIClient.shared.request(
             ChatEndpoints.room(roomId: roomId, asBusinessUserId: businessId), as: ChatRoomDetailResponse.self
         )
@@ -3379,18 +3445,9 @@ public struct HubTabRoot: View {
                 onBack: pop
             )
         case .universalSearch, .beaconSearch:
-            UniversalSearchView(
-                viewModel: UniversalSearchViewModel(initialTab: route == .beaconSearch ? .beacons : .all),
-                onOpen: { destination in
-                    Task { @MainActor in push(Self.route(forUniversalSearch: destination)) }
-                },
-                onBrowseNearbyBusinesses: {
-                    Task { @MainActor in
-                        push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses)
-                    }
-                },
-                onBack: pop
-            )
+            universalSearch(tab: route == .beaconSearch ? .beacons : .all, push: push)
+        case let .universalSearchFor(words):
+            universalSearch(words: words, push: push)
         case let .gigDetail(gigId):
             GigDetailView(
                 viewModel: GigDetailViewModel(gigId: gigId),
@@ -4396,12 +4453,9 @@ public struct HubTabRoot: View {
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
         case .businessMap:
-            BusinessMapView(actions: BusinessMapActions(
-                openBusiness: { businessId in push(.businessProfile(businessId: businessId)) },
-                openChat: { destination in push(.chatConversation(destination)) },
-                claim: { candidateId in push(.claimListing(candidateId: candidateId)) }
-            ))
-            .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
+            businessMap(push: push)
+        case let .businessMapAt(opening):
+            businessMap(opening: opening, push: push)
         case let .claimListing(candidateId):
             CreateBusinessWizardView(
                 claimCandidateId: candidateId,
@@ -4462,16 +4516,17 @@ public struct HubTabRoot: View {
         case let .order(id):
             OrderTrackerView(orderId: id) { pop() }
         case let .dispatchDetail(id, businessId):
-            DispatchDetailView(dispatchId: id, businessId: businessId) { pop() }
+            requestPage(id: id, businessId: businessId, push: push)
         case .myOrders:
             activityHub(segment: .orders, push: push)
         case .rewards:
             activityHub(segment: .rewards, push: push)
         case let .businessPunchCard(businessId):
             PunchCardSetupView(businessId: businessId) { pop() }
-        case let .businessInbox(businessId):
+        case let .businessInbox(businessId, section):
             BusinessInboxView(
                 businessId: businessId,
+                initialSection: section,
                 onBack: { pop() },
                 onOpenRoom: { roomId, name, _ in
                     push(.chatConversation(InboxConversationDestination(

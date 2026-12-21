@@ -45,7 +45,6 @@ public struct WalletView: View {
     @State private var scannedLink: URL?
     /// Wave 4 (Step 6b): non-nil when the person received 2+ service payments and has no business page yet.
     @State private var walletBusinessPromptCount: Int?
-    @State private var walletPromptDismissed = UserDefaults.standard.bool(forKey: "pantopus.wave4.walletPromptDismissed")
     private let onBack: () -> Void
     private let onOpenHistory: () -> Void
     private let onOpenTaxDocs: () -> Void
@@ -97,12 +96,6 @@ public struct WalletView: View {
     private var guardedBody: some View {
         VStack(spacing: Spacing.s0) {
             WalletTopBar(onBack: onBack, onOpenHistory: onOpenHistory)
-            // While the balance reads or can't be read, paying and asking still work.
-            if !isLoaded {
-                payActions
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, Spacing.s3)
-            }
             content
         }
         .background(Theme.Color.appBg)
@@ -116,25 +109,23 @@ public struct WalletView: View {
             Task { await toPay.load() }
         }
         .sheet(isPresented: $showWithdrawSheet) { withdrawSheet }
-        .sheet(isPresented: pickerShown, onDismiss: openAfterPicker) {
-            if let picking {
-                PayWalletPersonPicker(
-                    mode: picking,
-                    onPicked: { model in
-                        afterPicker = .money(model)
-                        self.picking = nil
-                    },
-                    onScan: {
-                        afterPicker = .scan
-                        self.picking = nil
-                    },
-                    onClose: { self.picking = nil },
-                    onBusiness: onOpenOrderBookShop == nil ? nil : {
-                        afterPicker = .business
-                        self.picking = nil
-                    }
-                )
-            }
+        .sheet(item: $picking, onDismiss: openAfterPicker) { mode in
+            PayWalletPersonPicker(
+                mode: mode,
+                onPicked: { model in
+                    afterPicker = .money(model)
+                    picking = nil
+                },
+                onScan: {
+                    afterPicker = .scan
+                    picking = nil
+                },
+                onClose: { picking = nil },
+                onBusiness: onOpenOrderBookShop == nil ? nil : {
+                    afterPicker = .business
+                    picking = nil
+                }
+            )
         }
         .sheet(item: $personMoney) { model in
             PersonMoneySheet(
@@ -166,13 +157,6 @@ public struct WalletView: View {
         .onChange(of: viewModel.action) { _, newAction in handle(newAction) }
     }
 
-    private var isLoaded: Bool {
-        switch viewModel.state {
-        case .populated, .hold: true
-        case .loading, .error: false
-        }
-    }
-
     /// Pay · Request · Scan QR, then what is owed (spec 2.3).
     private var payActions: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
@@ -182,20 +166,37 @@ public struct WalletView: View {
                 onScan: { scanning = true }
             )
             PayWalletToPayCard(model: toPay, onOpenInvoice: openInvoice, onSeeAll: onOpenInvoices)
-            if !walletPromptDismissed, let paidCount = walletBusinessPromptCount {
+            if let paidCount = walletBusinessPromptCount {
                 walletBusinessUpgradeCard(paidCount: paidCount)
             }
         }
     }
 
+    /// Where the business card's Dismiss is kept: for the account signed in, not for everyone who uses this phone.
+    private static var promptKey: String? {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return nil }
+        return "pantopus.wave4.walletPromptDismissed.\(user.id)"
+    }
+
     private func loadBusinessUpgradePrompt() async {
-        guard !walletPromptDismissed else { return }
-        if let res = try? await APIClient.shared.request(
+        guard let key = Self.promptKey, !UserDefaults.standard.bool(forKey: key) else {
+            walletBusinessPromptCount = nil
+            return
+        }
+        guard let answer = try? await APIClient.shared.request(
             BusinessMapEndpoints.ownerPrompt(),
             as: BusinessOwnerPromptResponse.self
-        ), res.showWalletPrompt {
-            walletBusinessPromptCount = res.receivedPersonPayments
-        }
+        ) else { return }
+        let shows = answer.showWalletPrompt && !UserDefaults.standard.bool(forKey: key)
+        walletBusinessPromptCount = shows ? answer.receivedPersonPayments : nil
+    }
+
+    /// Everything on the page again: the balance, what is owed and the business card.
+    private func reread() async {
+        async let balance: Void = viewModel.refresh()
+        async let owed: Void = toPay.load()
+        async let prompt: Void = loadBusinessUpgradePrompt()
+        _ = await (balance, owed, prompt)
     }
 
     private func walletBusinessUpgradeCard(paidCount: Int) -> some View {
@@ -217,10 +218,11 @@ public struct WalletView: View {
                 }
                 Spacer(minLength: 0)
                 Button {
-                    walletPromptDismissed = true
-                    UserDefaults.standard.set(true, forKey: "pantopus.wave4.walletPromptDismissed")
+                    walletBusinessPromptCount = nil
+                    if let key = Self.promptKey { UserDefaults.standard.set(true, forKey: key) }
                 } label: {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                        .hitArea(horizontal: 14, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss")
@@ -252,10 +254,6 @@ public struct WalletView: View {
         }
     }
 
-    private var pickerShown: Binding<Bool> {
-        Binding(get: { picking != nil }, set: { if !$0 { picking = nil } })
-    }
-
     private func openAfterPicker() {
         guard let next = afterPicker else { return }
         afterPicker = nil
@@ -269,20 +267,42 @@ public struct WalletView: View {
     private func openScannedLink() {
         guard let url = scannedLink else { return }
         scannedLink = nil
-        DeepLinkRouter.shared.handle(url: url)
+        // A person's own address, or a page only the web has: as when such a link is tapped outside the app.
+        guard !ProfileWebLink.openIfNeeded(url), !WebLinkFallback.openIfNeeded(url) else { return }
+        if case .unknown = DeepLinkRouter.shared.resolve(url: url) {
+            UIApplication.shared.open(url)
+        } else {
+            DeepLinkRouter.shared.handle(url: url)
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch viewModel.state {
-        case .loading:
-            loadingShell
-        case let .populated(walletContent):
+        case let .populated(walletContent), let .hold(walletContent):
             loadedFrame(walletContent)
-        case let .hold(walletContent):
-            loadedFrame(walletContent)
-        case let .error(message):
-            errorShell(message)
+        case .loading, .error:
+            unloadedFrame
         }
+    }
+
+    /// While the balance reads or can't be read, paying and asking still work; the page scrolls and pulls to refresh.
+    private var unloadedFrame: some View {
+        ScrollView {
+            VStack(spacing: Spacing.s4) {
+                payActions
+                if case let .error(message) = viewModel.state {
+                    errorShell(message)
+                        .padding(.top, Spacing.s8)
+                } else {
+                    loadingShell
+                }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s8)
+        }
+        .refreshable { await Task { await reread() }.value }
+        .background(Theme.Color.appBg)
     }
 
     /// Whether the sections are in two columns now: an iPad window wide enough (`WideColumns`). There the payout
@@ -373,7 +393,7 @@ public struct WalletView: View {
         // RN keeps a `RefreshControl` on the wallet route (`app/wallet.tsx:50`)
         // — without it the balance can only be re-read by leaving and
         // re-entering the screen.
-        .refreshable { await viewModel.refresh() }
+        .refreshable { await Task { await reread() }.value }
         .background(Theme.Color.appBg)
     }
 
@@ -560,18 +580,12 @@ public struct WalletView: View {
     }
 
     private var loadingShell: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Shimmer(height: 188, cornerRadius: Radii.xl + 2)
-                Shimmer(height: 220, cornerRadius: Radii.xl)
-                Shimmer(height: 66, cornerRadius: Radii.xl)
-                Shimmer(height: 66, cornerRadius: Radii.xl)
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s8)
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Shimmer(height: 188, cornerRadius: Radii.xl + 2)
+            Shimmer(height: 220, cornerRadius: Radii.xl)
+            Shimmer(height: 66, cornerRadius: Radii.xl)
+            Shimmer(height: 66, cornerRadius: Radii.xl)
         }
-        .background(Theme.Color.appBg)
         .accessibilityIdentifier("walletLoading")
     }
 
@@ -580,7 +594,7 @@ public struct WalletView: View {
             icon: .alertCircle,
             headline: "Couldn't load wallet",
             subcopy: message,
-            cta: EmptyState.CTA(title: "Try again") { await viewModel.refresh() }
+            cta: EmptyState.CTA(title: "Try again") { await reread() }
         )
         .accessibilityIdentifier("walletError")
     }

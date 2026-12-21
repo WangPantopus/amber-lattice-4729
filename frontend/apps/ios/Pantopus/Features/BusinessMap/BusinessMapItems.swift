@@ -242,6 +242,9 @@ struct BusinessPinGroup: Identifiable, Equatable {
 
 /// The map's words and numbers.
 enum BusinessMapWords {
+    /// Who the places are from, where a list shows them without the map (the map's own line comes with its answer).
+    static let sources = "Listings: Overture Maps Foundation, AllThePlaces, \u{00A9} OpenStreetMap contributors"
+
     /// "12,400".
     static func count(_ value: Int) -> String {
         value.formatted(.number.grouping(.automatic))

@@ -415,6 +415,26 @@ final class BusinessMapModel {
 }
 
 extension BusinessMapModel {
+    // MARK: - Opened on something
+
+    /// Opens on one place, its pin in the part of the map above the sheet.
+    func openAt(_ coordinate: CLLocationCoordinate2D) {
+        flew = true
+        let span = Self.addressSpan
+        let centre = CLLocationCoordinate2D(latitude: coordinate.latitude - span.latitudeDelta * 0.17, longitude: coordinate.longitude)
+        position = .region(MKCoordinateRegion(center: centre, span: span))
+    }
+
+    /// Goes around the person's home (else the phone); `wide` for a search, which looks further. Returns where it is
+    /// going, nil when there is nowhere to go or the map is there already.
+    func flyHome(wide: Bool) -> CLLocationCoordinate2D? {
+        guard let origin else { return nil }
+        let target = MKCoordinateRegion(center: origin.coordinate, span: wide ? Self.areaSpan : Self.townSpan)
+        if let region, ReinventedMapBox(region).isAbout(ReinventedMapBox(target)) { return nil }
+        fly(target)
+        return origin.coordinate
+    }
+
     /// "0.4 mi from home" / "0.4 mi away", when there is somewhere to measure from.
     func distanceLine(to coordinate: CLLocationCoordinate2D?) -> String? {
         guard let coordinate else { return nil }

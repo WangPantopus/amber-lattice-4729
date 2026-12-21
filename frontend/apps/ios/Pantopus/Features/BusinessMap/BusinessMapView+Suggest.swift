@@ -9,6 +9,33 @@ import MapKit
 import SwiftUI
 
 extension BusinessMapView {
+    /// The map starts, on what the door that opened it asked for.
+    func openAsAsked() async {
+        guard let opening, !openedAsAsked else {
+            await map.start()
+            return
+        }
+        openedAsAsked = true
+        switch opening {
+        case let .place(found):
+            let ref = BusinessMapListingRef(found)
+            if let pin = BusinessMapListing(found) {
+                let item = BusinessMapItem.listing(pin)
+                map.chosen = item
+                map.openAt(item.coordinate)
+            }
+            card = .listing(ref)
+            await map.start()
+        case let .nearby(words):
+            await map.start()
+            let words = words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let target = map.flyHome(wide: !words.isEmpty)
+            guard !words.isEmpty else { return }
+            list.text = words
+            if let target { list.search(onArrivalAt: target) } else { search() }
+        }
+    }
+
     @ViewBuilder
     var suggestOverlay: some View {
         if suggest.isOpen, !list.findsItems {

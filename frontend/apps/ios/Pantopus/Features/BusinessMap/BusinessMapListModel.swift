@@ -8,6 +8,7 @@
 //  follows the map at each rest; with one, it stays on the area searched until "Search this area".
 //
 
+import CoreLocation
 import Foundation
 import Observation
 
@@ -38,6 +39,8 @@ final class BusinessMapListModel {
 
     /// A search made before the map had an area to search: it goes out with the map's first one.
     @ObservationIgnored private var waitsForArea = false
+    /// Where the map is on its way to: the waiting search goes out once it rests there, not on the way.
+    @ObservationIgnored private var arrival: CLLocationCoordinate2D?
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var filters = BusinessMapEndpoints.Filters()
     @ObservationIgnored private var readTask: Task<Void, Never>?
@@ -100,9 +103,19 @@ final class BusinessMapListModel {
         read(box: box, page: 1)
     }
 
+    /// What is typed, looked for where the map is going, once it is there.
+    func search(onArrivalAt point: CLLocationCoordinate2D) {
+        searched = text
+        forget()
+        loading = true
+        waitsForArea = true
+        arrival = point
+    }
+
     /// The map came to rest: a search that was waiting for its area goes out.
     func mapRested(on box: ReinventedMapBox) {
         guard waitsForArea else { return }
+        if let arrival, !(box.south...box.north ~= arrival.latitude && box.west...box.east ~= arrival.longitude) { return }
         read(box: box, page: 1)
     }
 
@@ -154,6 +167,7 @@ final class BusinessMapListModel {
         loading = true
         failed = false
         waitsForArea = false
+        arrival = nil
         let query = searched
         let filters = filters
         if findsItems, let query {

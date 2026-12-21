@@ -364,7 +364,7 @@ enum GuidanceCatalog {
         rows: [
             GuidanceRow(icon: .users, text: "People near you can see it and reply."),
             GuidanceRow(icon: .bell, text: "The bell at the top tells you when someone replies."),
-            GuidanceRow(icon: .list, text: "Find your posts again in the menu, under “My Pulse”.")
+            GuidanceRow(icon: .list, text: "Find your posts again in the menu: tap More, then My Pulse.")
         ],
         button: "Got it"
     )

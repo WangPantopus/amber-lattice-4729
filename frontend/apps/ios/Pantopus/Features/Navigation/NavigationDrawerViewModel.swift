@@ -104,12 +104,17 @@ final class NavigationDrawerViewModel {
     /// The person's Homes and Businesses, for the switcher.
     private(set) var homes: [NavigationDrawerSwitchTarget] = []
     private(set) var businesses: [NavigationDrawerSwitchTarget] = []
+    /// A Home of theirs is still being checked, listed or as a claim in review: it is in My Homes, so the row stays.
+    private var hasHomeInReview = false
     /// Both lists have been read once (until then the switcher shows no Add rows).
     private(set) var homesLoaded = false
     private(set) var businessesLoaded = false
     /// What the person may open in the Home or Business the menu is on, by
     /// context key (`home:<id>`, `business:<id>`); read when the menu opens.
     var accessByContext: [String: NavigationDrawerAccess] = [:]
+    /// Whether each business takes orders now, for the line under its name (spec 3.3); none for one that takes no
+    /// orders, that this person may not see it for, or whose read failed.
+    var ordersByBusiness: [String: BusinessOrdersNow] = [:]
     /// The signed-in account, whose picked Home or Business is kept on the device.
     private var account: String?
     private let defaults: UserDefaults
@@ -168,9 +173,11 @@ final class NavigationDrawerViewModel {
         self.account = account
         homes = []
         businesses = []
+        hasHomeInReview = false
         homesLoaded = false
         businessesLoaded = false
         accessByContext = [:]
+        ordersByBusiness = [:]
         isSwitcherOpen = false
         isMoreOpen = false
         hasActiveSupportTrain = false
@@ -190,15 +197,22 @@ final class NavigationDrawerViewModel {
     var access: NavigationDrawerAccess? {
         accessKey.flatMap { accessByContext[$0] }
     }
+}
 
+// MARK: - Reads
+
+extension NavigationDrawerViewModel {
     /// Reads the person's access in the Home or Business the menu is on, so
     /// its rows follow what they may open there. A failed read keeps what the
-    /// menu showed; a read overtaken by another pick is dropped.
-    func loadAccess(api: APIClient = .shared) async {
-        guard let key = accessKey, account != nil else { return }
+    /// menu showed (and answers false); a read overtaken by another pick is dropped.
+    @discardableResult
+    func loadAccess(api: APIClient = .shared) async -> Bool {
+        guard let key = accessKey, account != nil else { return true }
         let read = await NavigationDrawerAccess.read(for: context, api: api)
-        guard let read, key == accessKey else { return }
+        guard key == accessKey else { return true }
+        guard let read else { return false }
         accessByContext[key] = read
+        return true
     }
 
     /// Reads the person's Homes (the shared store copy, as the Place switcher
@@ -219,8 +233,17 @@ final class NavigationDrawerViewModel {
         }
         guard let response = try? await HomesStoreReads.myHomes(store: store).value else { return }
         homes = Self.homeTargets(response)
+        if homes.isEmpty { hasHomeInReview = await homeInReview(response, store: store) }
         homesLoaded = true
         restoreOrDropContext()
+    }
+
+    /// No Home the person can open yet: one may be waiting, on the list or as a claim in review (the shared copy Place's
+    /// root reads). When the claims can't be read the row stays My Homes, which says why.
+    private func homeInReview(_ response: MyHomesResponse, store: ScreenStore) async -> Bool {
+        if PlaceSwitcherViewModel.rows(for: response).contains(where: { $0.kind == .pending }) { return true }
+        guard let claims = try? await HomesStoreReads.myClaims(store: store).value.claims else { return true }
+        return claims.contains(where: \.isInReview)
     }
 
     private func loadBusinesses(api: APIClient) async {
@@ -359,7 +382,7 @@ final class NavigationDrawerViewModel {
     private var personalSections: [NavigationDrawerSection] {
         var activity = [Self.item(.shoppingBag, "Orders, bookings & rewards", .activityHub)]
         if hasActiveSupportTrain { activity.append(Self.item(.utensils, "Support Trains", .supportTrains)) }
-        let noHomes = homesLoaded && homes.isEmpty
+        let noHomes = homesLoaded && homes.isEmpty && !hasHomeInReview
         let noBusinesses = businessesLoaded && businesses.isEmpty
         return [
             NavigationDrawerSection(id: "do", overline: "Do", items: [

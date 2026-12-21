@@ -18,7 +18,13 @@ struct BusinessMapView: View {
     typealias Height = ReinventedPulseView.Height
 
     let actions: BusinessMapActions
+    /// What the door that opened the map asked for; nil opens where it was left.
+    var opening: BusinessMapOpening?
+    /// Back to the screen that opened the map (the map takes an edge swipe itself); nil when nothing is under it.
+    var onBack: (@MainActor () -> Void)?
 
+    /// `opening` was followed: coming back from a business's page doesn't follow it again.
+    @State var openedAsAsked = false
     @State var map = BusinessMapModel()
     @State var list = BusinessMapListModel()
     @State var suggest = BusinessMapSuggestModel()
@@ -65,7 +71,7 @@ struct BusinessMapView: View {
         }
         // Typing in the search box at the top moves nothing: the sheet and the map stay where they are.
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .task { await map.start() }
+        .task { await openAsAsked() }
         .onChange(of: map.rests) { _, _ in followMap() }
         .onChange(of: map.mode) { _, _ in followMap() }
         // A search's answer: the map shows its results.
@@ -131,7 +137,8 @@ struct BusinessMapView: View {
                 onSearch: search,
                 onClear: clearSearch,
                 onFocusChange: handleSuggestFocus,
-                onTextChange: handleSuggestText
+                onTextChange: handleSuggestText,
+                onBack: onBack
             )
             BusinessMapChips(filters: map.filters, findsItems: list.findsItems, onItems: findItems, onChange: apply)
             if let addr = map.searchedAddress, !suggest.isOpen {

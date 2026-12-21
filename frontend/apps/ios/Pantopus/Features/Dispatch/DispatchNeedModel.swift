@@ -75,6 +75,8 @@ final class DispatchNeedModel {
     private(set) var isSending = false
     /// What went wrong, in the server's words when it sent some.
     var problem: String?
+    /// What went wrong is that they have no verified home yet: the sheet offers the way to one.
+    private(set) var needsHome = false
     /// The routes are off for this person (404): the sheet closes.
     private(set) var isOff = false
     /// Photos for the ask (optional), already sent and stripped of their location.
@@ -114,6 +116,7 @@ final class DispatchNeedModel {
         if pending?.prompt != key { pending = (key, UUID().uuidString.lowercased()) }
         guard let requestId = pending?.id else { return }
         problem = nil
+        needsHome = false
         step = .drafting
         let body = DispatchDraftBody(
             prompt: String(words.prefix(2000)),
@@ -138,6 +141,7 @@ final class DispatchNeedModel {
                 isOff = true
                 return
             }
+            needsHome = DispatchFailure.needsHome(error)
             problem = DispatchFailure.message(error, fallback: "Couldn't read that. Try again.")
         }
     }
@@ -339,10 +343,17 @@ extension DispatchNeedModel {
     // MARK: - 2C: items
 
     /// Something to buy or borrow: things people near them put up, matched privately (2C.13). A server whose draft
-    /// already answers with them, or has no goods, leaves the draft as it is.
-    private func lookNearby(_ words: String) async {
+    /// already answers with them, or has no goods, leaves the draft as it is. What went wrong, when it did.
+    @discardableResult
+    private func lookNearby(_ words: String) async -> (any Error)? {
         let body = GoodsWantBody(prompt: String(words.prefix(2000)), homeId: homeId, clientRequestId: UUID().uuidString.lowercased())
-        want = try? await api.request(DispatchGoodsEndpoints.want(body))
+        do {
+            want = try await api.request(DispatchGoodsEndpoints.want(body))
+            return nil
+        } catch {
+            want = nil
+            return error
+        }
     }
 
     /// "Find one near me": the words go straight to the goods want (buy, rent or borrow), no job draft.
@@ -350,15 +361,16 @@ extension DispatchNeedModel {
         let words = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard words.count >= 3, step != .drafting else { return }
         problem = nil
+        needsHome = false
         draft = nil
         step = .drafting
-        await lookNearby(words)
-        if want == nil {
-            step = .asking
-            problem = "Couldn't look right now. Try again."
-        } else {
+        guard let failure = await lookNearby(words) else {
             step = .drafted
+            return
         }
+        step = .asking
+        needsHome = DispatchFailure.needsHome(failure)
+        problem = DispatchFailure.message(failure, fallback: "Couldn't look right now. Try again.")
     }
 
     /// The goods part of the answer: the draft's own, else the want's.
