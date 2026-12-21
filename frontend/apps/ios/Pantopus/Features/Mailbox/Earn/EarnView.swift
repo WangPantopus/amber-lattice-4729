@@ -122,7 +122,7 @@ public struct EarnView: View {
 
     @ViewBuilder
     private func populatedScroll(_ content: EarnContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             populatedColumns(content)
         } else {
             populatedList(content)
@@ -266,7 +266,7 @@ public struct EarnView: View {
 
     @ViewBuilder
     private func emptyScroll(_ waysToEarn: [EarnWayToEarn]) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             emptyColumns(waysToEarn)
         } else {
             emptyList(waysToEarn)

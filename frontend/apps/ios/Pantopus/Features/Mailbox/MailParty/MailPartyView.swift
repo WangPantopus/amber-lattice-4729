@@ -152,7 +152,7 @@ struct MailPartyView: View {
         sessions: [MailPartySessionCard],
         startable: [MailPartyStartableItem]
     ) -> some View {
-        if WideLayout.isPad, !sessions.isEmpty, !startable.isEmpty {
+        if WideLayout.isBigScreen, !sessions.isEmpty, !startable.isEmpty {
             // Where the window holds two columns: the parties happening now in one, the mail to start one from in the
             // other. With only one of them the page keeps its one column in the reading width.
             ScrollView {
@@ -326,7 +326,7 @@ struct MailPartyView: View {
 
     @ViewBuilder
     private func liveBody(_ session: MailPartyLiveSession, rosterIsEmpty: Bool) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             // The piece in one column, reacting and handing it on in the other, where the window holds two.
             ScrollView {
                 WideColumns {

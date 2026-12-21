@@ -136,7 +136,7 @@ private struct StampsRealWalletBody: View {
     var body: some View {
         ScrollView {
             Group {
-                if WideLayout.isPad {
+                if WideLayout.isBigScreen {
                     padColumns
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
@@ -877,7 +877,7 @@ private struct StampCollectionSection: View {
     /// The stamps in a column; on an iPad, in a grid of as many across as fit at a phone row's width.
     @ViewBuilder
     private func stampRows(_ stamps: [CollectedStamp]) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 260), spacing: Spacing.s4, alignment: .topLeading)],
                 alignment: .leading,
@@ -1037,8 +1037,8 @@ private struct StampsThemesBody: View {
                     .font(.system(size: 11, weight: .bold))
                     .tracking(0.7)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                if WideLayout.isPad {
-                    // On an iPad, as many themes across as fit at a phone row's width.
+                if WideLayout.isBigScreen {
+                    // On a big screen, as many themes across as fit at a phone row's width.
                     LazyVGrid(
                         columns: [GridItem(.adaptive(minimum: 300), spacing: Spacing.s2, alignment: .top)],
                         spacing: Spacing.s2

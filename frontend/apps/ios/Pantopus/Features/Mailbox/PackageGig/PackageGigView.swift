@@ -103,7 +103,7 @@ public struct PackageGigView: View {
     // MARK: - Form frame
 
     @ViewBuilder private var formFrame: some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             padFormFrame
         } else {
             phoneFormFrame
