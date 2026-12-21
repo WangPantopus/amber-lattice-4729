@@ -31,6 +31,8 @@ const { pipeline } = require('node:stream/promises');
 const { Readable, Transform } = require('node:stream');
 const { fileURLToPath } = require('node:url');
 const logger = require('../../utils/logger');
+const metrics = require('../../utils/metrics');
+const tracing = require('../../utils/tracing');
 const catalog = require('./index');
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -233,8 +235,18 @@ async function installRelease(store, dir, current) {
     if (nextReg) nextReg.db.close();
     throw err;
   }
+  const warmupSpan = tracing.startChildSpan('business_catalog.warmup');
+  const warmup = catalog.warmupHandle(nextPrimary);
+  tracing.endSpan(warmupSpan, false);
   const prevStatus = catalog.status();
   const oldFile = catalog.swap(nextPrimary, nextReg);
+  const freeAfter = await freeBytes(dir).catch(() => null);
+  metrics.recordBusinessCatalogStatus({
+    rows: nextPrimary.rows + (nextReg ? nextReg.rows : 0),
+    diskFreeBytes: freeAfter,
+    builtAt: nextPrimary.built_at,
+    warmupSeconds: warmup.ms / 1000,
+  });
   const fresh = await readState(dir);
   const keepNames = new Set([primary.finalName, reg?.finalName].filter(Boolean));
   const retired = (fresh.retired || []).filter((r) => !keepNames.has(r.file));
@@ -259,7 +271,12 @@ async function installRelease(store, dir, current) {
     retired,
   };
   await writeState(dir, state);
-  logger.info('business_catalog.swapped', { release, rows: nextPrimary.rows + (nextReg ? nextReg.rows : 0) });
+  logger.info('business_catalog.swapped', {
+    release,
+    rows: nextPrimary.rows + (nextReg ? nextReg.rows : 0),
+    warmup_ms: warmup.ms,
+    warmup_cells: warmup.cells,
+  });
   return state;
 }
 
@@ -285,6 +302,15 @@ async function checkOnce(store, dir) {
   } catch (err) {
     logger.warn('business_catalog.sweep_failed', { error: err.message });
   }
+  const liveStatus = catalog.status();
+  if (liveStatus.available) {
+    const freeAfter = await freeBytes(dir).catch(() => null);
+    metrics.recordBusinessCatalogStatus({
+      rows: liveStatus.rows,
+      diskFreeBytes: freeAfter,
+      builtAt: liveStatus.built_at,
+    });
+  }
 }
 
 /** Opens the file(s) this server last swapped to, so a restart serves at once instead of waiting for the bucket. */
@@ -302,8 +328,20 @@ async function openLastGood(dir) {
         throw err;
       }
     }
+    const warmup = catalog.warmupHandle(opened);
     catalog.swap(opened, openedReg);
-    logger.info('business_catalog.opened', { release: opened.release, rows: opened.rows + (openedReg ? openedReg.rows : 0) });
+    const freeAfter = await freeBytes(dir).catch(() => null);
+    metrics.recordBusinessCatalogStatus({
+      rows: opened.rows + (openedReg ? openedReg.rows : 0),
+      diskFreeBytes: freeAfter,
+      builtAt: opened.built_at,
+      warmupSeconds: warmup.ms / 1000,
+    });
+    logger.info('business_catalog.opened', {
+      release: opened.release,
+      rows: opened.rows + (openedReg ? openedReg.rows : 0),
+      warmup_ms: warmup.ms,
+    });
   } catch (err) {
     logger.warn('business_catalog.open_failed', { error: err.message });
   }

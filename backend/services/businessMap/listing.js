@@ -7,6 +7,8 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const metrics = require('../../utils/metrics');
+const tracing = require('../../utils/tracing');
 const catalog = require('../businessCatalog');
 const sources = require('../businessClaim/sources');
 const { recordFromCatalog } = require('../businessClaim/proofs');
@@ -99,46 +101,61 @@ async function claimedByOf(ex, pantopusId) {
 
 /** @returns {Promise<{ listing, attribution } | null>} null: answer 404 */
 async function listingCard(id) {
-  const found = await showableRow(id);
-  if (!found) return null;
-  const { place, group, ex } = found;
-  const { claimedBy, addressPrivate } = await claimedByOf(ex, place.pantopus_id);
-  const servesArea = Boolean(place.home_like) || addressPrivate;
-  const [{ hours, source }, lines] = await Promise.all([
-    hoursOf(place, servesArea),
-    officialLines(place),
-  ]);
-  const open = hours ? openState(hours, place.lat, place.lng) : { open_now: null, open_line: null };
-  return {
-    listing: {
-      id: place.pantopus_id,
-      name: place.name,
-      brand: place.brand,
-      group,
-      category: place.category,
-      street: servesArea ? null : place.street,
-      city: place.city,
-      state: place.state,
-      zipcode: place.zipcode,
-      lat: servesArea ? null : place.lat,
-      lng: servesArea ? null : place.lng,
-      serves_area: servesArea,
-      phone_e164: place.phone_e164,
-      website: place.website,
-      socials: place.socials || {},
-      hours,
-      hours_source: source,
-      open_now: open.open_now,
-      open_line: open.open_line,
-      official_lines: lines,
-      source_label: place.source_label || 'Business listing',
-      source_date: place.source_date,
-      // A listing somebody has claimed is nobody else's to claim.
-      claim_candidate_id: ex.claimed.has(place.pantopus_id) ? null : `cat:${place.pantopus_id}`,
-      claimed_by: claimedBy,
-    },
-    attribution: ATTRIBUTION,
-  };
+  const started = performance.now();
+  const span = tracing.startChildSpan('business_map.card');
+  try {
+    const found = await showableRow(id);
+    if (!found) {
+      metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
+      tracing.endSpan(span, false);
+      return null;
+    }
+    const { place, group, ex } = found;
+    const { claimedBy, addressPrivate } = await claimedByOf(ex, place.pantopus_id);
+    const servesArea = Boolean(place.home_like) || addressPrivate;
+    const [{ hours, source }, lines] = await Promise.all([
+      hoursOf(place, servesArea),
+      officialLines(place),
+    ]);
+    const open = hours ? openState(hours, place.lat, place.lng) : { open_now: null, open_line: null };
+    const card = {
+      listing: {
+        id: place.pantopus_id,
+        name: place.name,
+        brand: place.brand,
+        group,
+        category: place.category,
+        street: servesArea ? null : place.street,
+        city: place.city,
+        state: place.state,
+        zipcode: place.zipcode,
+        lat: servesArea ? null : place.lat,
+        lng: servesArea ? null : place.lng,
+        serves_area: servesArea,
+        phone_e164: place.phone_e164,
+        website: place.website,
+        socials: place.socials || {},
+        hours,
+        hours_source: source,
+        open_now: open.open_now,
+        open_line: open.open_line,
+        official_lines: lines,
+        source_label: place.source_label || 'Business listing',
+        source_date: place.source_date,
+        // A listing somebody has claimed is nobody else's to claim.
+        claim_candidate_id: ex.claimed.has(place.pantopus_id) ? null : `cat:${place.pantopus_id}`,
+        claimed_by: claimedBy,
+      },
+      attribution: ATTRIBUTION,
+    };
+    metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
+    tracing.endSpan(span, false);
+    return card;
+  } catch (err) {
+    metrics.observeBusinessMap('card', 'card', 'error', (performance.now() - started) / 1000);
+    tracing.endSpan(span, true);
+    throw err;
+  }
 }
 
 module.exports = { listingCard, showableRow };

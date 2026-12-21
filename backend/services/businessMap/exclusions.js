@@ -15,10 +15,11 @@ const TTL_MS = 60 * 1000;
 const HIDING_KINDS = ['closed', 'not_a_business', 'duplicate', 'remove_my_listing'];
 const PAGE = 1000;
 
-// { at, release, claimed: Map(id → business_user_id), byBusiness: Map(business_user_id → id), suppressed: Set(id),
-//   where: Map(id → { geohash6, group }) }
+// { version, at, release, claimed: Map(id → business_user_id), byBusiness: Map(business_user_id → id),
+//   suppressed: Set(id), where: Map(id → { geohash6, group }) }
 let state = null;
 let loading = null;
+let version = 0;
 
 async function readAll(build) {
   const out = [];
@@ -54,7 +55,8 @@ async function load() {
   const suppressed = new Set(reports.map((r) => idOf(r.pantopus_id)));
   const where = new Map();
   for (const value of resolved.values()) where.set(value.id, { geohash6: value.geohash6, group: value.group });
-  return { at: Date.now(), release: catalog.status().release, claimed, byBusiness, suppressed, where };
+  version += 1;
+  return { version, at: Date.now(), release: catalog.status().release, claimed, byBusiness, suppressed, where };
 }
 
 /** The current exclusions (read again after a minute, or when the catalog file changed). */
