@@ -81,6 +81,12 @@ Code is already merged on `dev`, but **new data & Foursquare/NAD/WDC gains only 
 - **Spec:** [04-build-plan-and-step-specs.md — Step 8](04-build-plan-and-step-specs.md)
 - Only evaluate paid permanently-storable POI licenses (Foursquare Commercial Places, Data Axle, SafeGraph, TomTom) **after** Track A (Foursquare OS + OSM fallback + Step 4 NAD + Step 7a WDC) and Track B (Step 5 public permits) are live and measured against Uber Eats / Google in target launch metros.
 
+### Track E — Later Growth & Scale-Out Enhancements *(Deferred Until Triggered)*
+- **Step 6c (Claimed-business sync):** One-click profile/hours refresh from a claimed business's own website (reusing `backend/services/businessEnrichment/index.js`) plus optional Square / Toast OAuth menu & hours sync for claimed food/retail businesses.
+- **Serving Phase B (`>4` API instances or `>500 req/s`):** Plug Redis/Valkey into `backend/services/businessMap/cache.js` (`CacheStore` interface) and pre-bake a read-only EBS snapshot per AZ so autoscaled API instances boot catalog-ready in `<60 s` (see [03-serving-caching-and-reliability.md §4.4 & §5.1](03-serving-caching-and-reliability.md)).
+
+> **Note on original planning drafts:** The two initial planning drafts created during investigation (`business_catalog_accuracy_and_coverage_plan.md` and `business_catalog_serving_and_reliability_spec.md`) were expanded and promoted into the canonical repo docs (`README.md` and `01`–`05` in PR `#6285`, plus Step 6c and Phase B captured above) with repo-relative links and zero local filesystem paths.
+
 ---
 
 ## 4. Verification Summary & Known Gaps
