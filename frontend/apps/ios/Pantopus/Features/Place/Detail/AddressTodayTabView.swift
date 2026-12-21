@@ -280,12 +280,7 @@ struct AddressTodayTabView: View {
                 couldNotLoad
             }
         } else {
-            VStack(spacing: 0) {
-                TodayNeedsYouCard(model: needsYou).padding(.horizontal, Spacing.s4)
-                if PlansFlags.shared.plans { PlansTodayCards().padding(.horizontal, Spacing.s4) }
-                // No address yet and no city kept: Today starts where they are.
-                TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() }
-            }
+            noPlaceYet
         }
     }
 
@@ -449,6 +444,27 @@ extension AddressTodayTabView {
                 .frame(maxHeight: .infinity)
                 .padding(.leading, pages.trailingX)
         }
+    }
+
+    /// No address yet and no city kept: Today starts where they are. Where two columns fit (iPad windows, the open
+    /// Duo sideways), the start card on the left and what needs them and today's plans on the right, as At home lays
+    /// out its day; with nothing on the right, the start card alone in the reading width. A phone keeps one column.
+    private var noPlaceYet: some View {
+        PlaceColumns(oneColumnWhenOneSided: true) {
+            // Its heading level with the start card's top when it starts the right column.
+            TodayNeedsYouCard(model: needsYou)
+                .placeColumn(.trailing, order: 0, trimsTop: 24)
+            if PlansFlags.shared.plans {
+                PlansTodayCards()
+                    .placeColumn(.trailing, order: 1)
+            }
+            TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() }
+                .readableWidth()
+                .frame(maxWidth: .infinity)
+                .placeColumn(.leading, order: 2)
+        }
+        .padding(.horizontal, Spacing.s4)
+        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
     }
 }
 

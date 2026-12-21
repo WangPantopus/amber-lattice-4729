@@ -61,6 +61,8 @@ struct PlaceColumns<Content: View>: View {
     /// Each section goes in whichever column is shorter so far, in the written order, instead of the column it names
     /// (a Place section page, whose sections come and go with the home and the viewer): neither column is left empty.
     var balanced = false
+    /// One column in the written order while a side has nothing to show (`PlaceColumnsLayout.oneColumnWhenOneSided`).
+    var oneColumnWhenOneSided = false
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hinge: PlaceHinge?
@@ -68,10 +70,12 @@ struct PlaceColumns<Content: View>: View {
 
     var body: some View {
         let splits = !dynamicTypeSize.isAccessibilitySize
-        PlaceColumnsLayout(splits: splits, hinge: hinge, balanced: balanced) { content() }
-            .environment(\.placeColumnsSplit, splits && PlaceColumnsSplit(width: width, hinge: hinge) != nil)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .readsPlaceHinge($hinge)
+        PlaceColumnsLayout(splits: splits, hinge: hinge, balanced: balanced, oneColumnWhenOneSided: oneColumnWhenOneSided) {
+            content()
+        }
+        .environment(\.placeColumnsSplit, splits && PlaceColumnsSplit(width: width, hinge: hinge) != nil)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
     }
 }
 
