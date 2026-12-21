@@ -151,7 +151,7 @@ public struct MailDayView: View {
 
     @ViewBuilder
     private func populatedBody(content: MailDayContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             // The day and the pieces that need a call in one column, what's been reviewed in the other, where the
             // window holds two.
             WideColumns {
@@ -300,7 +300,7 @@ public struct MailDayView: View {
 
     @ViewBuilder
     private func emptyBody(content: MailDayContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             // The empty mailbox in one column, yesterday and the setup nudges in the other, where the window holds two.
             WideColumns {
                 MailboxEmptyHero(

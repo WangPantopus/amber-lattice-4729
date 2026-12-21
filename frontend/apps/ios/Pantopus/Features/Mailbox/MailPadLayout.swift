@@ -2,9 +2,10 @@
 //  MailPadLayout.swift
 //  Pantopus
 //
-//  Small layout pieces the Mail screens share on an iPad (founder,
-//  2026-11-23: "take advantage of the iPad screen"). Each is a no-op on
-//  phones and the iPhone Duo, so their layouts stay exactly as drawn.
+//  Small layout pieces the Mail screens share on a big screen (founder,
+//  2026-11-23: "take advantage of the iPad screen"; 2026-12-20: the iPhone
+//  Duo too). Each is a no-op on phones and the closed Duo, so their layouts
+//  stay exactly as drawn there.
 //
 
 import SwiftUI
@@ -16,13 +17,13 @@ extension View {
         modifier(MailTopPaddingWhenSplit(amount: amount))
     }
 
-    /// A bottom bar's content (Save, Continue, Send) on an iPad: no wider than a form and centered, so it isn't
-    /// stretched across a big window; its background, put on after this, still runs the screen's width.
+    /// A bottom bar's content (Save, Continue, Send) on a big screen (an iPad window, the open Duo): no wider than a
+    /// form and centered, so it isn't stretched across a big window; its background, put on after this, still runs the screen's width.
     func mailPadBarWidth(_ width: CGFloat = MailPadLayout.barWidth) -> some View {
         modifier(MailPadBarWidth(width: width))
     }
 
-    /// A form or a short column of cards on an iPad: no wider than `width`, centered in the room it has (`alignment`
+    /// A form or a short column of cards on a big screen: no wider than `width`, centered in the room it has (`alignment`
     /// places what is narrower than that inside it).
     func mailPadFormWidth(_ width: CGFloat = MailPadLayout.formWidth, alignment: Alignment = .center) -> some View {
         modifier(MailPadBarWidth(width: width, alignment: alignment))
@@ -51,8 +52,8 @@ enum MailPadLayout {
 }
 
 /// A page with a side panel on an iPad page wide enough (`wide`, handed the panel's width), and the phone's layout
-/// (`narrow`) everywhere else: phones, the iPhone Duo, narrow panes and windows, and the largest text sizes. Read in
-/// layout, so the first pass already picks one.
+/// (`narrow`) everywhere else: phones, the iPhone Duo (a panel at the side would run across its fold), narrow panes and
+/// windows, and the largest text sizes. Read in layout, so the first pass already picks one.
 struct MailPadPanelPage<Wide: View, Narrow: View>: View {
     /// The narrowest page that holds the main column beside the panel.
     var minimumWidth: CGFloat = MailPadLayout.panelPageWidth
@@ -89,7 +90,7 @@ private struct MailPadBarWidth: ViewModifier {
     var alignment: Alignment = .center
 
     func body(content: Content) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             content
                 .frame(maxWidth: width, alignment: alignment)
                 .frame(maxWidth: .infinity)
