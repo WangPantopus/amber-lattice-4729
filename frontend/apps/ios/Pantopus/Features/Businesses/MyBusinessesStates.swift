@@ -30,67 +30,19 @@ struct MyBusinessesEmptyView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Spacing.s0) {
-                disc
-                    .padding(.bottom, Spacing.s5)
-                Text("Create your first business page")
-                    .pantopusTextStyle(.h3)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.Color.appText)
-                    .padding(.bottom, Spacing.s2)
-                Text(
-                    "Start with a category and profile details. "
-                        + "Creating a page does not verify the business."
-                )
-                .font(.system(size: 13))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .padding(.bottom, Spacing.s5)
-
+            // On a wide iPad window the Create card sits beside the proof points; elsewhere one column, in this order.
+            WideColumns {
+                hero
+                    .placeColumn(.leading, order: 0)
                 VStack(spacing: Spacing.s1) {
                     ForEach(proofs) { proof in
                         proofRow(proof)
                     }
                 }
                 .padding(.bottom, Spacing.s5)
-
-                Button { onCreate() } label: {
-                    HStack(spacing: Spacing.s2) {
-                        Icon(.building2, size: 16, color: Theme.Color.appTextInverse)
-                        Text("Create a business")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appTextInverse)
-                    }
-                    .padding(.horizontal, Spacing.s5)
-                    .padding(.vertical, Spacing.s3)
-                    .background(
-                        LinearGradient(
-                            colors: [Theme.Color.business, Theme.Color.businessDark],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .pantopusShadow(WizardIdentity.business.ctaShadow)
-                }
-                .buttonStyle(.plain)
-                .padding(.bottom, Spacing.s2)
-                .accessibilityIdentifier("myBusinessesCreate")
-
-                // Launch cut #6 (Business directory): claiming goes through the
-                // business directory, which is hidden; Create stays.
-                if LaunchFeatures.businessDirectory {
-                    Button { onClaim() } label: {
-                        HStack(spacing: Spacing.s1) {
-                            Text("Already listed? Claim an existing page")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                            Icon(.arrowUpRight, size: 12, color: Theme.Color.appTextSecondary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("myBusinessesClaim")
-                }
+                .placeColumn(.trailing, order: 1)
+                actions
+                    .placeColumn(.leading, order: 2)
             }
             .padding(.horizontal, Spacing.s6)
             .padding(.vertical, Spacing.s10)
@@ -100,6 +52,70 @@ struct MyBusinessesEmptyView: View {
             .besideFold()
         }
         .accessibilityIdentifier("myBusinessesEmpty")
+    }
+
+    private var hero: some View {
+        VStack(spacing: Spacing.s0) {
+            disc
+                .padding(.bottom, Spacing.s5)
+            Text("Create your first business page")
+                .pantopusTextStyle(.h3)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Theme.Color.appText)
+                .padding(.bottom, Spacing.s2)
+            Text(
+                "Start with a category and profile details. "
+                    + "Creating a page does not verify the business."
+            )
+            .font(.system(size: 13))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .padding(.bottom, Spacing.s5)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var actions: some View {
+        VStack(spacing: Spacing.s0) {
+            Button { onCreate() } label: {
+                HStack(spacing: Spacing.s2) {
+                    Icon(.building2, size: 16, color: Theme.Color.appTextInverse)
+                    Text("Create a business")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appTextInverse)
+                }
+                .padding(.horizontal, Spacing.s5)
+                .padding(.vertical, Spacing.s3)
+                .background(
+                    LinearGradient(
+                        colors: [Theme.Color.business, Theme.Color.businessDark],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pantopusShadow(WizardIdentity.business.ctaShadow)
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, Spacing.s2)
+            .accessibilityIdentifier("myBusinessesCreate")
+
+            // Launch cut #6 (Business directory): claiming goes through the
+            // business directory, which is hidden; Create stays.
+            if LaunchFeatures.businessDirectory {
+                Button { onClaim() } label: {
+                    HStack(spacing: Spacing.s1) {
+                        Text("Already listed? Claim an existing page")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                        Icon(.arrowUpRight, size: 12, color: Theme.Color.appTextSecondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("myBusinessesClaim")
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var disc: some View {
@@ -152,26 +168,32 @@ struct MyBusinessesSkeleton: View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 Shimmer(width: nil, height: 60, cornerRadius: Radii.lg)
-                ForEach(0..<3, id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        HStack(spacing: Spacing.s3) {
-                            Shimmer(width: 56, height: 56, cornerRadius: Radii.xl)
-                            VStack(alignment: .leading, spacing: Spacing.s1) {
-                                Shimmer(width: 160, height: 14)
-                                Shimmer(width: 120, height: 11)
-                                Shimmer(width: 90, height: 18, cornerRadius: Radii.pill)
+                // The loaded cards' grid: one a row on every iPhone, side by side where two 280 pt cards fit.
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
+                    spacing: Spacing.s3
+                ) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            HStack(spacing: Spacing.s3) {
+                                Shimmer(width: 56, height: 56, cornerRadius: Radii.xl)
+                                VStack(alignment: .leading, spacing: Spacing.s1) {
+                                    Shimmer(width: 160, height: 14)
+                                    Shimmer(width: 120, height: 11)
+                                    Shimmer(width: 90, height: 18, cornerRadius: Radii.pill)
+                                }
+                                Spacer()
                             }
-                            Spacer()
+                            Shimmer(width: nil, height: 44, cornerRadius: Radii.md)
                         }
-                        Shimmer(width: nil, height: 44, cornerRadius: Radii.md)
+                        .padding(Spacing.s3)
+                        .background(Theme.Color.appSurface)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                                .stroke(Theme.Color.appBorder, lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
                     }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                            .stroke(Theme.Color.appBorder, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
                 }
             }
             .padding(.horizontal, Spacing.s4)
