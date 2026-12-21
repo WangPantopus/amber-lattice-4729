@@ -1145,8 +1145,8 @@ private struct ReplyHandoffFrame: View {
     }
 }
 
-/// Their letter's words above the reply: its first lines in one column, as drawn for a phone, and the whole letter where
-/// it sits beside the reply in two columns (`WideColumns`), so the reply can be written with it all in view.
+/// Their letter's words over the reply's paper: its first lines in one column, as drawn for a phone, and the whole letter
+/// where it sits beside the reply's paper in two columns (`WideColumns`), filling the room the second column leaves.
 private struct ReplyHandoffLetterText: View {
     let letter: CeremonialMailLetter
     @Environment(\.wideColumnsSplit) private var split
