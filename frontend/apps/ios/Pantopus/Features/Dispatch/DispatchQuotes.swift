@@ -84,9 +84,16 @@ struct DispatchQuotesSection: View {
                     ForEach(quotes) { card($0).frame(maxWidth: .infinity) }
                 }
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
+                // Side by side where they all fit at a readable width (an iPad, the open Duo); else a row to scroll, as
+                // on a phone.
+                ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: Spacing.s2) {
-                        ForEach(quotes) { card($0).frame(width: 250) }
+                        ForEach(quotes) { card($0).frame(minWidth: 220, idealWidth: 220, maxWidth: .infinity) }
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: Spacing.s2) {
+                            ForEach(quotes) { card($0).frame(width: 250) }
+                        }
                     }
                 }
             }
