@@ -89,17 +89,27 @@ public struct BroadcastDetailView: View {
         case .loading: loadingFrame
         case let .loaded(loaded):
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
+                // On a wide iPad: the broadcast and its replies on the left, its numbers and tier split beside them.
+                // A phone and the iPhone Duo keep the one stack, 16 pt between sections.
+                PadSectionStack {
                     heroCard(loaded.hero)
+                        .padSectionColumn(.leading, order: 0)
                     analyticsGrid(loaded.analyticsCells)
+                        .padding(.top, Spacing.s4)
+                        .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                     tierBreakdownCard(loaded.tierBreakdown)
+                        .padding(.top, Spacing.s4)
+                        .padSectionColumn(.trailing, order: 2, trimsTop: Spacing.s4)
                     repliesSection(loaded)
+                        .padding(.top, Spacing.s4)
+                        .padSectionColumn(.leading, order: 3, trimsTop: Spacing.s4)
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s4)
                 .padding(.bottom, Spacing.s4)
             }
             .accessibilityIdentifier("broadcastDetailContent")
+            .padSectionScreen()
             .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
                 stickyFooter
             }
