@@ -48,10 +48,13 @@ struct LocationCheckView: View {
                 VStack(spacing: 0) {
                     FastCheckTopBar(title: "Location check", onBack: onBack)
                     ScrollView {
-                        VStack(alignment: .leading, spacing: Spacing.s4) {
-                            intro
-                            if case let .missed(words) = viewModel.stage { missed(words) }
-                            if showsOtherWays { otherWays }
+                        // What is checked and the picture on the left, how it works, a miss and the other ways on the
+                        // right where the column holds two (an iPad); one column in this order everywhere else.
+                        PlaceColumns {
+                            intro.placeColumn(.leading, order: 0)
+                            points.fastCheckSection(.trailing, order: 1)
+                            if case let .missed(words) = viewModel.stage { missed(words).fastCheckSection(.trailing, order: 2) }
+                            if showsOtherWays { otherWays.fastCheckSection(.trailing, order: 3) }
                         }
                         .padding(.horizontal, Spacing.s4)
                         .padding(.top, Spacing.s3)
@@ -62,6 +65,8 @@ struct LocationCheckView: View {
             }
         }
         .background(Theme.Color.appBg)
+        // Half folded like a book, the iPhone Duo's larger page, not across the fold.
+        .readableColumnBesideFold()
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("locationCheck")
@@ -80,14 +85,17 @@ struct LocationCheckView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             LocationCheckPicture()
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                point("Works when you're inside your home, in the \(DeviceWords.isPad ? "iPhone, iPad" : "iPhone") and Android apps.")
-                point("We keep match or no match and the date. Never where you were.")
-                point(
-                    "We check once more on another day when you open Pantopus at home.",
-                    detail: "If that doesn't happen within 14 days, the Verified mark comes off until it does."
-                )
-            }
+        }
+    }
+
+    private var points: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            point("Works when you're inside your home, in the \(DeviceWords.isPad ? "iPhone, iPad" : "iPhone") and Android apps.")
+            point("We keep match or no match and the date. Never where you were.")
+            point(
+                "We check once more on another day when you open Pantopus at home.",
+                detail: "If that doesn't happen within 14 days, the Verified mark comes off until it does."
+            )
         }
     }
 

@@ -139,21 +139,29 @@ struct PhoneCheckNoMatchView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Text("We couldn't match that number")
-                        .scaledFont(28, weight: .bold)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    (Text("The phone company's records don't show ") + Text(address).bold()
-                        + Text(" for \(number). That's common with family plans, prepaid phones and a recent move."))
-                        .scaledFont(16)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !rows.isEmpty {
-                        Text("Try another way", style: .overline)
+                // What happened on the left, the other ways and "Nothing changed" beside it where the column holds two
+                // (an iPad); one column in this order everywhere else.
+                PlaceColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Text("We couldn't match that number")
+                            .scaledFont(28, weight: .bold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        (Text("The phone company's records don't show ") + Text(address).bold()
+                            + Text(" for \(number). That's common with family plans, prepaid phones and a recent move."))
+                            .scaledFont(16)
                             .foregroundStyle(Theme.Color.appTextSecondary)
-                        FastCheckRowList(rows: rows, onStart: onStart)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .placeColumn(.leading, order: 0)
+                    if !rows.isEmpty {
+                        VStack(alignment: .leading, spacing: Spacing.s4) {
+                            Text("Try another way", style: .overline)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                            FastCheckRowList(rows: rows, onStart: onStart)
+                        }
+                        .fastCheckSection(.trailing, order: 1)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
                         Icon(.info, size: 14, color: Theme.Color.appTextSecondary)
@@ -162,6 +170,8 @@ struct PhoneCheckNoMatchView: View {
                             .scaledFont(14)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
+                    // On the right too, so that side is never empty when the server offers no other way.
+                    .fastCheckSection(.trailing, order: 2)
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
@@ -185,6 +195,36 @@ struct PhoneCheckNoMatchView: View {
 }
 
 // MARK: - Shared pieces
+
+/// A fast-check screen's tinted note: what is sent, what happens next.
+struct FastCheckNote: View {
+    let icon: PantopusIcon
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            Icon(icon, size: 16, color: Theme.Color.primary700)
+                .accessibilityHidden(true)
+            Text(text)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.primary700)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.infoBg))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// A fast-check screen's part after its first, in `PlaceColumns`: the 16-pt gap above it that the one-column stack
+    /// had, left out where it starts a column (an iPad's reading column holds two).
+    func fastCheckSection(_ column: PlaceColumn, order: Int) -> some View {
+        padding(.top, Spacing.s4)
+            .placeColumn(column, order: order, trimsTop: Spacing.s4)
+    }
+}
 
 /// "Try another way": the other ways the server offers, with the drawing's short words.
 struct FastCheckRowList: View {
@@ -252,6 +292,8 @@ struct FastCheckDock<Content: View>: View {
         VStack(spacing: Spacing.s2) { content }
             // At the largest text sizes the bar would take half the screen; the page above it scrolls instead.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            // A button's width on an iPad, centered in the bar, not the reading column's.
+            .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s4)
