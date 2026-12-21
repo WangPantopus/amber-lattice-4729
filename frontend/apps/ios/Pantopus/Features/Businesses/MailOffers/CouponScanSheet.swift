@@ -118,7 +118,8 @@ struct CouponScanSheet: View {
                     .padding(.top, Spacing.s4)
                     .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
         }
     }
 

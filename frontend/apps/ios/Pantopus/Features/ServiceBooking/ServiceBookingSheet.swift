@@ -228,6 +228,9 @@ struct ServiceBookingSheet: View {
                 Spacer()
             }
             .padding(Spacing.s4)
+            // The form's 640 pt column, so the placeholders sit where the form will.
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Loading online booking")
         case let .failed(message):
@@ -270,8 +273,10 @@ struct ServiceBookingSheet: View {
                 }
             }
             .disabled(!model.canChange)
-            .padding(Spacing.s4)
-            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
+            // Two columns only with booking on; off (or blocked), the switch alone keeps the 640 pt column.
+            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) && model.isOn ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
