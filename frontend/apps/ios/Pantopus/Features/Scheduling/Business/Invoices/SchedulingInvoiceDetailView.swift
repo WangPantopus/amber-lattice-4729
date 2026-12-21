@@ -15,6 +15,8 @@
 import SwiftUI
 
 struct SchedulingInvoiceDetailView: View {
+    /// Open beside the invoices list on a big screen (`ListBesideDetail`).
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @State private var model: SchedulingInvoiceDetailViewModel
     @Environment(\.dismiss) private var dismiss
 
@@ -31,12 +33,13 @@ struct SchedulingInvoiceDetailView: View {
         VStack(spacing: Spacing.s0) {
             // Design: top-bar trailing = StatusPill showing invoice lifecycle
             // (`invoicedetail-frames.jsx` line 159).
-            PkgTopBar(title: "Invoice", onBack: { dismiss() }, trailing: {
+            // Beside the invoices list on a big screen there is no Back: the list is right there.
+            PkgTopBar(title: "Invoice", onBack: backAction) {
                 if model.phase == .loaded {
                     InvoiceStatusChip(status: model.invoiceStatusString)
                         .padding(.trailing, Spacing.s2)
                 }
-            })
+            }
             content
         }
         .background(Theme.Color.appBg)
@@ -344,5 +347,14 @@ struct SchedulingInvoiceDetailView: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s4)
         }
+    }
+}
+
+private extension SchedulingInvoiceDetailView {
+    /// Back, except beside the invoices list (spelled out: an optional closure inline in `? :` trips the type checker).
+    var backAction: (() -> Void)? {
+        guard !isOpenedBesideList else { return nil }
+        let back: () -> Void = { dismiss() }
+        return back
     }
 }

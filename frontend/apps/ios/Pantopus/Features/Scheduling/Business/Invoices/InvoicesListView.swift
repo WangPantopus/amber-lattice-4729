@@ -21,7 +21,44 @@ struct InvoicesListView: View {
         _model = State(wrappedValue: InvoicesListViewModel(owner: owner, push: push, client: client))
     }
 
+    /// The invoice open beside the list on a big screen (`ListBesideDetail`); nil shows "Pick an invoice".
+    @State private var openedInvoiceId: String?
+
     var body: some View {
+        // On a big screen the list keeps a column and the invoice opens beside it; elsewhere the list alone, and a
+        // tap pushes the invoice as before.
+        ListBesideDetail(
+            opened: $openedInvoiceId,
+            pushWhenNarrow: { model.openInvoice(id: $0) },
+            list: { beside in
+                invoices
+                    .onChange(of: beside, initial: true) { _, isBeside in
+                        model.openBeside = isBeside ? { openedInvoiceId = $0.id } : nil
+                    }
+            },
+            detail: { invoiceId in
+                SchedulingRouter.destination(
+                    for: .invoiceDetail(owner: model.owner, invoiceId: invoiceId),
+                    owner: model.owner
+                ) { model.open($0) }
+            },
+            placeholder: { pickAnInvoice }
+        )
+        .accessibilityIdentifier("scheduling.invoices.list")
+    }
+
+    /// Beside the list while no invoice is open.
+    private var pickAnInvoice: some View {
+        VStack(spacing: Spacing.s2) {
+            Icon(.receipt, size: 28, color: Theme.Color.appTextMuted)
+            Text("Pick an invoice")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var invoices: some View {
         VStack(spacing: Spacing.s0) {
             PkgTopBar(title: "Invoices", onBack: { dismiss() }, trailing: {
                 PkgTopBarIconButton(icon: .search, accessibilityLabel: "Search", tint: Theme.Color.appText) {
@@ -34,7 +71,6 @@ struct InvoicesListView: View {
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .accessibilityIdentifier("scheduling.invoices.list")
     }
 
     @ViewBuilder

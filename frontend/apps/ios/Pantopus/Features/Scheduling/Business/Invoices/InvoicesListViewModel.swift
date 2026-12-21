@@ -143,8 +143,26 @@ final class InvoicesListViewModel {
 
     // MARK: Actions
 
+    /// Set by the screen while invoices open beside the list (a big screen): a row's tap opens the invoice there
+    /// instead of pushing it.
+    var openBeside: ((InvoiceDTO) -> Void)?
+
     func openInvoice(_ invoice: InvoiceDTO) {
-        push(.invoiceDetail(owner: owner, invoiceId: invoice.id))
+        if let openBeside {
+            openBeside(invoice)
+        } else {
+            openInvoice(id: invoice.id)
+        }
+    }
+
+    /// Pushes the invoice: a tap where the list is alone, or the invoice open beside it when the screen narrows.
+    func openInvoice(id: String) {
+        push(.invoiceDetail(owner: owner, invoiceId: id))
+    }
+
+    /// Pushes `route` onto the tab's stack: what the invoice open beside the list opens goes over both.
+    func open(_ route: SchedulingRoute) {
+        push(route)
     }
 
     func connectPayments() {
