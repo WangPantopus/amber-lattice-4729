@@ -60,7 +60,14 @@ struct PulseComposePreviewColumn: View {
             .accessibilityIdentifier("composePulsePreview")
             .task(id: state.photos.map(\.id)) {
                 let photos = state.photos
-                media = await Task.detached(priority: .utility) { PulseComposePreviewFiles.media(for: photos) }.value
+                let files = await Task.detached(priority: .utility) { PulseComposePreviewFiles.media(for: photos) }.value
+                // A newer set of photos started its own task: this one's list is out of date.
+                guard !Task.isCancelled else { return }
+                media = files
+            }
+            // The copies are only for this preview: none stay once it closes.
+            .onDisappear {
+                Task.detached(priority: .utility) { PulseComposePreviewFiles.removeAll() }
             }
         }
     }
@@ -112,19 +119,36 @@ struct PulseComposePreviewColumn: View {
 }
 
 /// The draft's photos as files the card's image loader reads (`PantopusImagePipeline` reads file URLs), in the app's
-/// temporary folder, named by the photo's id so each is written once.
+/// temporary folder, named by the photo's id so each is written once. Copies of photos no longer in the draft are
+/// removed, and the folder is emptied when the preview closes.
 enum PulseComposePreviewFiles {
+    private static var folder: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("compose-preview", isDirectory: true)
+    }
+
     static func media(for photos: [PulseComposePhoto]) -> [PostMediaItem] {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("compose-preview", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return photos.compactMap { photo in
-            // Stills only: a video's first frame isn't worth decoding for a preview.
-            guard photo.mimeType?.hasPrefix("video") != true else { return nil }
-            let url = folder.appendingPathComponent(photo.id.uuidString).appendingPathExtension("img")
-            if !FileManager.default.fileExists(atPath: url.path) {
+        let manager = FileManager.default
+        try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Stills only: a video's first frame isn't worth decoding for a preview, and a PDF isn't a picture.
+        let stills = photos.filter { $0.mimeType.map { $0.hasPrefix("image/") } ?? true }
+        let kept = Set(stills.map { file(for: $0).lastPathComponent })
+        for name in (try? manager.contentsOfDirectory(atPath: folder.path)) ?? [] where !kept.contains(name) {
+            try? manager.removeItem(at: folder.appendingPathComponent(name))
+        }
+        return stills.compactMap { photo in
+            let url = file(for: photo)
+            if !manager.fileExists(atPath: url.path) {
                 guard (try? photo.data.write(to: url, options: .atomic)) != nil else { return nil }
             }
             return PostMediaItem(id: photo.id.uuidString, kind: .image, url: url)
         }
+    }
+
+    static func removeAll() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private static func file(for photo: PulseComposePhoto) -> URL {
+        folder.appendingPathComponent(photo.id.uuidString).appendingPathExtension("img")
     }
 }
