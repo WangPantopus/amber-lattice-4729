@@ -55,10 +55,15 @@ struct ScheduleVisitView: View {
 
     @ViewBuilder private var readyBody: some View {
         explainer
-        detailsGroup
-        hostsGroup
-        whenGroup
-        accessGroup
+        // The form's groups: on a big screen they flow into two columns (`FormShell`), as field groups do.
+        Group {
+            detailsGroup
+            hostsGroup
+            whenGroup
+            accessGroup
+        }
+        .padding(.horizontal, Spacing.s4)
+        .formColumnGroup()
     }
 
     private var explainer: some View {
@@ -83,8 +88,8 @@ struct ScheduleVisitView: View {
 
     /// Sections render via the local `SectionCard` (Home-green overline,
     /// matching the spec's `Section` overline color H.accent700 and Android),
-    /// not the shared `FormFieldGroup` (gray overline). Horizontally inset to
-    /// align with the FormShell's section gutter.
+    /// not the shared `FormFieldGroup` (gray overline). `readyBody` insets them
+    /// to align with the FormShell's section gutter.
     private var detailsGroup: some View {
         SectionCard {
             TextField("e.g. Plumber visit", text: $viewModel.title)
@@ -108,7 +113,6 @@ struct ScheduleVisitView: View {
                 Spacer()
             }
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private var hostsGroup: some View {
@@ -144,7 +148,6 @@ struct ScheduleVisitView: View {
                 fieldError(error)
             }
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private var whenGroup: some View {
@@ -157,7 +160,6 @@ struct ScheduleVisitView: View {
             Divider().background(Theme.Color.appBorderSubtle)
             CounterRow(label: "Visit length", value: $viewModel.durationHours, unit: "hr", range: 1...12)
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private var accessGroup: some View {
@@ -171,7 +173,6 @@ struct ScheduleVisitView: View {
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private var loadingBody: some View {
