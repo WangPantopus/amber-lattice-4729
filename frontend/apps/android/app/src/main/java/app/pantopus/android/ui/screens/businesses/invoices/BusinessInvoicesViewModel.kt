@@ -147,16 +147,18 @@ class BusinessInvoicesViewModel
         private var listLoad: Job? = null
         private var listGeneration = 0L
 
+        /** On every arrival and after a change: the list on screen stays while its first page is read again. */
         fun load() {
             viewModelScope.launch {
                 (money.hub(businessId) as? NetworkResult.Success)?.let { _paymentsOn.value = it.data.showsPayments }
             }
             listLoad?.cancel()
             val generation = ++listGeneration
-            page = 0
-            rows = mutableListOf()
-            _hasMore.value = false
-            _state.value = BusinessInvoicesUiState.Loading
+            if (rows.isEmpty()) {
+                page = 0
+                _hasMore.value = false
+                if (_state.value !is BusinessInvoicesUiState.Empty) _state.value = BusinessInvoicesUiState.Loading
+            }
             val status = _filter.value.queryValue
             listLoad = viewModelScope.launch { fetchPage(1, status, generation) }
         }
@@ -168,6 +170,8 @@ class BusinessInvoicesViewModel
         fun setFilter(next: BusinessInvoiceFilter) {
             if (_filter.value == next) return
             _filter.value = next
+            rows = mutableListOf()
+            _state.value = BusinessInvoicesUiState.Loading
             load()
         }
 
@@ -197,8 +201,11 @@ class BusinessInvoicesViewModel
             when (result) {
                 is NetworkResult.Success -> {
                     val mapped = result.data.invoices.map(::rowFrom)
-                    rows = (rows + mapped).distinctBy { it.id }.toMutableList()
-                    page = requestedPage
+                    // The first page read again: the ones after it stay as they were read.
+                    val again = requestedPage == 1
+                    val all = if (again) mapped + rows.drop(PAGE_SIZE) else rows + mapped
+                    rows = all.distinctBy { it.id }.toMutableList()
+                    page = maxOf(page, requestedPage)
                     val total = result.data.pagination?.total ?: rows.size
                     _hasMore.value = rows.size < total && mapped.isNotEmpty()
                     _state.value =
@@ -212,7 +219,7 @@ class BusinessInvoicesViewModel
                     // A failed *subsequent* page must not wipe what's on screen.
                     if (rows.isEmpty()) {
                         _state.value = BusinessInvoicesUiState.Error(result.error.message)
-                    } else {
+                    } else if (requestedPage > 1) {
                         _state.value = BusinessInvoicesUiState.Loaded(rows.toList(), "Couldn't load more invoices.")
                     }
                 }

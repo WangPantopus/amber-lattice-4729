@@ -580,23 +580,6 @@ class BusinessOwnerViewModel
                 else -> BusinessPermission.PROFILE_EDIT
             }
 
-        private fun ownerReview(dto: BusinessOwnerReviewDto): OwnerReviewItem {
-            val meta =
-                listOfNotNull(relativeTimestamp(dto.createdAt), dto.gigTitle?.takeIf { it.isNotEmpty() })
-                    .joinToString(" · ")
-            return OwnerReviewItem(
-                id = dto.id,
-                reviewerName = dto.reviewerName?.takeIf { it.isNotEmpty() } ?: "Anonymous",
-                reviewerAvatarUrl = dto.reviewerAvatar,
-                meta = meta,
-                rating = dto.rating,
-                body = dto.comment.orEmpty(),
-                reply = dto.ownerResponse?.takeIf { it.isNotEmpty() },
-                paidCustomer = dto.paidCustomer == true,
-                photos = BusinessProfileMapper.photosOf(dto.mediaUrls),
-            )
-        }
-
         // MARK: - Formatting
 
         private fun editedMeta(
@@ -618,24 +601,6 @@ class BusinessOwnerViewModel
             return String.format(java.util.Locale.US, "%.1fk", truncated).replace(".0k", "k")
         }
 
-        private fun relativeTimestamp(iso: String?): String? {
-            if (iso.isNullOrEmpty()) return null
-            val instant =
-                try {
-                    Instant.parse(iso)
-                } catch (_: Throwable) {
-                    return null
-                }
-            val seconds = Duration.between(instant, Instant.now()).seconds
-            return when {
-                seconds < 60 -> "just now"
-                seconds < 3_600 -> "${seconds / 60}m ago"
-                seconds < 86_400 -> "${seconds / 3_600}h ago"
-                seconds < 604_800 -> "${seconds / 86_400}d ago"
-                else -> "${seconds / 604_800}w ago"
-            }
-        }
-
         companion object {
             /** The owner strip's window (Wave F §5.1): the last 7 days. */
             const val OWNER_TILES_PERIOD = "7d"
@@ -650,6 +615,42 @@ class BusinessOwnerViewModel
                 val remaining = status.slotsRemaining ?: 0
                 if (status.isOfferActive != true || alreadyClaimed || remaining <= 0) return null
                 return OwnerFoundingOffer(slotsRemaining = remaining)
+            }
+
+            /** One review as the business reads it; Customers · Reviews reads it the same way. */
+            fun ownerReview(dto: BusinessOwnerReviewDto): OwnerReviewItem {
+                val meta =
+                    listOfNotNull(relativeTimestamp(dto.createdAt), dto.gigTitle?.takeIf { it.isNotEmpty() })
+                        .joinToString(" · ")
+                return OwnerReviewItem(
+                    id = dto.id,
+                    reviewerName = dto.reviewerName?.takeIf { it.isNotEmpty() } ?: "Anonymous",
+                    reviewerAvatarUrl = dto.reviewerAvatar,
+                    meta = meta,
+                    rating = dto.rating,
+                    body = dto.comment.orEmpty(),
+                    reply = dto.ownerResponse?.takeIf { it.isNotEmpty() },
+                    paidCustomer = dto.paidCustomer == true,
+                    photos = BusinessProfileMapper.photosOf(dto.mediaUrls),
+                )
+            }
+
+            private fun relativeTimestamp(iso: String?): String? {
+                if (iso.isNullOrEmpty()) return null
+                val instant =
+                    try {
+                        Instant.parse(iso)
+                    } catch (_: Throwable) {
+                        return null
+                    }
+                val seconds = Duration.between(instant, Instant.now()).seconds
+                return when {
+                    seconds < 60 -> "just now"
+                    seconds < 3_600 -> "${seconds / 60}m ago"
+                    seconds < 86_400 -> "${seconds / 3_600}h ago"
+                    seconds < 604_800 -> "${seconds / 86_400}d ago"
+                    else -> "${seconds / 604_800}w ago"
+                }
             }
         }
     }

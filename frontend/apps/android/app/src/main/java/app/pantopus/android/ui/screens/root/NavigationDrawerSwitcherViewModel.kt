@@ -37,11 +37,16 @@ data class NavigationDrawerSwitcherState(
     /** Each list was read once: until then the switcher shows no "Add" row for it. */
     val homesLoaded: Boolean = false,
     val businessesLoaded: Boolean = false,
+    /** No Home to open yet, but one is waiting or in review: My Homes keeps its name and opens the list that says so. */
+    val homeInReview: Boolean = false,
     /** What the person may open in each Home or Business, by [accessKey]; read when the menu opens. */
     val access: Map<String, NavigationDrawerAccess> = emptyMap(),
     /** Those whose last read failed (no answer, not a refusal). */
     val accessFailed: Set<String> = emptySet(),
 ) {
+    /** No Home and none on its way: My Homes reads "Add your home" and opens that. */
+    val hasNoHome: Boolean get() = homesLoaded && homes.isEmpty() && !homeInReview
+
     /** What the person may open where the menu is (null until read). */
     val contextAccess: NavigationDrawerAccess? get() = context.accessKey()?.let { access[it] }
 
@@ -103,8 +108,10 @@ class NavigationDrawerSwitcherViewModel
             // Each list applies as it answers: a business link that opens a closed app waits for the Businesses only.
             coroutineScope {
                 launch {
-                    val homes = homesRepository.myHomesStored(force = true).data ?: return@launch
-                    _state.value = _state.value.copy(homes = homeTargets(homes), homesLoaded = true)
+                    val response = homesRepository.myHomesStored(force = true).data ?: return@launch
+                    val homes = homeTargets(response)
+                    val waiting = homes.isEmpty() && homeInReview(response)
+                    _state.value = _state.value.copy(homes = homes, homeInReview = waiting, homesLoaded = true)
                     restoreOrDropContext()
                 }
                 launch {
@@ -113,6 +120,13 @@ class NavigationDrawerSwitcherViewModel
                     restoreOrDropContext()
                 }
             }
+        }
+
+        /** One is waiting in the list, or as a claim in review; when the claims can't be read, My Homes says why. */
+        private suspend fun homeInReview(response: MyHomesResponse): Boolean {
+            if (placeSwitcherRows(response).any { it.kind == PlaceSwitcherRow.Kind.PENDING }) return true
+            val claims = homesRepository.myClaimsStored().data?.claims
+            return claims == null || claims.any { it.isInReview }
         }
 
         /**
@@ -216,5 +230,12 @@ internal fun businessTargets(response: MyBusinessesResponse): List<NavigationDra
                 ?: m.business.username?.takeIf { it.isNotEmpty() }
                 ?: "Untitled business"
         val place = listOfNotNull(m.business.city, m.business.state).filter { it.isNotEmpty() }.joinToString(", ")
-        NavigationDrawerSwitchTarget(m.businessUserId, name, place.ifEmpty { "Business" }, m.profile?.categories.orEmpty())
+        NavigationDrawerSwitchTarget(
+            id = m.businessUserId,
+            title = name,
+            subtitle = place.ifEmpty { "Business" },
+            categories = m.profile?.categories.orEmpty(),
+            pictureUrl = m.business.profilePictureUrl?.takeIf { it.isNotBlank() },
+            isPublished = m.profile?.isPublished,
+        )
     }

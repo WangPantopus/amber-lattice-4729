@@ -125,6 +125,9 @@ data class BusinessLoyaltyUi(
     val error: String? = null,
 ) {
     val changed: Boolean get() = saved == null || form != PunchCardForm(saved)
+
+    /** The form as it came, with nothing typed over it. */
+    val untouched: Boolean get() = form == (saved?.let(::PunchCardForm) ?: PunchCardForm())
 }
 
 /** The business's punch card: one program, saved whole. */
@@ -154,6 +157,24 @@ class BusinessLoyaltyViewModel
                     is Offered.Yes -> show(result.value)
                     Offered.No -> _ui.update { it.copy(loading = false, failed = "Punch cards aren't available for this business yet.") }
                     is Offered.Unread -> _ui.update { it.copy(loading = false, failed = result.error.commerceProblem(READ_FAILED).message) }
+                }
+            }
+        }
+
+        /** On every return: people join, and another person may have changed the card. What is being typed stays. */
+        fun readAgain() {
+            val ui = _ui.value
+            if (ui.loading || ui.saving) return
+            if (ui.failed != null) return load()
+            viewModelScope.launch {
+                val answer = (rewards.program(businessId) as? Offered.Yes)?.value ?: return@launch
+                _ui.update { now ->
+                    if (now.saving) return@update now
+                    now.copy(
+                        saved = answer.program,
+                        stats = answer.stats ?: LoyaltyStatsDto(),
+                        form = if (now.untouched) answer.program?.let(::PunchCardForm) ?: now.form else now.form,
+                    )
                 }
             }
         }

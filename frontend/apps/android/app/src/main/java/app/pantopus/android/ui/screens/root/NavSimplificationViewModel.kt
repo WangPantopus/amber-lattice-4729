@@ -9,6 +9,8 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessInvoicesRepository
+import app.pantopus.android.data.businesses.BusinessWaiting
+import app.pantopus.android.data.businesses.BusinessWaitingRepository
 import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.rewards.Offered
@@ -48,6 +50,7 @@ class NavSimplificationViewModel
         private val supportTrains: SupportTrainsRepository,
         private val invoices: BusinessInvoicesRepository,
         private val money: MoneyRepository,
+        private val businessWaiting: BusinessWaitingRepository,
         auth: AuthRepository,
         @ApplicationContext context: Context,
     ) : ViewModel() {
@@ -57,6 +60,9 @@ class NavSimplificationViewModel
 
         /** New orders waiting, by business id (only businesses whose queue the person may read). */
         val pending: StateFlow<Map<String, Int>> = orders.newOrders
+
+        /** Booking requests and quotes asked, by business id: Business Mode's Home and its Orders tab show them. */
+        val waiting: StateFlow<Map<String, BusinessWaiting>> = businessWaiting.waiting
 
         private val _owed = MutableStateFlow<List<BusinessInvoiceDto>>(emptyList())
 
@@ -95,6 +101,7 @@ class NavSimplificationViewModel
                         _owed.value = emptyList()
                         readAt = 0L
                         orders.clearNewOrders()
+                        businessWaiting.clear()
                         _readyRewards.value = 0
                         _supportTrainActive.value = false
                         _lastBusiness.value = userId?.let { prefs.getString(lastKey(it), null) }
@@ -151,10 +158,25 @@ class NavSimplificationViewModel
             if (refused is NetworkError.Forbidden || refused == NetworkError.NotFound) orders.noteNewOrders(businessId, 0)
         }
 
+        /** Pay & Wallet is on screen: its To pay card shows the bills themselves, read again on every arrival. */
+        fun readBills() {
+            if (account != null) viewModelScope.launch { readOwed() }
+        }
+
         private suspend fun readOwed() {
             val read = invoices.receivedInvoices(page = 1, pageSize = OWED_PAGE, state = "owed") as? NetworkResult.Success ?: return
             // A person's own "Pay" was paid at once: never something to pay (as the To pay list reads it).
             _owed.value = read.data.invoices.filterNot { it.kind == "payment" || it.wayIn == "person_pay" }
+        }
+
+        /** Business Mode's Home or Orders tab is on screen: what else waits there, for the lists the person may open. */
+        fun readWaiting(
+            businessId: String,
+            bookings: Boolean,
+            quotes: Boolean,
+        ) {
+            if (account == null || businessId.isBlank()) return
+            viewModelScope.launch { businessWaiting.read(businessId, bookings, quotes) }
         }
 
         /** Remembers [businessId] as the one last opened from the menu. */

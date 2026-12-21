@@ -43,6 +43,10 @@ data class NavigationDrawerAccess(
     val takesOrders: Boolean = false,
     /** Business: the server has punch cards, and this person may see the business's (Wave 1). */
     val punchCardOn: Boolean = false,
+    /** Business: it takes orders now or has paused them; null while it takes none, or when that read failed. */
+    val ordersNow: BusinessOrdersNow? = null,
+    /** Business: its page is live, as the dashboard says; null when that read failed. */
+    val isPublished: Boolean? = null,
 ) {
     /** A Home section the web sidebar shows: a verified member who may see the Home (`home.view`) and holds [permission]. */
     fun home(permission: String): Boolean = hasAccess && isVerified && "home.view" in permissions && permission in permissions
@@ -108,12 +112,16 @@ class NavigationDrawerAccessReader
                         punchCard.cancel()
                         refusal(result.error)
                     }
-                    is NetworkResult.Success ->
+                    is NetworkResult.Success -> {
+                        val board = dashboard.await()
                         business(result.data, money.await(), file.await(), offers.await()).copy(
-                            insightsOn = dashboard.await()?.features?.insightsV2 == true,
-                            takesOrders = dashboard.await()?.commerceSettings != null,
+                            insightsOn = board?.features?.insightsV2 == true,
+                            takesOrders = board?.commerceSettings != null,
                             punchCardOn = punchCard.await(),
+                            ordersNow = BusinessOrdersNow.of(board?.commerceSettings),
+                            isPublished = board?.profile?.isPublished,
                         )
+                    }
                 }
             }
 

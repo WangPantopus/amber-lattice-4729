@@ -16,6 +16,7 @@ import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.ui.screens.businesses.BusinessAccessCheck
 import app.pantopus.android.ui.screens.businesses.BusinessAccessState
+import app.pantopus.android.ui.screens.businesses.setsStock
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -142,10 +143,12 @@ class BusinessCatalogViewModel
                     is BusinessAccessState.Known -> {
                         val canEditItems = state.access.allows(BusinessPermission.CATALOG_EDIT)
                         val canManage = state.access.allows(BusinessPermission.CATALOG_MANAGE)
+                        val canSetStock = state.access.setsStock
                         BusinessCatalogAccess(
                             canEditItems = canEditItems,
                             canManage = canManage,
-                            notice = NO_CATALOG_ACCESS.takeUnless { canEditItems || canManage },
+                            canSetStock = canSetStock,
+                            notice = NO_CATALOG_ACCESS.takeUnless { canEditItems || canManage || canSetStock },
                         )
                     }
                     BusinessAccessState.Refused -> BusinessCatalogAccess(notice = NO_CATALOG_ACCESS)
@@ -178,7 +181,7 @@ class BusinessCatalogViewModel
             when {
                 answer == BusinessAccessState.Failed -> _state.value = BusinessCatalogUiState.Error(CATALOG_CHECK_FAILED)
                 access?.allows(BusinessPermission.CATALOG_VIEW) == true -> {
-                    if (access.allows(BusinessPermission.CATALOG_EDIT)) readCommerce()
+                    if (access.setsStock) readCommerce()
                     fetch(request)
                 }
                 else -> _state.value = BusinessCatalogUiState.Error(NO_CATALOG_ACCESS)

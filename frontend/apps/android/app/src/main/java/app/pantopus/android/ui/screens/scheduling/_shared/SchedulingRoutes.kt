@@ -43,6 +43,9 @@ object SchedulingRoutes {
     const val ARG_OWNER_KIND = "ownerKind"
     const val ARG_OWNER_ID = "ownerId"
 
+    /** Set when a business's bookings open for the requests that wait ("1 booking request"): those come first then. */
+    const val ARG_WAITING = "waiting"
+
     /** Home context carried as an optional query arg (F8/F9-F14 home surfaces). */
     const val ARG_HOME_ID = "homeId"
 

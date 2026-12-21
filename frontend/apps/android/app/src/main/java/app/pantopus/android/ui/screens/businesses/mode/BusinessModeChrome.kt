@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,7 +67,8 @@ data class BusinessHeaderAction(
 
 /**
  * A Business Mode tab root: the business tint, ☰, the business's name with [subtitle], [actions], the [subs] row
- * when there are two or more, then [content] drawn as hosted (its own top bar keeps only its actions).
+ * when there are two or more (each with what waits in it, "Orders 2"), then [content] drawn as hosted (its own top bar
+ * keeps only its actions).
  */
 @Composable
 fun BusinessTabScaffold(
@@ -78,6 +80,7 @@ fun BusinessTabScaffold(
     selected: BusinessSub?,
     onSelect: (BusinessSub) -> Unit,
     actions: List<BusinessHeaderAction> = emptyList(),
+    counts: Map<BusinessSub, Int> = emptyMap(),
     content: @Composable () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("businessTab.${tab.key}")) {
@@ -125,12 +128,16 @@ fun BusinessTabScaffold(
                             .selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
                 ) {
-                    subs.forEach { sub -> SubChip(sub, sub == selected) { onSelect(sub) } }
+                    subs.forEach { sub -> SubChip(sub, sub == selected, counts[sub] ?: 0) { onSelect(sub) } }
                 }
             }
         }
+        // Each sub-tab keeps its scroll while another one is open.
+        val kept = rememberSaveableStateHolder()
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            CompositionLocalProvider(LocalHostedInTab provides true) { content() }
+            CompositionLocalProvider(LocalHostedInTab provides true) {
+                kept.SaveableStateProvider(selected?.key ?: tab.key) { content() }
+            }
         }
     }
 }
@@ -158,6 +165,8 @@ private fun HeaderIcon(action: BusinessHeaderAction) {
 private fun SubChip(
     sub: BusinessSub,
     on: Boolean,
+    /** What waits there; zero shows nothing. */
+    count: Int,
     onClick: () -> Unit,
 ) {
     Box(
@@ -173,7 +182,7 @@ private fun SubChip(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            sub.label,
+            if (count > 0) "${sub.label} $count" else sub.label,
             color = if (on) PantopusColors.appTextInverse else PantopusColors.appTextStrong,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
@@ -251,10 +260,14 @@ fun BusinessModeBar(
     }
 }
 
-/** One line of Home's urgent banner: "2 new orders waiting", opening where they are. */
-data class BusinessUrgentLine(
+/**
+ * One line of what waits on Home, opening where it is: "2 new orders waiting" ([urgent]: a customer is waiting now, drawn
+ * red), "1 booking request" and "1 quote asked" (amber).
+ */
+data class BusinessWaitingLine(
     val text: String,
     val tag: String,
+    val urgent: Boolean = false,
     val onOpen: () -> Unit,
 )
 
@@ -268,51 +281,56 @@ data class BusinessQuickAction(
 )
 
 /**
- * Home's command center (spec 3.2 tab 1), above the business's dashboard: the urgent banner while something waits, then
- * the four quick actions. The dashboard below keeps every card it had (this week's numbers, setup steps, every section).
+ * Home's command center (spec 3.2 tab 1), first on the business's dashboard: a line for each thing that waits, the most
+ * urgent first, then the four quick actions, with room before the cover picture. The dashboard below keeps every card it
+ * had (this week's numbers, setup steps, every section).
  */
 @Composable
 fun BusinessHomeTop(
-    urgent: List<BusinessUrgentLine>,
+    waiting: List<BusinessWaitingLine>,
     quick: List<BusinessQuickAction>,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
+        modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3, bottom = Spacing.s4),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        urgent.forEach { line ->
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(Radii.lg))
-                        .background(PantopusColors.errorBg)
-                        .border(1.dp, PantopusColors.error, RoundedCornerShape(Radii.lg))
-                        .clickable(role = Role.Button, onClick = line.onOpen)
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
-                        .testTag(line.tag),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-            ) {
-                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(PantopusColors.error))
-                Text(
-                    line.text,
-                    color = PantopusColors.appText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                Text("Open", color = PantopusColors.error, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-            }
-        }
+        waiting.forEach { line -> WaitingRow(line) }
         quick.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { action -> QuickTile(action, Modifier.weight(1f)) }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+    }
+}
+
+@Composable
+private fun WaitingRow(line: BusinessWaitingLine) {
+    val ink = if (line.urgent) PantopusColors.error else PantopusColors.warningStrong
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(if (line.urgent) PantopusColors.errorBg else PantopusColors.warningBg)
+                .border(1.dp, if (line.urgent) PantopusColors.error else PantopusColors.warningLight, RoundedCornerShape(Radii.lg))
+                .clickable(role = Role.Button, onClick = line.onOpen)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                .testTag(line.tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (line.urgent) PantopusColors.error else PantopusColors.star))
+        Text(
+            line.text,
+            color = PantopusColors.appText,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        Text("Open", color = ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
     }
 }
 

@@ -642,7 +642,7 @@ private fun CounterQrBody(
  * `CreateBusinessInvoiceSheet.recipientSection` and the web `InvoicesTab`.
  */
 @Composable
-private fun RecipientPicker(
+internal fun RecipientPicker(
     recipient: InvoiceRecipientDto?,
     query: String,
     options: List<InvoiceRecipientDto>,
@@ -652,6 +652,10 @@ private fun RecipientPicker(
     onQueryChange: (String) -> Unit,
     onSelect: (InvoiceRecipientDto) -> Unit,
     onClear: () -> Unit,
+    /** Said when nobody matches; a quote's picker says it for quotes. */
+    noOne: String =
+        "No one found. You can invoice your customers, people you’ve invoiced, booked or worked for, " +
+            "people who messaged your business, and your connections.",
 ) {
     if (recipient != null) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
@@ -727,13 +731,7 @@ private fun RecipientPicker(
                 TextButton(onClick = onRetry) { Text("Try again") }
             } else if (options.isEmpty()) {
                 Text(
-                    text =
-                        if (isSearching) {
-                            "Searching…"
-                        } else {
-                            "No one found. You can invoice your customers, people you’ve invoiced, booked or worked for, " +
-                                "people who messaged your business, and your connections."
-                        },
+                    text = if (isSearching) "Searching…" else noOne,
                     color = PantopusColors.appTextMuted,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(Spacing.s3).testTag("createInvoice.recipient.empty"),

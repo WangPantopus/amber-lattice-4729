@@ -262,7 +262,7 @@ fun BusinessCatalogScreen(
                             connected = posUi.connected,
                             stockWorking = stockWorking,
                             onSetInStock = viewModel::setInStock,
-                        ).takeIf { (importing.available || commerce != null) && canEditItems },
+                        ).takeIf { (importing.available || commerce != null) && access.canSetStock && !isSlowCheck },
                     onRetry = viewModel::refresh,
                     accessNotice = { accessNotice(null) },
                 )

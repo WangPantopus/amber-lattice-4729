@@ -43,8 +43,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.transactions.TransactionDto
+import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.StatusChipVariant
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -114,8 +116,6 @@ data class ActivityHubRoutes(
     val onOpenOrder: (String) -> Unit,
     /** A business's page with its bag open ("Order again", a punch card). */
     val onOpenBag: (String) -> Unit,
-    /** The business map; null while it is off for the person. */
-    val onFindBusinesses: (() -> Unit)?,
     /** My bookings' own pages and flows (reschedule, pay, book again). */
     val onNavigate: (String) -> Unit,
     val onMessageBooked: (app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness) -> Unit,
@@ -176,21 +176,24 @@ fun ActivityHubScreen(
                         onOpenItem = routes.onOpenItem,
                         embedded = true,
                         fixedTab = OrdersTab.ToDo,
-                        extraTop = { ActiveTop(summary, routes) },
+                        // Pickup orders, the person's requests and items, what waits for them, then what is coming up.
+                        extraTop = { PickupsOnTheWay(summary, routes) },
+                        listTitle = { HubLabel("Waiting for you") },
                         empty =
                             if (summary?.let { it.pickups.isEmpty() && it.upcomingBookings.isEmpty() } != false) {
-                                { WarmFirstCard(onExplore = routes.onExplore, onPayOrRequest = routes.onPayOrRequest) }
+                                { WarmFirstCard(routes) }
                             } else {
                                 { QuietLine("Nothing else waits for you.") }
                             },
+                        footer = { ComingUp(summary, routes) },
                     )
                 ActivitySegment.Orders ->
                     PickupOrdersScreen(
                         onBack = routes.onBack,
                         onOpenOrder = routes.onOpenOrder,
                         onOpenBag = routes.onOpenBag,
-                        onFindBusinesses = routes.onFindBusinesses,
                         embedded = true,
+                        emptyActions = { FirstSteps(routes) },
                     )
                 ActivitySegment.Bookings ->
                     app.pantopus.android.ui.screens.scheduling.invitee.customer.MyBookingsScreen(
@@ -198,6 +201,8 @@ fun ActivityHubScreen(
                         onNavigate = routes.onNavigate,
                         onMessage = routes.onMessageBooked,
                         embedded = true,
+                        packages = { SessionPackagesRow { routes.onNavigate(SchedulingRoutes.MY_PACKAGES) } },
+                        emptyActions = { FirstSteps(routes) },
                     )
                 ActivitySegment.Receipts ->
                     MyOrdersScreen(
@@ -206,6 +211,17 @@ fun ActivityHubScreen(
                         onOpenBooking = routes.onOpenBooking,
                         embedded = true,
                         fixedTab = OrdersTab.Receipts,
+                        empty = {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                EmptyState(
+                                    icon = PantopusIcon.ReceiptText,
+                                    headline = OrdersTab.Receipts.emptyTitle,
+                                    subcopy = "What you pay a business or a person lands here, with its receipt.",
+                                    modifier = Modifier.padding(top = Spacing.s5),
+                                )
+                                FirstSteps(routes)
+                            }
+                        },
                         footer = { GuestReceiptNote() },
                     )
                 ActivitySegment.Rewards ->
@@ -213,6 +229,7 @@ fun ActivityHubScreen(
                         onBack = routes.onBack,
                         onOpenBusiness = routes.onOpenBag,
                         embedded = true,
+                        emptyActions = { FirstSteps(routes) },
                     )
             }
         }
@@ -276,26 +293,64 @@ private fun SegmentChips(
     }
 }
 
-/** Active's top: pickup orders on their way (ready first, each with its pass) and the bookings still to come. */
+/** Active's top: the pickup orders on their way, ready ones first, each with its pass. */
 @Composable
-private fun ActiveTop(
+private fun PickupsOnTheWay(
     summary: ActivitySummary?,
     routes: ActivityHubRoutes,
 ) {
-    val s = summary ?: return
-    if (s.pickups.isEmpty() && s.upcomingBookings.isEmpty()) return
+    val pickups = summary?.pickups.orEmpty()
+    if (pickups.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.padding(bottom = Spacing.s2)) {
-        if (s.pickups.isNotEmpty()) {
-            HubLabel("Pickup orders")
-            s.pickups.sortedByDescending { it.status == app.pantopus.android.data.api.models.orders.OrderStatus.READY }.forEach { order ->
-                OrderRow(order, onOpen = { routes.onOpenOrder(order.id) }, onAgain = null)
-            }
+        HubLabel("Pickup orders")
+        pickups.sortedByDescending { it.status == app.pantopus.android.data.api.models.orders.OrderStatus.READY }.forEach { order ->
+            OrderRow(order, onOpen = { routes.onOpenOrder(order.id) }, onAgain = null)
         }
-        if (s.upcomingBookings.isNotEmpty()) {
-            HubLabel("Coming up")
-            s.upcomingBookings.take(UPCOMING_SHOWN).forEach { booking -> BookingLine(booking, routes) }
-        }
-        HubLabel("To do")
+    }
+}
+
+/** Active's last part: the bookings still to come, the next three (the Bookings segment has them all). */
+@Composable
+private fun ComingUp(
+    summary: ActivitySummary?,
+    routes: ActivityHubRoutes,
+) {
+    val bookings = summary?.upcomingBookings.orEmpty()
+    if (bookings.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        HubLabel("Coming up")
+        bookings.take(UPCOMING_SHOWN).forEach { booking -> BookingLine(booking, routes) }
+    }
+}
+
+/** The person's session packages and the credits left on them, over the Bookings segment's list. */
+@Composable
+private fun SessionPackagesRow(onOpen: () -> Unit) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.s4)
+                .padding(top = Spacing.s3)
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                .clickable(role = Role.Button, onClick = onOpen)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = Spacing.s3)
+                .testTag("activityHub.packages"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PantopusIconImage(icon = PantopusIcon.Ticket, contentDescription = null, size = 18.dp, tint = PantopusColors.primary600)
+        Text(
+            "Session packages",
+            color = PantopusColors.appText,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextMuted)
     }
 }
 
@@ -364,10 +419,7 @@ private const val BOOKINGS_ROUTE = "scheduling/my-bookings"
 
 /** A beginner's hub (spec 2.4): never a blank list, two ways to begin. */
 @Composable
-private fun WarmFirstCard(
-    onExplore: () -> Unit,
-    onPayOrRequest: () -> Unit,
-) {
+private fun WarmFirstCard(routes: ActivityHubRoutes) {
     Column(
         modifier =
             Modifier
@@ -401,15 +453,23 @@ private fun WarmFirstCard(
             fontSize = 13.5.sp,
             textAlign = TextAlign.Center,
         )
+        FirstSteps(routes)
+    }
+}
+
+/** The two ways to begin, on the first card and under every segment that has nothing yet. */
+@Composable
+private fun FirstSteps(routes: ActivityHubRoutes) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CommerceButton(
             title = "Explore local shops & services",
-            onClick = onExplore,
+            onClick = routes.onExplore,
             icon = PantopusIcon.Store,
             modifier = Modifier.fillMaxWidth().padding(top = Spacing.s2).testTag("activityHub.empty.explore"),
         )
         CommerceButton(
             title = "Pay or request money",
-            onClick = onPayOrRequest,
+            onClick = routes.onPayOrRequest,
             style = CommerceButtonStyle.Outline,
             icon = PantopusIcon.Wallet,
             modifier = Modifier.fillMaxWidth().testTag("activityHub.empty.pay"),

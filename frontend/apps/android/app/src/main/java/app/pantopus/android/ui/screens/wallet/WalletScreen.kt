@@ -118,6 +118,8 @@ fun WalletScreen(
     onCreateBusiness: () -> Unit = {},
     /** Pay & Wallet's top (nav simplification spec 2.3): Pay · Request · Scan QR and To pay, over every state. */
     top: @Composable () -> Unit = {},
+    /** Under the balance (spec 2.3): Payment methods and Receipts. */
+    underBalance: @Composable () -> Unit = {},
     viewModel: WalletViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -219,7 +221,10 @@ fun WalletScreen(
                     onSeeAllActivity = onSeeAllActivity,
                     onOpenInvoices = onOpenInvoices,
                     onRetry = { viewModel.refresh() },
-                    mailRewards = { MailRewardsWalletSection(modifier = Modifier.padding(top = Spacing.s3)) },
+                    mailRewards = {
+                        underBalance()
+                        MailRewardsWalletSection(modifier = Modifier.padding(top = Spacing.s3))
+                    },
                     top = {
                         top()
                         app.pantopus.android.ui.components.WalletBusinessUpgradeCard(
@@ -532,7 +537,10 @@ internal fun WalletScreenContent(
     onSeeAllActivity: () -> Unit = {},
     onOpenInvoices: () -> Unit = {},
     onRetry: () -> Unit = {},
-    /** Wave E, tier E3: the "Mail rewards" section under the balance; nothing unless the rewards summary answers. */
+    /**
+     * Under the balance: Payment methods and Receipts, then the "Mail rewards" section (Wave E, tier E3), which is
+     * nothing unless the rewards summary answers.
+     */
     mailRewards: @Composable () -> Unit = {},
     /** Pay & Wallet's top, under the bar whatever the balance's state. */
     top: @Composable () -> Unit = {},
@@ -715,11 +723,20 @@ private fun WalletBody(
             }
             SectionOverline(
                 title = "Recent activity",
-                actionLabel = "See all",
+                actionLabel = "See all".takeIf { content.activity.isNotEmpty() },
                 onAction = onSeeAllActivity,
                 actionTag = "walletSeeAllActivity",
             )
-            ActivityList(items = content.activity)
+            if (content.activity.isEmpty()) {
+                Text(
+                    text = "No activity yet",
+                    color = PantopusColors.appTextSecondary,
+                    fontSize = 13.5.sp,
+                    modifier = Modifier.padding(vertical = Spacing.s2).testTag("walletNoActivity"),
+                )
+            } else {
+                ActivityList(items = content.activity)
+            }
             if (content.payoutMethod != null) {
                 SectionOverline(title = "Payout method")
                 PayoutMethodCard(

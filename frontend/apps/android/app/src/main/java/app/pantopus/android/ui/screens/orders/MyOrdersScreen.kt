@@ -210,11 +210,13 @@ fun MyOrdersScreen(
     embedded: Boolean = false,
     /** One view of the list only, with no chips (the hub's Active and Receipts segments); null: every chip. */
     fixedTab: OrdersTab? = null,
-    /** Drawn first in the list, above "Your requests" (the hub's Active segment: pickup orders, coming bookings). */
+    /** Drawn first in the list, above "Your requests" (the hub's Active segment: pickup orders). */
     extraTop: (@Composable () -> Unit)? = null,
+    /** Drawn over the list's own rows while it has any (the hub's Active segment: "Waiting for you"). */
+    listTitle: (@Composable () -> Unit)? = null,
     /** Drawn in place of the empty list's words (the hub's warm first card); null keeps them. */
     empty: (@Composable () -> Unit)? = null,
-    /** Drawn last in the list (the hub's Receipts: "Claim a guest receipt"). */
+    /** Drawn last in the list (the hub's Active: what is coming up; its Receipts: "Claim a guest receipt"). */
     footer: (@Composable () -> Unit)? = null,
     viewModel: MyOrdersViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
@@ -263,6 +265,7 @@ fun MyOrdersScreen(
                 OrdersList(
                     ui = ui,
                     extraTop = extraTop,
+                    listTitle = listTitle,
                     empty = empty,
                     footer = footer,
                     top =
@@ -340,6 +343,7 @@ private fun OrdersList(
     /** "What do you need?" requests (Track A 2A), first in the list; it draws nothing when there are none. */
     top: (@Composable () -> Unit)?,
     extraTop: (@Composable () -> Unit)? = null,
+    listTitle: (@Composable () -> Unit)? = null,
     empty: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
     sharing: String?,
@@ -372,6 +376,7 @@ private fun OrdersList(
             ui.items.isEmpty() ->
                 item { EmptyState(icon = PantopusIcon.ReceiptText, headline = ui.tab.emptyTitle, subcopy = ui.tab.emptyText.orEmpty()) }
             else -> {
+                listTitle?.let { block -> item(key = "listTitle") { block() } }
                 items(ui.items, key = { it.key }) { item -> OrderCard(item, sharing, onOpen, onReview, onShare) }
                 if (ui.hasMore) {
                     item(key = "more") {

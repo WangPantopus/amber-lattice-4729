@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -498,17 +500,20 @@ private fun Initial(name: String) {
     }
 }
 
-/** "Pantopus · the task board" or "You · your invoice". */
+/** "Pantopus · the task board" or "You brought them · your invoice"; with no way known, who brought them alone. */
 @Composable
 private fun WayBadge(customer: BusinessCustomerDto) {
     val pantopus = customer.broughtBy == "pantopus"
-    val way = customer.wayText ?: MoneyText.wayLabel(customer.wayIn, customer.firstFeature)
+    val way =
+        customer.wayText
+            ?: MoneyText.wayLabel(customer.wayIn, customer.firstFeature).takeIf { customer.wayIn != null || customer.firstFeature != null }
     StatusChip(
-        text = "${if (pantopus) "Pantopus" else "You"} · $way",
+        text = listOfNotNull(if (pantopus) "Pantopus" else "You brought them", way).joinToString(" · "),
         variant = if (pantopus) StatusChipVariant.Info else StatusChipVariant.Neutral,
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CustomerRow(
     customer: BusinessCustomerDto,
@@ -546,10 +551,19 @@ private fun CustomerRow(
                 color = PantopusColors.appTextSecondary,
                 fontSize = 14.sp,
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            // The chip may take the whole line: "since" goes under it then.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+                verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+            ) {
                 WayBadge(customer)
                 MoneyText.sinceLabel(customer.firstMet)?.let {
-                    Text("since $it", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
+                    Text(
+                        "since $it",
+                        color = PantopusColors.appTextSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
                 }
             }
             customer.tags?.takeIf { it.isNotEmpty() }?.let { TagPills(it, onRemove = null, max = 3) }

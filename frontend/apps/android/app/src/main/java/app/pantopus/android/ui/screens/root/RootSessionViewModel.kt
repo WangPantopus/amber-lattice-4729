@@ -91,6 +91,12 @@ class RootSessionViewModel
                     user?.displayName?.takeIf { it.isNotBlank() } ?: MadeUpUsername.chosen(user?.username).orEmpty()
                 }.stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
+        /** The person's photo, for the side menu's card and switcher; null: their initials. */
+        val currentPictureUrl: StateFlow<String?> =
+            authRepository.state
+                .map { state -> (state as? AuthRepository.State.SignedIn)?.user?.avatarUrl?.takeIf { it.isNotBlank() } }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
         private companion object {
             const val PREFETCH_DELAY_MS = 1_000L
         }

@@ -34,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,9 +64,10 @@ import app.pantopus.android.ui.theme.Spacing
 const val BUSINESS_MONEY_TAG = "businessMoney.screen"
 
 /**
- * The Money hub (Wave A), from the owner screen's "Money & legal": Overview (this month's Paid out, On its way and
- * Tips, a Counter QR button), Recent payments (each opens its detail and refund sheet), Invoices & links, Statement,
- * People you know and Payouts (the Stripe Connect screen as it was). What shows follows `GET /money`.
+ * The Money hub (Wave A), from the owner screen's "Money & legal": the ways to be paid (Counter QR, Pay link, Send
+ * invoice), Overview (this month's Paid out, On its way and Tips), Recent payments (each opens its detail and refund
+ * sheet), Invoices & links, Statement, People you know and Payouts (the Stripe Connect screen as it was). What shows
+ * follows `GET /money`.
  *
  * @param canOpenPayouts the signed-in person is the owner, whom the payout account belongs to.
  */
@@ -208,13 +211,16 @@ private fun MoneyHubList(
         modifier = Modifier.fillMaxSize().testTag("businessMoney.list"),
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s10),
     ) {
+        if (hub.canManage || hub.switches.payLinks) {
+            item("ways") { WaysToBePaid(canManage = hub.canManage, payLinks = hub.switches.payLinks, onSend = onSend) }
+        }
         if (hub.canManage && !hub.payoutsReady) {
             item("payoutsFirst") {
                 Column(Modifier.padding(top = Spacing.s4)) { PayoutsFirst(canOpenPayouts = canOpenPayouts, onOpenPayouts = onOpenPayouts) }
             }
         }
         item("overview") {
-            Overview(content = content, onSend = onSend, onRetry = onRetry)
+            Overview(content = content, onRetry = onRetry)
         }
         if (hub.showsPayments) {
             item("paymentsHeader") { MoneySectionHeader(title = "Recent payments") }
@@ -298,10 +304,8 @@ private fun MoneyHubList(
 @Composable
 private fun Overview(
     content: BusinessMoneyContent,
-    onSend: (SendTab) -> Unit,
     onRetry: () -> Unit,
 ) {
-    val hub = content.hub
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         MoneySectionHeader(title = listOfNotNull("Overview", MoneyText.monthLabel(content.month)).joinToString(" · "))
         val totals = content.totals
@@ -317,18 +321,33 @@ private fun Overview(
             }
         }
         content.totalsError?.let { SectionError(it.message, onRetry) }
-        if (hub.canManage || hub.switches.payLinks) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.padding(top = Spacing.s1)) {
-                if (hub.canManage) {
-                    QuickButton(PantopusIcon.Send, "Ask for payment", "businessMoney.send", Modifier.weight(1f)) { onSend(SendTab.Named) }
-                }
-                if (hub.switches.payLinks) {
-                    QuickButton(PantopusIcon.QrCode, "Counter QR", "businessMoney.counterQr", Modifier.weight(1f)) {
-                        onSend(SendTab.Counter)
-                    }
-                }
-            }
-        }
+    }
+}
+
+/**
+ * The ways to be paid, first on the page (lead ruling L20): each opens the send sheet on its own tab. Sending needs
+ * [canManage]; the counter code is for whoever sees the money while pay-links are on.
+ */
+@Composable
+private fun WaysToBePaid(
+    canManage: Boolean,
+    payLinks: Boolean,
+    onSend: (SendTab) -> Unit,
+) {
+    // One height for the three, so a label that wraps doesn't leave them ragged.
+    Row(
+        modifier =
+            Modifier
+                .padding(top = Spacing.s3)
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .testTag("businessMoney.ways"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        val way = Modifier.weight(1f).fillMaxHeight()
+        if (payLinks) WayButton(PantopusIcon.QrCode, "Counter QR", "businessMoney.counterQr", way) { onSend(SendTab.Counter) }
+        if (payLinks && canManage) WayButton(PantopusIcon.Link, "Pay link", "businessMoney.payLink", way) { onSend(SendTab.PayLink) }
+        if (canManage) WayButton(PantopusIcon.ReceiptText, "Send invoice", "businessMoney.send", way) { onSend(SendTab.Named) }
     }
 }
 
@@ -360,27 +379,33 @@ private fun OverviewTile(
 }
 
 @Composable
-private fun QuickButton(
+private fun WayButton(
     icon: PantopusIcon,
     label: String,
     tag: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier =
             modifier
-                .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(Radii.md))
+                .heightIn(min = 68.dp)
+                .clip(RoundedCornerShape(Radii.lg))
                 .background(PantopusColors.businessBg)
-                .clickable(onClick = onClick)
-                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = Spacing.s1, vertical = Spacing.s3)
                 .testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PantopusIconImage(icon = icon, contentDescription = null, size = 16.dp, tint = PantopusColors.business)
-        Text(label, color = PantopusColors.business, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        PantopusIconImage(icon = icon, contentDescription = null, size = 20.dp, tint = PantopusColors.business)
+        Text(
+            label,
+            color = PantopusColors.appText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -487,7 +512,7 @@ private fun QuietLine(text: String) {
 }
 
 @Composable
-private fun SectionError(
+internal fun SectionError(
     message: String,
     onRetry: () -> Unit,
 ) {
