@@ -3,6 +3,8 @@ package app.pantopus.android.data.api.services
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoverySearchResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingReportRequest
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionRequest
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestResponse
@@ -79,6 +81,12 @@ interface BusinessDiscoveryApi {
         @Path("id") id: String,
         @Body body: BusinessListingReportRequest,
     )
+
+    /** Neighbor suggestion for a missing physical storefront (business-catalog-v2 Step 6a). */
+    @POST("api/businesses/listings/submissions")
+    suspend fun submitMissingBusiness(
+        @Body body: BusinessListingSubmissionRequest,
+    ): BusinessListingSubmissionResponse
 
     /** `GET /api/feature-flags/business_map` (`backend/routes/featureFlags.js`): anything but a clear true is off. */
     @Headers("Cache-Control: no-cache, no-store")

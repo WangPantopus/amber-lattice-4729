@@ -460,3 +460,38 @@ public struct BusinessListingReportBody: Encodable, Sendable, Hashable {
     public let kind: String
     public let note: String?
 }
+
+// MARK: - Neighbor Business Submission (Step 6a)
+
+/// `POST /api/businesses/listings/submissions` body.
+public struct BusinessListingSubmissionBody: Encodable, Sendable, Hashable {
+    public let name: String
+    public let categoryGroup: String
+    public let street: String
+    public let city: String
+    public let state: String
+    public let zipcode: String
+    public let phone: String?
+    public let website: String?
+    public let note: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case name, street, city, state, zipcode, phone, website, note
+        case categoryGroup = "category_group"
+    }
+}
+
+public struct BusinessListingSubmissionResponse: Decodable, Sendable, Hashable {
+    public struct Submission: Decodable, Sendable, Hashable {
+        public let id: String
+        public let pantopusId: String
+        public let status: String
+
+        private enum CodingKeys: String, CodingKey {
+            case id, status
+            case pantopusId = "pantopus_id"
+        }
+    }
+
+    public let submission: Submission
+}

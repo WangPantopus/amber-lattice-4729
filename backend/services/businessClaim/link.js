@@ -90,10 +90,18 @@ async function resolveTarget(businessUserId, { record_id: recordInput, catalog_i
     if (record.business_user_id && record.business_user_id !== businessUserId) throw linkedRefusal();
   }
   if (catalogRef?.pantopusId) {
-    const { ok, value } = await sources.call('catalog', 'byId', [catalogRef.pantopusId], null);
-    if (!ok) throw new ClaimError(503, 'proof_unavailable', 'We can\'t check business listings right now. Try again soon, or try another way.');
-    if (!value) throw new ClaimError(404, 'not_found', 'We couldn\'t find that listing anymore.');
-    place = value;
+    if (/^biz_sub_[a-z0-9]{1,32}$/.test(catalogRef.pantopusId)) {
+      // eslint-disable-next-line global-require
+      const submissions = require('../businessMap/submissions');
+      const sub = await submissions.getApprovedSubmission(catalogRef.pantopusId);
+      if (!sub) throw new ClaimError(404, 'not_found', 'We couldn\'t find that listing anymore.');
+      place = submissions.submissionToCatalogPlace(sub);
+    } else {
+      const { ok, value } = await sources.call('catalog', 'byId', [catalogRef.pantopusId], null);
+      if (!ok) throw new ClaimError(503, 'proof_unavailable', 'We can\'t check business listings right now. Try again soon, or try another way.');
+      if (!value) throw new ClaimError(404, 'not_found', 'We couldn\'t find that listing anymore.');
+      place = value;
+    }
   }
   if (catalogRef && await placeLinkedElsewhere(businessUserId, catalogRef)) throw linkedRefusal();
   return { record, place, osmRef: catalogRef?.osmRef || null };

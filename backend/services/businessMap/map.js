@@ -7,6 +7,7 @@
 const catalog = require('../businessCatalog');
 const { encodeGeohash } = require('../../utils/geohash');
 const exclusions = require('./exclusions');
+const { submissionToRow } = require('./submissions');
 const cache = require('./cache');
 const { openState } = require('./hours');
 
@@ -168,6 +169,35 @@ function injectOverridesForCells(handle, cells5, ex, { view = null, groups = nul
   return injected;
 }
 
+/**
+ * Look up approved non-hidden neighbor submissions whose effective pin falls inside `cells5`
+ * (using the per-snapshot spatial index) and apply any admin override on top.
+ */
+function injectSubmissionsForCells(cells5, ex, { view = null, groups = null, seenIds = new Set(), cellPrefix = null } = {}) {
+  const byCell5 = exclusions.indexSubmissions(ex);
+  if (!byCell5 || byCell5.size === 0) return [];
+  const injected = [];
+  for (const cell5 of cells5) {
+    const list = byCell5.get(cell5);
+    if (!list) continue;
+    for (const sub of list) {
+      if (seenIds.has(sub.pantopus_id) || exclusions.hides(ex, sub.pantopus_id)) continue;
+      const group = sub.category_group || 'other';
+      if (groups && !groups.includes(group)) continue;
+      const ov = ex.overrides?.get(sub.pantopus_id);
+      if (ov?.serves_area === true) continue;
+      const baseRow = submissionToRow(sub);
+      const row = ov ? exclusions.applyOverrideToRow(baseRow, ov) : baseRow;
+      if (!Number.isFinite(row.lat) || !Number.isFinite(row.lng)) continue;
+      if (cellPrefix && !(row.geohash6 && row.geohash6.startsWith(cellPrefix))) continue;
+      if (view && !inView(row.lat, row.lng, view)) continue;
+      seenIds.add(row.pantopus_id);
+      injected.push({ row, group });
+    }
+  }
+  return injected;
+}
+
 /** Compact row representation stored in the L1 geohash-5 pin cache (matches spread() and pinOf() directly). */
 function compactPinEntry(row, group) {
   return {
@@ -220,6 +250,11 @@ async function pinnableRowsInCell({ cell, groups = null, ex: given = null }) {
     }
     const injected = injectOverridesForCells(handle, [cell], ex, { view: null, groups, seenIds, cellPrefix: cell });
     for (const { row, group } of injected) {
+      if (entries.length >= READ_MOST) return { overflow: true, entries: [] };
+      entries.push(compactPinEntry(row, group));
+    }
+    const injectedSubs = injectSubmissionsForCells([cell], ex, { view: null, groups, seenIds, cellPrefix: cell });
+    for (const { row, group } of injectedSubs) {
       if (entries.length >= READ_MOST) return { overflow: true, entries: [] };
       entries.push(compactPinEntry(row, group));
     }
@@ -286,6 +321,31 @@ function adjustCells(rawCells, prefixes, precision, groups, ex) {
   };
 
   for (const [id, at] of ex.where || []) applyChange(id, at);
+  // Count approved non-hidden neighbor submissions inside the requested bubble prefixes.
+  if (ex.submissions && ex.submissions.size > 0) {
+    for (const [id, sub] of ex.submissions) {
+      if (exclusions.hides(ex, id)) continue;
+      const group = sub.category_group || 'other';
+      if (groups && !groups.includes(group)) continue;
+      const ov = ex.overrides?.get(id);
+      if (ov?.serves_area === true) continue;
+      const g6 = ov?.geohash6 || sub.geohash6;
+      if (!g6) continue;
+      const cellKey = g6.slice(0, precision);
+      if (!prefixCovers(cellKey)) continue;
+      if (byCell.has(cellKey)) {
+        byCell.get(cellKey).count += 1;
+      } else {
+        const lat = ov?.lat != null ? ov.lat : sub.lat;
+        const lng = ov?.lng != null ? ov.lng : sub.lng;
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          const added = { cell: cellKey, lat, lng, count: 1 };
+          byCell.set(cellKey, added);
+          out.push(added);
+        }
+      }
+    }
+  }
   return out.filter((c) => c.count > 0);
 }
 
@@ -343,12 +403,19 @@ async function listingsFrom(map, { view, zoom, groups = null, openNow = false, o
         kept.push({ row, group: entry.group, open, score: scoreOf(row) });
       }
       // Inject overrides that moved into this view from another geohash cell (or flipped serves_area: false).
-      if (ex.overrides && ex.overrides.size > 0) {
+      if ((ex.overrides && ex.overrides.size > 0) || (ex.submissions && ex.submissions.size > 0)) {
         const cells5 = catalog.cellsCovering(view, 5);
-        for (const { row, group } of injectOverridesForCells(handle, cells5, ex, { view, groups, seenIds })) {
-          const open = openNow ? openNowOf(row) : null;
-          if (openNow && open.open_now !== true) continue;
-          kept.push({ row, group, open, score: scoreOf(row) });
+        if (ex.overrides && ex.overrides.size > 0) {
+          for (const { row, group } of injectOverridesForCells(handle, cells5, ex, { view, groups, seenIds })) {
+            const open = openNow ? openNowOf(row) : null;
+            if (openNow && open.open_now !== true) continue;
+            kept.push({ row, group, open, score: scoreOf(row) });
+          }
+        }
+        if (ex.submissions && ex.submissions.size > 0 && !openNow) {
+          for (const { row, group } of injectSubmissionsForCells(cells5, ex, { view, groups, seenIds })) {
+            kept.push({ row, group, open: { open_now: null }, score: scoreOf(row) });
+          }
         }
       }
       const picked = kept.length > MAX_PINS ? spread(kept, view, MAX_PINS) : kept.sort((a, b) => b.score - a.score);
@@ -446,11 +513,18 @@ async function countByRowsWithOverrides(handle, view, precision, { groups, openN
     if (openNow && openNowOf(row).open_now !== true) continue;
     addRow(row);
   }
-  if (ex.overrides && ex.overrides.size > 0) {
+  if ((ex.overrides && ex.overrides.size > 0) || (ex.submissions && ex.submissions.size > 0)) {
     const cells5 = catalog.cellsCovering(view, 5);
-    for (const { row } of injectOverridesForCells(handle, cells5, ex, { view, groups, seenIds })) {
-      if (openNow && openNowOf(row).open_now !== true) continue;
-      addRow(row);
+    if (ex.overrides && ex.overrides.size > 0) {
+      for (const { row } of injectOverridesForCells(handle, cells5, ex, { view, groups, seenIds })) {
+        if (openNow && openNowOf(row).open_now !== true) continue;
+        addRow(row);
+      }
+    }
+    if (ex.submissions && ex.submissions.size > 0 && !openNow) {
+      for (const { row } of injectSubmissionsForCells(cells5, ex, { view, groups, seenIds })) {
+        addRow(row);
+      }
     }
   }
   return [...merged.values()].map((m) => ({ cell: m.cell, lat: m.latSum / m.n, lng: m.lngSum / m.n, count: m.n }));

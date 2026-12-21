@@ -202,6 +202,7 @@ fun BusinessMapScreen(
         }
     }
     var reporting by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var suggesting by remember { mutableStateOf(false) }
     val message =
         rememberBusinessActionOpener(
             routes = BusinessActionRoutes(openBusiness = onOpenBusiness, openChat = onOpenChat),
@@ -308,7 +309,13 @@ fun BusinessMapScreen(
             BusinessGoogleMap(state, camera, padding, viewModel)
         }
         val body: @Composable (Modifier) -> Unit = { modifier ->
-            BusinessSheetBody(state, viewModel, actions, modifier.firstTapClosesKeyboard())
+            BusinessSheetBody(
+                state = state,
+                viewModel = viewModel,
+                actions = actions,
+                modifier = modifier.firstTapClosesKeyboard(),
+                onSuggestBusiness = { suggesting = true },
+            )
         }
         val headerEnd: @Composable () -> Unit = { if (state.card != null) CloseCard(viewModel::closeCard) }
         if (wide) {
@@ -368,6 +375,13 @@ fun BusinessMapScreen(
                 reporting = null
             },
             onDismiss = { reporting = null },
+        )
+    }
+    if (suggesting) {
+        BusinessSuggestSheet(
+            initialName = state.searched,
+            onSubmit = { request -> viewModel.submitMissingBusiness(request) },
+            onDismiss = { suggesting = false },
         )
     }
 }

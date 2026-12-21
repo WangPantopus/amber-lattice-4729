@@ -1124,6 +1124,33 @@ export async function reportBusinessListing(id: string, body: { kind: ListingRep
   return post(`/api/businesses/listings/${encodeURIComponent(id)}/reports`, body);
 }
 
+export interface BusinessListingSubmissionBody {
+  name: string;
+  category_group: BusinessMapGroup;
+  category?: string;
+  street: string;
+  city: string;
+  state: string;
+  zipcode: string;
+  phone?: string;
+  website?: string;
+  note?: string;
+}
+
+export interface BusinessListingSubmissionResponse {
+  submission: {
+    id: string;
+    pantopus_id: string;
+    status: string;
+    created_at: string;
+  };
+}
+
+/** Suggest a missing physical commercial storefront for admin review (business-catalog-v2 Step 6a). */
+export async function submitMissingBusiness(body: BusinessListingSubmissionBody): Promise<BusinessListingSubmissionResponse> {
+  return post('/api/businesses/listings/submissions', body);
+}
+
 /** The business map's list: the search answer with `listings=1` (CONTRACT §7). */
 export interface BusinessMapSearchResponse extends DiscoverySearchResponse {
   listings?: SearchListing[];

@@ -16,7 +16,10 @@ let cachedEx = null;
 parentPort.on('message', async (msg) => {
   if (msg && msg.type === 'sync_ex') {
     cachedEx = msg.ex || null;
-    if (cachedEx) exclusions.indexOverrides(cachedEx);
+    if (cachedEx) {
+      exclusions.indexOverrides(cachedEx);
+      exclusions.indexSubmissions(cachedEx);
+    }
     return;
   }
   const { kind, file, params, ex } = msg || {};
@@ -28,6 +31,7 @@ parentPort.on('message', async (msg) => {
     }
     const activeEx = ex || cachedEx;
     if (activeEx && !activeEx.overridesByCell5) exclusions.indexOverrides(activeEx);
+    if (activeEx && !activeEx.submissionsByCell5) exclusions.indexSubmissions(activeEx);
     let result;
     if (kind === 'cell5') {
       result = await pinnableRowsInCell({ ...params, ex: activeEx });

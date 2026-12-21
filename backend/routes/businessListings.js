@@ -20,6 +20,7 @@ const requireFeatureFlag = require('../middleware/requireFeatureFlag');
 const logger = require('../utils/logger');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { listingCardWithMeta, showableRow } = require('../services/businessMap/listing');
+const { createSubmission } = require('../services/businessMap/submissions');
 
 const router = express.Router();
 const mapOn = requireFeatureFlag('business_map');
@@ -31,11 +32,22 @@ const perPerson = (windowMs, limit, message) => rateLimit({
 });
 const cardLimiter = perPerson(60_000, 120, 'Too many requests. Wait a moment and try again.');
 const reportLimiter = perPerson(60 * 60_000, 30, 'Too many reports. Try again later.');
+const submissionLimiter = perPerson(24 * 60 * 60_000, 10, 'You\u2019ve suggested 10 businesses today. Try again tomorrow.');
 
 const REPORT_KINDS = ['closed', 'wrong_place', 'not_a_business', 'duplicate', 'remove_my_listing', 'other'];
 const REPORT_COLUMNS = 'id, pantopus_id, kind, status, created_at';
 
 const notFound = (res) => res.status(404).json({ error: 'Not found' });
+
+router.post('/listings/submissions', verifyToken, mapOn, submissionLimiter, async (req, res) => {
+  try {
+    const result = await createSubmission({ userId: req.user.id, body: req.body });
+    return res.status(result.status).json(result.body);
+  } catch (err) {
+    logger.error('business_map.submission_failed', { error: err.message });
+    return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  }
+});
 
 router.get('/listings/:id', verifyToken, mapOn, cardLimiter, async (req, res) => {
   try {

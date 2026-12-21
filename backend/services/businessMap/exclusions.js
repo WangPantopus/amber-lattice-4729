@@ -14,6 +14,7 @@ const logger = require('../../utils/logger');
 const { encodeGeohash } = require('../../utils/geohash');
 const catalog = require('../businessCatalog');
 const cache = require('./cache');
+const { shapeSubmission } = require('./submissions');
 
 const TTL_MS = 60 * 1000;
 const HIDING_KINDS = ['closed', 'not_a_business', 'duplicate', 'remove_my_listing'];
@@ -25,8 +26,15 @@ const OVERRIDE_SELECT = [
   'override_website', 'override_source', 'override_updated_at',
 ].join(', ');
 
+const SUBMISSION_SELECT = [
+  'id', 'pantopus_id', 'name', 'category_group', 'category',
+  'street', 'city', 'state', 'zipcode', 'lat', 'lng', 'geohash6',
+  'phone_e164', 'website', 'created_at', 'reviewed_at',
+].join(', ');
+
 // { version, at, release, claimed: Map(id → business_user_id), byBusiness: Map(business_user_id → id),
-//   suppressed: Set(id), overrides: Map(id → Override), where: Map(id → { geohash6, group, pinnable }) }
+//   suppressed: Set(id), overrides: Map(id → Override), submissions: Map(id → Submission),
+//   where: Map(id → { geohash6, group, pinnable }) }
 let state = null;
 let loading = null;
 let version = 0;
@@ -94,10 +102,26 @@ function osmRefToListingId(ref) {
   return `osm:${m[1][0]}${m[2]}`;
 }
 
+async function readApprovedSubmissions(supabaseAdmin) {
+  try {
+    return await readAll(() => supabaseAdmin.from('BusinessListingSubmission')
+      .select(SUBMISSION_SELECT)
+      .eq('status', 'approved')
+      .order('reviewed_at', { ascending: false, nullsFirst: false }));
+  } catch (err) {
+    // Backwards-compatible during rolling deploys before BusinessListingSubmission is migrated.
+    if (err && (err.code === '42P01' || /BusinessListingSubmission/i.test(String(err.message || '')))) {
+      logger.warn('business_map.submissions_table_unavailable', { error: err.message });
+      return [];
+    }
+    throw err;
+  }
+}
+
 async function load() {
   // eslint-disable-next-line global-require
   const supabaseAdmin = require('../../config/supabaseAdmin');
-  const [claims, osmClaims, reports, overrideRows] = await Promise.all([
+  const [claims, osmClaims, reports, overrideRows, submissionRows] = await Promise.all([
     readAll(() => supabaseAdmin.from('BusinessProfile')
       .select('business_user_id, pantopus_id:attributes->catalog_ids->>pantopus_id')
       .not('attributes->catalog_ids->>pantopus_id', 'is', null)
@@ -114,6 +138,7 @@ async function load() {
       .in('kind', HIDING_KINDS)
       .order('pantopus_id')),
     readOverrides(supabaseAdmin),
+    readApprovedSubmissions(supabaseAdmin),
   ]);
   const rawIds = [...new Set([
     ...claims.map((c) => c.pantopus_id),
@@ -139,12 +164,17 @@ async function load() {
     // Rows are ordered newest-first, so the first active override per live id wins.
     if (!overrides.has(liveId)) overrides.set(liveId, shapeOverride(row, liveId));
   }
+  const submissions = new Map();
+  for (const row of submissionRows) {
+    if (!row.pantopus_id) continue;
+    submissions.set(row.pantopus_id, shapeSubmission(row));
+  }
   const where = new Map();
   for (const value of resolved.values()) {
     where.set(value.id, { geohash6: value.geohash6, group: value.group, pinnable: value.pinnable });
   }
   version += 1;
-  return { version, at: Date.now(), release: catalog.status().release, claimed, byBusiness, suppressed, overrides, where };
+  return { version, at: Date.now(), release: catalog.status().release, claimed, byBusiness, suppressed, overrides, submissions, where };
 }
 
 /**
@@ -160,7 +190,7 @@ function ensureSyncListener() {
     if (typeof syncChanged.onChange === 'function') {
       syncChanged.onChange((change) => {
         if (!change) return;
-        if (change.t === 'BusinessListingReport' || change.t === 'BusinessClaim') {
+        if (change.t === 'BusinessListingReport' || change.t === 'BusinessClaim' || change.t === 'BusinessListingSubmission') {
           invalidate(typeof change.b === 'string' && change.b ? change.b : null);
         }
       });
@@ -224,6 +254,29 @@ function indexOverrides(ex) {
   return byCell5;
 }
 
+/**
+ * Spatial index of approved non-hidden neighbor submissions grouped by effective geohash-5 prefix
+ * (accounting for any admin override that moved the pin). Built once per snapshot like indexOverrides().
+ */
+function indexSubmissions(ex) {
+  if (!ex) return new Map();
+  if (ex.submissionsByCell5) return ex.submissionsByCell5;
+  const byCell5 = new Map();
+  if (ex.submissions && ex.submissions.size > 0) {
+    for (const [id, sub] of ex.submissions) {
+      if (hides(ex, id)) continue;
+      const ov = ex.overrides?.get(id);
+      if (ov?.serves_area === true) continue;
+      const g5 = ov?.geohash5 || sub.geohash5 || (sub.geohash6 ? sub.geohash6.slice(0, 5) : null);
+      if (!g5) continue;
+      if (!byCell5.has(g5)) byCell5.set(g5, []);
+      byCell5.get(g5).push(sub);
+    }
+  }
+  ex.submissionsByCell5 = byCell5;
+  return byCell5;
+}
+
 /** Overlay non-null override fields onto a raw catalog SQLite row (for map.js / search.js). */
 function applyOverrideToRow(row, ov) {
   if (!ov) return row;
@@ -275,6 +328,7 @@ module.exports = {
   invalidate,
   hides,
   indexOverrides,
+  indexSubmissions,
   applyOverrideToRow,
   applyOverrideToPlace,
   shapeOverride,

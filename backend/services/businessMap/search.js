@@ -8,6 +8,7 @@
 const catalog = require('../businessCatalog');
 const { fold } = require('../businessCatalog/format');
 const exclusions = require('./exclusions');
+const { submissionToRow } = require('./submissions');
 const { openState } = require('./hours');
 
 const MAX_PAGE_SIZE = 50;
@@ -114,6 +115,26 @@ async function searchRowsInCells({ cells, stems = [], groups = null, ex: given =
           if (baseRow.open_status === 'closed' || !group) continue;
           if (groups && !groups.includes(group)) continue;
           const row = exclusions.applyOverrideToRow(baseRow, ov);
+          if (!row.geohash6 || !cellSet.has(row.geohash6.slice(0, 5))) continue;
+          if (!matchesStems(row, stems)) continue;
+          if (entries.length >= READ_MOST) return { overflow: true, entries: [] };
+          seenIds.add(row.pantopus_id);
+          entries.push(compact(row, group));
+        }
+      }
+    }
+    const subsByCell5 = exclusions.indexSubmissions(ex);
+    if (subsByCell5 && subsByCell5.size > 0) {
+      for (const c5 of cells) {
+        const list = subsByCell5.get(c5);
+        if (!list) continue;
+        for (const sub of list) {
+          if (seenIds.has(sub.pantopus_id) || exclusions.hides(ex, sub.pantopus_id)) continue;
+          const group = sub.category_group || 'other';
+          if (groups && !groups.includes(group)) continue;
+          const ov = ex.overrides?.get(sub.pantopus_id);
+          const baseRow = submissionToRow(sub);
+          const row = ov ? exclusions.applyOverrideToRow(baseRow, ov) : baseRow;
           if (!row.geohash6 || !cellSet.has(row.geohash6.slice(0, 5))) continue;
           if (!matchesStems(row, stems)) continue;
           if (entries.length >= READ_MOST) return { overflow: true, entries: [] };
@@ -275,6 +296,28 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
         : undefined;
       if (openNow && open !== true) continue;
       entries.push({ row, group, distance, open });
+    }
+  }
+
+  // Inject approved non-hidden neighbor submissions in view matching `groups` and `stems`.
+  const subsByCell5 = exclusions.indexSubmissions(ex);
+  if (subsByCell5 && subsByCell5.size > 0 && !openNow) {
+    const candidates = subsByCell5.size <= 64
+      ? [...subsByCell5.values()].flat()
+      : catalog.cellsCovering(view, 5).flatMap((c5) => subsByCell5.get(c5) || []);
+    for (const sub of candidates) {
+      if (seenIds.has(sub.pantopus_id) || exclusions.hides(ex, sub.pantopus_id)) continue;
+      const group = sub.category_group || 'other';
+      if (groups && !groups.includes(group)) continue;
+      const ov = ex.overrides?.get(sub.pantopus_id);
+      const baseRow = submissionToRow(sub);
+      const row = ov ? exclusions.applyOverrideToRow(baseRow, ov) : baseRow;
+      if (!inView(row.lat, row.lng, view)) continue;
+      if (!matchesStems(row, stems)) continue;
+      seenIds.add(row.pantopus_id);
+      const distance = metres(center.lat, center.lng, row.lat, row.lng);
+      if (distance > radius) continue;
+      entries.push({ row, group, distance, open: null });
     }
   }
 
