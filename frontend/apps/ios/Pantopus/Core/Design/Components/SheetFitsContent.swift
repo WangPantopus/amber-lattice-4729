@@ -62,6 +62,27 @@ private struct PageSheetOnIPad: ViewModifier {
     }
 }
 
+public extension View {
+    /// A short sheet whose content lays out across a page's width (two `WideColumns`, a wide preview) on an iPad:
+    /// Apple's page-wide sheet, as tall as its content (it scrolls when taller than the window), so the columns show
+    /// without a half-empty page. Phones and the iPhone Duo keep their sheet.
+    func presentationSizingPageFittedOnIPad() -> some View {
+        modifier(PageFittedSheetOnIPad())
+    }
+}
+
+private struct PageFittedSheetOnIPad: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad {
+            content
+                .sheetLeavesScreenColumn()
+                .presentationSizing(.page.fitted(horizontal: false, vertical: true))
+        } else {
+            content.sheetLeavesScreenColumn()
+        }
+    }
+}
+
 extension View {
     /// A sheet is not in the reading column of the screen it covers: a top bar in it keeps to the sheet
     /// (`topBarSpansWindow()` reads the column's room, which a sheet would otherwise take from the screen under it).
