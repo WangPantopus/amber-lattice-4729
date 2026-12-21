@@ -151,7 +151,6 @@ struct ReinventedSpotSheet: View {
                     .accessibilityLabel("Close")
                 }
             }
-            .readableColumn()
         }
     }
 }

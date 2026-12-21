@@ -82,6 +82,7 @@ struct MomentsGuessSpotsChip: View {
                         showsList = false
                         MomentsNavigator.shared.pending = id
                     }
+                    .frame(idealHeight: MomentsSheetHeight.list)
                     .presentationDetentsFittingContentOnIPad([.medium, .large])
                 }
             }

@@ -234,6 +234,8 @@ struct MomentsPostSheet: View {
                     MomentsPlacePicker(model: model) { model.picksPlace = false }
                 }
             }
+            // Lists have no height of their own: the card on an iPad is given one (phones keep their detents).
+            .frame(idealHeight: MomentsSheetHeight.list)
             .presentationDetentsFittingContentOnIPad(model.findsPlace ? [.large] : [.medium])
             .presentationBackground(Theme.Color.appSurface)
         }

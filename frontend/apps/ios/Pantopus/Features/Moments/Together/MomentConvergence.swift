@@ -262,8 +262,9 @@ struct MomentConvergenceView: View {
     }
 
     private func photos(_ moments: [MomentDTO]) -> some View {
-        // Two across on every iPhone; as many as fit in the page-sized sheet on an iPad and on the open Duo.
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone (288–408 pt inside the sheet's margins); as many as fit in the page-sized sheet on
+        // an iPad and on the open Duo.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: Spacing.s2)], spacing: Spacing.s2) {
             ForEach(moments) { moment in
                 VStack(alignment: .leading, spacing: 4) {
                     Color.clear
