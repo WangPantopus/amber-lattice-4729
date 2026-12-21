@@ -1647,3 +1647,12 @@ public enum AddressField: String, Sendable, CaseIterable {
     case state
     case zip
 }
+
+// MARK: - Steps listed beside the wizard on a big screen
+
+extension AddHomeWizardViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    var stepNames: [String] {
+        isShortAdd ? ["Find your home", "How you live there"] : ["Find the address", "Confirm it", "Your role", "Review"]
+    }
+}
