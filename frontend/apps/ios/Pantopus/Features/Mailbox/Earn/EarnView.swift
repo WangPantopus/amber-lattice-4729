@@ -77,7 +77,7 @@ public struct EarnView: View {
         .background(Theme.Color.appBg)
         // The earnings dashboard lays its sections in two columns across an iPad window wide enough, and the offers
         // as many cards across as fit (three at most).
-        .readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
+        .wideColumnsScreen()
         .accessibilityIdentifier("earn")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         // The earnings dashboard only pays for its fetch once the user

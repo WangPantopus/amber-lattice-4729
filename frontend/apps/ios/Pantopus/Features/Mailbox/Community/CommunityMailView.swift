@@ -32,8 +32,8 @@ public struct CommunityMailView: View {
             .mailPadFormWidth(MailPadLayout.cardScreenWidth)
         }
         .background(Theme.Color.appBg)
-        // An iPad window wide enough gives the cards its width; the cap and the grid above are an iPad's too.
-        .readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
+        // An iPad window wide enough gives the cards its width.
+        .wideColumnsScreen()
         .navigationBarBackButtonHidden(true)
         .accessibilityIdentifier("communityMail")
         .task { await viewModel.load() }
