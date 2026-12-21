@@ -637,10 +637,11 @@ public struct CeremonialMailWizardView: View {
 private struct CeremonialLetterPreview: View {
     let viewModel: CeremonialMailViewModel
 
-    /// The name the letter is signed with: the account's.
+    /// The name the letter is signed with: the account's, or its username while it has no name yet.
     private var senderName: String {
         guard case let .signedIn(user) = AuthManager.shared.state else { return "" }
-        return user.displayName ?? user.username
+        let name = user.displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? user.username : name
     }
 
     /// "How it arrives for Maya" once someone is picked.
