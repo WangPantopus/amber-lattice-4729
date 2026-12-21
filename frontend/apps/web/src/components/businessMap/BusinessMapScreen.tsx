@@ -13,13 +13,15 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { MapPin, Menu, Search, Store, X } from 'lucide-react';
+import { List, MapPin, Menu, Search, Store, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { BusinessMapGroup, BusinessSuggestion, DiscoverySearchResult, MapBusinessMarker, MapBusinessesResponse, MapListing, SearchListing } from '@pantopus/api';
 import { useMe } from '@/lib/me';
 import { useMyHomeCenter } from '@/lib/myHomes';
 import { shareBusinessInvite } from '@/lib/businessInvite';
+import { doorwayListHref } from '@/lib/doorway';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
+import { categoryLabel } from '@/components/discover/constants';
 import InquiryChatDrawer from '@/components/discover/InquiryChatDrawer';
 import PulseSheet, { type Rest } from '@/components/reinvented/pulse/PulseSheet';
 import PulseRail from '@/components/reinvented/pulse/PulseRail';
@@ -816,6 +818,11 @@ function BusinessMap({ account }: { account: string }) {
               onSuggestionsChange={setLiveSuggestions}
             />
           </div>
+          {/* Back to Order, book & shop's list, with the words searched here (its Map button opens this map). */}
+          <button type="button" className="bm-list" onClick={() => router.push(doorwayListHref(words))} data-testid="business-map-list">
+            <List size={18} aria-hidden />
+            List
+          </button>
           {wide && chips}
         </div>
         {!wide && chips}
@@ -953,7 +960,7 @@ function ListingRow({ listing: l, here, onPick }: { listing: SearchListing; here
 
 function BusinessRow({ result: r, marker, here, onPick }: { result: DiscoverySearchResult; marker: MapBusinessMarker | null; here: Here | null; onPick(): void }) {
   const dist = marker ? distanceLine(here, marker.latitude, marker.longitude)?.replace(/ from .*/, '') : null;
-  const kind = r.categories?.[0] || null;
+  const kind = r.categories?.[0] ? categoryLabel(r.categories[0]) : null;
   return (
     <button type="button" className="bm-row" onClick={onPick}>
       <span className="bm-tile bm-tile-pantopus" aria-hidden="true">
@@ -978,7 +985,7 @@ function BusinessRow({ result: r, marker, here, onPick }: { result: DiscoverySea
 
 function MarkerRow({ marker: m, here, onPick }: { marker: MapBusinessMarker; here: Here | null; onPick(): void }) {
   const dist = distanceLine(here, m.latitude, m.longitude)?.replace(/ from .*/, '') ?? null;
-  const kind = m.categories?.[0] || null;
+  const kind = m.categories?.[0] ? categoryLabel(m.categories[0]) : null;
   return (
     <button type="button" className="bm-row" onClick={onPick}>
       <span className="bm-tile bm-tile-pantopus" aria-hidden="true">

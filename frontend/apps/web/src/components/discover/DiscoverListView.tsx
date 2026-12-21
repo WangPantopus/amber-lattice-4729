@@ -228,7 +228,7 @@ export default function DiscoverListView({
               <button
                 role="tab"
                 aria-selected={isMapView}
-                // While the business map is on, Map opens it (the whole-window map), as Order, book & shop's own door does.
+                // While the business map is on, Map opens it (the whole-window map); its List button comes back here.
                 onClick={() => (businessMapOn ? router.push('/app/discover') : setViewMode('map'))}
                 className="px-3 py-1.5 text-xs font-semibold rounded-md transition text-app-secondary hover:text-app-strong"
               >
@@ -284,7 +284,7 @@ export default function DiscoverListView({
           {banner && <WorkedNearbyBanner />}
 
           <DiscoveryErrorBoundary section="Search Results">
-            <div className="flex gap-6">
+            <div className="flex flex-col gap-4 md:flex-row md:gap-6">
               {/* Filter panel (sidebar on desktop, collapsible on mobile) */}
               <div className="w-full md:w-64 md:flex-shrink-0">
                 <DiscoveryFilterPanel
@@ -446,13 +446,15 @@ export default function DiscoverListView({
         </div>
       )}
 
-      {/* Inline chat drawer */}
+      {/* Inline chat drawer, over the app's bars too (data-covers-shell lifts the page's layer): on a phone they hid its header and message box. */}
       {chatTarget && (
-        <InquiryChatDrawer
-          businessUserId={chatTarget.id}
-          businessName={chatTarget.name}
-          onClose={() => setChatTarget(null)}
-        />
+        <div data-covers-shell="">
+          <InquiryChatDrawer
+            businessUserId={chatTarget.id}
+            businessName={chatTarget.name}
+            onClose={() => setChatTarget(null)}
+          />
+        </div>
       )}
     </div>
   );

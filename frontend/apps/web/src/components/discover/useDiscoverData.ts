@@ -97,7 +97,16 @@ export function useDiscoverData() {
 
   useEffect(() => {
     const key = `${urlQuery}\n${urlScope}`;
-    if (!urlQuery && !urlScope) return;
+    if (!urlQuery && !urlScope) {
+      // A door tapped from a search's results (the menu's Order, book & shop, or Back to it) opens it as from anywhere else.
+      if (handledUrlSearchRef.current) {
+        handledUrlSearchRef.current = '';
+        setQuery('');
+        setDebouncedQuery('');
+        setScope(launchFeatures.businessDirectory ? 'businesses' : 'all');
+      }
+      return;
+    }
     if (handledUrlSearchRef.current === key) return;
     handledUrlSearchRef.current = key;
 

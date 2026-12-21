@@ -96,14 +96,14 @@ export default function InquiryChatDrawer({
         aria-hidden="true"
       />
 
-      {/* Drawer */}
+      {/* Drawer. It covers the phone's bottom bar, so the conversation keeps no room for it (--fab-lift). */}
       <div
         ref={drawerRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
         tabIndex={-1}
-        className="fixed top-0 right-0 bottom-0 z-[1001] w-full max-w-md bg-surface shadow-2xl flex flex-col animate-slide-in-right outline-none"
+        className="fixed top-0 right-0 bottom-0 z-[1001] w-full max-w-md bg-surface shadow-2xl flex flex-col animate-slide-in-right outline-none [--fab-lift:0px]"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-app">

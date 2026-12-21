@@ -143,7 +143,7 @@ export default function BottomSheet({
       >
         {/* Drag handle (mobile feel) */}
         <div className="flex justify-center pt-2 pb-1 sm:hidden">
-          <div className="w-8 h-1 rounded-full bg-app-muted/40" />
+          <div className="w-8 h-1 rounded-full bg-app-border-strong" />
         </div>
 
         {(title || subhead) && (

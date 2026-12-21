@@ -237,9 +237,12 @@ export function businessSectionForPath(pathname: string, businessId: string, tab
   const base = [`/app/businesses/${businessId}`, `/app/business/${businessId}`].find((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
   if (!base) return null;
   const rest = pathname.slice(base.length);
-  if (/^\/(chat|dispatch|orders|crew-days)(\/|$)/.test(rest)) return 'work';
-  if (/^\/catalog(\/|$)/.test(rest)) return 'catalog';
-  if (/^\/(pages|page-editor)(\/|$)/.test(rest)) return 'page';
+  if (/^\/(chat|inbox|dispatch|orders|crew-days)(\/|$)/.test(rest)) return 'work';
+  if (/^\/(catalog|locations)(\/|$)/.test(rest)) return 'catalog';
+  if (/^\/(insights|reviews)(\/|$)/.test(rest)) return 'customers';
+  if (/^\/(pages|page-editor|settings\/profile)(\/|$)/.test(rest)) return 'page';
+  if (/^\/team(\/|$)/.test(rest)) return 'team';
+  if (/^\/(activity|settings\/legal)(\/|$)/.test(rest)) return 'records';
   if (/^\/settings(\/|$)/.test(rest)) return 'settings';
   return null;
 }

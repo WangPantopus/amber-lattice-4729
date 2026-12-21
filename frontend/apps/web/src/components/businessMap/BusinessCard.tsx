@@ -28,6 +28,7 @@ import { bookPath, businessBookPath, useAskForQuote } from '@/components/busines
 import { colors as momentColors } from '@/components/moments/momentState';
 import { businessPagePath, trackBusinessTap } from '@/components/business/public/publicEvents';
 import { itemHref, offerWord } from '@/components/storefront/ItemResults';
+import { categoryLabel } from '@/components/discover/constants';
 import { groupOf } from './groups';
 import { clock, distanceLine, monthYear, phoneDisplay, priceLine, routeHref, websiteDisplay, websiteHref, weekdayIn, type Here } from './format';
 
@@ -376,7 +377,8 @@ export function PantopusCard({ marker, here, matched, onBack, onMessage }: {
   const name = b?.name || marker.name;
   // The marker's tick is the server's word that Pantopus verified the business; the public page carries no status.
   const verified = marker.verified;
-  const kind = profile?.categories?.[0] || marker.categories?.[0] || groupOf(marker.group).label || null;
+  const saved = profile?.categories?.[0] || marker.categories?.[0];
+  const kind = (saved && categoryLabel(saved)) || groupOf(marker.group).label || null;
   const distance = distanceLine(here, marker.latitude, marker.longitude);
   const phone = profile?.public_phone || location?.phone || null;
   const site = profile?.website ? websiteHref(profile.website) : null;

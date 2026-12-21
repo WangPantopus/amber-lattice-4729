@@ -52,9 +52,9 @@ export function useBusinessMapOn(enabled = true): boolean {
   }
 }
 
-/** `/app/discover` opens the map, not today's search: no words and no scope were handed to it (the top bar's search). */
+/** `/app/discover` opens the map, not the list: no words, no scope (the top bar's search) and no `view=list` (lib/doorway.ts) were handed to it. */
 export function opensBusinessMap(pathname: string, params: { get(name: string): string | null }): boolean {
-  if (pathname !== '/app/discover') return false;
+  if (pathname !== '/app/discover' || params.get('view') === 'list') return false;
   const scope = params.get('scope');
   return !params.get('q')?.trim() && (!scope || scope === 'businesses');
 }
