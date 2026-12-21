@@ -101,7 +101,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 ListBesideDetail(
                     opened: $openedRow,
                     pushWhenNarrow: { $0.row.onTap() },
-                    list: { beside in listColumn(besideTap: besideTap(when: beside)) },
+                    list: { beside in listColumn(besideTap: openingTap(beside: beside)) },
                     detail: { opened in
                         besideDetail(opened.row) ?? AnyView(besidePlaceholderView)
                     },
@@ -208,7 +208,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     }
 
     /// The tap that opens a row beside the list, while the list has the item beside it.
-    private func besideTap(when beside: Bool) -> (@MainActor (RowModel) -> Bool)? {
+    private func openingTap(beside: Bool) -> (@MainActor (RowModel) -> Bool)? {
         guard beside else { return nil }
         return { row in openBeside(row) }
     }
@@ -725,14 +725,14 @@ private struct LoadedList: View {
     /// The row as drawn: on a big screen a tap opens it beside the list where the screen has a view for it.
     private func opening(_ row: RowModel) -> RowModel {
         guard let besideTap else { return row }
-        var opening = row
+        var drawn = row
         let tap = row.onTap
-        opening.onTap = {
+        drawn.onTap = {
             MainActor.assumeIsolated {
                 if !besideTap(row) { tap() }
             }
         }
-        return opening
+        return drawn
     }
 
     @ViewBuilder private func flatRow(_ row: RowModel) -> some View {
