@@ -338,12 +338,16 @@ struct HomeSchedulingRouteHost: View {
                 for: initialRoute,
                 owner: .home(homeId: homeId)
             ) { path.append($0) }
+                // A cover gets no reading column from the tab it is shown over: each screen keeps its own, so on an
+                // iPad or the open Duo it is centered as it is when pushed in a tab (iPhones: no change).
+                .readableColumn()
                 .swipesBackFromEdge()
                 .navigationDestination(for: SchedulingRoute.self) { route in
                     SchedulingRouter.destination(
                         for: route,
                         owner: .home(homeId: homeId)
                     ) { path.append($0) }
+                        .readableColumn()
                 }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {

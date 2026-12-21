@@ -44,7 +44,7 @@ struct BookingDetailView: View {
                 onSwitchToReschedule: viewModel.rescheduler
             )
         }
-        .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0) }
+        .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0).readableColumn() }
         .alert("Mark as a no-show?", isPresented: $viewModel.asksNoShow) {
             Button("Mark no-show", role: .destructive) { Task { await viewModel.markNoShow() } }
             Button("Not now", role: .cancel) {}

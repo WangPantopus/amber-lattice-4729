@@ -42,6 +42,8 @@ public struct BookingPageManagementView: View {
             .sheet(item: $activeSheet, content: sheetBody)
             .fullScreenCover(item: $previewRequest) { request in
                 BookingPagePreviewView(owner: viewModel.owner, slug: request.slug)
+                    // A cover gets no reading column from the screen under it (iPhones: no change).
+                    .readableColumn()
             }
             .accessibilityIdentifier("bookingPageManagement.screen")
     }
