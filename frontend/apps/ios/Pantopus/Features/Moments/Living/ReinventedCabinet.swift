@@ -134,7 +134,7 @@ struct ReinventedCabinet: View {
 
     /// 2 across on phones and in the Pulse list window; more where My Atlas spans a wider screen.
     private var columns: [GridItem] {
-        WideLayout.gridColumns(phone: 2, minimum: 140, spacing: 8)
+        WideLayout.gridColumns(phone: 2, minimum: 140, spacing: Spacing.s2)
     }
 
     var body: some View {
