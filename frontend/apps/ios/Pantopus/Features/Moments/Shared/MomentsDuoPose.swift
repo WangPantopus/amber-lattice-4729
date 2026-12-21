@@ -10,6 +10,15 @@
 //  trailing safe area. Phones report neither, and nothing before iOS 27.1
 //  reports regions at all, so they're always `.phone` and keep their layouts.
 //
+//  A big window with no fold (an iPad window wide enough for two columns, by
+//  the app's one big-screen rule, `WideLayout.splits`) gets the open Duo's
+//  sideways layouts too, divided at its middle (founder, 2026-12-20: every iPad
+//  size uses the big screen, "not the same as iPhone simply"): the map with
+//  the Moment in a card beside it, the camera's tall frame with its controls
+//  beside, the Studio's canvas with its tools beside. Its `fold` stays nil, so
+//  screens that keep clear of a real crease (the new Pulse's windows) don't
+//  move; `divide` is the line those layouts split at.
+//
 
 import SwiftUI
 import UIKit
@@ -51,6 +60,14 @@ struct MomentsDuoScreen: Equatable {
     var fold: CGRect?
     /// What the system keeps for itself over the screen: the clock and Wi-Fi block, and closed, the camera circle.
     var occlusions: [CGRect] = []
+
+    /// Where the screen is divided in two: the fold on the open Duo; on a big window with no fold held as the open Duo
+    /// sideways (`onBigWindow()`), a line down its middle; nil elsewhere.
+    var divide: CGRect? {
+        if let fold { return fold }
+        guard pose.isWide else { return nil }
+        return CGRect(x: (size.width / 2).rounded(), y: 0, width: 0, height: size.height)
+    }
 
     /// Closed: the column beside the side strip, as tall as the screen.
     var column: CGRect {
@@ -144,6 +161,23 @@ struct MomentsDuoScreen: Equatable {
     }
 }
 
+extension MomentsDuoScreen {
+    /// A window with no fold and no side strip that the app's big-screen rule calls wide (an iPad window wide enough
+    /// for two columns): the open Duo held sideways, divided at its middle (`divide`), with the status bar kept clear
+    /// as the Duo's clock corner is. Everything else is returned as read. Moments' layouts keep their own text sizes,
+    /// so the rule is asked at the default size.
+    @MainActor
+    func onBigWindow() -> MomentsDuoScreen {
+        guard pose == .phone, fold == nil, WideLayout.splits(width: size.width, dynamicTypeSize: .large) else { return self }
+        var screen = self
+        screen.pose = .wide(book: false)
+        if insets.top > 0 {
+            screen.occlusions.append(CGRect(x: 0, y: 0, width: size.width, height: insets.top))
+        }
+        return screen
+    }
+}
+
 extension View {
     /// Keeps `screen` up to date with how the Duo is held. Put it on a view that fills the safe area (a tab's
     /// screen, a full-screen cover). It reads a clear layer behind the view and never changes the view's size, so
@@ -153,7 +187,7 @@ extension View {
             Color.clear
                 .onGeometryChange(for: MomentsDuoScreen.self) { proxy in
                     MomentsDuoScreen.read(proxy)
-                } action: { screen.wrappedValue = $0 }
+                } action: { screen.wrappedValue = $0.onBigWindow() }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }

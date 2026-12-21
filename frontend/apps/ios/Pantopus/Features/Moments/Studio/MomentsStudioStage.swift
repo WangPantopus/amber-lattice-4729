@@ -156,26 +156,15 @@ struct MomentsStudioStage: View {
             .ignoresSafeArea()
         }
         .studioItemsOnTop(model: model, stamps: stamps, picture: stampPicture, room: room)
-        .sheet(isPresented: $showsDrawer, onDismiss: handToBusiness) {
+        // Each tool is a sheet on phones and a panel beside the canvas on big screens (`MomentsStudioToolPanel`).
+        .studioToolSheet(isPresented: $showsDrawer, closeButton: false, onDismiss: handToBusiness) {
             MomentsStudioDrawer(model: model, onBusiness: pickBusiness) { showsDrawer = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
         }
-        .sheet(isPresented: $showsIlluminate) {
+        .studioToolSheet(isPresented: $showsIlluminate) {
             MomentsStudioIlluminate(model: model) { showsIlluminate = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
         }
-        .sheet(isPresented: $showsSound) {
+        .studioToolSheet(isPresented: $showsSound) {
             MomentsStudioSoundSheet(model: model) { showsSound = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
         }
         .studioLoopSheet(model: model, isPresented: $showsLoop)
         .modifier(MomentsStudioBlurSheetHost(model: model, shows: $showsBlur, byHand: $blurByHand))
@@ -183,12 +172,8 @@ struct MomentsStudioStage: View {
         .studioReadsVideoSize(model)
         // The photo is looked at for what to blur as soon as it's in the Studio, on the phone itself.
         .task(id: model.blurKey) { await model.findBlurSpots() }
-        .sheet(isPresented: $showsTray) {
+        .studioToolSheet(isPresented: $showsTray) {
             MomentsStudioTray(model: model, stamps: stamps) { showsTray = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
         }
         // A new spot (a picked place moves no pin; another photo's own place does): the tray reads it again.
         .task(id: StampSpotKey(pin: model.basePin)) {
