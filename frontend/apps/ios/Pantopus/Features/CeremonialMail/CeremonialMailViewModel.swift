@@ -351,3 +351,10 @@ public final class CeremonialMailViewModel: WizardModel {
         return recipient.name ?? recipient.username ?? "Recipient"
     }
 }
+
+/// The four steps by name, listed down the left of the wizard on a big screen (`WizardShell`).
+extension CeremonialMailViewModel: WizardStepNaming {
+    public var stepNames: [String] {
+        ["Porch call", "Address it", "Write it", "Seal and send"]
+    }
+}
