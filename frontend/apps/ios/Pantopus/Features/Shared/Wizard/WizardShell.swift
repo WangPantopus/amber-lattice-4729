@@ -25,6 +25,11 @@ public struct WizardShell<Content: View>: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showsDiscard = false
+    /// What the wizard shows beside its step on a big screen (`livePreview(_:)`), nil for none.
+    private var preview: (@MainActor () -> AnyView)?
+    /// The middle area's width and the Duo's fold across it, for the wide layout.
+    @State private var areaWidth: CGFloat = 0
+    @State private var hinge: PlaceHinge?
 
     public init(
         model: any WizardModel,
@@ -36,6 +41,15 @@ public struct WizardShell<Content: View>: View {
         self.identity = identity
         self.scrollResetID = scrollResetID
         self.content = content()
+    }
+
+    /// On a big screen wide enough, `preview` shows beside the step (what is being made, as it will look), and a wizard
+    /// that names its steps (`WizardStepNaming`) lists them down the left. Phones, the closed Duo and narrow windows
+    /// keep the step alone, as before.
+    public func livePreview(_ preview: @escaping @MainActor () -> some View) -> Self {
+        var copy = self
+        copy.preview = { AnyView(preview()) }
+        return copy
     }
 
     public var body: some View {
@@ -50,21 +64,11 @@ public struct WizardShell<Content: View>: View {
             if chrome.showsProgressBar, let fraction = chrome.progressFraction {
                 progressBar(fraction: fraction)
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    content
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s4)
-                // Scroll views inside a step (chip rows) keep no bottom margin.
-                .contentMargins(.bottom, Spacing.s0, for: .scrollContent)
+            if preview == nil, stepNames == nil {
+                stepScroll
+            } else {
+                wideArea
             }
-            // A scroll-content margin rather than padding, as in FormShell: a field taking focus then keeps its whole
-            // box and a helper line clear of the sticky button or the keyboard, not just its bare text line.
-            .contentMargins(.bottom, Spacing.s8, for: .scrollContent)
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg)
-            .id(scrollResetID)
             stickyCTA(chrome: chrome)
         }
         .background(Theme.Color.appBg)
@@ -83,6 +87,64 @@ public struct WizardShell<Content: View>: View {
         // wizard's swipe from the left edge both stay off.
         .interactiveDismissDisabled(chrome.dirty || chrome.leading == .back)
         .swipeBackDisabled(chrome.dirty || chrome.leading == .back)
+    }
+
+    /// The step's own scrolling content.
+    private var stepScroll: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                content
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s4)
+            // Scroll views inside a step (chip rows) keep no bottom margin.
+            .contentMargins(.bottom, Spacing.s0, for: .scrollContent)
+        }
+        // A scroll-content margin rather than padding, as in FormShell: a field taking focus then keeps its whole
+        // box and a helper line clear of the sticky button or the keyboard, not just its bare text line.
+        .contentMargins(.bottom, Spacing.s8, for: .scrollContent)
+        .scrollDismissesKeyboard(.interactively)
+        .background(Theme.Color.appBg)
+        .id(scrollResetID)
+    }
+
+    private var stepNames: [String]? {
+        (model as? any WizardStepNaming)?.stepNames
+    }
+
+    /// The step with the steps' list on its left and the preview on its right, each where the room allows. The step
+    /// keeps its place among them, so what is typed stays when they come and go.
+    private var wideArea: some View {
+        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+        let layout = WizardWideLayout(width: areaWidth, hinge: hinge, hasRail: stepNames != nil, hasPreview: preview != nil)
+        let showsRail = allowed && layout.rail > 0
+        let showsPreview = allowed && layout.preview > 0
+        return HStack(spacing: Spacing.s0) {
+            if showsRail, let stepNames {
+                WizardStepRail(names: stepNames, current: model.chrome.progressLabel.steps?.current, accent: identity.accent)
+                    .frame(width: layout.rail)
+                Divider().background(Theme.Color.appBorderSubtle)
+            }
+            stepScroll
+                .frame(width: showsPreview ? layout.step : nil)
+                .frame(maxWidth: .infinity)
+            if showsPreview, let preview {
+                Divider().background(Theme.Color.appBorderSubtle)
+                ScrollView {
+                    preview()
+                        .padding(Spacing.s4)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                }
+                .frame(width: layout.preview)
+                .background(Theme.Color.appSurfaceSunken)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("wizardLivePreview")
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { areaWidth = $0 }
+        .readsPlaceHinge($hinge)
+        // The step and what is beside it take the screen's whole width, not the reading column's.
+        .readableColumnWidens(from: allowed ? WizardWideLayout.minimumScreenWidth : .infinity)
     }
 
     @ViewBuilder

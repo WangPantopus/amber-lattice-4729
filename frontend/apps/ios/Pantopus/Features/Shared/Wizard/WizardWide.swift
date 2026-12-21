@@ -1,0 +1,97 @@
+//
+//  WizardWide.swift
+//  Pantopus
+//
+//  A wizard on a big screen (the big screens build, 2026-12-20): the step
+//  with what is being made beside it (`WizardShell.livePreview(_:)`), and the
+//  steps listed down the left for a wizard that names them. On the open iPhone
+//  Duo held sideways the step ends at the fold and the preview takes the other
+//  side. Phones and narrow windows keep the step alone.
+//
+
+import SwiftUI
+
+/// A wizard that names its steps: on a big screen they are listed down the left of the step (`WizardShell`).
+@MainActor
+public protocol WizardStepNaming: WizardModel {
+    /// Every step's short name, in order; the current one is `chrome.progressLabel`'s.
+    var stepNames: [String] { get }
+}
+
+/// The widths of a wizard's wide layout in an area this wide: zero for a part that doesn't fit.
+struct WizardWideLayout {
+    /// The narrowest area that shows anything beside the step: the step at a phone's width and a preview beside it.
+    static let minimumScreenWidth: CGFloat = 720
+    /// The narrowest area that also lists the steps.
+    static let railScreenWidth: CGFloat = 1000
+
+    private(set) var rail: CGFloat = 0
+    private(set) var step: CGFloat = 0
+    private(set) var preview: CGFloat = 0
+
+    init(width: CGFloat, hinge: PlaceHinge?, hasRail: Bool, hasPreview: Bool) {
+        guard width >= Self.minimumScreenWidth else { return }
+        rail = hasRail && width >= Self.railScreenWidth ? 220 : 0
+        guard hasPreview else { return }
+        let room = width - rail
+        // On the open Duo held sideways the step ends at the fold and the preview takes the other side.
+        if let hinge, rail == 0, hinge.minX >= 343, width - hinge.maxX >= 300 {
+            step = hinge.minX
+            preview = width - hinge.minX - 1
+        } else {
+            step = min(max(360, room * 0.55), 600)
+            preview = max(0, room - step - 1)
+        }
+        if preview < 300 {
+            preview = 0
+            step = 0
+        }
+    }
+}
+
+/// The steps listed down the left of a wizard on a big screen, the current one marked and those before it ticked.
+struct WizardStepRail: View {
+    let names: [String]
+    let current: Int?
+    let accent: Color
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                ForEach(Array(names.enumerated()), id: \.offset) { index, name in
+                    let number = index + 1
+                    let isCurrent = number == current
+                    let isDone = current.map { number < $0 } ?? false
+                    HStack(spacing: Spacing.s3) {
+                        ZStack {
+                            Circle()
+                                .fill(isCurrent || isDone ? accent : Theme.Color.appSurfaceMuted)
+                                .frame(width: 24, height: 24)
+                            if isDone {
+                                Icon(.check, size: 13, color: .white)
+                            } else {
+                                Text("\(number)")
+                                    .scaledFont(PantopusTextStyle.caption.size)
+                                    .foregroundStyle(isCurrent ? .white : Theme.Color.appTextSecondary)
+                            }
+                        }
+                        Text(name)
+                            .scaledFont(PantopusTextStyle.body.size)
+                            .foregroundStyle(isCurrent ? Theme.Color.appText : Theme.Color.appTextSecondary)
+                            .fontWeight(isCurrent ? .semibold : .regular)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, Spacing.s2)
+                    .padding(.horizontal, Spacing.s3)
+                    .background(isCurrent ? Theme.Color.appSurfaceMuted : Color.clear)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(isCurrent ? .isSelected : [])
+                }
+            }
+            .padding(Spacing.s3)
+        }
+        .background(Theme.Color.appSurface)
+        .accessibilityIdentifier("wizardStepRail")
+    }
+}
