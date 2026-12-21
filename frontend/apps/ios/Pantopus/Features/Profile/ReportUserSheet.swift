@@ -261,6 +261,9 @@ public struct ReportUserSheet: View {
                 if newState == .succeeded { onSubmitted() }
             }
         }
+        // Sized here, not by its callers (profiles, business profiles, reviews, mail, the card table): a card as
+        // tall as the form on an iPad; the same full sheet as before on phones.
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     @ViewBuilder private var intro: some View {
