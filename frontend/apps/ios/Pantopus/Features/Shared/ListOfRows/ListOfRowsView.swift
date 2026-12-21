@@ -17,6 +17,23 @@ import SwiftUI
 
 // MARK: - Shell
 
+/// The row open beside the list, the same row while its id is.
+struct OpenedRow: Hashable {
+    let row: RowModel
+
+    var id: String {
+        row.id
+    }
+
+    static func == (lhs: OpenedRow, rhs: OpenedRow) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+}
+
 /// List-of-rows shell.
 ///
 /// T6.4c — extended additively with a `customHeader` view-builder slot.
@@ -39,6 +56,12 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     @FocusState private var searchFocused: Bool
     /// A screen's own view for a row, nil for the shell's (`rowContent(_:)`).
     private var rowOverride: (@MainActor (RowModel) -> AnyView?)?
+    /// The opened row's view beside the list on a big screen, nil for a row that pushes as before (`opensBeside`).
+    private var besideDetail: (@MainActor (RowModel) -> AnyView?)?
+    /// What shows beside the list while nothing is open.
+    private var besidePlaceholder = ""
+    /// The row open beside the list.
+    @State private var openedRow: OpenedRow?
 
     /// Full init — provide a custom header view that renders between the
     /// chrome strip (search / chip / tab) and the state body.
@@ -58,35 +81,38 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         return copy
     }
 
+    /// On a big screen wide enough, the list keeps a column and a tapped row opens beside it (`ListBesideDetail`)
+    /// with the view `detail` gives for it; a row it gives none for pushes as before. Phones, the closed Duo and narrow
+    /// windows keep the list alone and push. `placeholder` shows beside the list while nothing is open. The opened
+    /// view is told `\.isOpenedBesideList`, so a screen there hides its own Back.
+    public func opensBeside(
+        placeholder: String = "Pick one to see it here.",
+        _ detail: @escaping @MainActor (RowModel) -> AnyView?
+    ) -> Self {
+        var copy = self
+        copy.besideDetail = detail
+        copy.besidePlaceholder = placeholder
+        return copy
+    }
+
     public var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            VStack(spacing: Spacing.s0) {
-                // On an iPad the strips' lines run the window's width under the system bar, as their bands do; the
-                // field, chips and tabs stay over the rows in the reading column.
-                if let searchBar = dataSource.searchBar {
-                    SearchBarRow(config: searchBar, focus: $searchFocused)
-                    Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
+        Group {
+            if let besideDetail {
+                ListBesideDetail(
+                    opened: $openedRow,
+                    list: { beside in listColumn(besideTap: openingTap(beside: beside)) },
+                    detail: { opened in
+                        besideDetail(opened.row) ?? AnyView(besidePlaceholderView)
+                    },
+                    placeholder: { besidePlaceholderView }
+                )
+                // The opened row closes when it leaves the list (another tab or chip, a search, a refresh that dropped
+                // it), so the right side never shows an item the list doesn't.
+                .onChange(of: loadedRowIDs) { _, ids in
+                    if let id = openedRow?.id, !ids.contains(id) { openedRow = nil }
                 }
-                if let chipStrip = dataSource.chipStrip {
-                    ChipStripRow(config: chipStrip)
-                    Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
-                } else if !dataSource.tabs.isEmpty {
-                    TabStrip(
-                        tabs: dataSource.tabs,
-                        selected: $dataSource.selectedTab
-                    )
-                    // Half folded like a book, the tabs keep to the larger side of the fold and scroll there, as
-                    // on a phone, instead of putting a tab on the crease (Members' Audit Log).
-                    .besideFold()
-                    .background(Theme.Color.appSurface)
-                    Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
-                }
-                customHeader
-                stateBody
-            }
-            if let fab = dataSource.fab {
-                FABButton(action: fab)
-                    .padding(Spacing.s4)
+            } else {
+                listColumn(besideTap: nil)
             }
         }
         .accessibilityIdentifier("listOfRowsContainer")
@@ -150,7 +176,70 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         ))
     }
 
-    @ViewBuilder private var stateBody: some View {
+    /// The list, its strips and its button. `besideTap` opens a tapped row beside the list (a big screen), nil where a
+    /// tap does what the row says.
+    private func listColumn(besideTap: (@MainActor (RowModel) -> Bool)?) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            VStack(spacing: Spacing.s0) {
+                // On an iPad the strips' lines run the window's width under the system bar, as their bands do; the
+                // field, chips and tabs stay over the rows in the reading column.
+                if let searchBar = dataSource.searchBar {
+                    SearchBarRow(config: searchBar, focus: $searchFocused)
+                    Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
+                }
+                if let chipStrip = dataSource.chipStrip {
+                    ChipStripRow(config: chipStrip)
+                    Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
+                } else if !dataSource.tabs.isEmpty {
+                    TabStrip(
+                        tabs: dataSource.tabs,
+                        selected: $dataSource.selectedTab
+                    )
+                    // Half folded like a book, the tabs keep to the larger side of the fold and scroll there, as
+                    // on a phone, instead of putting a tab on the crease (Members' Audit Log).
+                    .besideFold()
+                    .background(Theme.Color.appSurface)
+                    Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
+                }
+                customHeader
+                stateBody(besideTap: besideTap)
+            }
+            if let fab = dataSource.fab {
+                FABButton(action: fab)
+                    .padding(Spacing.s4)
+            }
+        }
+    }
+
+    /// The ids of the rows the list shows now; none while it loads, is empty or failed.
+    private var loadedRowIDs: Set<String> {
+        guard case let .loaded(sections, _) = dataSource.state else { return [] }
+        return Set(sections.flatMap { $0.rows.map(\.id) })
+    }
+
+    /// The tap that opens a row beside the list, while the list has the item beside it.
+    private func openingTap(beside: Bool) -> (@MainActor (RowModel) -> Bool)? {
+        guard beside else { return nil }
+        return { row in openBeside(row) }
+    }
+
+    /// Opens `row` beside the list when the screen has a view for it; false for a row that pushes as before.
+    private func openBeside(_ row: RowModel) -> Bool {
+        guard besideDetail?(row) != nil else { return false }
+        openedRow = OpenedRow(row: row)
+        return true
+    }
+
+    private var besidePlaceholderView: some View {
+        Text(besidePlaceholder)
+            .font(.system(size: 15))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .padding(Spacing.s6)
+            .accessibilityIdentifier("listOfRowsBesidePlaceholder")
+    }
+
+    @ViewBuilder private func stateBody(besideTap: (@MainActor (RowModel) -> Bool)?) -> some View {
         switch dataSource.state {
         case .loading:
             LoadingRows()
@@ -170,7 +259,9 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 onRefresh: { await dataSource.refresh() },
                 reservesFABSpace: dataSource.fab != nil,
                 isTyping: searchFocused,
-                rowOverride: rowOverride
+                rowOverride: rowOverride,
+                besideTap: besideTap,
+                openedRowID: besideTap == nil ? nil : openedRow?.id
             )
             .onAppear { hasShownContent = true }
         case let .empty(content):
@@ -504,6 +595,10 @@ private struct LoadedList: View {
     var isTyping = false
     /// The screen's own view for a flat section's row, nil for `RowView`.
     var rowOverride: (@MainActor (RowModel) -> AnyView?)?
+    /// Opens a tapped row beside the list (true) instead of what the row says, on a big screen.
+    var besideTap: (@MainActor (RowModel) -> Bool)?
+    /// The row open beside the list, tinted.
+    var openedRowID: String?
 
     var body: some View {
         List {
@@ -595,11 +690,11 @@ private struct LoadedList: View {
         switch section.style {
         case .flat:
             ForEach(section.rows) { row in
-                flatRow(row)
+                flatRow(opening(row))
                     .closesKeyboardFirst(isTyping)
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(row.id == openedRowID ? Theme.Color.primary50 : Color.clear)
                     .rowDestructiveSwipe(row.destructiveAction)
             }
             if let footer = section.footer {
@@ -612,7 +707,8 @@ private struct LoadedList: View {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 VStack(spacing: Spacing.s0) {
                     ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
-                        RowView(row: row, cardContext: .grouped(isLast: index == section.rows.count - 1))
+                        RowView(row: opening(row), cardContext: .grouped(isLast: index == section.rows.count - 1))
+                            .background(row.id == openedRowID ? Theme.Color.primary50 : Color.clear)
                             .closesKeyboardFirst(isTyping)
                         if index < section.rows.count - 1 {
                             Divider().background(Theme.Color.appBorder)
@@ -635,6 +731,19 @@ private struct LoadedList: View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         }
+    }
+
+    /// The row as drawn: on a big screen a tap opens it beside the list where the screen has a view for it.
+    private func opening(_ row: RowModel) -> RowModel {
+        guard let besideTap else { return row }
+        var drawn = row
+        let tap = row.onTap
+        drawn.onTap = {
+            MainActor.assumeIsolated {
+                if !besideTap(row) { tap() }
+            }
+        }
+        return drawn
     }
 
     @ViewBuilder private func flatRow(_ row: RowModel) -> some View {
