@@ -143,6 +143,8 @@ struct EditProfilePromptSheets: ViewModifier {
     let viewModel: EditProfileViewModel
     @Binding var showsPicker: Bool
     @Binding var editing: ProfilePrompt?
+    /// The answer's card on an iPad: its bar, the question, the field and Remove.
+    @ScaledMetric(relativeTo: .body) private var answerHeight: CGFloat = 320
 
     func body(content: Content) -> some View {
         content
@@ -173,7 +175,9 @@ struct EditProfilePromptSheets: ViewModifier {
                         }
                     }
                 }
-                // One answer: a card sized to it on an iPad, the whole height on a phone as before.
+                // One answer: a card sized to it on an iPad, the whole height on a phone as before. A stack doesn't pass
+                // its content's height on, so the card is given it.
+                .frame(idealHeight: answerHeight)
                 .presentationDetentsFittingContentOnIPad([.large])
             }
     }
