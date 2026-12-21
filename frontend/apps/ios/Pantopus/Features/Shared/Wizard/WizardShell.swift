@@ -125,8 +125,11 @@ public struct WizardShell<Content: View>: View {
                     .frame(width: layout.rail)
                 Divider().background(Theme.Color.appBorderSubtle)
             }
+            // Beside a preview the step takes its share; beside the steps' list alone it keeps a reading width,
+            // centered in the room left.
             stepScroll
                 .frame(width: showsPreview ? layout.step : nil)
+                .frame(maxWidth: showsPreview ? nil : WizardWideLayout.stepReadingWidth)
                 .frame(maxWidth: .infinity)
             if showsPreview, let preview {
                 Divider().background(Theme.Color.appBorderSubtle)

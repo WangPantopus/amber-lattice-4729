@@ -24,6 +24,8 @@ struct WizardWideLayout {
     static let minimumScreenWidth: CGFloat = 720
     /// The narrowest area that also lists the steps.
     static let railScreenWidth: CGFloat = 1000
+    /// The step's widest beside the steps' list with no preview: the reading width, as in the column.
+    static let stepReadingWidth: CGFloat = 680
 
     private(set) var rail: CGFloat = 0
     private(set) var step: CGFloat = 0
