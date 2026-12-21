@@ -31,13 +31,13 @@
 //  used by ≥ 2 variants; for now the AI elf strip and attachments row
 //  meet that bar (used by all 4 detail variants per the design files).
 //
-//  On an iPad page wide enough (founder, 2026-11-23: "take advantage of the
+//  On a big-screen page wide enough (an iPad, the open iPhone Duo) (founder, 2026-11-23: "take advantage of the
 //  iPad screen"), the piece keeps the page's main column (hero and body) and
 //  the rest sits in a side panel beside it, as an inspector does: the
 //  actions first, then Pantopus's read, the key facts, the attachments and
 //  the sender. The panel stays put while the piece scrolls, so the actions
 //  are always at hand, as the pinned shelf keeps them on a phone, without a
-//  shelf stretched across the page. Phones, the iPhone Duo, narrow panes and
+//  shelf stretched across the page. Phones, the closed iPhone Duo, narrow panes and
 //  the largest text sizes keep the one column with the pinned shelf.
 //
 
@@ -121,7 +121,7 @@ public struct MailItemDetailShell<
     }
 
     public var body: some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             // Read in layout, so the first pass already picks one column or the panel.
             GeometryReader { proxy in
                 if showsSidePanel(width: proxy.size.width) {
