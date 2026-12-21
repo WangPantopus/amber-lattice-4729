@@ -320,8 +320,7 @@ struct CancelRefundSheet: View {
                 formView
             }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .background(Theme.Color.appSurface)
         .task { await viewModel.readCancelText() }
         .opensSupportMail()

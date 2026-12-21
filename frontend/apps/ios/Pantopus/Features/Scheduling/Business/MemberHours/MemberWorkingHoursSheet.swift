@@ -53,6 +53,7 @@ struct MemberWorkingHoursSheet: View {
         }
         .background(Theme.Color.appBg)
         .presentationDetents([.large])
+        .presentationSizingPageOnIPad()
         .presentationDragIndicator(.visible)
         .task { await model.load() }
         .sheet(isPresented: $model.showTimezoneSheet) {
@@ -62,8 +63,7 @@ struct MemberWorkingHoursSheet: View {
                 onSelect: { model.changeTimezone($0) },
                 onDone: { model.showTimezoneSheet = false }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
     }
 

@@ -29,8 +29,7 @@ struct MyPackagesView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $model.creditForUse) { credit in
             UseCreditSheet(credit: credit) { await model.creditApplied() }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .accessibilityIdentifier("scheduling.myPackages")
     }

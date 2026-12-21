@@ -26,7 +26,8 @@ struct RescheduleReassignSheet: View {
     var body: some View {
         @Bindable var viewModel = viewModel
         return pickerView
-            .presentationDetents([.large])
+            .presentationDetentsFittingContentOnIPad([.large])
+            .presentationSizingPageOnIPad()
             .presentationDragIndicator(.visible)
             .background(Theme.Color.appSurface)
             .task { await viewModel.load() }
@@ -49,7 +50,7 @@ struct RescheduleReassignSheet: View {
                     onSelect: { alt in Task { if await viewModel.chooseAlternative(alt) { await onCompleted() } } },
                     onPickAnotherTime: { viewModel.dismissSlotTaken() }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .accessibilityIdentifier("scheduling.rescheduleSheet")
     }

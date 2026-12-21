@@ -44,8 +44,7 @@ struct InviteeRescheduleView: View {
                         onSelect: { id in Task { await viewModel.changeTimezone(id) } },
                         onDone: { showTimezoneSheet = false }
                     )
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
                 }
                 .sheet(isPresented: $viewModel.showSlotTakenSheet) {
                     SlotTakenSheet(
@@ -56,8 +55,7 @@ struct InviteeRescheduleView: View {
                         onSelect: { viewModel.selectAlternative($0) },
                         onPickAnotherTime: { viewModel.showSlotTakenSheet = false }
                     )
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
                 }
         }
     }

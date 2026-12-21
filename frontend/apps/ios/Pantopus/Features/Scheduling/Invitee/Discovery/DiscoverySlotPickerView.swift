@@ -45,8 +45,7 @@ struct DiscoverySlotPickerView: View {
                 },
                 onDone: { showTimezoneSheet = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 

@@ -39,8 +39,7 @@ struct BusinessSchedulingSettingsView: View {
                 onSelect: { id in Task { await model.saveTimezone(id) } },
                 onDone: { model.showTimezoneSheet = false }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }

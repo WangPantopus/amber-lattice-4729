@@ -34,8 +34,7 @@ struct InviteeReviewConfirmView: View {
                 CancellationPolicySheet(policy: viewModel.policyDisplay, accent: viewModel.accent) {
                     viewModel.showPolicySheet = false
                 }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
     }
 
@@ -301,8 +300,7 @@ struct InviteeReviewConfirmView: View {
                 dismiss()
             }
         )
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 
     private func errorState(_ message: String) -> some View {

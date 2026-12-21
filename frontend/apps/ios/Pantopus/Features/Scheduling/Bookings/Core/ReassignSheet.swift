@@ -122,8 +122,7 @@ struct ReassignSheet: View {
             footer
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .task { await viewModel.load() }
         .accessibilityIdentifier("scheduling.reassignSheet")
     }

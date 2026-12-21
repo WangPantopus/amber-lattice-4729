@@ -44,8 +44,7 @@ struct InviteeIntakeFormView: View {
                     onSelect: { viewModel.changeTimezone($0) },
                     onDone: { showTimezoneSheet = false }
                 )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
     }
 
