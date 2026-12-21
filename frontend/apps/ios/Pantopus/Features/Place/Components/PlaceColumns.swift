@@ -62,6 +62,7 @@ struct PlaceColumns<Content: View>: View {
     /// (a Place section page, whose sections come and go with the home and the viewer): neither column is left empty.
     var balanced = false
     /// One column in the written order while a side has nothing to show (`PlaceColumnsLayout.oneColumnWhenOneSided`).
+    /// `placeColumnsSplit` still says whether two columns fit, so a section that reads it should not rely on it then.
     var oneColumnWhenOneSided = false
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -136,7 +137,7 @@ struct PlaceColumnsLayout: Layout {
     /// Each section in the column that is shorter so far, instead of the one it names (`PlaceColumns(balanced:)`).
     var balanced = false
     /// When one of the two columns would have nothing in it (every section of that side absent), one column in the
-    /// written order instead of the other side squeezed beside a blank half. Off for Place and Today, as before.
+    /// written order instead of the other side squeezed beside a blank half. Off for Your Place and At home, as before.
     var oneColumnWhenOneSided = false
     /// The widest that one column gets, centred (`oneColumnWhenOneSided`): a reading width on a screen that took the
     /// window's width for its two columns.
