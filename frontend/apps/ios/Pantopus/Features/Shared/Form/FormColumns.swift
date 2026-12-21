@@ -20,20 +20,28 @@ private struct FormColumnGroupKey: LayoutValueKey {
     static let defaultValue = false
 }
 
-/// How many field groups a form has, so it asks for a wider screen only when it has two to put side by side.
-struct FormColumnGroupCount: PreferenceKey {
-    static let defaultValue = 0
-
-    static func reduce(value: inout Int, nextValue: () -> Int) {
-        value += nextValue()
-    }
+@available(iOS 18.0, *)
+extension ContainerValues {
+    /// The subview is one of a form's field groups, for `FormColumnsStack` to count and order.
+    @Entry var isFormColumnGroup = false
 }
 
 extension View {
     /// This view is one of a form's field groups (`FormFieldGroup` says so itself).
     func formColumnGroup() -> some View {
-        layoutValue(key: FormColumnGroupKey.self, value: true)
-            .preference(key: FormColumnGroupCount.self, value: 1)
+        modifier(FormColumnGroupMark())
+    }
+}
+
+private struct FormColumnGroupMark: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .layoutValue(key: FormColumnGroupKey.self, value: true)
+                .containerValue(\.isFormColumnGroup, true)
+        } else {
+            content.layoutValue(key: FormColumnGroupKey.self, value: true)
+        }
     }
 }
 
@@ -154,20 +162,48 @@ struct FormColumnsStack<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.readableColumnWidth) private var columnWidth
     @State private var hinge: PlaceHinge?
-    @State private var groups = 0
 
     var body: some View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         let layout = allowed
             ? AnyLayout(FormColumnsLayout(spacing: spacing, hinge: hinge))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: spacing))
-        layout { content() }
+        if #available(iOS 18.0, *) {
+            Group(subviews: content()) { subviews in
+                layout {
+                    ForEach(Array(subviews.enumerated()), id: \.element.id) { index, subview in
+                        subview
+                            // In two columns VoiceOver keeps the form's written order instead of reading across the
+                            // columns; one column is already in that order.
+                            .accessibilityElement(children: .contain)
+                            .accessibilitySortPriority(allowed ? Double(subviews.count - index) : 0)
+                            .layoutValue(key: FormColumnGroupKey.self, value: subview.containerValues.isFormColumnGroup)
+                    }
+                }
+                // Where the reading column can't hold two columns (the open Duo's), a form with two field groups side
+                // by side to show asks it for the screen's width from the width that holds two.
+                .readableColumnWidens(
+                    from: allowed && Self.hasGroupRun(subviews) && columnWidth < FormColumns.minimumWidth
+                        ? FormColumns.minimumWidth : .infinity
+                )
+            }
             .readsPlaceHinge($hinge)
-            .onPreferenceChange(FormColumnGroupCount.self) { groups = $0 }
-            // Where the reading column can't hold two columns (the open Duo's), a form with two groups or more asks
-            // it for the screen's width from the width that holds two.
-            .readableColumnWidens(
-                from: allowed && groups > 1 && columnWidth < FormColumns.minimumWidth ? FormColumns.minimumWidth : .infinity
-            )
+        } else {
+            layout { content() }
+                .readsPlaceHinge($hinge)
+        }
+    }
+
+    /// Whether two field groups follow each other among the form's own subviews (groups inside another stack are one
+    /// subview, which stays whole).
+    @available(iOS 18.0, *)
+    private static func hasGroupRun(_ subviews: SubviewsCollection) -> Bool {
+        var previous = false
+        for subview in subviews {
+            let isGroup = subview.containerValues.isFormColumnGroup
+            if isGroup, previous { return true }
+            previous = isGroup
+        }
+        return false
     }
 }
