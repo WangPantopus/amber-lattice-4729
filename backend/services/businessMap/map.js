@@ -10,7 +10,7 @@ const exclusions = require('./exclusions');
 const cache = require('./cache');
 const { openState } = require('./hours');
 
-const ATTRIBUTION = 'Listings: Overture Maps Foundation, AllThePlaces. Hours: © OpenStreetMap contributors';
+const ATTRIBUTION = 'Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors';
 
 // Set from the December 10 measurements (CONTRACT.md §5; New York, Washington and Oregon): pins from zoom 13 when the
 // view's cells hold at most PIN_ROUGH_MOST rows (an index-only count, a few ms) and the view itself at most READ_MOST

@@ -121,11 +121,18 @@ async function sweep(dir, state) {
       const other = JSON.parse(await fsp.readFile(path.join(dir, name), 'utf8'));
       if (other.live && other.live.file) others.add(other.live.file);
       if (other.live && other.live.registries_file) others.add(other.live.registries_file);
+      if (other.live?.venues?.manifest_file) others.add(other.live.venues.manifest_file);
+      if (other.live?.venues?.data_file) others.add(other.live.venues.data_file);
     } catch {
       // A state file being rewritten is read again next hour.
     }
   }
-  const active = new Set([state.live?.file, state.live?.registries_file].filter(Boolean));
+  const active = new Set([
+    state.live?.file,
+    state.live?.registries_file,
+    state.live?.venues?.manifest_file,
+    state.live?.venues?.data_file,
+  ].filter(Boolean));
   for (const old of state.retired || []) {
     // Back in use here: no longer retired. In use by another environment: retired, kept for now.
     if (active.has(old.file)) continue;
@@ -164,6 +171,132 @@ async function download(body, file) {
   await pipeline(body instanceof Readable ? body : Readable.from(body), tap, zlib.createGunzip(),
     fs.createWriteStream(file), { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   return hash.digest('hex');
+}
+
+/** Streams an uncompressed blob from S3 into `file` while verifying its SHA-256. */
+async function downloadRaw(body, file) {
+  const hash = crypto.createHash('sha256');
+  const tap = new Transform({
+    transform(chunk, _encoding, done) {
+      hash.update(chunk);
+      done(null, chunk);
+    },
+  });
+  await pipeline(body instanceof Readable ? body : Readable.from(body), tap,
+    fs.createWriteStream(file), { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+  return hash.digest('hex');
+}
+
+// ---------------------------------------------------------------- local SSD OSM venues mirror
+
+async function installVenuesRelease(store, dir, current, state) {
+  const release = String(current.release || '');
+  const mSpec = current.manifest || {};
+  const dSpec = current.data || {};
+  const mSha = String(mSpec.sha256 || '').toLowerCase();
+  const dSha = String(dSpec.sha256 || '').toLowerCase();
+  const mKey = String(mSpec.key || '');
+  const dKey = String(dSpec.key || '');
+  if (!/^[\w.-]{1,40}$/.test(release)
+    || !/^[0-9a-f]{64}$/.test(mSha) || !/^venues\/[\w.-]+\/[\w.-]+$/.test(mKey) || !(Number(mSpec.bytes) > 0)
+    || !/^[0-9a-f]{64}$/.test(dSha) || !/^venues\/[\w.-]+\/[\w.-]+$/.test(dKey)
+    || !(Number(dSpec.gz_bytes) > 0 && Number(dSpec.bytes) > 0)) {
+    throw new Error('venues/current.json names invalid release, keys, SHA-256 or sizes');
+  }
+  const manifestName = `venues-manifest-${release}-${mSha.slice(0, 12)}.json`;
+  const dataName = `venues-${release}-${dSha.slice(0, 12)}.bin`;
+  const manifestFile = path.join(dir, manifestName);
+  const dataFile = path.join(dir, dataName);
+
+  const needBytes = (fs.existsSync(manifestFile) ? 0 : Number(mSpec.bytes))
+    + (fs.existsSync(dataFile) ? 0 : Number(dSpec.bytes));
+  if (needBytes > 0) {
+    const need = needBytes + DISK_MARGIN_BYTES;
+    const free = await freeBytes(dir);
+    if (free < need) {
+      throw new Error(`not enough free disk for venues: ${Math.round(free / 1e6)} MB free, ${Math.round(need / 1e6)} MB needed`);
+    }
+  }
+
+  if (!fs.existsSync(dataFile)) {
+    const part = path.join(dir, `${dataName}.part-${process.pid}`);
+    try {
+      const started = Date.now();
+      const got = await download(await store.read(dKey, { timeoutMs: DOWNLOAD_TIMEOUT_MS }), part);
+      if (got !== dSha) throw new Error('the downloaded venues data file does not match venues/current.json SHA-256');
+      const size = (await fsp.stat(part)).size;
+      if (size !== Number(dSpec.bytes)) throw new Error(`venues decompressed to ${size} bytes, current.json says ${dSpec.bytes}`);
+      await fsp.rename(part, dataFile);
+      logger.info('business_catalog.venues_downloaded', { release, seconds: Math.round((Date.now() - started) / 1000), bytes: size });
+    } finally {
+      await fsp.rm(part, { force: true });
+    }
+  }
+  if (!fs.existsSync(manifestFile)) {
+    const part = path.join(dir, `${manifestName}.part-${process.pid}`);
+    try {
+      const got = await downloadRaw(await store.read(mKey, { timeoutMs: 60000 }), part);
+      if (got !== mSha) throw new Error('the downloaded venues manifest does not match venues/current.json SHA-256');
+      const size = (await fsp.stat(part)).size;
+      if (size !== Number(mSpec.bytes)) throw new Error(`venues manifest size ${size}, current.json says ${mSpec.bytes}`);
+      await fsp.rename(part, manifestFile);
+    } finally {
+      await fsp.rm(part, { force: true });
+    }
+  }
+
+  // Hot-swap the venues reader onto the verified local SSD files (never blocks catalog queries).
+  // eslint-disable-next-line global-require
+  const venues = require('../geo/venues');
+  venues.setLocalFiles({ manifestPath: manifestFile, dataPath: dataFile });
+
+  const prev = state.live?.venues || null;
+  const keepNames = new Set([manifestName, dataName]);
+  const retired = (state.retired || []).filter((r) => !keepNames.has(r.file));
+  for (const oldName of [prev?.manifest_file, prev?.data_file].filter(Boolean)) {
+    if (!keepNames.has(oldName) && !retired.some((r) => r.file === oldName)) {
+      retired.push({ file: oldName, at: new Date().toISOString() });
+    }
+  }
+  const nextState = {
+    live: {
+      ...(state.live || {}),
+      venues: {
+        release,
+        manifest_file: manifestName,
+        manifest_sha256: mSha,
+        data_file: dataName,
+        data_sha256: dSha,
+        at: new Date().toISOString(),
+      },
+    },
+    retired,
+  };
+  await writeState(dir, nextState);
+  logger.info('business_catalog.venues_swapped', { release, count: Number(current.count) || null });
+  return nextState;
+}
+
+async function checkVenuesOnce(store, dir, state) {
+  try {
+    const current = await readJson(store, 'venues/current.json');
+    const live = state.live?.venues || null;
+    const wantDataSha = String(current.data?.sha256 || '').toLowerCase();
+    const wantManifestSha = String(current.manifest?.sha256 || '').toLowerCase();
+    const upToDate = live
+      && live.release === current.release
+      && live.data_sha256 === wantDataSha
+      && live.manifest_sha256 === wantManifestSha
+      && fs.existsSync(path.join(dir, live.data_file))
+      && fs.existsSync(path.join(dir, live.manifest_file));
+    if (!upToDate) {
+      return await installVenuesRelease(store, dir, current, state);
+    }
+  } catch (err) {
+    // Missing venues/current.json or transient S3 error never interrupts catalog updates (HTTPS fallback stays active).
+    logger.debug('business_catalog.venues_check_skipped', { error: err.message });
+  }
+  return state;
 }
 
 // ---------------------------------------------------------------- one check
@@ -261,8 +394,10 @@ async function installRelease(store, dir, current) {
   if (prevStatus.registries_path && path.dirname(prevStatus.registries_path) === dir) retire(prevStatus.registries_path);
   if (fresh.live?.file) retire(fresh.live.file);
   if (fresh.live?.registries_file) retire(fresh.live.registries_file);
+  const prev = fresh.live?.venues ? { venues: fresh.live.venues } : {};
   const state = {
     live: {
+      ...prev,
       release,
       file: primary.finalName,
       sha256: primary.sha,
@@ -297,6 +432,7 @@ async function checkOnce(store, dir) {
   } catch (err) {
     logger.warn('business_catalog.check_failed', { error: err.message, keeping: catalog.status().release });
   }
+  state = await checkVenuesOnce(store, dir, state);
   try {
     await sweep(dir, state);
     await writeState(dir, state);
@@ -345,6 +481,18 @@ async function openLastGood(dir) {
     });
   } catch (err) {
     logger.warn('business_catalog.open_failed', { error: err.message });
+  }
+  if (state.live?.venues?.manifest_file && state.live?.venues?.data_file) {
+    const manifestPath = path.join(dir, state.live.venues.manifest_file);
+    const dataPath = path.join(dir, state.live.venues.data_file);
+    if (fs.existsSync(manifestPath) && fs.existsSync(dataPath)) {
+      try {
+        // eslint-disable-next-line global-require
+        require('../geo/venues').setLocalFiles({ manifestPath, dataPath });
+      } catch (err) {
+        logger.warn('business_catalog.venues_open_failed', { error: err.message });
+      }
+    }
   }
 }
 

@@ -454,12 +454,39 @@ async function markPrivate(entries) {
 }
 
 /**
- * Exactly one catalog candidate by its id (`cat:<pantopus_id>`, the business map's "Claim it"), in Find's own answer:
- * that one result, or none. An individual's record is found only by its number or phone, never by id.
+ * Exactly one catalog or OSM fallback candidate by its id (`cat:<pantopus_id>` or `osm:node/<id>`, the business
+ * map's "Claim it"), in Find's own answer: that one result, or none. An individual's record is found only by its
+ * number or phone, never by id.
  */
 async function findCandidate(candidate, { businessId = null } = {}) {
   const id = String(candidate || '').trim();
   const empty = (catalogOk) => ({ results: [], sources: { records: 'ok', catalog: catalogOk ? 'ok' : 'unavailable', map: 'ok' } });
+  if (/^osm:(?:(?:node|way|relation)\/[0-9]{1,20}|[nwr][0-9]{1,20})$/.test(id)) {
+    // eslint-disable-next-line global-require
+    const osmFallback = require('../businessMap/osmFallback');
+    const osm = await osmFallback.getOsmListing(id);
+    if (!osm) return empty(true);
+    rememberVenuePoint(osm.osmRef, osm.lat, osm.lng);
+    const entry = fromVenue({
+      place_id: osm.claimCandidateId,
+      name: osm.name,
+      category: osm.category,
+      address: osm.street,
+      center: { lat: osm.lat, lng: osm.lng },
+    });
+    entry.city = osm.city || null;
+    entry.state = osm.state || null;
+    entry.zipcode = osm.zipcode || null;
+    try {
+      const linked = await linkedPlaces([entry]);
+      if (linked.has(entry.candidate_id)) entry.claimed_by = linked.get(entry.candidate_id);
+    } catch (err) {
+      logger.warn('businessClaim.find_linked_failed', { error: err.message });
+      entry.address_private = true;
+    }
+    await markPrivate([entry]);
+    return { ...empty(true), results: [resultOf({ members: [entry], maybe: [] }, businessId, new Set())] };
+  }
   if (!/^cat:biz_[a-z0-9]{1,40}$/.test(id)) return empty(true);
   const { ok, value: place } = await sources.call('catalog', 'byId', [id], null);
   if (!ok) return empty(false);
