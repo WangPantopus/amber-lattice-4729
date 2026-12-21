@@ -84,6 +84,8 @@ struct StorefrontCheckoutSheet: View {
         .presentationDragIndicator(.visible)
         // A long form: a page-sized sheet on an iPad, where the bag lays out in two columns; phones keep their sheet.
         .presentationSizingPageOnIPad()
+        // A sheet isn't in the screen's reading column: the placed order's bar stays inside the sheet.
+        .environment(\.readableColumnInsets, .zero)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .dismissesKeyboardOnTapOutside()
     }
