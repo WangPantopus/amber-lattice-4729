@@ -330,9 +330,12 @@ struct MailLocalOffersNavigation: ViewModifier {
                 }
                 // Beside the Mailbox one offer can take another's place: each reads its own.
                 .id(open.id)
+                // A pushed screen gets no column from the Mailbox's: on the open Duo it ran edge to edge.
+                .readableColumn()
             }
             .navigationDestination(isPresented: $viewModel.showsEarnWallet) {
                 MailEarnWalletView(seed: viewModel.earnSummary)
+                    .readableColumn()
             }
             .sheet(item: $viewModel.offerSettingsHome) { home in
                 HomeOfferSettingsSheet(homeId: home.id, homes: home.homes)

@@ -179,8 +179,7 @@ struct HolidayCardFlowView: View {
                 forMedia: viewModel.stampsForMedia,
                 season: StampSeasonWords(viewModel.cards)
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
         // Stamps bought (or spent elsewhere): whether a photo and greeting can go, read again without leaving the step.
         .onChange(of: viewModel.stamps.balance?.paidRemaining) { old, _ in
@@ -196,8 +195,7 @@ struct HolidayCardFlowView: View {
             set: { if !$0, viewModel.asksTown { viewModel.townCancelled() } }
         )) {
             CardTravelTownSheet(onChosen: viewModel.townChosen, onCancel: viewModel.townCancelled)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         // Seal it by hand: the table over the flow, from Look it over until Done.
         .modifier(CardTableSendCover(viewModel: viewModel, onDone: done))
