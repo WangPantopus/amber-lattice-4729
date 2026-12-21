@@ -487,6 +487,24 @@ async function findCandidate(candidate, { businessId = null } = {}) {
     await markPrivate([entry]);
     return { ...empty(true), results: [resultOf({ members: [entry], maybe: [] }, businessId, new Set())] };
   }
+  if (/^cat:biz_sub_[a-z0-9]{1,32}$/.test(id)) {
+    // eslint-disable-next-line global-require
+    const submissions = require('../businessMap/submissions');
+    const sub = await submissions.getApprovedSubmission(id);
+    if (!sub) return empty(true);
+    const place = submissions.submissionToCatalogPlace(sub);
+    const entry = fromCatalog(place, true);
+    try {
+      const linked = await linkedPlaces([entry]);
+      if (linked.has(entry.candidate_id)) entry.claimed_by = linked.get(entry.candidate_id);
+    } catch (err) {
+      logger.warn('businessClaim.find_linked_failed', { error: err.message });
+      entry.address_private = true;
+    }
+    await markPrivate([entry]);
+    const chainDomains = await chainDomainsOf([entry.website_domain]);
+    return { ...empty(true), results: [resultOf({ members: [entry], maybe: [] }, businessId, chainDomains)] };
+  }
   if (!/^cat:biz_[a-z0-9]{1,40}$/.test(id)) return empty(true);
   const { ok, value: place } = await sources.call('catalog', 'byId', [id], null);
   if (!ok) return empty(false);

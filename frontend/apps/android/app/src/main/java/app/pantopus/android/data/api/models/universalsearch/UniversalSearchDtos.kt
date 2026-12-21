@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.universalsearch
 
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -94,10 +95,11 @@ data class UniversalSearchProfileDto(
 
 // ─── GET api/businesses/discover ──────────────────────────────
 
-/** `{ businesses: [...] }` — route `backend/routes/businesses.js:832`. */
+/** `{ businesses: [...], listings?: [...] }` — route `backend/routes/businesses.js:832`. */
 @JsonClass(generateAdapter = true)
 data class UniversalSearchBusinessesResponse(
     val businesses: List<UniversalSearchBusinessDto> = emptyList(),
+    val listings: List<BusinessSearchListing> = emptyList(),
 )
 
 /** One business row. Projection built at `backend/routes/businesses.js:933`. */

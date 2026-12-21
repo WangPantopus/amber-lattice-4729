@@ -171,9 +171,11 @@ public struct UniversalSearchProfileDTO: Decodable, Sendable, Hashable, Identifi
 /// `{ businesses: [...] }` — route `backend/routes/businesses.js:832`.
 public struct UniversalSearchBusinessesResponse: Decodable, Sendable, Hashable {
     public let businesses: [UniversalSearchBusinessDTO]
+    public let listings: [BusinessMapSearchListing]?
 
-    public init(businesses: [UniversalSearchBusinessDTO]) {
+    public init(businesses: [UniversalSearchBusinessDTO], listings: [BusinessMapSearchListing]? = nil) {
         self.businesses = businesses
+        self.listings = listings
     }
 }
 

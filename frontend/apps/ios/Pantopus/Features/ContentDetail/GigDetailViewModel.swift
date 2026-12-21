@@ -1138,6 +1138,16 @@ public final class GigDetailViewModel {
         return pendingReview != nil || reviewSubmitted
     }
 
+    /// Wave 4 (Step 6b): true when the gig is completed and the viewer was the assigned worker.
+    public var isCompletedWorker: Bool {
+        (rawGig?.status ?? "").lowercased() == "completed" && viewerIsWorker
+    }
+
+    /// Wave 4 (Step 6b): true when the gig is completed and the viewer posted the gig.
+    public var isCompletedOwner: Bool {
+        (rawGig?.status ?? "").lowercased() == "completed" && viewerIsOwner
+    }
+
     /// Reopen the existing picker by reading this actor's protected original first.
     /// A missing server row retains the same UUID; only explicit continuation sends.
     func prepareTip() async {

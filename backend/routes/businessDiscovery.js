@@ -14,6 +14,7 @@
  */
 
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
@@ -613,6 +614,77 @@ router.get('/map', readCallerForListings, async (req, res) => {
 });
 
 
+const suggestLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id || req.ip,
+  message: { error: 'Too many suggestions requested. Wait a moment and try again.', code: 'rate_limited' },
+});
+
+/**
+ * GET /suggest
+ *
+ * Fast unified typeahead for businesses (Pantopus + national catalog + OSM fallback),
+ * categories, and optional street addresses/places (`include_addresses=1`).
+ */
+router.get('/suggest', verifyToken, suggestLimiter, async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim().slice(0, 100);
+    if (q.length < 2) {
+      return res.json({ query: q, suggestions: [] });
+    }
+
+    const catalogOn = await businessMapOn(req.user);
+    const mapGroups = businessGroups.parseGroups(req.query.groups);
+    const view = require('../services/businessCatalog').viewOf({
+      south: req.query.south, west: req.query.west, north: req.query.north, east: req.query.east,
+    });
+
+    let centerLat = parseFloat(req.query.lat) || parseFloat(req.query.latitude) || null;
+    let centerLon = parseFloat(req.query.lng) || parseFloat(req.query.lon) || parseFloat(req.query.longitude) || null;
+    if ((centerLat == null || centerLon == null) && view) {
+      centerLat = (view.south + view.north) / 2;
+      centerLon = (view.west + view.east) / 2;
+    }
+    if (centerLat == null || centerLon == null) {
+      const homeId = await resolveViewerHomeId(req.user.id);
+      if (homeId) {
+        const homeLoc = await resolveHomeLocation(homeId);
+        if (homeLoc?.lat != null && homeLoc?.lon != null) {
+          centerLat = homeLoc.lat;
+          centerLon = homeLoc.lon;
+        }
+      }
+    }
+
+    const center = Number.isFinite(centerLat) && Number.isFinite(centerLon)
+      ? { lat: centerLat, lng: centerLon }
+      : null;
+
+    const { suggest } = require('../services/businessMap/suggest');
+    const answer = await suggest({
+      q,
+      center,
+      view,
+      groups: mapGroups,
+      openNow: req.query.open_now === 'true',
+      onPantopus: req.query.on_pantopus === 'true',
+      verified: req.query.verified === 'true',
+      includeAddresses: req.query.include_addresses === '1' || req.query.include_addresses === 'true',
+      catalogOn,
+      limit: req.query.limit,
+    });
+
+    res.set('Cache-Control', 'private, max-age=15');
+    return res.json(answer);
+  } catch (err) {
+    logger.error('Business suggest error', { error: err.message });
+    return res.status(500).json({ error: 'Suggest failed' });
+  }
+});
+
 /**
  * GET /search
  *
@@ -858,6 +930,8 @@ router.get('/search', verifyToken, async (req, res) => {
     }[sort] || 'Most hired nearby';
 
     let listingsPart = {};
+    let expandedSearch = false;
+    const queryWords = String(req.query.q || '').trim();
     if (listingsOn) {
       try {
         const { listingsForSearch } = require('../services/businessMap/reads');
@@ -867,7 +941,7 @@ router.get('/search', verifyToken, async (req, res) => {
           south: centerLat - halfLat, north: centerLat + halfLat, west: centerLon - halfLng, east: centerLon + halfLng,
         });
         listingsPart = await listingsForSearch({
-          q: req.query.q || '', view, center: { lat: centerLat, lng: centerLon }, groups: mapGroups,
+          q: queryWords, view, center: { lat: centerLat, lng: centerLon }, groups: mapGroups,
           page: req.query.listings_page, pageSize: req.query.page_size,
           openNow, onPantopus: req.query.on_pantopus === 'true', verified: req.query.verified === 'true',
         });
@@ -891,7 +965,7 @@ router.get('/search', verifyToken, async (req, res) => {
             return near.rows.some((r) => namesAgree(store.name, r.row.name));
           } : null;
           const osmExtra = await osmFallback.fallbackListingsForSearch({
-            q: req.query.q || '',
+            q: queryWords,
             view,
             center: { lat: centerLat, lng: centerLon },
             groups: mapGroups,
@@ -913,6 +987,27 @@ router.get('/search', verifyToken, async (req, res) => {
               listings_has_more: Boolean(listingsPart.listings_has_more)
                 || ((listingsPart.listings || []).length + osmExtra.length > pageSize),
             };
+          }
+
+          // When a named search finds nothing inside the panned viewport / tight box, expand outward via
+          // the catalog's FTS5 index so nearby matches (e.g. 1.7 mi outside the frame) still answer.
+          if (queryWords.length >= 2 && formattedResults.length === 0 && (listingsPart.listings || []).length === 0) {
+            const { expandedCatalogSearch } = require('../services/businessMap/suggest');
+            const widened = await expandedCatalogSearch({
+              q: queryWords,
+              center: { lat: centerLat, lng: centerLon },
+              groups: mapGroups,
+              openNow,
+              onPantopus: req.query.on_pantopus === 'true',
+              verified: req.query.verified === 'true',
+              pageSize,
+              ex,
+              now,
+            });
+            if (widened.listings.length > 0) {
+              listingsPart = widened;
+              expandedSearch = true;
+            }
           }
         }
       } catch (err) {
@@ -948,6 +1043,7 @@ router.get('/search', verifyToken, async (req, res) => {
         founding_only: foundingOnly,
       },
       banner: workedNearby ? 'Showing businesses with verified local work history' : null,
+      ...(expandedSearch ? { expanded_search: true } : {}),
       ...listingsPart,
     });
   } catch (err) {

@@ -114,6 +114,8 @@ fun WalletScreen(
     onOpenTaxDocs: () -> Unit = {},
     onSeeAllActivity: () -> Unit = {},
     onOpenInvoices: () -> Unit = {},
+    /** Wave 4 (Step 6b): opens Create Business from the 2+ Pay-a-person upgrade card. */
+    onCreateBusiness: () -> Unit = {},
     /** Pay & Wallet's top (nav simplification spec 2.3): Pay · Request · Scan QR and To pay, over every state. */
     top: @Composable () -> Unit = {},
     viewModel: WalletViewModel = hiltViewModel(),
@@ -218,7 +220,13 @@ fun WalletScreen(
                     onOpenInvoices = onOpenInvoices,
                     onRetry = { viewModel.refresh() },
                     mailRewards = { MailRewardsWalletSection(modifier = Modifier.padding(top = Spacing.s3)) },
-                    top = top,
+                    top = {
+                        top()
+                        app.pantopus.android.ui.components.WalletBusinessUpgradeCard(
+                            onCreateBusiness = onCreateBusiness,
+                            modifier = Modifier.padding(top = Spacing.s3),
+                        )
+                    },
                 )
             }
             PayoutResultMarker(action)

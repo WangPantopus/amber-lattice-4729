@@ -3,8 +3,12 @@ package app.pantopus.android.data.api.services
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoverySearchResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingReportRequest
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionRequest
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessOwnerPromptResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestResponse
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchResponse
 import app.pantopus.android.data.api.models.businesses.BusinessFeatureFlagResponse
 import retrofit2.http.Body
@@ -43,6 +47,13 @@ interface BusinessDiscoveryApi {
         @QueryMap query: Map<String, String>,
     ): BusinessMapSearchResponse
 
+    /** Instant mixed typeahead for the business map search bar (`GET /api/businesses/suggest`). */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/suggest")
+    suspend fun suggest(
+        @QueryMap query: Map<String, String>,
+    ): BusinessSuggestResponse
+
     /**
      * The business map (CONTRACT 5): `GET /api/businesses/map` (`backend/routes/businessDiscovery.js`) with the box,
      * `listings=1`, `zoom`, `groups`, `open_now`, `on_pantopus` and `verified`.
@@ -71,6 +82,16 @@ interface BusinessDiscoveryApi {
         @Path("id") id: String,
         @Body body: BusinessListingReportRequest,
     )
+
+    /** Neighbor suggestion for a missing physical storefront (business-catalog-v2 Step 6a). */
+    @POST("api/businesses/listings/submissions")
+    suspend fun submitMissingBusiness(
+        @Body body: BusinessListingSubmissionRequest,
+    ): BusinessListingSubmissionResponse
+
+    /** `GET /api/businesses/owner-prompt`: Wave 4 sole-proprietor prompt eligibility (Step 6b). */
+    @GET("api/businesses/owner-prompt")
+    suspend fun ownerPrompt(): BusinessOwnerPromptResponse
 
     /** `GET /api/feature-flags/business_map` (`backend/routes/featureFlags.js`): anything but a clear true is off. */
     @Headers("Cache-Control: no-cache, no-store")

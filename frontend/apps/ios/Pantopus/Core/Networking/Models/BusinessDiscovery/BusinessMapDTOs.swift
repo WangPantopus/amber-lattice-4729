@@ -107,6 +107,36 @@ public struct BusinessMapMarker: Decodable, Sendable, Hashable, Identifiable {
         latestMoment = c.lenient(BusinessLiveMoment.self, forKey: .latestMoment)
         matchedItems = c.lossyList(MatchedCatalogItemDTO.self, forKey: .matchedItems)
     }
+
+    public init(
+        businessUserId: String,
+        username: String?,
+        name: String,
+        latitude: Double,
+        longitude: Double,
+        categories: [String],
+        isOpenNow: Bool?,
+        verified: Bool,
+        group: String?
+    ) {
+        self.businessUserId = businessUserId
+        self.username = username
+        self.name = name
+        profilePictureUrl = nil
+        self.latitude = latitude
+        self.longitude = longitude
+        self.categories = categories
+        businessType = nil
+        averageRating = nil
+        reviewCount = 0
+        self.isOpenNow = isOpenNow
+        self.verified = verified
+        listingId = nil
+        self.group = group
+        activeMomentCount = 0
+        latestMoment = nil
+        matchedItems = []
+    }
 }
 
 /// A live Business Moment (Wave B) as the business map shows it (contract §11): on a marker (`latest_moment`, with
@@ -209,6 +239,26 @@ public struct BusinessMapListing: Decodable, Sendable, Hashable, Identifiable {
         self.lng = lng
         openNow = found.openNow
         brand = nil
+    }
+
+    public init(
+        id: String,
+        name: String,
+        group: String?,
+        category: String?,
+        lat: Double,
+        lng: Double,
+        openNow: Bool?,
+        brand: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.group = group
+        self.category = category
+        self.lat = lat
+        self.lng = lng
+        self.openNow = openNow
+        self.brand = brand
     }
 }
 
@@ -340,12 +390,15 @@ public struct BusinessMapSearchResponse: Decodable, Sendable, Hashable {
     public let listingsTotal: Int?
     public let listingsPage: Int
     public let listingsHasMore: Bool
+    /// True when the panned box held no matches and the server widened via FTS5 around center.
+    public let expandedSearch: Bool
 
     private enum CodingKeys: String, CodingKey {
         case results, pagination, listings
         case listingsTotal = "listings_total"
         case listingsPage = "listings_page"
         case listingsHasMore = "listings_has_more"
+        case expandedSearch = "expanded_search"
     }
 
     private enum PaginationKeys: String, CodingKey {
@@ -361,6 +414,7 @@ public struct BusinessMapSearchResponse: Decodable, Sendable, Hashable {
         listingsTotal = c.lenient(Int.self, forKey: .listingsTotal)
         listingsPage = c.lenient(Int.self, forKey: .listingsPage) ?? 1
         listingsHasMore = c.lenient(Bool.self, forKey: .listingsHasMore) ?? false
+        expandedSearch = c.lenient(Bool.self, forKey: .expandedSearch) ?? false
     }
 }
 
@@ -405,4 +459,39 @@ public struct BusinessMapSearchListing: Decodable, Sendable, Hashable, Identifia
 public struct BusinessListingReportBody: Encodable, Sendable, Hashable {
     public let kind: String
     public let note: String?
+}
+
+// MARK: - Neighbor Business Submission (Step 6a)
+
+/// `POST /api/businesses/listings/submissions` body.
+public struct BusinessListingSubmissionBody: Encodable, Sendable, Hashable {
+    public let name: String
+    public let categoryGroup: String
+    public let street: String
+    public let city: String
+    public let state: String
+    public let zipcode: String
+    public let phone: String?
+    public let website: String?
+    public let note: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case name, street, city, state, zipcode, phone, website, note
+        case categoryGroup = "category_group"
+    }
+}
+
+public struct BusinessListingSubmissionResponse: Decodable, Sendable, Hashable {
+    public struct Submission: Decodable, Sendable, Hashable {
+        public let id: String
+        public let pantopusId: String
+        public let status: String
+
+        private enum CodingKeys: String, CodingKey {
+            case id, status
+            case pantopusId = "pantopus_id"
+        }
+    }
+
+    public let submission: Submission
 }

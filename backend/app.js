@@ -646,6 +646,7 @@ app.use('/api/admin/payment-ops', require('./routes/paymentOps')); // Payment op
 app.use('/api/admin/around-sources', require('./routes/adminAroundSources')); // Around you: sources for a new county (review)
 app.use('/api/admin/business-listing-reports', require('./routes/adminBusinessListingReports')); // The business map: listing reports (accept hides a listing or attaches an override)
 app.use('/api/admin/business-listing-overrides', require('./routes/adminBusinessListingReports').overridesRouter); // The business map: direct admin listing overrides
+app.use('/api/admin/business-listing-submissions', require('./routes/adminBusinessListingReports').submissionsRouter); // The business map: neighbor-submitted storefronts review queue
 app.use('/api/internal/briefing', require('./routes/internalBriefing')); // Lambda briefing scheduler (must be before /api/internal)
 app.use('/api/internal', require('./routes/internal'));       // Internal/cron triggers
 app.use('/api/ai', aiRoutes);                                // AI Agent (chat, drafts, place brief)

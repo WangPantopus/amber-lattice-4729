@@ -34,11 +34,21 @@ export default function BusinessOnboardingPage() {
   // The business map's "Claim it" (`?claim_candidate_id=cat:<pantopus_id>`, and `name` to type in if it can't be found).
   const params = useSearchParams();
   const candidateId = params.get('claim_candidate_id')?.trim() || null;
+  const prefillCategory = params.get('category')?.trim() || '';
+  const prefillCity = params.get('city')?.trim() || '';
+  const prefillState = params.get('state')?.trim() || '';
+  const prefillZip = params.get('zipcode')?.trim() || '';
   const claim = useFeatureFlagState('business_claim');
   const [manualName, setManualName] = useState<string | null>(null);
 
   if (manualName !== null || claim.error || (claim.isFetched && !claim.enabled)) {
-    return <ManualBusinessWizard initialName={manualName || ''} />;
+    return (
+      <ManualBusinessWizard
+        initialName={manualName || params.get('name')?.trim() || ''}
+        initialCategory={prefillCategory}
+        initialArea={[prefillCity, prefillState].filter(Boolean).join(', ') || prefillZip}
+      />
+    );
   }
   if (!claim.isFetched) return <div className="min-h-screen bg-app-surface-raised" data-testid="business-onboarding" />;
   return (
@@ -53,7 +63,15 @@ export default function BusinessOnboardingPage() {
   );
 }
 
-function ManualBusinessWizard({ initialName }: { initialName: string }) {
+function ManualBusinessWizard({
+  initialName,
+  initialCategory = '',
+  initialArea = '',
+}: {
+  initialName: string;
+  initialCategory?: string;
+  initialArea?: string;
+}) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -64,14 +82,23 @@ function ManualBusinessWizard({ initialName }: { initialName: string }) {
 
   // What the business does (saved as its first category) and its legal entity type. Picking what it does sets the
   // type it starts with until the owner picks a type themselves.
-  const [categoryKey, setCategoryKey] = useState<string | null>(null);
+  const matchedChoice = useMemo(() => {
+    if (!initialCategory) return null;
+    const lc = initialCategory.toLowerCase();
+    return BUSINESS_CATEGORY_CHOICES.find(
+      (c) => c.key.toLowerCase() === lc || c.label.toLowerCase() === lc || c.label.toLowerCase().includes(lc),
+    ) || null;
+  }, [initialCategory]);
+  const [categoryKey, setCategoryKey] = useState<string | null>(matchedChoice?.key ?? null);
   const [entityType, setEntityType] = useState<EntityType>('for_profit');
   const [entityTypeChosen, setEntityTypeChosen] = useState(false);
   const [name, setName] = useState(initialName);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
-  const [description, setDescription] = useState('');
-  const [categories, setCategories] = useState('');
+  const [description, setDescription] = useState(
+    initialCategory && initialArea ? `${initialCategory} serving ${initialArea}.` : '',
+  );
+  const [categories, setCategories] = useState(matchedChoice ? '' : initialCategory);
   const [phone, setPhone] = useState('');
   const [website, setWebsite] = useState('');
 

@@ -29,6 +29,7 @@ const { requireAdmin } = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const catalog = require('../services/businessCatalog');
 const exclusions = require('../services/businessMap/exclusions');
+const submissions = require('../services/businessMap/submissions');
 const addressRegistry = require('../services/propertyRecords/registry');
 const { normalizeUsNumber } = require('../services/fastCheck/phoneProvider');
 
@@ -37,6 +38,11 @@ router.use(verifyToken, requireAdmin);
 
 const overridesRouter = express.Router();
 overridesRouter.use(verifyToken, requireAdmin);
+
+const submissionsRouter = express.Router();
+submissionsRouter.use(verifyToken, requireAdmin);
+
+const SUBMISSION_STATUSES = new Set(['open', 'approved', 'rejected', 'superseded']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PANTOPUS_ID = /^(biz_[a-z0-9]{1,40}|osm:[nwr][0-9]{1,20}|biz_sub_[a-z0-9]{1,40})$/;
@@ -247,9 +253,14 @@ router.get('/', async (req, res) => {
     const osmFallback = require('../services/businessMap/osmFallback');
     const listings = {};
     for (const id of new Set((data || []).map((r) => r.pantopus_id))) {
-      const place = osmFallback.parseOsmListingId(id)
-        ? await osmFallback.getOsmListing(id)
-        : await catalog.byId(id);
+      let place = null;
+      if (osmFallback.parseOsmListingId(id)) {
+        place = await osmFallback.getOsmListing(id);
+      } else if (submissions.isSubmissionId(id)) {
+        place = await submissions.getApprovedSubmission(id);
+      } else {
+        place = await catalog.byId(id);
+      }
       listings[id] = place ? {
         name: place.name, category: place.category, city: place.city, state: place.state,
         serves_area: Boolean(place.home_like),
@@ -480,5 +491,82 @@ overridesRouter.delete('/:pantopusId', async (req, res) => {
   }
 });
 
+// ── Neighbor Business Submissions queue (Step 6a) ────────────────────────────
+
+submissionsRouter.get('/', async (req, res) => {
+  try {
+    const status = SUBMISSION_STATUSES.has(String(req.query.status)) ? String(req.query.status) : 'open';
+    const limit = Math.min(200, Math.max(1, Number.parseInt(String(req.query.limit || '100'), 10) || 100));
+    const { data, error } = await supabaseAdmin
+      .from('BusinessListingSubmission')
+      .select(submissions.SUBMISSION_COLUMNS)
+      .eq('status', status)
+      .order('created_at', { ascending: status === 'open' })
+      .limit(limit);
+    if (error) throw error;
+    return res.json({ submissions: data || [] });
+  } catch (err) {
+    logger.error('admin.business_listing_submissions_failed', { error: err.message });
+    return res.status(500).json({ error: 'Failed to load submissions' });
+  }
+});
+
+submissionsRouter.post('/:submissionId/approve', async (req, res) => {
+  if (!UUID.test(req.params.submissionId)) return res.status(400).json({ error: 'Invalid submission id' });
+  try {
+    const now = new Date().toISOString();
+    const { data, error } = await supabaseAdmin
+      .from('BusinessListingSubmission')
+      .update({ status: 'approved', reviewed_at: now, reviewed_by: req.user.id })
+      .eq('id', req.params.submissionId)
+      .eq('status', 'open')
+      .select(submissions.SUBMISSION_COLUMNS)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ error: 'No open submission with that id' });
+    exclusions.invalidate(data.pantopus_id);
+    logger.info('admin.business_listing_submission_decided', {
+      submission_id: data.id, pantopus_id: data.pantopus_id, status: 'approved',
+    });
+    return res.json({ submission: data });
+  } catch (err) {
+    logger.error('admin.business_listing_submission_approve_failed', { error: err.message });
+    return res.status(500).json({ error: 'Failed to approve submission' });
+  }
+});
+
+submissionsRouter.post('/:submissionId/reject', async (req, res) => {
+  if (!UUID.test(req.params.submissionId)) return res.status(400).json({ error: 'Invalid submission id' });
+  try {
+    const now = new Date().toISOString();
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const note = body.note == null ? undefined : String(body.note).trim().slice(0, 500) || null;
+    const update = {
+      status: 'rejected',
+      reviewed_at: now,
+      reviewed_by: req.user.id,
+      ...(note !== undefined ? { note } : {}),
+    };
+    const { data, error } = await supabaseAdmin
+      .from('BusinessListingSubmission')
+      .update(update)
+      .eq('id', req.params.submissionId)
+      .in('status', ['open', 'approved'])
+      .select(submissions.SUBMISSION_COLUMNS)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ error: 'No open or approved submission with that id' });
+    exclusions.invalidate(data.pantopus_id);
+    logger.info('admin.business_listing_submission_decided', {
+      submission_id: data.id, pantopus_id: data.pantopus_id, status: 'rejected',
+    });
+    return res.json({ submission: data });
+  } catch (err) {
+    logger.error('admin.business_listing_submission_reject_failed', { error: err.message });
+    return res.status(500).json({ error: 'Failed to reject submission' });
+  }
+});
+
 router.overridesRouter = overridesRouter;
+router.submissionsRouter = submissionsRouter;
 module.exports = router;
