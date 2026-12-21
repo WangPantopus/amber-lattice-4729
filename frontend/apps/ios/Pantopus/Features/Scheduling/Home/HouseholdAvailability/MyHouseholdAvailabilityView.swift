@@ -59,20 +59,22 @@ struct MyHouseholdAvailabilityView: View {
 
     private var ready: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                ContextHeaderCard(homeName: viewModel.homeName)
+            // Where the screen holds two phone-wide columns: the home and where your hours come from on the left,
+            // what the household sees on the right; elsewhere one column in this order.
+            WideColumns {
+                ContextHeaderCard(homeName: viewModel.homeName).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
 
                 if !viewModel.personalIsSetUp {
-                    notSetUp
+                    notSetUp.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 } else {
-                    sourceSection
+                    Group { sourceSection }.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 }
 
-                exposureSection
+                Group { exposureSection }.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
                 // The not-set-up frame (JSX FrameNotSetUp) omits the footnote —
                 // it only appears once a Personal source exists to scope.
                 if viewModel.personalIsSetUp {
-                    FootNote()
+                    FootNote().schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
             }
             .padding(.horizontal, Spacing.s3)
