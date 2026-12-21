@@ -982,6 +982,7 @@ public struct HubTabRoot: View {
             consumeBusinessRequestIfNeeded()
         }
         .onChange(of: rootTabs.businessRequest) { _, _ in consumeBusinessRequestIfNeeded() }
+        .onChange(of: rootTabs.businessesKnown) { _, _ in consumeDeepLinkIfNeeded(pending: router.pending) }
         .task(id: rootTabs.selected) {
             // Let the NavigationStack install its initial binding before
             // pushing a cold-start destination; otherwise its empty-path
@@ -1696,6 +1697,8 @@ public struct HubTabRoot: View {
         // mount task in the same frame. Never push that stale value twice.
         guard let pending, pending == router.pending,
               Self.ownsDeepLink(pending, tab: owningTab) else { return }
+        // A business's link waits until the person's businesses are known: it may open in Business Mode instead.
+        guard rootTabs.businessesKnown || !pending.isBusinessLink else { return }
         // Mailbox is off for launch: a mailbox link or mail push opens the
         // "not in the app yet" placeholder (the mailbox root's launch scope).
         if pending.opensMailbox, !LaunchFeatures.mailbox {

@@ -513,6 +513,36 @@ router.get('/map', readCallerForListings, async (req, res) => {
         require('../services/businessMap/live').withLiveMoments(markers, req.user?.id),
         listingsPart,
       ]);
+
+      // Read-time OSM storefront fallback (Step 3; strict ODbL isolation, 100 ms fail-open):
+      // fills missing commercial storefronts in non-truncated pin viewports at zoom >= 13.
+      const onPantopusChip = req.query.on_pantopus === 'true';
+      const verifiedFilter = req.query.verified === 'true';
+      if (listings && listings.listings_mode === 'pins' && !listings.listings_truncated
+        && !onPantopusChip && !verifiedFilter) {
+        const businessMap = require('../services/businessMap/map');
+        const osmFallback = require('../services/businessMap/osmFallback');
+        const view = require('../services/businessCatalog').viewOf({ south, west, north, east });
+        const maxAdd = businessMap.MAX_PINS - listings.listings.length;
+        if (view && maxAdd > 0 && businessMap.zoomOf(view, req.query.zoom) >= businessMap.PINS_ZOOM) {
+          const osmPins = await osmFallback.fallbackPinsForMap({
+            view,
+            groups: mapGroups,
+            openNow,
+            existingPins: listings.listings,
+            markers,
+            ex,
+            maxAdd,
+          });
+          if (osmPins.length) {
+            listings = {
+              ...listings,
+              listings: [...listings.listings, ...osmPins],
+              listings_total: (listings.listings_total || 0) + osmPins.length,
+            };
+          }
+        }
+      }
     }
 
     // Nothing to show only because the listings couldn't be read: the apps offer to try again, not an empty area.
@@ -561,6 +591,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
 
     if (listingsOn) {
       const businessMap = require('../services/businessMap/map');
+      res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=120');
       return res.json({
         markers, count: markers.length, nearest_activity_center,
         ...(listings || {
@@ -840,6 +871,50 @@ router.get('/search', verifyToken, async (req, res) => {
           page: req.query.listings_page, pageSize: req.query.page_size,
           openNow, onPantopus: req.query.on_pantopus === 'true', verified: req.query.verified === 'true',
         });
+
+        // Read-time OSM storefront fallback for search (Step 3; strict ODbL isolation, 100 ms fail-open).
+        const listingsPageNo = Math.max(1, Number(req.query.listings_page) || 1);
+        if (view && listingsPageNo === 1 && req.query.on_pantopus !== 'true' && req.query.verified !== 'true') {
+          const osmFallback = require('../services/businessMap/osmFallback');
+          const exclusions = require('../services/businessMap/exclusions');
+          const cat = require('../services/businessCatalog');
+          const { namesAgree } = require('../utils/businessTieRule');
+          const ex = await exclusions.current().catch(() => null);
+          const mapH = listingsPart.listings_has_more ? cat.mapHandle() : null;
+          const isCatalogDup = mapH ? (store) => {
+            const box150 = cat.viewOf({
+              south: store.lat - 0.0014, north: store.lat + 0.0014,
+              west: store.lng - 0.0018, east: store.lng + 0.0018,
+            });
+            if (!box150) return false;
+            const near = cat.rowsInView(mapH.handle, box150, { most: 40 });
+            return near.rows.some((r) => namesAgree(store.name, r.row.name));
+          } : null;
+          const osmExtra = await osmFallback.fallbackListingsForSearch({
+            q: req.query.q || '',
+            view,
+            center: { lat: centerLat, lng: centerLon },
+            groups: mapGroups,
+            openNow,
+            existingListings: listingsPart.listings || [],
+            pantopusResults: formattedResults,
+            ex,
+            isCatalogDup,
+            maxAdd: pageSize,
+          });
+          if (osmExtra.length) {
+            const merged = [...(listingsPart.listings || []), ...osmExtra]
+              .sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity))
+              .slice(0, pageSize);
+            listingsPart = {
+              ...listingsPart,
+              listings: merged,
+              listings_total: (listingsPart.listings_total || 0) + osmExtra.length,
+              listings_has_more: Boolean(listingsPart.listings_has_more)
+                || ((listingsPart.listings || []).length + osmExtra.length > pageSize),
+            };
+          }
+        }
       } catch (err) {
         logger.warn('business_map.search_listings_failed', { error: err.message });
         if (!formattedResults.length) {

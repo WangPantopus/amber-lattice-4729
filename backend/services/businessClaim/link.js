@@ -380,6 +380,16 @@ async function completeProof({ businessUserId, actorUserId, method, target, evid
     throw linkedRefusal();
   }
 
+  if (place?.pantopus_id) {
+    try { require('../businessMap/exclusions').invalidate(place.pantopus_id); } catch { /* best-effort */ }
+  }
+  if (osmRef) {
+    try {
+      const osmId = require('../businessMap/osmFallback').osmListingIdFromRef(osmRef);
+      if (osmId) require('../businessMap/exclusions').invalidate(osmId);
+    } catch { /* best-effort */ }
+  }
+
   // The owner's own proof: verified_by stays for a reviewer's name.
   const status = await upgradeStatus(businessUserId, rule.status, null);
 

@@ -254,6 +254,9 @@ public final class RootTabModel {
     public var businessMode: BusinessModeState?
     /// A sub-tab or screens asked for in a Business Mode tab, taken by that tab's stack.
     var businessRequest: BusinessTabRequest?
+    /// The person's businesses are read, or the wait for them is over (about 4 s). Until then a business's link (a push
+    /// or a link that opened the app) stays pending, so it can open in Business Mode once they are known (spec 3.1).
+    var businessesKnown = false
     /// What a "Create or ask" tile opens once the sheet has gone.
     var pendingCreate: CreateOrAskTile?
     /// "Post to Pulse": the composer every other "post" opens, above every tab.
@@ -394,6 +397,9 @@ public struct RootTabView: View {
     /// The side menu's model, made once (a view model made in `body` can
     /// write observed state while the bar draws: the Xcode 16.4 render loop).
     @State private var drawerModel = NavigationDrawerViewModel(context: .personal(name: ""))
+    /// A personal link or push (not Messages) opened since launch: a relaunch kept in Business Mode stays in Personal,
+    /// as such a link leaves Business Mode while the app is open.
+    @State private var openedPersonalLink = false
     private let mailBadgeStore = MailBadgeStore.shared
 
     public init() {}
@@ -560,9 +566,7 @@ public struct RootTabView: View {
     // A flat switch over every destination: one case per tab hand-off is
     // clearer than a lookup table for the reader chasing a mis-routed link.
     // swiftlint:disable:next cyclomatic_complexity
-    private func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
-        guard let pending, pending == router.pending else { return }
-        guard isInThisBuild(pending), !opensInBusinessMode(pending) else { return }
+    private func dispatchLink(_ pending: DeepLinkRouter.Destination) {
         // The profile cover sits above every tab: close it for a link that
         // lands in a tab (or presents its own cover), or the destination
         // opens hidden underneath.
@@ -932,21 +936,43 @@ extension RootTabView {
     }
 
     /// A cold launch kept on a business: Business Mode again only while the person still has access there (R6); while
-    /// that is read the app is in Personal, and a refusal or failed read stays there.
+    /// that is read the app is in Personal, and a refusal or failed read stays there. A launch that opened a personal
+    /// link or push stays in Personal too (with the app open, such a link leaves Business Mode).
     private func restoreBusinessMode() async {
         guard model.businessMode == nil, case let .business(id, _, _) = drawerModel.context else { return }
-        guard let target = drawerModel.businesses.first(where: { $0.id == id }) else {
+        guard !openedPersonalLink, let target = drawerModel.businesses.first(where: { $0.id == id }) else {
             drawerModel.pick(.personal)
             return
         }
         let read = await NavigationDrawerAccess.read(for: drawerModel.context)
         guard model.businessMode == nil, case .business = drawerModel.context else { return }
-        guard let read, read.hasAccess else {
+        guard !openedPersonalLink, let read, read.hasAccess else {
             drawerModel.pick(.personal)
             return
         }
         drawerModel.accessByContext["business:\(id)"] = read
         enterBusiness(target)
+    }
+
+    /// A link or push waiting in the router: a business's link waits for the person's businesses, then opens in Business
+    /// Mode where they have a seat (spec 3.1); any other is handed to its tab, and a personal one (not Messages) keeps a
+    /// relaunch kept in Business Mode in Personal.
+    func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
+        guard let pending, pending == router.pending else { return }
+        guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
+        dispatchLink(pending)
+        if !pending.isBusinessLink, model.selected != .messages { openedPersonalLink = true }
+    }
+
+    /// The person's businesses are known (read, or the wait is over): a business link held for them opens in Business
+    /// Mode where the person has a seat, before the tabs may take it the old way; any other then opens as before.
+    func businessesAreKnown() {
+        guard !model.businessesKnown else { return }
+        if let pending = router.pending, pending.isBusinessLink, isInThisBuild(pending) {
+            _ = opensInBusinessMode(pending)
+        }
+        model.businessesKnown = true
+        consumeInviteDeepLinkIfNeeded(pending: router.pending)
     }
 
     /// A business's link (a push, a notice, a universal link) for a business the person has a seat in opens Business
@@ -1128,7 +1154,19 @@ extension RootTabView {
             .toPayCount(drawer: drawerModel, menuOpen: model.showsNavigationMenu, account: signedInUserID)
             .rewardsOffer(menuOpen: model.showsNavigationMenu, account: signedInUserID)
             // Back in Business Mode after a relaunch, only while the person still has access (R6).
-            .onChange(of: drawerModel.businessesLoaded) { _, loaded in if loaded { Task { await restoreBusinessMode() } } }
+            .onChange(of: drawerModel.businessesLoaded) { _, loaded in
+                guard loaded else { return }
+                businessesAreKnown()
+                Task { await restoreBusinessMode() }
+            }
+            // A business's link that opened the app waits for the person's businesses, up to about 4 s; a failed or
+            // slow read lets it open as before.
+            .task(id: signedInUserID) {
+                model.businessesKnown = false
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                businessesAreKnown()
+            }
             // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab.
             .onChange(of: model.selected) { _, tab in
                 guard model.businessMode != nil, !tab.isBusinessTab, tab != .messages else { return }

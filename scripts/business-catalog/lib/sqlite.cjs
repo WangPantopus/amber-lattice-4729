@@ -74,7 +74,8 @@ const PLACES = `CREATE TABLE places (
   has_place_listing INTEGER NOT NULL DEFAULT 1,
   is_individual INTEGER NOT NULL DEFAULT 0,
   phone_is_registry INTEGER NOT NULL DEFAULT 0,
-  category_group TEXT
+  category_group TEXT,
+  address_status TEXT
 )`;
 
 const REGISTRY_META = `CREATE TABLE registry_meta (

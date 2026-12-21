@@ -13,6 +13,17 @@
 
 import SwiftUI
 
+extension DeepLinkRouter.Destination {
+    /// A business's own link (its owner screens, orders, quotes, inbox, `?tab=` sections): it opens in Business Mode
+    /// for a person with a seat there (`RootTabView.opensInBusinessMode`).
+    var isBusinessLink: Bool {
+        switch self {
+        case .businessOwner, .businessOrders, .businessDispatch, .businessConversation, .businessOwnerSection: true
+        default: false
+        }
+    }
+}
+
 /// The business Business Mode is in, and what the person may open there.
 public struct BusinessModeState: Equatable {
     let id: String
