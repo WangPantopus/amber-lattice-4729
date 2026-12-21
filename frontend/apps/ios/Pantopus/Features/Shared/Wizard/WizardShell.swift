@@ -143,8 +143,16 @@ public struct WizardShell<Content: View>: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { areaWidth = $0 }
         .readsPlaceHinge($hinge)
-        // The step and what is beside it take the screen's whole width, not the reading column's.
-        .readableColumnWidens(from: allowed ? WizardWideLayout.minimumScreenWidth : .infinity)
+        // The step and what is beside it take the screen's whole width, not the reading column's: from the width that
+        // shows the preview, or for a wizard with only its steps' list, from the width that shows the list.
+        .readableColumnWidens(from: widensFrom(allowed: allowed))
+    }
+
+    /// The screen width from which the wizard takes the whole screen: where something will show beside the step.
+    private func widensFrom(allowed: Bool) -> CGFloat {
+        guard allowed else { return .infinity }
+        if preview != nil { return WizardWideLayout.minimumScreenWidth }
+        return stepNames == nil ? .infinity : WizardWideLayout.railScreenWidth
     }
 
     @ViewBuilder
