@@ -66,7 +66,7 @@ struct ChatConversationDetailsSheet: View {
             set: { viewModel.isShowingReportForm = $0 }
         )) {
             ChatReportUserSheet(viewModel: viewModel, firstName: firstName)
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
         .accessibilityIdentifier("chatConversationDetails")
     }

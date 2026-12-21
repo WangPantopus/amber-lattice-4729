@@ -638,7 +638,7 @@ public struct WalletView: View {
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity)
-        .presentationDetents([.height(400)])
+        .presentationDetentsFittingContentOnIPad([.height(400)])
         .accessibilityIdentifier("wallet.withdrawSheet")
     }
 

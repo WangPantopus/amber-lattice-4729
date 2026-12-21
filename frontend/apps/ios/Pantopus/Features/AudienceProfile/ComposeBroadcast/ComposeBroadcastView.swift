@@ -69,8 +69,7 @@ public struct ComposeBroadcastView: View {
                 },
                 onDismiss: { showsPlacePicker = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .accessibilityIdentifier("composeBroadcast")
     }
@@ -652,8 +651,7 @@ public struct ComposeBroadcastView: View {
             Spacer(minLength: Spacing.s0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         .accessibilityIdentifier("composeBroadcastAudienceSheet")
     }
 
@@ -743,8 +741,7 @@ public struct ComposeBroadcastView: View {
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("composeBroadcastScheduleSheet")
     }
 

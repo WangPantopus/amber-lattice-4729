@@ -46,8 +46,7 @@ public struct KnownBusinessesView: View {
                 onConfirm: { await viewModel.confirmHide() },
                 onCancel: { viewModel.cancelHide() }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .interactiveDismissDisabled(viewModel.isHiding)
         }
         .overlay(alignment: .bottom) {

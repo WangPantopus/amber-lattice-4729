@@ -340,7 +340,7 @@ private struct AssistantMemoryEditor: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .onAppear { focused = true }
         .onChange(of: text) { _, _ in error = nil }
     }

@@ -46,7 +46,7 @@ public struct YourAudienceView: View {
                 onRemove: { Task { await viewModel.remove(member) } },
                 onBlock: { viewModel.requestBlock(member) }
             )
-            .presentationDetents([.height(360)])
+            .presentationDetentsFittingContentOnIPad([.height(360)])
         }
         .alert(
             "Block follower?",
@@ -112,6 +112,8 @@ public struct YourAudienceView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
+        // On an iPad the bar runs the window's width: Back in its top-left corner, Sort in its top-right.
+        .topBarSpansWindow()
     }
 
     // MARK: - Filter chips

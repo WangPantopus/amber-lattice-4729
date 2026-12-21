@@ -210,6 +210,6 @@ struct NamePromptSheet: View {
         .onChange(of: model.firstName) { _, _ in model.clearFirstNameError() }
         .onChange(of: model.lastName) { _, _ in model.clearLastNameError() }
         .interactiveDismissDisabled(model.isSaving)
-        .presentationDetents([.large])
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 }

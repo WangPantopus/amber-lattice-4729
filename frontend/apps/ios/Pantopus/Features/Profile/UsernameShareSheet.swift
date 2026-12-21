@@ -117,6 +117,6 @@ struct UsernameShareSheet: View {
         }
         .background(Theme.Color.appBg)
         .interactiveDismissDisabled(model.isSaving)
-        .presentationDetents([.large])
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 }
