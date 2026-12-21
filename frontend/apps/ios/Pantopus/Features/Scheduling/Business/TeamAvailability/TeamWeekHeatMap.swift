@@ -83,6 +83,7 @@ struct TeamWeekHeatMapBeside: View {
                     TeamWeekHeatMap(week: week)
                 }
             }
+            .padding(.top, Spacing.s3)
         }
     }
 }

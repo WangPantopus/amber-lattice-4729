@@ -47,7 +47,11 @@ struct WhosFreeView: View {
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .onChange(of: showsWholeWeek, initial: true) { _, shows in viewModel.showWholeWeek(shows) }
+            .onChange(of: showsWholeWeek, initial: true) { _, shows in
+                // A block's options belong to the layout they were opened in.
+                selection = nil
+                viewModel.showWholeWeek(shows)
+            }
             // The week's days take the window's width, not the reading column's.
             .readableColumnWidens(
                 from: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity

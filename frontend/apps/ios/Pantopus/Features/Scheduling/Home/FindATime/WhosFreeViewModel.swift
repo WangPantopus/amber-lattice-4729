@@ -309,7 +309,8 @@ final class WhosFreeViewModel {
         let calendar = tzCalendar
         let startOfDay = day?.start ?? calendar.startOfDay(for: Date())
         let hour = Self.bucketHours[bucketIndex]
-        guard let start = calendar.date(byAdding: .hour, value: hour, to: startOfDay),
+        // The hour on the clock, also on a day the clocks change.
+        guard let start = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: startOfDay),
               let end = calendar.date(byAdding: .hour, value: 1, to: start) else {
             isActing = false
             return

@@ -129,7 +129,8 @@ struct TeamBookingAvailabilityView: View {
                     Group { coverageView }.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
 
                     if let week = model.weekHours {
-                        TeamWeekHeatMapBeside(week: week).schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                        // Its gap is its own, so one column, where it draws nothing, has none.
+                        TeamWeekHeatMapBeside(week: week).schedulingSection(.trailing, order: 3, isFirst: true)
                     }
 
                     if model.isGated {
