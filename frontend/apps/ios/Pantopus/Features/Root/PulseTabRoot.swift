@@ -158,7 +158,7 @@ public struct PulseTabRoot: View {
     private var navigationLayout: some View {
         Group {
             if isSideBySide {
-                PulseSplitView(path: $path) {
+                PulseSplitView(path: $path, map: mapBeside) {
                     feedPage
                 } destination: { route in
                     destination(for: route)
@@ -166,6 +166,8 @@ public struct PulseTabRoot: View {
                 .onChange(of: path.routes, initial: true) { _, routes in
                     routesBeside = routes
                 }
+                // Map picked shows the map, in the place of what was open there, as another card does.
+                .onChange(of: feedViewMode) { _, mode in if mode == .map { path.replace(with: []) } }
             } else {
                 NavigationStack(path: navigationPathBinding) {
                     feedPage
@@ -540,9 +542,15 @@ private final class PulseDetailModels {
         .environment(RootTabModel())
 }
 
-// MARK: - Guidance cards
+// MARK: - The feed's map beside it, and its guidance cards
 
 private extension PulseTabRoot {
+    /// The feed's map for the column beside it, while Map is picked; a pin's post opens there as a card's does.
+    var mapBeside: AnyView? {
+        guard feedViewMode == .map else { return nil }
+        return AnyView(FeedMapBeside(feed: feed, map: feedMap) { path.open(.post(postId: $0), sideBySide: true) })
+    }
+
     var feedPage: some View {
         feedPageContent
             // The Pulse tab's card and its pointers, once the feed has loaded.
