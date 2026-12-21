@@ -81,6 +81,7 @@ struct PulseWhySheet: View {
             }
             .task { await viewModel.load() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+            .readableColumn()
         }
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("pulseWhySheet")

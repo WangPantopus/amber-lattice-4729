@@ -30,6 +30,7 @@ struct PulsePrivateMessageSheet: View {
         NavigationStack {
             ChatConversationView(viewModel: chat) { dismiss() }
                 .toolbar(.hidden, for: .navigationBar)
+                .readableColumn()
         }
     }
 }

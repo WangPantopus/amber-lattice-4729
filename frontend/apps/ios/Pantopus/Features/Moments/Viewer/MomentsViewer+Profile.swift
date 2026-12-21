@@ -241,8 +241,10 @@ struct MomentsProfilePage: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            // A page-sized sheet on an iPad: each page in the reading column, as in a tab's stack.
             page(profile.initialChat.map(Step.chat) ?? (profile.isBusiness ? .business(profile.id) : .person(profile.id)))
-                .navigationDestination(for: Step.self) { page($0) }
+                .readableColumn()
+                .navigationDestination(for: Step.self) { page($0).readableColumn() }
         }
         // A ring tapped here would open a second viewer over the first: the Moment under this page is one close away.
         .environment(\.momentsRingsPlay, false)

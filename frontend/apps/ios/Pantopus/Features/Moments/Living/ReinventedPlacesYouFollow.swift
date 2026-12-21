@@ -299,6 +299,7 @@ private struct ReinventedPlaceFinder: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+            .readableColumn()
         }
     }
 }
