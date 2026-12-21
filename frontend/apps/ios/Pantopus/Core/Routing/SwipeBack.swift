@@ -77,6 +77,15 @@ private final class SwipeBackScreenView: UIView {
     }
 }
 
+extension UINavigationController {
+    /// A screen on this stack keeps the edge swipe off: its own Back asks first (unsaved typing) or goes back a step
+    /// inside it, so taking the screen off the stack another way would lose what is in it. The stack's own first screen
+    /// counts only with `countingFirst`: it stays when the stack is emptied.
+    func holdsUnfinishedScreen(countingFirst: Bool) -> Bool {
+        viewControllers.dropFirst(countingFirst ? 0 : 1).contains { $0.viewIfLoaded.map(SwipeBackScreenView.isSwipeOff) ?? false }
+    }
+}
+
 /// The edge swipe's delegate on a stack whose root asked for it. The swipe
 /// starts only with a screen to go back to, no push or pop under way (a
 /// swipe then would leave the stack out of step with its path), and no
