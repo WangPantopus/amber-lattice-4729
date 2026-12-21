@@ -89,13 +89,15 @@ struct VisitDetailView: View {
     private var loadedBody: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    headerCard
-                    banner
-                    statusTimeline
-                    hostsCard
+                // Where the screen holds two phone-wide columns: the visit and its status on the left, who's
+                // hosting and how they get in on the right; elsewhere one column in this order.
+                WideColumns {
+                    headerCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    Group { banner }.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    statusTimeline.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                    hostsCard.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                     if viewModel.entryNote != nil {
-                        accessCard
+                        accessCard.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                     }
                 }
                 .padding(Spacing.s3)
