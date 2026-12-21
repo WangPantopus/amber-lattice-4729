@@ -278,11 +278,14 @@ struct BookingDetailView: View {
 
     private func dockBar(@ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: Spacing.s2) { content() }
+            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s5)
             .background(Theme.Color.appSurface)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+            .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1).topBarSpansWindow() }
     }
 
     /// Neutral ghost button — design `BtnGhost` (no tone): `fg2` text + icon,

@@ -505,11 +505,14 @@ struct PkgDock<Content: View>: View {
 
     var body: some View {
         HStack(spacing: Spacing.s2) { content }
+            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, 14)
             .padding(.top, 10)
             .padding(.bottom, 22)
             .background(.ultraThinMaterial)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+            .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1).topBarSpansWindow() }
     }
 }
 
