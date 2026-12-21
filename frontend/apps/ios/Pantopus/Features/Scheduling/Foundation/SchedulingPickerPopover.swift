@@ -16,11 +16,11 @@ extension View {
     /// Opens `content`, a picker for this field, as a popover pointing at the field in a regular-width window and as
     /// a sheet (with the detents `content` sets) in a compact one. `idealWidth` / `idealHeight` size the popover; a
     /// sheet takes the width and detent it always had.
-    func pickerPopover<Content: View>(
+    func pickerPopover(
         isPresented: Binding<Bool>,
         idealWidth: CGFloat = SchedulingPickerPopover.idealWidth,
         idealHeight: CGFloat? = nil,
-        @ViewBuilder content: @escaping () -> Content
+        @ViewBuilder content: @escaping () -> some View
     ) -> some View {
         popover(isPresented: isPresented) {
             content()
