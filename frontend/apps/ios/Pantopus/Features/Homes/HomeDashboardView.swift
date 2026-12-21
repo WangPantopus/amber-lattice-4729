@@ -256,12 +256,15 @@ struct HomeDashboardView: View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             if let onBack {
                 // Back in the window's top-left corner on an iPad, where the system's bar puts it, not mid-screen at
-                // the reading column's edge.
+                // the reading column's edge. The bar carries the page's margin inside it (and gives it back outside),
+                // so on an iPad Back keeps that margin from the window's edge; on a phone the two cancel.
                 HStack {
                     Button("Back", action: onBack)
                     Spacer(minLength: 0)
                 }
+                .padding(.horizontal, Spacing.s4)
                 .topBarSpansWindow()
+                .padding(.horizontal, -Spacing.s4)
             }
             Text(content.title).font(.title2).bold()
             Text(content.message)
