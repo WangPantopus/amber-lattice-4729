@@ -1,0 +1,217 @@
+# 02 · Data Schemas & API Contracts
+
+All schema changes are **strictly additive and backward compatible**. Deployed servers and mobile apps continue working without change until each step's routes or flags are enabled.
+
+---
+
+## 1. Database Migrations (Supabase / Postgres)
+
+### 1.1 Step 2: Unclaimed Listing Overrides (`BusinessListingOverride`)
+
+> **Founder decision gate:** Option A (dedicated `BusinessListingOverride` table, recommended) requires founder approval for a new table per `AGENTS.md`. If Option B is preferred instead, add the same nullable `override_*` columns to `public."BusinessListingReport"` and resolve the latest accepted `wrong_place` row per `pantopus_id`.
+
+**Option A (Recommended) DDL:**
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+CREATE TABLE public."BusinessListingOverride" (
+  pantopus_id      text PRIMARY KEY
+                   CHECK (pantopus_id ~ '^(biz_[a-z0-9]{1,40}|osm:[nwr][0-9]{1,20}|biz_sub_[a-z0-9]{1,40})$'),
+  name             text CHECK (name IS NULL OR char_length(name) <= 200),
+  street           text CHECK (street IS NULL OR char_length(street) <= 200),
+  city             text CHECK (city IS NULL OR char_length(city) <= 120),
+  state            text CHECK (state IS NULL OR state ~ '^[A-Z]{2}$'),
+  zipcode          text CHECK (zipcode IS NULL OR zipcode ~ '^[0-9]{5}$'),
+  lat              double precision CHECK (lat IS NULL OR (lat BETWEEN -90 AND 90)),
+  lng              double precision CHECK (lng IS NULL OR (lng BETWEEN -180 AND 180)),
+  serves_area      boolean,
+  phone_e164       text CHECK (phone_e164 IS NULL OR phone_e164 ~ '^\+1[2-9][0-9]{2}[2-9][0-9]{6}$'),
+  website          text CHECK (website IS NULL OR char_length(website) <= 500),
+  source           text NOT NULL DEFAULT 'admin'
+                   CHECK (source IN ('admin', 'report', 'website_verified')),
+  source_report_id uuid REFERENCES public."BusinessListingReport"(id) ON DELETE SET NULL,
+  note             text CHECK (note IS NULL OR char_length(note) <= 1000),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  updated_by       uuid REFERENCES public."User"(id) ON DELETE SET NULL,
+  CONSTRAINT business_listing_override_coords_pair
+    CHECK ((lat IS NULL) = (lng IS NULL))
+);
+
+ALTER TABLE public."BusinessListingOverride" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public."BusinessListingOverride" FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public."BusinessListingOverride" TO service_role;
+
+CREATE INDEX business_listing_override_updated_idx
+  ON public."BusinessListingOverride" (updated_at DESC);
+
+COMMIT;
+```
+
+### 1.2 Step 3: Widen `BusinessListingReport` ID Check for OSM & Community Listings
+
+Additive constraint replacement so users can report closed, duplicate, or misplaced OSM fallback listings (`osm:n...`, `osm:w...`, `osm:r...`) and approved neighbor submissions (`biz_sub_...`):
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE public."BusinessListingReport"
+  DROP CONSTRAINT IF EXISTS "BusinessListingReport_pantopus_id_check";
+
+ALTER TABLE public."BusinessListingReport"
+  ADD CONSTRAINT "BusinessListingReport_pantopus_id_check"
+  CHECK (pantopus_id ~ '^(biz_[a-z0-9]{1,40}|osm:[nwr][0-9]{1,20}|biz_sub_[a-z0-9]{1,40})$');
+
+COMMIT;
+```
+
+### 1.3 Step 6a: Neighbor-Submitted Storefronts (`BusinessListingSubmission`)
+
+> **Founder decision gate:** Requires founder approval for a new table per `AGENTS.md`.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+CREATE TABLE public."BusinessListingSubmission" (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  pantopus_id       text UNIQUE NOT NULL CHECK (pantopus_id ~ '^biz_sub_[a-z0-9]{1,32}$'),
+  submitter_user_id uuid NOT NULL REFERENCES public."User"(id) ON DELETE CASCADE,
+  name              text NOT NULL CHECK (char_length(trim(name)) BETWEEN 2 AND 160),
+  category_group    text NOT NULL CHECK (category_group IN (
+                      'food_drink','coffee','shops','groceries','home_services','health',
+                      'beauty','auto','fitness','pets','kids','professional','other'
+                    )),
+  category          text CHECK (category IS NULL OR char_length(category) <= 80),
+  street            text NOT NULL CHECK (char_length(trim(street)) BETWEEN 3 AND 200),
+  city              text NOT NULL CHECK (char_length(trim(city)) BETWEEN 2 AND 120),
+  state             text NOT NULL CHECK (state ~ '^[A-Z]{2}$'),
+  zipcode           text NOT NULL CHECK (zipcode ~ '^[0-9]{5}$'),
+  address_hash      text NOT NULL,
+  lat               double precision NOT NULL CHECK (lat BETWEEN -90 AND 90),
+  lng               double precision NOT NULL CHECK (lng BETWEEN -180 AND 180),
+  geohash6          text NOT NULL CHECK (char_length(geohash6) = 6),
+  phone_e164        text CHECK (phone_e164 IS NULL OR phone_e164 ~ '^\+1[2-9][0-9]{2}[2-9][0-9]{6}$'),
+  website           text CHECK (website IS NULL OR char_length(website) <= 500),
+  note              text CHECK (note IS NULL OR char_length(note) <= 500),
+  status            text NOT NULL DEFAULT 'open'
+                    CHECK (status IN ('open', 'approved', 'rejected', 'superseded')),
+  superseded_by_id  text CHECK (superseded_by_id IS NULL OR superseded_by_id ~ '^biz_[a-z0-9]{1,40}$'),
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  reviewed_at       timestamptz,
+  reviewed_by       uuid REFERENCES public."User"(id) ON DELETE SET NULL
+);
+
+ALTER TABLE public."BusinessListingSubmission" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public."BusinessListingSubmission" FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public."BusinessListingSubmission" TO service_role;
+
+CREATE INDEX business_listing_submission_status_idx
+  ON public."BusinessListingSubmission" (status, created_at);
+CREATE INDEX business_listing_submission_approved_geo_idx
+  ON public."BusinessListingSubmission" (geohash6)
+  WHERE status = 'approved';
+
+COMMIT;
+```
+
+**Mandatory server-side residential guard on insert:** Before accepting a submission, the API MUST:
+1. Validate `(street, city, state, zipcode)` through `addressRegistry.lookupQuickly()`; reject if missing house number, PO box, or `use` is single-family residential.
+2. Compute `address_hash` via `normalizeAddress` and check `HomeAddress` / `Home`; reject with `422 { code: 'residential_address' }` if a Pantopus home exists at that address.
+
+---
+
+## 2. Catalog SQLite & S3 Build Artifact Contracts
+
+### 2.1 Additive Columns on `catalog.sqlite` (`places` table — still Schema v2)
+
+Old readers ignore unknown columns; new readers inspect `PRAGMA table_info(places)` via `extrasOf(handle)` (same pattern already used for `category_group`):
+
+| Column | Type | Added In | Semantics |
+| --- | --- | --- | --- |
+| `address_status` | `TEXT` (`NULL` \| `'verified'` \| `'pin_corrected'` \| `'unverified_street'`) | Step 4 | Result of Address Registry (NAD) validation. `NULL` on older files or home-like rows. |
+
+`source_date` stays the existing column, now populated from the **winning address member's date** rather than `max(source_date)` across unrelated merged rows (Step 1).
+
+### 2.2 Compact Address Registry Parquet (Step 4)
+
+Exported beside `index/registry/` by `scripts/property-index/build-registry.cjs` under `index/registry-compact/<STATE>.parquet` (ZSTD compressed, ~2–3 GB nationwide across 51 files so `build.cjs` streams state-by-state within <2 GB RAM):
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `state` | `VARCHAR` | Two-letter state code |
+| `zip5` | `VARCHAR` | 5-digit ZIP |
+| `house_num` | `VARCHAR` | Leading house number token (e.g., `4011`) |
+| `street_norm` | `VARCHAR` | Same normalized street key as `backend/utils/businessTieRule.js#normalizeStreet` |
+| `lat` | `DOUBLE` | Best-quality point (`rooftop` > `entrance` > `structure` > `site` > `parcel`) |
+| `lng` | `DOUBLE` | Best-quality longitude |
+| `quality` | `VARCHAR` | From `registryFormat.js` `QUALITIES` |
+| `use` | `VARCHAR` | Land use classification (`commercial`, `mixed`, `residential`, `unknown`) |
+
+### 2.3 Flagged Addresses Artifact (Step 4 → Step 7b)
+
+Written to private bucket only: `build/<YYYY-MM>/flagged_addresses.parquet` (never public, never in CI artifacts):
+`pantopus_id, name, state, city, zipcode, street, lat, lng, website, website_domain, source, ovt_dataset, ovt_version, source_date, flag_reason ('unverified_street' | 'frozen_microsoft' | 'pin_corrected'), pin_drift_m`.
+
+---
+
+## 3. REST API Contracts
+
+All existing endpoints preserve 100% backward compatibility with shipped Web, iOS, and Android apps.
+
+### 3.1 Admin Report Accept + Override (Step 2)
+
+`POST /api/admin/business-listing-reports/:reportId/accept` (Admin only)
+
+Request body (all fields optional; omitting `override` preserves existing behavior):
+
+```json
+{
+  "override": {
+    "street": "4011 W 4th St",
+    "city": "Washougal",
+    "state": "WA",
+    "zipcode": "98671",
+    "lat": 45.604519,
+    "lng": -122.376923,
+    "serves_area": false,
+    "note": "Verified against Pulte Homes website and NAD"
+  }
+}
+```
+
+- If `street` + `city` + `state` are provided and `lat`/`lng` are omitted, the server calls `addressRegistry.lookupQuickly()` to populate verified coordinates; returns `422 { code: 'geocode_required' }` if no point is found.
+- Upserts `BusinessListingOverride`, marks the report `accepted`, emits `pg_notify('business_catalog_events', ...)`, and calls `exclusions.invalidate()`.
+- Response `200`: `{ "report": { ... }, "override": { ... } }`.
+
+### 3.2 Direct Admin Override CRUD (Step 2)
+
+- `GET /api/admin/business-listing-overrides?limit=100&offset=0` → `{ "overrides": [ ... ] }`
+- `PUT /api/admin/business-listing-overrides/:pantopusId` → accepts the same `override` body, upserts, broadcasts invalidation, returns `200 { "override": { ... } }`.
+- `DELETE /api/admin/business-listing-overrides/:pantopusId` → deletes override, broadcasts invalidation, returns `200 { "deleted": true }`.
+
+### 3.3 Read-Time OSM Listing Card & Report (Step 3)
+
+- `GET /api/businesses/listings/:id` (`business_map` flag on, signed in):
+  - Accepts `osm:n<id>`, `osm:w<id>`, `osm:r<id>`, and `biz_sub_<hash>` in addition to `biz_<hash>`.
+  - Returns the **exact same `listing` JSON shape** defined in [CONTRACT.md §6](../business-discovery-map/CONTRACT.md#6-one-listing):
+    - For OSM rows: `source_label: "OpenStreetMap"`, `hours_source: "openstreetmap"` (when `opening_hours` present), `claim_candidate_id: "osm:n<id>"` (already supported by `GET /api/businesses/find?candidate=osm:...` and `businessClaim/enrich.js`).
+    - For Step 2 overridden rows: `source_date` reflects `override.updated_at` (`YYYY-MM-DD`).
+  - Emits `ETag` and `Cache-Control: private, max-age=60, stale-while-revalidate=300`.
+- `POST /api/businesses/listings/:id/reports`:
+  - Accepts `osm:*` and `biz_sub_*` IDs with the same 6 `kind`s and rate limit (`30/hr`).
+- Map attribution string (`map.js` & `listing.js`):
+  - Updated from `'Listings: Overture Maps Foundation, AllThePlaces. Hours: © OpenStreetMap contributors'` to `'Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors'` (apps already display `attribution` dynamically from the API).
+
+### 3.4 Neighbor Business Submissions (Step 6a)
+
+- `POST /api/businesses/listings/submissions` (`business_map` flag on, signed in, rate limit `10/day` per user):
+  - Body: `{ "name", "category_group", "category"?, "street", "city", "state", "zipcode", "phone"?, "website"?, "note"? }`
+  - Validations: rejects PO boxes, missing house numbers, residential-only Address Registry hits, and existing Pantopus `Home` addresses (`422 { code: 'residential_address' }`); checks for obvious duplicate within 100 m + `namesAgree` (`409 { code: 'already_listed', existing_id }`).
+  - Response `201`: `{ "submission": { "id", "pantopus_id", "status": "open", "created_at" } }`.
+- Admin endpoints:
+  - `GET /api/admin/business-listing-submissions?status=open`
+  - `POST /api/admin/business-listing-submissions/:id/approve` (sets `approved`, broadcasts `pg_notify`, invalidates cache)
+  - `POST /api/admin/business-listing-submissions/:id/reject`
