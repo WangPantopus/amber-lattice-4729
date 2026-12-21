@@ -50,7 +50,6 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     @Environment(\.readableColumnWidth) private var columnWidth
     /// On a big screen, the header and the main button in a panel beside the body (`headerBeside()`).
     private var headerBesideOnBigScreens = false
-    @State private var width: CGFloat = 0
     @State private var hinge: PlaceHinge?
 
     public init(
@@ -90,21 +89,25 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     }
 
     public var body: some View {
-        let beside = headerBesideOnBigScreens && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-        Group {
-            if beside, width >= ContentDetailBeside.minimumWidth {
-                besidePage
-            } else {
-                onePage
+        if headerBesideOnBigScreens {
+            let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+            // Read in layout, so the first pass already picks the one page or the panel and the slots are made once.
+            GeometryReader { proxy in
+                if allowed, proxy.size.width >= ContentDetailBeside.minimumWidth {
+                    besidePage(width: proxy.size.width)
+                } else {
+                    onePage
+                }
             }
+            .readsPlaceHinge($hinge)
+            // Where the reading column is too narrow for the panel and the body (the open Duo's), the page asks it for
+            // the screen's width from the width that holds both.
+            .readableColumnWidens(
+                from: allowed && columnWidth < ContentDetailBeside.minimumWidth ? ContentDetailBeside.minimumWidth : .infinity
+            )
+        } else {
+            onePage
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .readsPlaceHinge($hinge)
-        // Where the reading column is too narrow for the panel and the body (the open Duo's), the page asks it for
-        // the screen's width from the width that holds both.
-        .readableColumnWidens(
-            from: beside && columnWidth < ContentDetailBeside.minimumWidth ? ContentDetailBeside.minimumWidth : .infinity
-        )
     }
 
     /// The header, body and button down one page, as on a phone.
@@ -140,7 +143,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     }
 
     /// The header and the button in a panel on the leading side, the body beside it.
-    private var besidePage: some View {
+    private func besidePage(width: CGFloat) -> some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(
                 title: title,
@@ -165,21 +168,31 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("contentDetailSidePanel")
                 Divider().background(Theme.Color.appBorderSubtle)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        bodyContent
-                        Spacer(minLength: Spacing.s10)
+                besideBodyScroll
+                    .overlay(alignment: .top) {
+                        scrollOverlay?.padding(Spacing.s3)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, Spacing.s4)
-                    .keepsScrollPlace(scrollPlace)
-                }
-                .overlay(alignment: .top) {
-                    scrollOverlay?.padding(Spacing.s3)
-                }
             }
         }
         .background(Theme.Color.appBg)
+    }
+
+    /// The body beside the panel, pulled down to refresh as the one page is.
+    @ViewBuilder private var besideBodyScroll: some View {
+        let scroll = ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                bodyContent
+                Spacer(minLength: Spacing.s10)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Spacing.s4)
+            .keepsScrollPlace(scrollPlace)
+        }
+        if let onRefresh, !opensWithItemZoom {
+            scroll.refreshable { await onRefresh() }
+        } else {
+            scroll
+        }
     }
 
     @ViewBuilder private var scroll: some View {
