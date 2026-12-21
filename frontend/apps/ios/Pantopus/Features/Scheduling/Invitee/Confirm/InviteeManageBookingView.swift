@@ -41,6 +41,8 @@ struct InviteeManageBookingView: View {
                     onClose: { viewModel.showReschedule = false },
                     onRescheduled: { viewModel.didReschedule() }
                 )
+                // Page-sized on an iPad, so the month and the times sit side by side.
+                .presentationSizingPageOnIPad()
             }
             .sheet(isPresented: $viewModel.showCancelSheet) { cancelSheet }
             .invoiceSheet($bill)
