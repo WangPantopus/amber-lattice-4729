@@ -203,22 +203,31 @@ final class NavigationDrawerViewModel {
 
     /// Reads the person's Homes (the shared store copy, as the Place switcher
     /// does) and Businesses. A failed read keeps what the switcher showed.
+    /// Each list shows as soon as its own read is back: a business's link that
+    /// opened the app waits for the Businesses only, not for the Homes too.
     func loadSwitchTargets(api: APIClient = .shared) async {
         guard account != nil else { return }
+        async let homesRead: Void = loadHomes(api: api)
+        async let businessesRead: Void = loadBusinesses(api: api)
+        _ = await (homesRead, businessesRead)
+    }
+
+    private func loadHomes(api: APIClient) async {
         let store = ScreenStore.store(for: api)
         if !homesLoaded, let copy = store.peek(HomesEndpoints.myHomes(), as: MyHomesResponse.self) {
             homes = Self.homeTargets(copy.value)
         }
-        async let homesRead = try? HomesStoreReads.myHomes(store: store).value
-        async let businessesRead: MyBusinessesResponse? = try? api.request(BusinessesEndpoints.myBusinesses())
-        if let response = await homesRead {
-            homes = Self.homeTargets(response)
-            homesLoaded = true
-        }
-        if let response = await businessesRead {
-            businesses = Self.businessTargets(response)
-            businessesLoaded = true
-        }
+        guard let response = try? await HomesStoreReads.myHomes(store: store).value else { return }
+        homes = Self.homeTargets(response)
+        homesLoaded = true
+        restoreOrDropContext()
+    }
+
+    private func loadBusinesses(api: APIClient) async {
+        let read: MyBusinessesResponse? = try? await api.request(BusinessesEndpoints.myBusinesses())
+        guard let read else { return }
+        businesses = Self.businessTargets(read)
+        businessesLoaded = true
         restoreOrDropContext()
     }
 

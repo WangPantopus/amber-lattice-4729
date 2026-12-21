@@ -364,6 +364,12 @@ public final class RootTabModel {
         businessRequest = BusinessTabRequest(tab: tab, subTab: subTab, routes: routes, orderId: orderId)
         selected = tab
     }
+
+    /// A Business Mode tab under Messages, which stays on screen: Messages' Back comes to it.
+    func openBusinessTabUnderMessages(_ tab: RootTab) {
+        businessRequest = BusinessTabRequest(tab: tab)
+        messagesReturnTab = tab
+    }
 }
 
 /// Root tab container for signed-in users. Each tab hosts its own
@@ -896,13 +902,15 @@ extension RootTabView {
 
 extension RootTabView {
     /// Into Business Mode for `target` (spec 3.1): the bar becomes its tabs, the side menu its setup menu (the menu's
-    /// kept context is the mode a relaunch comes back to, R6), and the tab asked for shows.
+    /// kept context is the mode a relaunch comes back to, R6), and the tab asked for shows; `underMessages`, a chat that
+    /// is open stays over it.
     func enterBusiness(
         _ target: NavigationDrawerSwitchTarget,
         tab: RootTab = .businessHome,
         subTab: BusinessSubTab? = nil,
         routes: [HubRoute] = [],
-        orderId: String? = nil
+        orderId: String? = nil,
+        underMessages: Bool = false
     ) {
         drawerModel.pick(.business(target))
         model.businessMode = BusinessModeState(
@@ -911,7 +919,11 @@ extension RootTabView {
             access: drawerModel.accessByContext["business:\(target.id)"],
             sellsFood: target.sellsFood
         )
-        model.openBusinessTab(tab, subTab: subTab, routes: routes, orderId: orderId)
+        if underMessages, model.selected == .messages {
+            model.openBusinessTabUnderMessages(tab)
+        } else {
+            model.openBusinessTab(tab, subTab: subTab, routes: routes, orderId: orderId)
+        }
         Task { await refreshBusinessAccess(target.id) }
     }
 
@@ -951,7 +963,8 @@ extension RootTabView {
             return
         }
         drawerModel.accessByContext["business:\(id)"] = read
-        enterBusiness(target)
+        // A chat a push opened stays on screen, as with the app open; its Back comes to the business's Home.
+        enterBusiness(target, underMessages: true)
     }
 
     /// A link or push waiting in the router: a business's link waits for the person's businesses, then opens in Business
@@ -1162,7 +1175,6 @@ extension RootTabView {
             // A business's link that opened the app waits for the person's businesses, up to about 4 s; a failed or
             // slow read lets it open as before.
             .task(id: signedInUserID) {
-                model.businessesKnown = false
                 try? await Task.sleep(for: .seconds(4))
                 guard !Task.isCancelled else { return }
                 businessesAreKnown()
@@ -1174,8 +1186,12 @@ extension RootTabView {
                 model.businessRequest = nil
                 drawerModel.pick(.personal)
             }
-            // Another account: Personal.
-            .onChange(of: signedInUserID) { _, _ in model.businessMode = nil }
+            // Another account: Personal, and its own businesses to wait for.
+            .onChange(of: signedInUserID) { _, _ in
+                model.businessMode = nil
+                model.businessesKnown = false
+                openedPersonalLink = false
+            }
     }
 
     /// Each tab's root is made once, when the tab first opens, and kept by the
