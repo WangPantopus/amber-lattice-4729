@@ -1681,6 +1681,10 @@ async function handleDisputeClosed(dispute) {
     notifyDisputeResolved({ userId: payment.payer_id, about, won: false });
     const wonPayeeTarget = await payeeNoticeTarget(payment);
     notifyDisputeResolved({ userId: wonPayeeTarget.userId, about, won: true, isProvider: true, walletLink: wonPayeeTarget.walletLink });
+    // A dispatch the dispute paused goes on where it stood, and its held payout with it. Never throws.
+    if (restored && payment.metadata?.type === 'dispatch') {
+      await require('../services/dispatch/payments').onPaymentEvent({ ...payment, dispute_status: 'won', payment_status: restoreState }, 'dispute_won');
+    }
 
   } else if (status === 'lost') {
     logger.error('Dispute LOST — funds are gone', {
@@ -1746,6 +1750,11 @@ async function handleDisputeClosed(dispute) {
     if (payment.metadata?.type === 'gift_card') {
       await require('../services/businessCommerce/giftCards')
         .onPurchaseRefunded({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
+    }
+    // A dispatch the dispute paused ends as refunded (all of it went back), or goes on with what is left. Never throws.
+    if (payment.metadata?.type === 'dispatch') {
+      await require('../services/dispatch/payments')
+        .onPaymentEvent({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount }, 'dispute_lost');
     }
     // What is left of a business payment not paid out yet is re-priced now, so its page and the statement show the share
     // that will be paid. A share already paid out never changes. If this can't be done yet, the payout does it first.

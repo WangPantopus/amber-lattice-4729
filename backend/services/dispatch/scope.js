@@ -19,6 +19,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { fail, unavailable, isUuid } = require('./errors');
 const { timezoneFromCoordinates, validTimezone } = require('../../utils/timezone');
+const { NOT_A_MEASURE } = require('./goods/policy');
 
 const SCHEMA_VERSION = 1;
 const MAX_PROMPT = 1000;
@@ -30,16 +31,23 @@ const PHOTO_PURPOSE = 'dispatch_photo';
 const PHOTO_FOLDER = 'dispatch-photos/';
 const URGENCIES = ['emergency', 'soon', 'flexible'];
 
-const STREET_WORDS = 'street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|circle|cir|boulevard|blvd|way|place|pl|terrace|ter|trail|trl|parkway|pkwy|highway|hwy|loop|run|crossing|xing|square|sq';
+const STREET_WORDS = 'street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|circle|cir|boulevard|blvd|way|place|pl|terrace|ter|trail|trl|parkway|pkwy|highway|hwy|loop|crossing|xing|square';
+// The states' own two letters, before a postal code ("Camas, WA 98607").
+const STATES = 'AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC';
 const SCRUBS = [
   [/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, ' '],                                           // emails
   [/\b(?:https?:\/\/|www\.)\S+/gi, ' '],                                              // links
   [/(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g, ' '],                  // phone numbers
-  [new RegExp(`\\b\\d{1,6}[a-z]?\\s+(?:[nsew]\\.?\\s+|north\\s+|south\\s+|east\\s+|west\\s+)?(?:[a-z0-9'.-]+\\s+){0,3}(?:${STREET_WORDS})\\b\\.?(?:\\s+(?:[nsew]{1,2}|north|south|east|west|northeast|northwest|southeast|southwest))?`, 'gi'), ' '],
+  // A house number, a name and a street word. A number that is a size or a count is no house number ("1500 sq ft").
+  [new RegExp(`\\b\\d{1,6}[a-z]?\\s+${NOT_A_MEASURE}(?:[nsew]\\.?\\s+|north\\s+|south\\s+|east\\s+|west\\s+)?(?:[a-z0-9'.-]+\\s+){0,3}(?:${STREET_WORDS})\\b\\.?(?:\\s+(?:[nsew]{1,2}|north|south|east|west|northeast|northwest|southeast|southwest))?`, 'gi'), ' '],
   [/(?:\b(?:apt|apartment|unit|suite|ste)\.?|(?<!\w)#)\s*[a-z]?\d+[a-z]?\b/gi, ' '],    // unit numbers ("#4B" too: no word edge before a #)
   [/\b(?:gate|door|garage|lock ?box|alarm|entry|access|key ?pad)\s*(?:code|pin|combo|combination)\s*(?:is|:|=)?\s*[#*\w-]{2,12}/gi, ' '],
   [/\b(?:code|pin|combo|combination)\s*(?:is|:|=)\s*[#*\w-]{2,12}/gi, ' '],
-  [/\b\d{5}(?:-\d{4})?\b/g, ' '],                                                     // postal codes
+  // Postal codes: said to be one ("zip 98607"), after a state ("WA 98607"), or with their four more digits. Never
+  // every five-digit number: "12000 BTU" and "$15000" are not places.
+  [/\bzip(?:\s*code)?\s*:?\s*\d{5}(?:-\d{4})?\b/gi, ' '],
+  [new RegExp(`\\b(?:${STATES}),?\\s+\\d{5}(?:-\\d{4})?\\b`, 'g'), ' '],
+  [/\b\d{5}-\d{4}\b/g, ' '],
 ];
 
 const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();

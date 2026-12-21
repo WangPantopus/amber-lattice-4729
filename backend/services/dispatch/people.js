@@ -36,6 +36,10 @@ const MAX_ASKED = 5;
 const COUNT_FLOOR = 3;
 const COUNT_CAP = 10;
 const READ_NEAR = 40;
+// Whom to ask is chosen from as many as the database answers at once: the rate, the hours and each person's standing
+// are checked after its limit, so a short read would stop at people who can't take it while others in range could.
+const READ_PICK = 200;
+const CHECKS_AT_ONCE = 8;
 const HOUR = 60 * 60 * 1000;
 const FAVOR_ROUTING_MS = 24 * HOUR;
 const PAID_ROUTING_MS = 48 * HOUR;
@@ -59,9 +63,9 @@ function poolAllows(pool, packet) {
 }
 
 /** The people the database says are near enough and opted in, nearest first. */
-async function near({ homeId, pool, category, requesterId }) {
+async function near({ homeId, pool, category, requesterId, limit = READ_NEAR }) {
   const { data, error } = await supabaseAdmin.rpc('dispatch_helpers_near', {
-    p_home_id: homeId, p_pool: pool, p_category: category, p_requester_id: requesterId, p_limit: READ_NEAR,
+    p_home_id: homeId, p_pool: pool, p_category: category, p_requester_id: requesterId, p_limit: limit,
   });
   if (error) {
     logger.warn('dispatch.helpers_unread', { error: error.message, code: error.code });
@@ -96,6 +100,22 @@ async function stillEligible(row, pool) {
   }
 }
 
+// The people near a home who may be asked, as last checked, kept for half a minute: a draft's count and its price
+// range are one walk between them, and a reload of the draft is none. Whom to ask is always checked afresh (pick).
+const CHECKED_MS = 30 * 1000;
+const checked = new Map();
+async function eligibleNear({ homeId, pool, category, requesterId }) {
+  const key = [homeId, pool, category, requesterId].join('|').toLowerCase();
+  const held = checked.get(key);
+  if (held && Date.now() - held.at < CHECKED_MS) return held.rows;
+  const found = await near({ homeId, pool, category, requesterId });
+  const ok = await store.inTurns(found, CHECKS_AT_ONCE, (row) => stillEligible(row, pool));
+  const rows = found.filter((row, index) => ok[index]);
+  if (checked.size >= 500) checked.clear();
+  checked.set(key, { at: Date.now(), rows });
+  return rows;
+}
+
 /** A rate a person gave for the category is no higher than a flat offer (an hourly rate is read against one hour). */
 const rateAllows = (row, offerCents) => !row.rate || !Number.isInteger(row.rate.cents) || row.rate.cents <= offerCents;
 
@@ -107,22 +127,16 @@ async function eligibleCount({ user, home, pool, packet, parentDispatchId = null
   if (!poolAllows(pool, packet)) return null;
   if (pool === 'paid' && !(await flag.paidHelpFor(user))) return null;
   const never = await neverAskedFor(parentDispatchId);
-  let count = 0;
-  for (const row of await near({ homeId: home.id, pool, category: packet.category, requesterId: user.id })) {
-    if (never.has(String(row.user_id).toLowerCase())) continue;
-    if (await stillEligible(row, pool)) count += 1;
-    if (count >= COUNT_CAP) break;
-  }
+  const rows = await eligibleNear({ homeId: home.id, pool, category: packet.category, requesterId: user.id });
+  const count = Math.min(COUNT_CAP, rows.filter((row) => !never.has(String(row.user_id).toLowerCase())).length);
   return count >= COUNT_FLOOR ? count : null;
 }
 
 /** A range of what people nearby ask for this kind of help: only from five or more rates, never one person's. */
 async function priceHint({ user, home, packet }) {
   // Only people who could really be asked count toward the five: the same check the router makes of each.
-  const rows = [];
-  for (const row of await near({ homeId: home.id, pool: 'paid', category: packet.category, requesterId: user.id })) {
-    if (Number.isInteger(row.rate?.cents) && await stillEligible(row, 'paid')) rows.push(row);
-  }
+  const rows = (await eligibleNear({ homeId: home.id, pool: 'paid', category: packet.category, requesterId: user.id }))
+    .filter((row) => Number.isInteger(row.rate?.cents));
   const rates = rows.map((row) => row.rate.cents).sort((a, b) => a - b);
   if (rates.length < 5) return null;
   const low = Math.round(rates[Math.floor(rates.length * 0.25)] / 500) * 500;
@@ -134,10 +148,12 @@ async function priceHint({ user, home, packet }) {
 
 const ZONE = 'America/Los_Angeles';
 /** The weekday (0 = Sunday) and the "HH:MM" of a time on the clock of a zone. */
+const clockFormats = new Map();
 function localClock(time, zone) {
   let parts;
   try {
-    parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(time));
+    if (!clockFormats.has(zone)) clockFormats.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+    parts = clockFormats.get(zone).formatToParts(new Date(time));
   } catch (_) {
     return localClock(time, ZONE);
   }
@@ -146,15 +162,31 @@ function localClock(time, zone) {
 }
 
 /**
- * Whether a request's start falls inside the times a person said they can help ("Ways I Can Help",
- * `availability_windows`: days of the week and hours, on the home's own clock). Someone who set none can be asked
- * any time.
+ * The weekday and the clock of each quarter hour of a request's window that is still to come, on the home's own clock
+ * (a week of them at most: after that every weekday has come round). A window with no end is its start alone; null
+ * with no start. A request for "this week" is its whole week, never the midnight it begins at.
  */
-function availableAt(windows, startAt, zone) {
-  if (!Array.isArray(windows) || !windows.length || !startAt) return true;
-  const { day, clock } = localClock(startAt, zone);
-  return windows.some((window) => Array.isArray(window?.days) && window.days.map(Number).includes(day)
-    && String(window.start_local) <= clock && clock < String(window.end_local));
+function clocksOf(startAt, endAt, zone, now = Date.now()) {
+  const start = Date.parse(startAt);
+  const end = Date.parse(endAt);
+  if (!Number.isFinite(start)) return null;
+  if (!Number.isFinite(end) || end <= start) return [localClock(start, zone)];
+  const from = Math.max(start, Math.min(now, end));
+  const until = Math.min(end, from + 7 * 24 * HOUR);
+  const out = [];
+  for (let at = from; at <= until; at += 15 * 60 * 1000) out.push(localClock(at, zone));
+  return out;
+}
+
+/**
+ * Whether any part of a request's window (`clocks`: clocksOf) falls inside the times a person said they can help
+ * ("Ways I Can Help", `availability_windows`: days of the week and hours, on the home's own clock). Someone who set
+ * none can be asked any time.
+ */
+function availableAt(windows, clocks) {
+  if (!Array.isArray(windows) || !windows.length || !clocks) return true;
+  return clocks.some(({ day, clock }) => windows.some((window) => Array.isArray(window?.days) && window.days.map(Number).includes(day)
+    && String(window.start_local) <= clock && clock < String(window.end_local)));
 }
 
 /** The times each of these people said they can help: `Map<user id, windows>`. Unread is "any time" for nobody: it throws. */
@@ -169,20 +201,23 @@ async function availabilityOf(userIds) {
 async function pick({ dispatch, pool, offerCents = null }) {
   const packet = dispatch.scope_packet || {};
   const out = [];
-  const found = await near({ homeId: dispatch.home_id, pool, category: packet.category, requesterId: dispatch.origin_user_id });
-  // Only people whose own hours take in when the work starts (the home's clock; a person who set none: any time).
+  const found = await near({ homeId: dispatch.home_id, pool, category: packet.category, requesterId: dispatch.origin_user_id, limit: READ_PICK });
+  // Only people whose own hours take in some part of the window (the home's clock; a person who set none: any time).
   const hours = await availabilityOf(found.map((row) => row.user_id));
-  const startAt = dispatch.scheduled_start_at || packet.preferred_window?.start_at || null;
+  const clocks = clocksOf(dispatch.scheduled_start_at || packet.preferred_window?.start_at || null,
+    dispatch.scheduled_end_at || packet.preferred_window?.end_at || null, scope.zoneOf(packet));
   // A pickup of someone's item is never put to that owner, or to anyone the owner has a block with.
   const never = await neverAskedFor(dispatch.parent_dispatch_id);
   const rows = found
     .filter((row) => !never.has(String(row.user_id).toLowerCase()))
-    .filter((row) => availableAt(hours.get(String(row.user_id).toLowerCase()), startAt, scope.zoneOf(packet)))
+    .filter((row) => availableAt(hours.get(String(row.user_id).toLowerCase()), clocks))
     .filter((row) => pool !== 'paid' || rateAllows(row, offerCents))
     .sort((a, b) => (candidates.distanceOf(a.distance_meters).miles - candidates.distanceOf(b.distance_meters).miles) || (a.month_count - b.month_count));
-  for (const row of rows) {
-    if (await stillEligible(row, pool)) out.push(row);
-    if (out.length >= MAX_ASKED) break;
+  // Checked a few at a time, in their order, until five are found.
+  for (let i = 0; i < rows.length && out.length < MAX_ASKED; i += CHECKS_AT_ONCE) {
+    const some = rows.slice(i, i + CHECKS_AT_ONCE);
+    const ok = await Promise.all(some.map((row) => stillEligible(row, pool)));
+    some.forEach((row, index) => { if (ok[index] && out.length < MAX_ASKED) out.push(row); });
   }
   return out;
 }
@@ -310,7 +345,7 @@ async function route({ user, row, routeMode, packet, window, offerCents = null }
   if (refused >= MAX_REFUSED_OFFERS) throw nobody(pool, row.id);
   const enough = await eligibleCount({ user, home: { id: row.home_id }, pool, packet, parentDispatchId: row.parent_dispatch_id });
   const takers = enough == null ? [] : await pick({
-    dispatch: { ...row, scope_packet: packet, scheduled_start_at: window.start_at }, pool, offerCents: offer,
+    dispatch: { ...row, scope_packet: packet, scheduled_start_at: window.start_at, scheduled_end_at: window.end_at }, pool, offerCents: offer,
   });
   if (!takers.length) {
     // A card hold an earlier try of this draft made is let go: "you weren't charged" is true.
@@ -345,8 +380,10 @@ async function send(dispatch, pool) {
   // amount that turns up late never sends a request it doesn't cover.
   if (pool === 'paid' && !(await payments.holdCovers(dispatch))) throw fail(409, 'PAYMENT_NOT_AUTHORIZED', "The card hold for this isn't there yet.", { dispatchId: dispatch.id });
   const chosen = await pick({ dispatch, pool, offerCents: offer });
-  const start = Date.parse(dispatch.scheduled_start_at);
-  const until = new Date(Math.min(Date.now() + (pool === 'paid' ? PAID_ROUTING_MS : FAVOR_ROUTING_MS), Math.max(start, Date.now() + HOUR))).toISOString();
+  // How long people have to answer: until the window ends (never its start: a window for "this week" starts at a
+  // midnight that has passed), a day at most for a favor and two for paid help, and never less than an hour.
+  const end = Date.parse(dispatch.scheduled_end_at) || Date.parse(dispatch.scheduled_start_at);
+  const until = new Date(Math.min(Date.now() + (pool === 'paid' ? PAID_ROUTING_MS : FAVOR_ROUTING_MS), Math.max(end, Date.now() + HOUR))).toISOString();
   if (!chosen.length) {
     // Nobody can be asked after all (they paused, hit a cap, or the offer is under every rate): never an empty wait.
     const held = dispatch.payment_id || null;

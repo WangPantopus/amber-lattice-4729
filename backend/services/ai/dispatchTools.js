@@ -110,7 +110,8 @@ const DISPATCH_TOOL_NAMES = new Set(dispatchToolDefinitions.map((tool) => tool.n
 
 // A street address, a gate code or a way in never goes into a request a business reads before it is booked (D2-INV-2).
 // The server scrubs the summary too; this stops it before it leaves the chat.
-const STREET = /\b\d{1,6}[a-z]?\s+(?:[a-z0-9.'-]+\s+){0,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|pl|place|pkwy|parkway|hwy|highway|ter|terrace|cir|circle|way|loop|trl|trail|run|crossing|xing|square|sq)\b\.?/i;
+// (A number that is a size or a count is no house number: "a 1500 sq ft house", goods/policy.js NOT_A_MEASURE.)
+const STREET = new RegExp(`\\b\\d{1,6}[a-z]?\\s+${require('../dispatch/goods/policy').NOT_A_MEASURE}(?:[a-z0-9.'-]+\\s+){0,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|pl|place|pkwy|parkway|hwy|highway|ter|terrace|cir|circle|way|loop|trl|trail|crossing|xing|square)\\b\\.?`, 'i');
 const ACCESS = /\b(?:gate|door|garage|lock ?box|alarm|key ?pad|entry|access)\s*(?:code|pin|combo|combination)\b|\b(?:code|pin|combo|combination)\s*(?:is|:|=)\s*[#*\w-]{2,12}\b|\bkey (?:is )?(?:under|in|behind)\b|\bspare key\b/i;
 
 function refusedWords(text) {

@@ -38,9 +38,10 @@ const RAIL_MODES = ['individual_paid', 'crew_day'];
 // A card hold lives seven days: nothing on the rail older than this still has one to look after.
 const RAIL_WINDOW_MS = 10 * 24 * HOUR;
 
-async function rows(build) {
+async function rows(build, { oldestFirst = false } = {}) {
   // Newest first, so rows that can't be helped (and are tried again every run) never crowd out fresh ones.
-  const { data, error } = await build(supabaseAdmin.from('Dispatch').select('*')).order('updated_at', { ascending: false }).limit(LIMIT);
+  // `oldestFirst`: for a step whose query already reads only rows that are due, so the longest-waiting come first.
+  const { data, error } = await build(supabaseAdmin.from('Dispatch').select('*')).order('updated_at', { ascending: oldestFirst }).limit(LIMIT);
   if (error) throw new Error(error.message);
   return data || [];
 }
@@ -78,6 +79,12 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
   result.unfilled = await each(
     await rows((query) => query.eq('dispatch_kind', 'service').eq('status', 'routing').lte('routing_expires_at', nowIso)),
     async (row) => (await quoteLink.reconcile(row)).status === 'unfilled', 'unfilled');
+
+  // A Crew Day home that was priced (or approved and never paid for) and whose day has come with nothing booked: its
+  // price is on the invite, with no Wave C quote whose close would end it, so the clock does (quoteLink.reconcile).
+  result.crew_closed = await each(
+    await rows((query) => query.eq('status', 'offers_ready').eq('route_mode', 'crew_day').lte('routing_expires_at', nowIso), { oldestFirst: true }),
+    async (row) => (await quoteLink.reconcile(row)).status !== 'offers_ready', 'crew_day_unbooked');
 
   // A hold that stands and a dispatch that never heard: the same call the webhook and the payer's own confirm make.
   result.let_go = 0;
@@ -118,8 +125,37 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
       return row.status !== 'needs_attention' && lifecycle.landConfirm(row);
     }, 'rail_watch');
 
+  // Booked work on the rail that nobody started: a day after its time ended it is called off and its card hold let
+  // go in full. It is never charged for (payments.keepBeforeLapse leaves such a hold alone). After the step above, so
+  // money a confirm took is marked confirmed first; a capture still going through is left for the next run.
+  result.no_shows = await each(
+    await rows((query) => onRail(query).eq('status', 'scheduled').lte('scheduled_end_at', new Date(now - 24 * HOUR).toISOString()), { oldestFirst: true }),
+    async (row) => {
+      const taken = (await payments.paymentsOf(row)).some((payment) => payment.payment_status === 'capture_pending'
+        || (payments.CAPTURED_STATES.includes(payment.payment_status) && !payment.metadata?.captured_to_hold));
+      if (taken) return false;
+      const moved = await store.transition(row.id, ['scheduled'], 'cancelled', { actor: 'system' });
+      await lifecycle.releaseHolds(moved.dispatch);
+      if (moved.replayed) return false;
+      const notices = require('../services/dispatch/notices');
+      const text = { type: 'dispatch_cancelled', title: 'Request called off' };
+      await notices.toRequester(moved.dispatch, { ...text,
+        body: `${notices.what(row)} was never started, so it was called off. Any hold on your card was released.`, idempotencyKey: `dispatch-no-show:${row.id}` });
+      if (row.accepted_fulfiller_type === 'person') {
+        await notices.toPerson(row.accepted_fulfiller_id, row, { ...text, body: `${notices.what(row)} was never marked as started, so it was called off.`, idempotencyKey: `dispatch-no-show-helper:${row.id}` });
+      } else if (row.accepted_fulfiller_id) {
+        await notices.toTeam(row.accepted_fulfiller_id, { ...text, body: `${notices.what(row)}${notices.where(row)} was never marked as started, so it was called off.`,
+          link: notices.businessLink(row.accepted_fulfiller_id, row.id), metadata: { dispatch_id: row.id, business_id: row.accepted_fulfiller_id },
+          idempotencyKeyPrefix: `dispatch-no-show:${row.id}` });
+      }
+      return true;
+    }, 'no_show');
+
   result.confirmed = await each(
-    await rows((query) => query.eq('status', 'reported_done').in('route_mode', Object.keys(AUTO_CONFIRM_MS)).is('linked_quote_id', null)),
+    // Only rows old enough to be due under the shortest wait, the longest-waiting first: fresh reports never crowd
+    // out one that is due (a report's time is the row's last move).
+    await rows((query) => query.eq('status', 'reported_done').in('route_mode', Object.keys(AUTO_CONFIRM_MS)).is('linked_quote_id', null)
+      .lte('updated_at', new Date(now - Math.min(...Object.values(AUTO_CONFIRM_MS))).toISOString()), { oldestFirst: true }),
     async (row) => {
       const reported = Date.parse(row.completion_proof?.reported_at || row.updated_at);
       if (!(now - reported >= AUTO_CONFIRM_MS[row.route_mode])) return false;

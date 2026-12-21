@@ -515,6 +515,31 @@ async function settleInvite(dispatch, invite, quote, newer, depth = 0) {
 }
 
 /**
+ * A Crew Day home's price is on its invite (no Wave C quote to follow), so nothing else ends it: once every invite
+ * that still stands has run out with nothing booked, an approval that was never paid for is undone (its card hold let
+ * go), the invites are closed, and the dispatch waits for a price again; its routing window, long over, then ends it
+ * as unfilled (reconcile's last step). Answers whether anything moved.
+ */
+async function endUnbookedCrewHome(dispatch, invites) {
+  if (dispatch.route_mode !== 'crew_day' || dispatch.status !== 'offers_ready') return false;
+  const now = Date.now();
+  const standing = invites.filter((invite) => ['sent', 'quoted', 'accepted'].includes(invite.status));
+  if (standing.some((invite) => !invite.expires_at || Date.parse(invite.expires_at) > now)) return false;
+  if (dispatch.accepted_fulfiller_id) {
+    const payments = require('./payments');
+    // Paid for at this very moment: the booking is finishing (crewDays.finish), not lapsing.
+    if (await payments.holdCovers(dispatch)) return false;
+    const undone = await store.transition(dispatch.id, ['offers_ready'], 'offers_ready', { actor: 'system', unapprove: 'expired' });
+    for (const paymentId of Object.values(undone.payments_detached || {}).filter(Boolean)) {
+      await payments.release(paymentId).catch((err) => logger.warn('dispatch.crew_hold_not_released', { dispatchId: dispatch.id, paymentId, error: err.message }));
+    }
+  }
+  for (const invite of standing.filter((one) => ['sent', 'quoted'].includes(one.status))) await closeInvite(invite, 'expired');
+  await backToRouting(dispatch.id);
+  return true;
+}
+
+/**
  * Puts a dispatch in step with Wave C and the clock before it is read: quotes replaced, taken back, accepted or run
  * out; an approval whose last step never ran; a routing window that ended with no quote. Never throws: a dispatch that
  * can't be brought up to date is answered as it is (and tried again on the next read).
@@ -548,6 +573,7 @@ async function reconcile(dispatch, { depth = 0 } = {}) {
       const open = letGo.length ? [...(await newestOf(letGo.map((invite) => invite.quote_id))).values()] : [];
       if (open.some(isOpen)) await afterScheduled(dispatch);
     }
+    if (await endUnbookedCrewHome(dispatch, invites)) moved = true;
     let now = moved ? await store.readDispatch(dispatch.id) : dispatch;
     // The window to answer ended with nobody having quoted: nobody could take it. (With a quote in hand it stays open.)
     if (now?.status === 'routing' && now.routing_expires_at && Date.parse(now.routing_expires_at) <= Date.now()) {

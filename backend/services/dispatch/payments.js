@@ -148,6 +148,18 @@ async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amoun
     throw fail(409, 'INVALID_STATE', 'This is already paid.', { dispatchId });
   }
 
+  // What the key ends with: the payment the row names, else the newest one ever made for this dispatch and role (a
+  // hold let go and forgotten by the row: dropHolds, an undone approval). A hold made again on the same terms is then
+  // a new intent, never Stripe's replay of the cancelled one.
+  let before = earlier ? earlier.id : null;
+  if (!before) {
+    const { data: last, error: lastError } = await supabaseAdmin.from('Payment').select('id')
+      .eq('sold_type', META_TYPE).eq('sold_id', dispatch.id).eq('metadata->>role', role)
+      .order('created_at', { ascending: false }).limit(1);
+    if (lastError) throw unavailable("We couldn't start this payment. Please try again.");
+    before = last?.[0]?.id || 'first';
+  }
+
   const made = await stripeService().createPaymentIntentForGig({
     payerId,
     // No payee yet: the payer stands in until someone accepts (assignPayee); marked, so it can't be captured as it is.
@@ -161,7 +173,7 @@ async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amoun
       ...(role === 'deposit' ? { refundable_deposit: true } : {}),
     },
     description: 'A request on Pantopus',
-    idempotencyKey: `dispatch-hold:${dispatch.id}:${role}:${termsDigest || clientRequestId || amountCents}:${earlier ? earlier.id : 'first'}`,
+    idempotencyKey: `dispatch-hold:${dispatch.id}:${role}:${termsDigest || clientRequestId || amountCents}:${before}`,
     sale: { soldType: META_TYPE, soldId: dispatch.id, basis: 'pantopus' },
   });
   if (!made?.success || !made.paymentId) {
@@ -470,6 +482,8 @@ async function capture(paymentId, { frozen = false, keep = false } = {}) {
  */
 async function keepBeforeLapse(dispatch, now = Date.now()) {
   if (!['scheduled', 'in_motion', 'reported_done', 'needs_attention'].includes(dispatch.status)) return false;
+  // Booked work whose time is over and that nobody started is never charged for: the sweep calls it off (no-show).
+  if (dispatch.status === 'scheduled' && dispatch.scheduled_end_at && Date.parse(dispatch.scheduled_end_at) <= now) return false;
   let took = false;
   for (const payment of await paymentsOf(dispatch)) {
     const expires = payment.authorization_expires_at ? Date.parse(payment.authorization_expires_at) : null;
@@ -709,6 +723,24 @@ async function pauseForDispute(dispatch, payment) {
 }
 
 /**
+ * The bank closed a dispute on a dispatch payment. All of it went back to the payer: the dispatch ends as refunded.
+ * Otherwise (won, or lost in part) a dispatch that was confirmed before the pause goes back to recorded and its held
+ * payout goes on. One paused before it was confirmed stays paused: that pause may also be a person's own report, and
+ * the requester's confirm ends it. The status first, then the release.
+ */
+async function afterDispute(dispatch, payment, won) {
+  if (dispatch.status !== 'needs_attention') return;
+  const store = require('./store');
+  if (!won && payment.payment_status === 'refunded_full') {
+    await store.transition(dispatch.id, ['needs_attention'], 'refunded', { actor: 'system' });
+    return;
+  }
+  if (!dispatch.confirmed_at) return;
+  await store.transition(dispatch.id, ['needs_attention'], 'recorded', { actor: 'system' });
+  await unfreeze(dispatch.id);
+}
+
+/**
  * A dispatch payment changed at Stripe (the webhook, or a sync): the dispatch moves on with it. Item dispatches are
  * Sub-Wave 2C's (its own module, when it is there). Never throws.
  */
@@ -724,6 +756,7 @@ async function onPaymentEvent(payment, event) {
       return;
     }
     if (event === 'disputed') return void (await pauseForDispute(dispatch, payment));
+    if (event === 'dispute_won' || event === 'dispute_lost') return void (await afterDispute(dispatch, payment, event === 'dispute_won'));
     if (dispatch.route_mode === 'crew_day') await require('./crewDays').onPaymentEvent({ dispatch, payment, event });
     else await require('./people').onPaymentEvent({ dispatch, payment, event });
   } catch (err) {

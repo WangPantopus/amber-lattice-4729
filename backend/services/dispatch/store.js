@@ -99,6 +99,21 @@ async function transition(dispatchId, from, to, patch) {
   throw refusalOf(data, dispatchId);
 }
 
+/** `fn` for each of `list`, at most `limit` of them at once; the answers in the list's own order. */
+async function inTurns(list, limit, fn) {
+  const out = new Array(list.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const index = next;
+      next += 1;
+      out[index] = await fn(list[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, worker));
+  return out;
+}
+
 /** The refusal of one of the three functions, as an error the routes can answer. */
 function refusalOf(answer, dispatchId) {
   const code = answer?.error || 'UNKNOWN';
@@ -155,5 +170,5 @@ function refusalOf(answer, dispatchId) {
 
 module.exports = {
   ACTIVE, CLOSED, OPEN_FOR_QUOTES, WORKING,
-  readDispatch, readInvite, invitesOf, inviteFor, page, transition, refusalOf,
+  readDispatch, readInvite, invitesOf, inviteFor, page, transition, refusalOf, inTurns,
 };

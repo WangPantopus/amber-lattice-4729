@@ -232,9 +232,11 @@ async function getItem(args, ctx) {
       model_text: clip(facts.model, 80),
       dimensions: facts.dimensions || null,
       facts_text: (Array.isArray(facts.facts) ? facts.facts : []).slice(0, 12).map((f) => ({ label: clip(f?.label, 40), value: clip(f?.value, 120) })),
-      price_cents: facts.price_cents ?? null,
-      rent_day_cents: facts.rent_day_cents ?? null,
-      deposit_cents: facts.deposit_cents ?? null,
+      // What it costs, in the item's own words (goods.publicFacts answers texts: "$90.00", "$12.00 a day", "Free").
+      what: MODE_WORDS[facts.route_mode] || null,
+      price: facts.price_text || null,
+      deposit: facts.deposit_text || null,
+      max_days: facts.max_days ?? null,
       area: clip(facts.area_label, 60),
     },
   };

@@ -114,19 +114,31 @@ function metersBetween(a, b) {
  */
 async function openNear({ user, home, category }) {
   try {
-    const { data, error } = await supabaseAdmin.from('Dispatch').select('id, crew_day_group_id, home_id, origin_user_id, scope_packet, scheduled_start_at, scheduled_end_at, status, updated_at')
+    if (!Number.isFinite(home?.lat) || !Number.isFinite(home?.lon)) return null;
+    // Only homes around this one are read (a square a little wider than the 0.3 mile a joining home may be from one
+    // of the group), newest move first: the limit then cuts among homes nearby, never among every city's.
+    const dLat = 0.012;
+    const dLng = dLat / Math.max(0.2, Math.cos((home.lat * Math.PI) / 180));
+    const { data, error } = await supabaseAdmin.from('Dispatch')
+      .select('id, crew_day_group_id, home_id, origin_user_id, scope_packet, scheduled_start_at, scheduled_end_at, status, updated_at, home:Home!inner(map_center_lat, map_center_lng)')
       .eq('route_mode', 'crew_day').not('crew_day_group_id', 'is', null).in('status', FORMING)
-      .eq('scope_packet->>category', category).neq('origin_user_id', user.id).limit(200);
+      .eq('scope_packet->>category', category).neq('origin_user_id', user.id)
+      .gte('home.map_center_lat', home.lat - dLat).lte('home.map_center_lat', home.lat + dLat)
+      .gte('home.map_center_lng', home.lon - dLng).lte('home.map_center_lng', home.lon + dLng)
+      .order('updated_at', { ascending: false }).limit(200);
     if (error || !data?.length) return null;
     const points = await pointsOf([...new Set(data.map((row) => row.home_id).filter(Boolean))]);
     const here = { latitude: home.lat, longitude: home.lon };
     const blocked = await require('../blockService').blockedUserIds(user.id);
     const groups = new Map();
     for (const row of data) groups.set(row.crew_day_group_id, [...(groups.get(row.crew_day_group_id) || []), row]);
-    for (const [groupId, rows] of groups) {
+    for (const [groupId, nearby] of groups) {
+      if (!nearby.some((row) => { const point = points.get(String(row.home_id).toLowerCase()); return point && metersBetween(here, point) <= JOIN_METERS; })) continue;
+      // The whole group, for its day and its room: only the homes around this one were read above.
+      const all = await groupRows(groupId);
+      const rows = all.filter((row) => FORMING.includes(row.status));
       const window = groupWindow(rows);
-      if (!window?.start_at || Date.parse(window.start_at) <= Date.now() || rows.length >= MAX_HOMES) continue;
-      if (!rows.some((row) => { const point = points.get(String(row.home_id).toLowerCase()); return point && metersBetween(here, point) <= JOIN_METERS; })) continue;
+      if (!window?.start_at || Date.parse(window.start_at) <= Date.now() || all.length >= MAX_HOMES) continue;
       const crewId = await crewOf(rows);
       if (!crewId || blocked.has(crewId)) continue;
       const { data: crew } = await supabaseAdmin.from('User').select('id, name, username, profile_picture_url').eq('id', crewId).maybeSingle();
