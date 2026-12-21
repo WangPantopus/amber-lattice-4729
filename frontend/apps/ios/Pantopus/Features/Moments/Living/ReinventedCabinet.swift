@@ -132,7 +132,10 @@ struct ReinventedCabinet: View {
     @State private var poster = false
     @State private var saving = false
 
-    private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+    /// 2 across on phones and in the Pulse list window; more where My Atlas spans a wider screen.
+    private var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 2, minimum: 140, spacing: 8)
+    }
 
     var body: some View {
         // A stack, not a Group: with nothing in it yet a Group never appears, so its task would never read.

@@ -111,7 +111,11 @@ struct ReinventedAtlasView: View {
     /// The strands the reader is in, each theirs to take back (CONTRACT 8c, the follower's side).
     @State private var strandsMine = ReinventedStrandsMineModel()
 
-    private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
+    /// 3 across on phones and in the list window (340 or 380 pt); more where the Atlas spans a wider screen (the tray
+    /// of an iPad window under the list window's width).
+    private var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 3, minimum: 96, spacing: 6)
+    }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
