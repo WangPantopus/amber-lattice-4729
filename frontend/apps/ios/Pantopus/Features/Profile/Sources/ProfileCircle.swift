@@ -84,6 +84,8 @@ struct ProfileCircleScreen: View {
                     .accessibilityHidden(true)
                 }
             }
+            // A page-sized sheet on an iPad: the profile's column, not the sheet's whole width.
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationTitle("Work circle")
             .navigationBarTitleDisplayMode(.inline)
