@@ -33,9 +33,12 @@ public struct MailTaskListView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             topBar
+            // Out of the reading column on a big iPad window (`wideColumnsScreen`), up to three tasks across.
             content
+                .mailPadFormWidth(MailPadLayout.cardScreenWidth)
         }
         .background(Theme.Color.appBg)
+        .wideColumnsScreen()
         .accessibilityIdentifier("mailTaskList")
         .task { await viewModel.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
