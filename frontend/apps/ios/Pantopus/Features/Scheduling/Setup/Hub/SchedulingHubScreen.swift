@@ -91,14 +91,17 @@ struct SchedulingHubScreen: View {
     private var loadedBody: some View {
         ZStack(alignment: .bottom) {
             ScrollView {
-                VStack(spacing: Spacing.s0) {
+                // Where the window holds two phone-wide columns: the summary and booking link on the left, the agenda
+                // and the rows to manage on the right; elsewhere one column in this order.
+                WideColumns {
                     if !model.canEdit {
-                        viewOnlyBanner
+                        viewOnlyBanner.schedulingSection(.leading, order: 0, spacing: Spacing.s0)
                     }
-                    summaryCard
+                    summaryCard.schedulingSection(.leading, order: 1, spacing: Spacing.s0)
                     if !model.owner.isPersonal {
                         HubComposedNote(owner: model.owner, members: composedMembers)
                             .padding(.top, 14)
+                            .schedulingSection(.leading, order: 2, spacing: Spacing.s0)
                     }
                     HubLinkCard(
                         owner: model.owner,
@@ -111,13 +114,17 @@ struct SchedulingHubScreen: View {
                         onCopy: copyLink,
                         onShare: shareLink
                     )
-                    statusRow
-                    agenda
-                    manageSection
-                    Color.clear.frame(height: (model.canEdit ? 96 : Spacing.s6) + (model.pauseError == nil ? 0 : 60))
+                    .schedulingSection(.leading, order: 3, spacing: Spacing.s0)
+                    statusRow.schedulingSection(.leading, order: 4, spacing: Spacing.s0)
+                    // A Group, so each of the agenda's headers and days is a card of its own.
+                    Group { agenda }.schedulingSection(.trailing, order: 5, spacing: Spacing.s0)
+                    manageSection.schedulingSection(.trailing, order: 6, spacing: Spacing.s0)
                 }
+                .wideColumnsMargins(Spacing.s0)
+                Color.clear.frame(height: (model.canEdit ? 96 : Spacing.s6) + (model.pauseError == nil ? 0 : 60))
             }
             .background(Theme.Color.appBg)
+            .wideColumnsScreen()
             statusFooter
         }
     }
