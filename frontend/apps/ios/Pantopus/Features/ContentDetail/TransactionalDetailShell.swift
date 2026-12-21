@@ -62,9 +62,10 @@ public struct TransactionalDetailShell: View {
     private let activeGlassActions: Set<PantopusIcon>
     private let scrollFooter: AnyView?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.readableColumnWidth) private var columnWidth
     /// The Duo's fold where it runs down the page (held sideways): the side panel starts past it.
     @State private var hinge: PlaceHinge?
+    /// The dock's height, kept clear at the foot of the side panel it sits on.
+    @State private var dockHeight: CGFloat = 0
 
     public init(
         state: ContentDetailState,
@@ -164,27 +165,24 @@ public struct TransactionalDetailShell: View {
         .accessibilityIdentifier("contentDetailError")
     }
 
-    /// The page: on a big screen wide enough, the item in the main column with its facts and buttons in a side panel
-    /// (`panelFrame`); else the one page with the dock pinned at the bottom. The tree is picked by a device that can be
-    /// big (it doesn't change on a fold) and the layout read in the layout pass, so the first pass already picks.
+    /// The page: on a big screen wide enough, the item in the main column with its facts and buttons in a side panel;
+    /// else the one page with the dock pinned at the bottom. On an iPad or a Duo (`mayBeBigScreen`, which a fold
+    /// doesn't change) both are one tree (`adaptiveFrame`), read in the layout pass, so the first pass already picks
+    /// and turning, folding or resizing keeps the page's scroll and state. Elsewhere the phone's page as it was.
     @ViewBuilder
     private func loadedFrame(_ content: ContentDetailContent) -> some View {
         if WideLayout.mayBeBigScreen {
             let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
             GeometryReader { proxy in
-                if allowed, proxy.size.width >= TransactionalDetailPanel.minimumWidth {
-                    panelFrame(content, width: proxy.size.width)
-                } else {
-                    onePageFrame(content)
-                }
+                adaptiveFrame(
+                    content,
+                    width: proxy.size.width,
+                    beside: allowed && proxy.size.width >= TransactionalDetailPanel.minimumWidth
+                )
             }
             .readsPlaceHinge($hinge)
-            // Where the reading column is narrower than the item beside its panel (the open Duo's), the page asks it
-            // for the screen's width from there. An iPad's column holds both already.
-            .readableColumnWidens(
-                from: allowed && columnWidth < TransactionalDetailPanel.minimumWidth
-                    ? TransactionalDetailPanel.minimumWidth : .infinity
-            )
+            // Beside, the page takes the screen's whole width (the item keeps a reading width in it).
+            .readableColumnWidens(from: allowed ? TransactionalDetailPanel.minimumWidth : .infinity)
         } else {
             onePageFrame(content)
         }
@@ -218,45 +216,66 @@ public struct TransactionalDetailShell: View {
         }
     }
 
-    /// The item in the main column (cover, title, details) and, beside it, a panel with the numbers, the other person,
-    /// the trust notes and the buttons, which stay at hand while the item scrolls. The panel starts past the Duo's
-    /// fold.
-    private func panelFrame(_ content: ContentDetailContent, width: CGFloat) -> some View {
-        HStack(spacing: Spacing.s0) {
-            ScrollView {
-                VStack(spacing: Spacing.s0) {
-                    if let cover = content.cover {
-                        coverView(cover)
-                    }
-                    if content.cover == nil {
-                        topNav(trailing: trailingOverflow(transparent: false), transparent: false)
-                    }
-                    contentBody(content, panelParts: false)
-                    scrollFooter
-                    Spacer(minLength: Spacing.s10)
-                }
-            }
-            .scrollIndicators(.hidden)
-            Divider().background(Theme.Color.appBorderSubtle)
-            VStack(spacing: Spacing.s0) {
+    /// A page on an iPad or a Duo: the one page, or the item in the main column (cover, title, details) with, beside
+    /// it, a panel holding the numbers, the other person, the trust notes and the buttons, which stay at hand while the
+    /// item scrolls. One tree either way: the item stays in the same scroll view (only the panel's parts move between
+    /// it and the panel), the glass bar and the dock keep their places in the ZStack (the dock framed to the panel's
+    /// width at its foot when beside). The panel starts past the Duo's fold.
+    private func adaptiveFrame(_ content: ContentDetailContent, width: CGFloat, beside: Bool) -> some View {
+        let panelWidth = TransactionalDetailPanel.panel(in: width, hinge: hinge)
+        let foldGap = beside ? TransactionalDetailPanel.foldGap(in: width, hinge: hinge) : 0
+        let showsDock = !TextEditingState.shared.isEditing
+        return ZStack(alignment: .bottom) {
+            HStack(spacing: Spacing.s0) {
                 ScrollView {
-                    sidePanelParts(content)
-                        .padding(.top, content.cover == nil ? Spacing.s4 : 60)
-                        .padding(.bottom, Spacing.s4)
+                    VStack(spacing: Spacing.s0) {
+                        if let cover = content.cover {
+                            coverView(cover)
+                        }
+                        if content.cover == nil {
+                            topNav(trailing: trailingOverflow(transparent: false), transparent: false)
+                        }
+                        VStack(spacing: Spacing.s0) {
+                            contentBody(content, panelParts: !beside)
+                            scrollFooter
+                        }
+                        // Beside the panel the item keeps a reading width, centred in a wide window.
+                        .frame(maxWidth: beside ? TransactionalDetailPanel.itemReadingWidth : .infinity)
+                        .frame(maxWidth: .infinity)
+                        Spacer(minLength: beside ? Spacing.s10 : 110)
+                    }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                if !TextEditingState.shared.isEditing {
-                    stickyDock(content.dock)
+                .scrollIndicators(.hidden)
+                if beside {
+                    if foldGap > 0 {
+                        // Over the Duo's fold: the panel starts past it.
+                        Color.clear.frame(width: foldGap)
+                    }
+                    Divider().background(Theme.Color.appBorderSubtle)
+                    ScrollView {
+                        sidePanelParts(content)
+                            .padding(.top, content.cover == nil ? Spacing.s4 : 60)
+                            .padding(.bottom, Spacing.s4)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    // Room for the dock at the panel's foot.
+                    .contentMargins(.bottom, showsDock ? dockHeight : 0, for: .scrollContent)
+                    .frame(width: panelWidth)
+                    .background(Theme.Color.appSurface)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("contentDetailSidePanel")
                 }
             }
-            .frame(width: TransactionalDetailPanel.panel(in: width, hinge: hinge))
-            .background(Theme.Color.appSurface)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("contentDetailSidePanel")
-        }
-        .overlay(alignment: .top) {
             if let cover = content.cover {
                 topNav(trailing: glassTrailing(cover.glassActions), transparent: true)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+            // The dock would ride up on the keyboard and cover the text box being typed in (the Ask card).
+            if showsDock {
+                stickyDock(content.dock)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+                    .frame(width: beside ? panelWidth : nil)
+                    .frame(maxWidth: .infinity, alignment: beside ? .trailing : .center)
             }
         }
     }
@@ -1440,12 +1459,21 @@ enum TransactionalDetailPanel {
     /// The narrowest page that holds the item beside the panel.
     static let minimumWidth: CGFloat = 760
 
+    /// The item's widest beside the panel: Apple's reading width, centred in the rest of a wide window.
+    static let itemReadingWidth: CGFloat = 672
+
     /// The panel: a phone's width, a little more on a big window; past the Duo's fold where it runs down the page.
     static func panel(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
         if let hinge, hinge.minX >= 380, width - hinge.maxX >= 320 {
             return width - hinge.maxX
         }
         return width >= 1100 ? 400 : 360
+    }
+
+    /// The room between the item and a panel that starts past the Duo's fold: the fold itself; none elsewhere.
+    static func foldGap(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
+        guard let hinge, panel(in: width, hinge: hinge) == width - hinge.maxX else { return 0 }
+        return hinge.maxX - hinge.minX
     }
 }
 
