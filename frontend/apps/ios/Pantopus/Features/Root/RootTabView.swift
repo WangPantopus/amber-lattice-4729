@@ -267,6 +267,10 @@ public final class RootTabModel {
         didSet { UserDefaults.standard.set(sidebarFolded, forKey: "navSidebar.folded") }
     }
 
+    /// A pick in the sidebar that would take an unfinished screen away, while the person is asked.
+    var heldSidebarPick: HeldSidebarPick?
+    /// The tabs' container, for what their stacks hold (`RootTabContainerController` sets it).
+    @ObservationIgnored weak var container: RootTabContainerController?
     /// The sub-tabs of the Business Mode tab the sidebar lists (`businessSidebarTab`), given by that tab's screen.
     var businessSidebar: BusinessSidebarSection?
     /// What is open in the Place, Mail and Business Mode tabs' stacks: the sidebar lights the row of the screen on view.
@@ -840,7 +844,7 @@ extension RootTabView {
             model: model,
             sidebar: { sideMenu(asSidebar: true) },
             menu: { sideMenu(asSidebar: false) },
-            onSidebarShown: readSidebar
+            readSidebar: readSidebar
         )
     }
 
@@ -877,7 +881,8 @@ extension RootTabView {
             onBusinessSubTab: { subTab in
                 if let section = model.listedBusinessSidebar { model.openFromSidebar(subTab, of: section) }
             },
-            businessSubTabs: asSidebar ? model.listedBusinessSidebar : nil
+            businessSubTabs: asSidebar ? model.listedBusinessSidebar : nil,
+            onClearing: asSidebar ? model.pickInSidebar : nil
         )
     }
 
@@ -912,8 +917,9 @@ extension RootTabView {
 
     /// The sidebar has no opening to read on: it reads when it comes into view, and when the app comes back.
     private func readSidebar() {
-        // The launch reads the rest itself, and Business Mode comes back on its read of the businesses.
-        guard drawerModel.homesLoaded || drawerModel.businessesLoaded else {
+        // While the launch reads the rest itself: Business Mode comes back on its read of the businesses. A read that
+        // failed then is made again here once the launch has stopped waiting for it (`businessesKnown`).
+        guard drawerModel.homesLoaded || drawerModel.businessesLoaded || model.businessesKnown else {
             drawerModel.signedIn(account: signedInUserID)
             Task { await drawerModel.loadSupportTrains() }
             return

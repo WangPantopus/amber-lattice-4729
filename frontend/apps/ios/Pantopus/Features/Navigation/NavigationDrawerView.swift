@@ -35,6 +35,9 @@ struct NavigationDrawerView: View {
     /// The sidebar's sub-tabs of the Business Mode tab on screen, and a pick of one.
     var onBusinessSubTab: (@MainActor (BusinessSubTab) -> Void)?
     var businessSubTabs: BusinessSidebarSection?
+    /// The sidebar's picks that take screens off a stack go through here: it stays in view over a form, which may hold
+    /// something unfinished. Nil, as in the menu that slides over a tab's first screen, runs them at once.
+    var onClearing: (@MainActor (NavigationDrawerClearing, @escaping @MainActor () -> Void) -> Void)?
 
     /// The panel's widest: more than it is on any iPhone (440 × 0.82 = 361 pt), so only a wide screen is capped.
     private static let maxPanelWidth: CGFloat = 400
@@ -240,8 +243,10 @@ struct NavigationDrawerView: View {
     func rowView(_ item: NavigationDrawerItem) -> some View {
         let isLit = pinned ? item.destination == litRow : item.isActive
         return Button {
-            dismiss()
-            onSelect(item.destination)
+            clearing(NavigationDrawerClearing(row: item.destination, in: viewModel.context)) {
+                dismiss()
+                onSelect(item.destination)
+            }
         } label: {
             HStack(spacing: Spacing.s3) {
                 Icon(
@@ -280,8 +285,10 @@ struct NavigationDrawerView: View {
     /// The cream row with the red envelope (drawing SideMenu): the card flow.
     private func christmasCardRow(_ action: @escaping @MainActor () -> Void) -> some View {
         Button {
-            dismiss()
-            action()
+            clearing(.mail) {
+                dismiss()
+                action()
+            }
         } label: {
             HStack(spacing: Spacing.s3) {
                 ChristmasMailIcon(size: 20)
@@ -322,8 +329,10 @@ struct NavigationDrawerView: View {
                 .frame(height: 1)
                 .padding(.top, Spacing.s2)
             Button {
-                dismiss()
-                onBackToHub()
+                clearing(.place) {
+                    dismiss()
+                    onBackToHub()
+                }
             } label: {
                 HStack(spacing: Spacing.s3) {
                     Circle()

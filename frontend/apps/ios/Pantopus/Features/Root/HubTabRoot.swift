@@ -1449,14 +1449,15 @@ public struct HubTabRoot: View {
     }
 
     /// A menu row's screen, on top of this stack. The sidebar stays in view over it, so there the next row's screen takes
-    /// its place (one that has opened something stays under), and the row of the screen on top opens nothing twice.
+    /// its place (one that has opened something, or holds something unfinished, stays under), and the row of the screen
+    /// on top opens nothing twice.
     private func openMenuRow(_ route: HubRoute) {
         guard rootTabs.showsSidebar else {
             path.append(route)
             return
         }
         guard path.last != route else { return }
-        guard let menuRoute, path.last == menuRoute else {
+        guard let menuRoute, path.last == menuRoute, !rootTabs.holdsUnfinishedScreen(in: [.place]) else {
             path.append(route)
             return
         }
@@ -1711,6 +1712,8 @@ public struct HubTabRoot: View {
     private func consumeAddHomeRequestIfNeeded() {
         guard mode == .hub, navigationReady, rootTabs.selected == .place, addHomeRequest != nil else { return }
         addHomeRequest = nil
+        // The sidebar's row stays in view over the screen it opened.
+        if rootTabs.showsSidebar, path.last == .addHome { return }
         path.append(.addHome)
     }
 

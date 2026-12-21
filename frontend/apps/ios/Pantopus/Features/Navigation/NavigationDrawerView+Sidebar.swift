@@ -10,6 +10,43 @@
 
 import SwiftUI
 
+/// The stacks a pick of the menu takes screens off.
+enum NavigationDrawerClearing {
+    /// The Place tab's.
+    case place
+    /// The Mail tab's.
+    case mail
+    /// The Business Mode tab's on screen.
+    case businessTab
+    /// Every Business Mode tab's: the mode ends, or acts for another business.
+    case business
+    /// Those and the Place tab's: from a business to a Home.
+    case businessAndPlace
+
+    /// A row's: nil for one whose screen opens on top of what is there.
+    @MainActor
+    init?(row: NavigationDrawerDestination, in context: NavigationDrawerContext) {
+        switch (row, context) {
+        case (.mailbox, _), (.homeMailbox, _):
+            guard LaunchFeatures.mailbox else { return nil }
+            self = .mail
+        case (.homeOverview, _): self = .place
+        case (_, .business): self = .businessTab
+        default: return nil
+        }
+    }
+
+    /// The switcher's: from a business it leaves that one's tabs, else a Home and Personal start Place again.
+    init?(switchTo choice: NavigationDrawerSwitchChoice, from context: NavigationDrawerContext) {
+        switch (choice, context) {
+        case (.home, .business): self = .businessAndPlace
+        case (_, .business): self = .business
+        case (.personal, _), (.home, _): self = .place
+        default: return nil
+        }
+    }
+}
+
 extension NavigationDrawerView {
     /// The menu as part of the window: its surface to the top and bottom edges, a line between it and the tabs.
     var sidebar: some View {
@@ -27,6 +64,11 @@ extension NavigationDrawerView {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("navSidebar")
+    }
+
+    /// Runs a pick, after the sidebar's question where it would take an unfinished screen away.
+    func clearing(_ stacks: NavigationDrawerClearing?, _ pick: @escaping @MainActor () -> Void) {
+        if let stacks, let onClearing { onClearing(stacks, pick) } else { pick() }
     }
 
     // MARK: Business Mode's sub-tabs
@@ -53,7 +95,7 @@ extension NavigationDrawerView {
     /// As the menu's own rows.
     private func subTabRow(_ subTab: BusinessSubTab, isCurrent: Bool) -> some View {
         Button {
-            onBusinessSubTab?(subTab)
+            clearing(.businessTab) { onBusinessSubTab?(subTab) }
         } label: {
             HStack(spacing: Spacing.s3) {
                 Icon(subTab.icon, size: 20, strokeWidth: 2, color: isCurrent ? Theme.Color.business : Theme.Color.appTextSecondary)

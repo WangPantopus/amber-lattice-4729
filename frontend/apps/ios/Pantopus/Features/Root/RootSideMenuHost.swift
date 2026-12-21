@@ -75,16 +75,54 @@ extension RootTabModel {
     }
 }
 
+/// A pick in the sidebar waiting for "Discard changes?".
+struct HeldSidebarPick {
+    let run: @MainActor () -> Void
+}
+
+extension RootTabModel {
+    /// A screen on one of these tabs' stacks holds something unfinished: typing not saved, a wizard part of the way.
+    func holdsUnfinishedScreen(in tabs: [RootTab]) -> Bool {
+        container?.holdsUnfinishedScreen(in: tabs) ?? false
+    }
+
+    /// A pick in the sidebar that takes screens off a stack: at once, or after the person agrees to lose what is
+    /// unfinished there. Their own Back would have asked.
+    func pickInSidebar(_ clearing: NavigationDrawerClearing, _ pick: @escaping @MainActor () -> Void) {
+        let tabs: [RootTab] = switch clearing {
+        case .place: [.place]
+        case .mail: [.mail]
+        case .businessTab: [barSelection.isBusinessTab ? barSelection : .businessHome]
+        case .business: RootTab.businessTabs
+        case .businessAndPlace: RootTab.businessTabs + [.place]
+        }
+        if holdsUnfinishedScreen(in: tabs) {
+            heldSidebarPick = HeldSidebarPick(run: pick)
+        } else {
+            pick()
+        }
+    }
+}
+
+/// Where the person is, for the sidebar to read again when a screen opened over a tab has closed.
+private struct SidebarMoment: Equatable {
+    let tab: RootTab
+    /// The first screen over the tab's own.
+    let opened: HubRoute?
+}
+
 /// The side menu around the tabs: a sidebar beside them, or the menu that slides over them.
 struct RootSideMenuHost<Sidebar: View, Menu: View>: ViewModifier {
     let model: RootTabModel
     @ViewBuilder let sidebar: () -> Sidebar
     @ViewBuilder let menu: () -> Menu
-    /// The sidebar came into view: it reads what it shows, as the menu does when it opens.
-    let onSidebarShown: @MainActor () -> Void
+    /// Reads what the sidebar shows, as the menu does when it opens.
+    let readSidebar: @MainActor () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The window's width.
     @State private var width: CGFloat = 0
+    /// The sidebar's last read.
+    @State private var lastRead = Date.distantPast
 
     /// Picked by the device, which never changes: phones keep their tree, and so does the iPhone Duo, whose open screen
     /// (951 pt) never has the room, so folding it builds no tab again.
@@ -112,10 +150,31 @@ struct RootSideMenuHost<Sidebar: View, Menu: View>: ViewModifier {
                 .overlay { if !fits { menu() } }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .onChange(of: fits, initial: true) { _, fits in model.sidebarFits = fits }
-                .task(id: shows) { if shows { onSidebarShown() } }
+                .task(id: shows) { if shows { read() } }
+                // Never opened, it reads when what a row or a tab opened has closed (a home added, a bill paid), and on
+                // another tab once a minute has gone by.
+                .onChange(of: SidebarMoment(tab: model.selected, opened: model.openRoutes[model.selected]?.first)) { old, new in
+                    let isDue = old.tab == new.tab ? old.opened != nil : Date().timeIntervalSince(lastRead) > 60
+                    if shows, isDue { read() }
+                }
+                .alert("Discard changes?", isPresented: asksToDiscard, presenting: model.heldSidebarPick) { held in
+                    Button("Discard", role: .destructive) { held.run() }
+                    Button("Keep editing", role: .cancel) {}
+                } message: { _ in
+                    Text("You'll lose any unsaved edits.")
+                }
         } else {
             content.overlay { menu() }
         }
+    }
+
+    private func read() {
+        lastRead = Date()
+        readSidebar()
+    }
+
+    private var asksToDiscard: Binding<Bool> {
+        Binding(get: { model.heldSidebarPick != nil }, set: { if !$0 { model.heldSidebarPick = nil } })
     }
 
     /// The narrowest window with the sidebar in it; nil while it is folded away, and at the text sizes without one.
@@ -126,8 +185,8 @@ struct RootSideMenuHost<Sidebar: View, Menu: View>: ViewModifier {
 }
 
 private enum RootSidebar {
-    /// As wide as the menu on a phone.
-    static let width: CGFloat = 320
+    /// Leaves a 13-inch iPad held upright (1,024 pt) the 742 pt the tabs need for a list with its item beside it.
+    static let width: CGFloat = 280
 }
 
 /// The tabs beside the sidebar: over the whole window, or what the sidebar leaves of it. The window's width is read in the
