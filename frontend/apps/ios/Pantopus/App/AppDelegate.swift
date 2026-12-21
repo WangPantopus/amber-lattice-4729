@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         MainActor.assumeIsolated {
             // The open iPhone Duo turns every way; opening or closing it changes which ways the app may turn.
             _ = BigScreenWatch.shared
-            NotificationCenter.default.addObserver(forName: .duoOpenedOrClosed, object: nil, queue: .main) { _ in
+            _ = NotificationCenter.default.addObserver(forName: .duoOpenedOrClosed, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { CardTableOrientation.duoOpenedOrClosed() }
             }
             Observability.shared.start(environment: AppEnvironment.current)
