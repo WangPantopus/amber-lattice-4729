@@ -78,18 +78,22 @@ means "an iPad" (column width, wording): don't lay out by it. Pick a different
 view *tree* by `mayBeBigScreen` and decide the split inside it by
 `isBigScreen` and the room it has, or switch by value (`AnyLayout`, a modifier's
 argument). `if isBigScreen { A } else { B }` rebuilds A or B on every fold, so
-scroll, focus and typed text are lost.
+scroll, focus and typed text are lost; so does the width form,
+`GeometryReader { if width >= X { A } else { B } }`, on every turn, resize or
+fold. Keep each part in one slot and change only its frame or arguments.
 
 | You are drawing | Use |
 |---|---|
 | Any screen in a stack | `.readableColumn()` on the stack's first screen and on every `navigationDestination` (inside the stack: outside it has no effect). A cover or sheet with its own `NavigationStack` puts it on the stack's root. |
 | A screen of sections | `WideColumns { … }` in the scroll view, `placeColumn(.leading/.trailing, order:)` on each section, `wideColumnsScreen()` + `wideColumnsMargins()` on the screen: two columns where they fit (one each side of the Duo's fold), one column in the written order elsewhere. |
-| A list that opens items | `ListOfRowsView.opensBeside(placeholder:_:)`, or `ListBesideDetail` for a hand-made list: the list and the opened item side by side from 720 pt, a push elsewhere. The opened view hides its own Back under `\.isOpenedBesideList`. `SideBySideSplit` is for a whole tab. |
+| A list that opens items | `ListOfRowsView.opensBeside(placeholder:_:)`, `SearchListShell`'s `opensBeside` for search results, or `ListBesideDetail` for a hand-made list: the list and the opened item side by side from 720 pt, a push elsewhere. The opened view runs inside the list screen (beside it, or over it after narrowing), so under `\.isOpenedBesideList` it hides its own Back (the shells' bars do it with `backHiddenBesideList()`) and sets no `.navigationTitle`, `.toolbar` items or tab-bar hiding. `SideBySideSplit` is for a whole tab. |
+| A hub that keeps pages alive behind the one shown | `readableColumnPreferencesHidden(hidden)` on each kept page, so a hidden page doesn't widen the reading column for the one shown. |
+| A map with its list | `MapListHybridShell`: from 720 pt the list is a panel beside the map, and `\.mapListShowsPanel` tells its slots (mark a tapped pin's item in the list rather than snapping to a card rail). |
 | A form | `FormShell`: its `FormFieldGroup`s flow into two columns on big screens by themselves. A hand-made one-column form adds `readableColumnBesideFold()`. |
 | A wizard | `WizardShell`; `livePreview(_:)` puts what is being made beside the step, `WizardStepNaming` lists the steps on the left. |
 | A detail page | `ContentDetailShell` (`headerBeside()` puts the header and button in a side panel) or `TransactionalDetailShell` (facts and buttons in a side panel by itself). |
 | A short sheet | `presentationDetentsFittingContentOnIPad([...])` (with `selection:` if the screen follows the detent) in place of `.presentationDetents` + `.presentationDragIndicator`: a card sized to its content on an iPad, the same detents on phones. A `.large`-only sheet with short content is `presentationDetentsFittingContentOnIPad([.large])`. **No raw `.presentationDetents(`** in `Features/`. |
-| A long editor or a whole section in a sheet | `presentationSizingPageOnIPad()` (a page-sized sheet). |
+| A long editor or a whole section in a sheet | `presentationSizingPageOnIPad()` (a page-sized sheet). A short sheet laid out in two columns: `presentationSizingPageFittedOnIPad()` (page-wide, as tall as its content). |
 | Your own top bar (Back, Close, ☰) | `topBarSpansWindow()` on the bar, so its buttons sit in the window's corners. |
 | A bottom button or dock | `padBottomActionWidth()` (capped width) and `besideFold()` (off the half-folded Duo's crease). |
 | A placeholder, empty state or short centered note | `centeredClearOfFold()` (or `centeredClearOfFold(minHeight:)` in a scroll view) in place of `.frame(maxWidth: .infinity, maxHeight: .infinity)`. |
