@@ -11,7 +11,8 @@
 //  (phones, the closed Duo, the open Duo upright, a narrow iPad window, the
 //  accessibility text sizes) it is the list alone, and a tap pushes the item as
 //  it always did. Turning or folding to a narrow screen hands the opened item
-//  back to the caller to push, so nothing open is lost.
+//  back to the caller to push, so the item stays open; it is made anew there,
+//  so its own scroll and typing start over.
 //
 //  For any list screen pushed in a tab's stack (`ListOfRowsView` uses it
 //  through `opensBeside(_:)`). The opened item is a plain view, not a pushed
@@ -61,6 +62,11 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                 .frame(width: beside ? ListBesideDetailWidth.list(in: width, hinge: hinge) : nil)
                 .frame(maxWidth: beside ? nil : .infinity)
             if beside {
+                let foldGap = ListBesideDetailWidth.foldGap(in: width, hinge: hinge)
+                if foldGap > 0 {
+                    // Over the Duo's fold: the opened item starts past it.
+                    Color.clear.frame(width: foldGap)
+                }
                 Divider().background(Theme.Color.appBorderSubtle)
                 Group {
                     if let opened {
@@ -107,6 +113,12 @@ enum ListBesideDetailWidth {
         }
         let ideal: CGFloat = width >= 1100 ? 400 : 360
         return max(minimumList, min(ideal, widest))
+    }
+
+    /// The room between a list that ends at the Duo's fold and the opened item: the fold itself; none elsewhere.
+    static func foldGap(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
+        guard let hinge, list(in: width, hinge: hinge) == hinge.minX else { return 0 }
+        return hinge.maxX - hinge.minX
     }
 }
 

@@ -107,6 +107,11 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     },
                     placeholder: { besidePlaceholderView }
                 )
+                // The opened row closes when it leaves the list (another tab or chip, a search, a refresh that dropped
+                // it), so the right side never shows an item the list doesn't.
+                .onChange(of: loadedRowIDs) { _, ids in
+                    if let id = openedRow?.id, !ids.contains(id) { openedRow = nil }
+                }
             } else {
                 listColumn(besideTap: nil)
             }
@@ -205,6 +210,12 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     .padding(Spacing.s4)
             }
         }
+    }
+
+    /// The ids of the rows the list shows now; none while it loads, is empty or failed.
+    private var loadedRowIDs: Set<String> {
+        guard case let .loaded(sections, _) = dataSource.state else { return [] }
+        return Set(sections.flatMap { $0.rows.map(\.id) })
     }
 
     /// The tap that opens a row beside the list, while the list has the item beside it.
@@ -698,6 +709,7 @@ private struct LoadedList: View {
                 VStack(spacing: Spacing.s0) {
                     ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
                         RowView(row: opening(row), cardContext: .grouped(isLast: index == section.rows.count - 1))
+                            .background(row.id == openedRowID ? Theme.Color.primary50 : Color.clear)
                             .closesKeyboardFirst(isTyping)
                         if index < section.rows.count - 1 {
                             Divider().background(Theme.Color.appBorder)
