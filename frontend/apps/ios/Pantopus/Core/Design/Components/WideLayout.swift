@@ -248,7 +248,7 @@ final class BigScreenWatch {
         if open != duoIsOpen { duoIsOpen = open }
         // Closed, the Duo's side strip is the window's trailing safe area while it stands upright (it never turns
         // closed); no other iPhone has one. Once seen, folded or open, the device is a Duo for the rest of the run.
-        if !isFoldable, open || windows.contains(where: { $0.safeAreaInsets.trailing >= 60 && $0.safeAreaInsets.leading < 20 }) {
+        if !isFoldable, open || windows.contains(where: { $0.safeAreaInsets.right >= 60 && $0.safeAreaInsets.left < 20 }) {
             isFoldable = true
         }
     }
