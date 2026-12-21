@@ -119,6 +119,7 @@ struct StorefrontStockSheet: View {
         .task { await model.load() }
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.stockSheet")
+        .presentationSizingPageOnIPad()
     }
 
     @ViewBuilder private var content: some View {

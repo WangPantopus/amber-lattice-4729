@@ -145,6 +145,9 @@ struct DispatchDoneSheet: View {
     @State private var tray = DispatchPhotoTray()
     @FocusState private var typing: Bool
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 440
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -183,7 +186,8 @@ struct DispatchDoneSheet: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
     }
 }
 

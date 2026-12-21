@@ -71,6 +71,7 @@ struct QuoteBillSheet: View {
         }
         .interactiveDismissDisabled(viewModel.isSending)
         .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("quoteBill")
         .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }
     }

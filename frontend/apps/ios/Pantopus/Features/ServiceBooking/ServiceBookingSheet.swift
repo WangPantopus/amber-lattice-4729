@@ -203,6 +203,7 @@ struct ServiceBookingSheet: View {
         }
         .interactiveDismissDisabled(model.isSaving)
         .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("serviceBookingSheet")
         .task { await model.load() }
         .alert(

@@ -29,6 +29,9 @@ public struct BusinessPageBlockTypePicker: View {
         self.onClose = onClose
     }
 
+    /// The iPad card's height for the twelve kinds, two across, at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 830
+
     public var body: some View {
         NavigationStack {
             ScrollView {
@@ -82,6 +85,8 @@ public struct BusinessPageBlockTypePicker: View {
             }
         }
         .accessibilityIdentifier("businessPageBlocks.picker")
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 }
 
@@ -137,6 +142,7 @@ public struct BusinessPageBlockEditorSheet: View {
             }
         }
         .accessibilityIdentifier("businessPageBlocks.editor")
+        .presentationSizingPageOnIPad()
     }
 
     private var typeBadge: some View {
