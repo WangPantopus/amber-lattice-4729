@@ -153,8 +153,8 @@ public struct HomeRecordsView: View {
                 if viewModel.rooms.count > 1 {
                     roomChips
                 }
-                if WideLayout.isPad {
-                    // On an iPad, as many assets across as fit at a phone card's width.
+                if WideLayout.isBigScreen {
+                    // On a big screen, as many assets across as fit at a phone card's width.
                     LazyVGrid(
                         columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
                         spacing: Spacing.s3
@@ -250,7 +250,7 @@ public struct HomeRecordsView: View {
 
     @ViewBuilder
     private func assetDetail(_ asset: HomeRecordAsset) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.isBigScreen {
             // The details beside the linked mail, where the window holds two columns.
             ScrollView {
                 WideColumns {

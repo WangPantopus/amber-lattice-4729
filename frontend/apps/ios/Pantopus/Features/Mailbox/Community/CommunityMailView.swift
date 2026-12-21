@@ -183,8 +183,8 @@ public struct CommunityMailView: View {
     private func feed(_ items: [CommunityFeedItem]) -> some View {
         ScrollView {
             Group {
-                if WideLayout.isPad {
-                    // On an iPad, as many items across as fit at a phone card's width.
+                if WideLayout.isBigScreen {
+                    // On a big screen (an iPad window, the open Duo), as many items across as fit at a phone card's width.
                     LazyVGrid(
                         columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
                         spacing: Spacing.s3
