@@ -14,12 +14,36 @@ struct MailCampaignComposerSheet: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
     let onClose: @MainActor () -> Void
     @State private var asksToDiscard = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width, for the ticket beside the words on a wide sheet.
+    @State private var width: CGFloat = 0
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
             header
             if let outcome = viewModel.outcome {
                 MailComposerOutcomeView(outcome: outcome, onDone: onClose)
+            } else if showsTicketBeside {
+                // A wide sheet on an iPad: the ticket as people will get it stays in view beside its words.
+                HStack(alignment: .top, spacing: Spacing.s0) {
+                    ScrollView {
+                        LocalOfferTicket(model: viewModel.previewTicket)
+                            .accessibilityIdentifier("mailOffers.composer.preview")
+                            .padding(Spacing.s4)
+                    }
+                    .frame(width: max(340, (width * 0.42).rounded()))
+                    .background(Theme.Color.appSurfaceSunken)
+                    Rectangle().fill(Theme.Color.appBorder).frame(width: 1)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            MailComposerOfferStep(viewModel: viewModel, showsPreview: false)
+                        }
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.top, Spacing.s3)
+                        .padding(.bottom, Spacing.s6)
+                    }
+                }
+                footer
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -33,6 +57,7 @@ struct MailCampaignComposerSheet: View {
             }
         }
         .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A swipe never takes what was written with it: Close asks first.
         .interactiveDismissDisabled(viewModel.isWorking || viewModel.hasUnsavedAnswers)
         .alert(viewModel.isEditingDraft ? "Discard your changes?" : "Discard this mailer?", isPresented: $asksToDiscard) {
@@ -54,6 +79,12 @@ struct MailCampaignComposerSheet: View {
         .onChange(of: viewModel.isUnavailable) { _, gone in
             if gone { onClose() }
         }
+    }
+
+    /// The words step in a sheet wide enough for two columns (the shared rule): the ticket goes beside the fields.
+    private var showsTicketBeside: Bool {
+        viewModel.step == .offer && viewModel.prefill == .ready
+            && WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
     /// Everything typed that has a limit.
