@@ -13,6 +13,8 @@ import SwiftUI
 
 /// One frame of the channel-connect prompt, driven by the shared view model.
 struct NotificationChannelPromptView: View {
+    /// A card in the middle of an iPad window (`presentationDetentsFittingContentOnIPad`) draws no drag handle.
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
     @Bindable var viewModel: NotificationPermissionViewModel
     /// Sheet presentations show a close X; the routed screen relies on nav back.
     var showsCloseButton = true
@@ -48,6 +50,8 @@ struct NotificationChannelPromptView: View {
             Capsule()
                 .fill(Theme.Color.appBorderStrong)
                 .frame(width: 36, height: 5)
+                // None on a card in the middle of an iPad window, which isn't dragged; the room stays.
+                .opacity(isFittedCard ? 0 : 1)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .trailing) {
                     Button { viewModel.dismiss() } label: {
