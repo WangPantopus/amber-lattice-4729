@@ -526,14 +526,13 @@ extension MapListHybridRegion {
 }
 
 extension View {
-    /// On an iPad a map runs under the reading column's sides to the window's edges, while the controls and sheet
-    /// over it stay in the column. A phone and the iPhone Duo keep the map as it was.
-    @MainActor @ViewBuilder
+    /// On a big screen (an iPad, the open iPhone Duo) a map runs under the reading column's sides to the window's
+    /// edges, while the controls and sheet over it stay in the column. A phone and the closed Duo keep the map as it
+    /// was.
+    /// The same map either way (ignoring no edges where it keeps to the column), so folding the Duo doesn't make it
+    /// anew and lose where it is looking.
+    @MainActor
     func mapFillsPadWindow() -> some View {
-        if WideLayout.isPad {
-            ignoresSafeArea(.container, edges: .horizontal)
-        } else {
-            self
-        }
+        ignoresSafeArea(.container, edges: WideLayout.isBigScreen ? .horizontal : [])
     }
 }
