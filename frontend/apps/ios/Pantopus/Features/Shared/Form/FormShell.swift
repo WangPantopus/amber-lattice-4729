@@ -252,6 +252,8 @@ public struct FormShell<Content: View>: View {
                 LivePreviewColumn(layout: layout, identifier: "formLivePreview", preview: preview)
             }
         }
+        // The room it is offered, not the room its parts' own widths add up to, so it can get narrower (`WizardShell`).
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { areaWidth = $0 }
         .readsPlaceHinge($hinge)
         // The fields and the preview take the screen's whole width, not the reading column's, from the width that
