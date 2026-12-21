@@ -119,6 +119,11 @@ private sealed interface Drawn {
     data class OnPantopus(val points: List<ReinventedPoint>, override val point: ReinventedPoint) : Drawn {
         override val key: String get() = "pantopus"
     }
+
+    data class SearchedAddress(val address: BusinessMapSearchedAddress) : Drawn {
+        override val key: String get() = "searched-address"
+        override val point: ReinventedPoint get() = address.point
+    }
 }
 
 /**
@@ -141,10 +146,11 @@ internal fun BusinessMapPins(
     var drawn by remember { mutableStateOf<List<Drawn>>(emptyList()) }
     val cells = state.mode == BusinessMapMode.Cells && state.searched == null
     val pins = remember(state.searched, state.list.rows, state.markers, state.listings) { state.pins }
-    LaunchedEffect(pins, state.cells, state.markers, cells, chosen, camera.isMoving, size) {
+    val addressPin = state.searchedAddress?.takeIf { it.isAddress }
+    LaunchedEffect(pins, state.cells, state.markers, cells, chosen, addressPin, camera.isMoving, size) {
         if (camera.isMoving) return@LaunchedEffect
         val projection = camera.projection ?: return@LaunchedEffect
-        drawn =
+        val base =
             if (cells) {
                 cellsDrawn(state)
             } else {
@@ -152,6 +158,7 @@ internal fun BusinessMapPins(
                     projection.toScreenLocation(LatLng(p.latitude, p.longitude)).let { it.x.toFloat() to it.y.toFloat() }
                 }
             }
+        drawn = if (addressPin != null) base + Drawn.SearchedAddress(addressPin) else base
     }
     // Only crossing zoom 15 or 16 recomposes the pins (icons, then names); a pan never does.
     val zoomTier by remember(camera) {
@@ -211,6 +218,9 @@ private fun PinsLayout(
                             is Drawn.OnPantopus -> {
                                 { onPantopusGroup(item.points) }
                             }
+                            is Drawn.SearchedAddress -> {
+                                {}
+                            }
                         }
                     // A drag that starts on a pin moves the map (as on Pulse); a tap opens.
                     val handle = rememberPinDrag(camera).clickable(role = Role.Button, onClick = tap)
@@ -223,6 +233,7 @@ private fun PinsLayout(
                         is Drawn.Group -> GroupPin(item, handle)
                         is Drawn.Cell -> CountBubble(item.cell.count, item.cell.cell, handle)
                         is Drawn.OnPantopus -> PantopusCountPill(item.points.size, handle)
+                        is Drawn.SearchedAddress -> SearchedAddressPin(item.address, rememberPinDrag(camera))
                     }
                 }
             }
@@ -266,6 +277,7 @@ private fun Drawn.layer(): Float =
         is Drawn.Group -> if (lead is BusinessPin.OnPantopus) 2f else 1f
         is Drawn.Cell -> 0f
         is Drawn.OnPantopus -> 3f
+        is Drawn.SearchedAddress -> 5f
     }
 
 /** The wide view: one bubble per cell, and the businesses on Pantopus gathered into one pill. */

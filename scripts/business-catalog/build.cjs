@@ -44,6 +44,8 @@ const {
   homeLikeSql, notBusinessSql, notCommercialKindSql, isPractitionerSql, streetKeySql, categoryLabelSql,
 } = require('./lib/categories.cjs');
 const { foldBlocks, RULE: TIE_RULE } = require('./lib/tie.cjs');
+const { validateRowAddresses } = require('./lib/validateAddresses.cjs');
+const { repairRowsWithWdc } = require('./lib/repairWithWdc.cjs');
 const { checkBuild } = require('./lib/checks.cjs');
 const { createSearchFile, finishSearchFile } = require('./lib/sqlite.cjs');
 const census = require('./lib/census.cjs');
@@ -68,7 +70,14 @@ const SHARED_DOMAINS = [
 ];
 
 function parseArgs(argv) {
-  const opts = { atp: true, acceptChanges: false, allowUnverifiedTerms: false, registryFiles: {} };
+  const opts = {
+    atp: true,
+    acceptChanges: false,
+    allowUnverifiedTerms: false,
+    registryFiles: {},
+    registryCompactDir: (process.env.ADDRESS_REGISTRY_COMPACT_DIR || '').trim() || null,
+    wdcParquet: (process.env.WDC_PARQUET || '').trim() || null,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--out') opts.out = argv[++i];
@@ -79,6 +88,8 @@ function parseArgs(argv) {
     else if (arg === '--month') opts.month = argv[++i];
     else if (arg === '--atp-zip') opts.atpZip = argv[++i];
     else if (arg === '--no-atp') opts.atp = false;
+    else if (arg === '--registry-compact-dir') opts.registryCompactDir = path.resolve(argv[++i]);
+    else if (arg === '--wdc-parquet') opts.wdcParquet = path.resolve(argv[++i]);
     else if (arg === '--accept-changes') opts.acceptChanges = true;
     else if (arg === '--allow-unverified-terms') opts.allowUnverifiedTerms = true;
     else if (arg === '--registry-file') {
@@ -377,6 +388,7 @@ async function main() {
       NULL::VARCHAR AS hours_json, NULL::VARCHAR AS store_url,
       CASE operating_status WHEN 'open' THEN 'open' WHEN 'permanently_closed' THEN 'closed' END AS open_status,
       confidence, try_cast(substr(sources[1].update_time, 1, 10) AS DATE) AS source_date,
+      sources[1].dataset AS ovt_dataset, sources[1].version AS ovt_version,
       list_filter(sources, s -> s.dataset = 'AllThePlaces')[1].record_id AS atp_link,
       ${placeDefaults}
     FROM read_parquet(${literal(ovt.file)})`];
@@ -387,6 +399,7 @@ async function main() {
       street, city, state AS region, postcode, lat, lng, phone, website, []::VARCHAR[] AS socials,
       CASE WHEN email IS NULL THEN []::VARCHAR[] ELSE [email] END AS emails, hours_json, website AS store_url,
       NULL::VARCHAR AS open_status, NULL::DOUBLE AS confidence, DATE ${literal(atp.date)} AS source_date,
+      NULL::VARCHAR AS ovt_dataset, NULL::VARCHAR AS ovt_version,
       atp_id AS atp_link,
       ${placeDefaults}
     FROM read_parquet(${literal(atp.file)}) WHERE name IS NOT NULL
@@ -405,7 +418,14 @@ async function main() {
         CASE WHEN twitter IS NOT NULL THEN 'https://x.com/' || twitter END], s -> s IS NOT NULL) AS socials,
       CASE WHEN email IS NULL THEN []::VARCHAR[] ELSE [email] END AS emails, NULL::VARCHAR AS hours_json,
       NULL::VARCHAR AS store_url, CASE WHEN date_closed IS NOT NULL THEN 'closed' END AS open_status,
-      NULL::DOUBLE AS confidence, try_cast(coalesce(date_refreshed, date_created) AS DATE) AS source_date,
+      NULL::DOUBLE AS confidence,
+      coalesce(
+        greatest(try_cast(date_refreshed AS DATE), try_cast(date_closed AS DATE)),
+        try_cast(date_closed AS DATE),
+        try_cast(date_refreshed AS DATE),
+        try_cast(date_created AS DATE)
+      ) AS source_date,
+      NULL::VARCHAR AS ovt_dataset, NULL::VARCHAR AS ovt_version,
       NULL::VARCHAR AS atp_link,
       ${placeDefaults}
     FROM read_parquet(${literal(fsq.file)}) WHERE name IS NOT NULL`);
@@ -419,6 +439,7 @@ async function main() {
       phone, website, []::VARCHAR[] AS socials, []::VARCHAR[] AS emails,
       NULL::VARCHAR AS hours_json, NULL::VARCHAR AS store_url,
       open_status, NULL::DOUBLE AS confidence, try_cast(source_date AS DATE) AS source_date,
+      NULL::VARCHAR AS ovt_dataset, NULL::VARCHAR AS ovt_version,
       NULL::VARCHAR AS atp_link,
       FALSE AS is_place, is_individual, individual_credential, is_home_like AS reg_home_like,
       kind AS reg_kind, status AS reg_status, since_year AS reg_since, licence AS reg_licence,
@@ -468,6 +489,21 @@ async function main() {
   const kept = rowsOf(await run('SELECT source, count(*) AS n FROM rows GROUP BY 1 ORDER BY 1'));
   const notBusiness = rowsOf(await run('SELECT sum(not_business)::BIGINT AS n FROM loaded_counts'))[0].n;
   log(`rows loaded: ${loaded.map((r) => `${r.source} ${r.n}`).join(', ')}; kept in scope: ${kept.map((r) => `${r.source} ${r.n}`).join(', ')}; ${notBusiness} not businesses`);
+
+  // 2.5. Build-time Address Registry (NAD) validation & bad-pin snapping (Step 4):
+  //      Runs BEFORE foldBlocks so verified drifted pins (>250 m) snap to rooftop coordinates and bad-pin duplicates
+  //      collapse naturally inside the tie pass, while unverified streets are flagged (never snapped to neighbors).
+  const addrVal = await validateRowAddresses({ run, workDir: opts.work, compactDir: opts.registryCompactDir, log });
+
+  // 2.6. Optional Web Data Commons (schema.org/LocalBusiness) stale-address repair (Step 7a):
+  //      Only touches stale/unverified rows with an owned website_domain; enforces NAD existence + <=5 km anti-HQ guard.
+  const wdcRepair = await repairRowsWithWdc({
+    run,
+    workDir: opts.work,
+    wdcParquet: opts.wdcParquet,
+    compactDir: opts.registryCompactDir,
+    log,
+  });
 
   // 3. Fold listings and registry records that are one business (lib/tie.cjs).
   const blocksFile = path.join(opts.work, 'blocks.ndjson');
@@ -529,10 +565,30 @@ async function main() {
   fs.rmSync(blocksFile, { force: true });
   fs.rmSync(linksFile, { force: true });
 
-  // 4. One row per business. Place listings lead for display fields (Overture > Foursquare > AllThePlaces > registries),
-  //    keeping place phones separate from registry phones so registry-only phones always stay masked in /find.
-  //    Untied rows stream straight into `grouped`, `rows` is dropped before grouping, and tied groups aggregate in 8
-  //    deterministic buckets so DuckDB stays well under the runner's 10 GB memory limit on 35M+ rows.
+  // 4. One row per business (docs/product/business-catalog-v2/04-build-plan-and-step-specs.md Step 1):
+  //    - Display fields keep rich taxonomy first (non-frozen Overture > Foursquare > frozen Overture Microsoft >
+  //      AllThePlaces > registries), while address selection uses freshness-aware `addr_prio`:
+  //      complete brand store finders (AllThePlaces) > fresh Overture/Foursquare > frozen Overture Microsoft
+  //      (version <= 2025-10-20) and stale Foursquare (>18 months), breaking ties inside a tier by 180-day recency
+  //      bucket, then confidence, then skey.
+  //    - `source_date` comes from the winning address row (never inflated by a tied registry row's fetch date).
+  //    - Closed status propagates whenever a place listing's closed signal is at least as recent as any open place row.
+  //    - Place phones stay separate from registry phones so registry-only phones always stay masked in /find.
+  //    - Untied rows stream straight into `grouped`, `rows` is dropped before grouping, and tied groups aggregate in
+  //      16 deterministic buckets so DuckDB stays well under the runner's 10 GB memory limit on 35M+ rows.
+  const frozenMsftExpr = `coalesce(
+    r.source = 'overture'
+    AND lower(coalesce(r.ovt_dataset, '')) = 'microsoft'
+    AND coalesce(try_cast(substr(r.ovt_version, 1, 10) AS DATE), r.source_date) <= DATE '2025-10-20'
+    AND coalesce(r.address_status, '') <> 'wdc_verified',
+    FALSE
+  )`;
+  const realStreetExpr = `coalesce(
+    r.street IS NOT NULL
+    AND regexp_matches(r.street, '^\\s*\\d')
+    AND NOT regexp_matches(lower(r.street), '\\b(p\\.?\\s*o\\.?\\s*box|post office box)\\b'),
+    FALSE
+  )`;
   foldStarted = Date.now();
   await run(`
     CREATE TABLE ties AS SELECT * FROM read_json(${literal(tiesFile)}, format='newline_delimited',
@@ -540,7 +596,10 @@ async function main() {
     CREATE TABLE grouped AS
       SELECT r.rid AS g, 1::BIGINT AS members, r.skey AS min_skey, [r.skey] AS skeys, r.source, r.name, r.brand,
         r.category AS category_code, r.categories,
-        {street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode, lat: r.lat, lng: r.lng} AS addr,
+        {street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode, lat: r.lat, lng: r.lng,
+         source_date: r.source_date, is_frozen_msft: ${frozenMsftExpr},
+         ovt_dataset: r.ovt_dataset, ovt_version: r.ovt_version,
+         address_status: r.address_status, pin_drift_m: r.pin_drift_m} AS addr,
         CASE WHEN r.is_place THEN r.phone_e164 END AS place_phone_e164,
         CASE WHEN NOT r.is_place THEN r.phone_e164 END AS reg_phone_e164,
         CASE WHEN r.website_domain IS NOT NULL THEN r.website END AS owned_website, r.website AS any_website,
@@ -557,10 +616,46 @@ async function main() {
         CASE WHEN r.source = 'alltheplaces' THEN r.source_id END AS atp_id
       FROM rows r ANTI JOIN ties t USING (rid);
     CREATE TABLE tied_rows AS
-      SELECT t.g, t.reason, r.*,
-        {p: (${REGISTRY_PRIO_SQL}) + coalesce(r.confidence, 0.8) + CASE WHEN r.street IS NOT NULL THEN 0.01 ELSE 0 END,
-         k: r.skey} AS prio
-      FROM rows r JOIN ties t USING (rid);
+      SELECT base.*,
+        {p: (CASE WHEN base.is_frozen_msft THEN 18 ELSE (${REGISTRY_PRIO_SQL.replace(/\br\.source\b/g, 'base.source')}) END)
+            + coalesce(base.confidence, 0.8) + CASE WHEN base.street IS NOT NULL THEN 0.01 ELSE 0 END,
+         k: base.skey} AS prio,
+        {pl: base.is_place,
+         hs: base.has_real_street,
+         l: base.lat IS NOT NULL AND base.lng IS NOT NULL,
+         valid: CASE
+           WHEN base.address_status IN ('verified', 'pin_corrected', 'wdc_verified') THEN 2
+           WHEN base.address_status IS NULL THEN 1
+           ELSE 0
+         END,
+         tier: CASE
+           WHEN base.source = 'alltheplaces' AND base.has_real_street AND base.lat IS NOT NULL AND base.lng IS NOT NULL
+                AND base.city IS NOT NULL AND base.state IS NOT NULL AND base.zip5 IS NOT NULL THEN 40
+           WHEN base.source = 'overture' AND NOT base.is_frozen_msft THEN 30
+           WHEN base.source = 'foursquare'
+                AND (base.source_date IS NULL OR base.source_date >= DATE ${literal(today)} - INTERVAL 548 DAY) THEN 30
+           WHEN base.source = 'alltheplaces' THEN 25
+           WHEN base.source = 'overture' AND base.is_frozen_msft THEN 15
+           WHEN base.source = 'foursquare' THEN 15
+           ELSE (${REGISTRY_PRIO_SQL.replace(/\br\.source\b/g, 'base.source')})
+         END,
+         recency: CASE
+           WHEN base.source_date IS NULL THEN 0
+           ELSE CAST(floor(date_diff('day', DATE '2000-01-01', base.source_date) / 180.0) AS INTEGER)
+         END,
+         conf: coalesce(base.confidence, 0.8),
+         k: base.skey} AS addr_prio,
+        {pl: base.is_place,
+         d: coalesce(base.source_date, DATE '1900-01-01'),
+         p: (CASE WHEN base.is_frozen_msft THEN 18 ELSE (${REGISTRY_PRIO_SQL.replace(/\br\.source\b/g, 'base.source')}) END)
+            + coalesce(base.confidence, 0.8),
+         k: base.skey} AS status_prio
+      FROM (
+        SELECT t.g, t.reason, r.*,
+          ${frozenMsftExpr} AS is_frozen_msft,
+          ${realStreetExpr} AS has_real_street
+        FROM rows r JOIN ties t USING (rid)
+      ) base;
     DROP VIEW keyed; DROP TABLE ties; DROP TABLE rows;
   `, { threads: 2 });
   const GROUP_BUCKETS = 16;
@@ -576,8 +671,11 @@ async function main() {
         arg_max(r.brand, r.prio) AS brand,
         arg_max(r.category, r.prio) AS category_code,
         list_distinct(flatten(list(r.categories ORDER BY r.prio DESC))) AS categories,
-        arg_max({street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode, lat: r.lat, lng: r.lng},
-                {pl: r.is_place, s: r.street IS NOT NULL, l: r.lat IS NOT NULL, p: r.prio}) AS addr,
+        arg_max({street: r.street, city: r.city, state: r.state, zip5: r.zip5, postcode: r.postcode,
+                 lat: r.lat, lng: r.lng, source_date: r.source_date, is_frozen_msft: r.is_frozen_msft,
+                 ovt_dataset: r.ovt_dataset, ovt_version: r.ovt_version,
+                 address_status: r.address_status, pin_drift_m: r.pin_drift_m},
+                r.addr_prio) AS addr,
         arg_max(r.phone_e164, r.prio) FILTER (WHERE r.is_place) AS place_phone_e164,
         arg_max(r.phone_e164, r.prio) FILTER (WHERE NOT r.is_place) AS reg_phone_e164,
         arg_max(r.website, r.prio) FILTER (WHERE r.website_domain IS NOT NULL) AS owned_website,
@@ -587,9 +685,21 @@ async function main() {
         list_distinct(flatten(list(r.emails))) AS emails,
         arg_max(r.hours_json, r.prio) AS hours_json,
         arg_max(r.store_url, r.prio) AS store_url,
-        arg_max(r.open_status, r.prio) AS open_status,
+        CASE
+          WHEN max(r.source_date) FILTER (WHERE r.is_place AND r.open_status = 'closed') IS NOT NULL
+            AND (
+              max(r.source_date) FILTER (WHERE r.is_place AND r.open_status = 'open') IS NULL
+              OR max(r.source_date) FILTER (WHERE r.is_place AND r.open_status = 'closed')
+                 >= max(r.source_date) FILTER (WHERE r.is_place AND r.open_status = 'open')
+            )
+            THEN 'closed'
+          WHEN bool_or(r.is_place AND r.open_status = 'closed')
+            AND NOT bool_or(r.is_place AND r.open_status = 'open')
+            THEN 'closed'
+          ELSE arg_max(r.open_status, r.status_prio)
+        END AS open_status,
         max(r.confidence) AS confidence,
-        max(r.source_date) AS source_date,
+        coalesce(max(r.source_date) FILTER (WHERE r.is_place), max(r.source_date)) AS source_date,
         bool_or(r.home_like_kind) AS home_like_kind,
         nullif(arg_max(coalesce(r.not_commercial_kind, ''), r.prio), '') AS not_commercial_kind,
         arg_max(r.is_practitioner, r.prio) AS is_practitioner,
@@ -623,7 +733,13 @@ async function main() {
   //    - Registry-only phones are flagged (phone_is_registry) so /find masks them and fillBlanks never publishes them.
   //    - Emails stay in businesses.parquet, never in the search file; private_people is never stored at all.
   await run(`
-    CREATE VIEW shaped AS SELECT g.*,
+    CREATE VIEW shaped AS SELECT g.* EXCLUDE (source_date),
+      coalesce(addr.source_date, g.source_date) AS source_date,
+      addr.is_frozen_msft AS addr_frozen_msft,
+      addr.ovt_dataset AS addr_ovt_dataset,
+      addr.ovt_version AS addr_ovt_version,
+      addr.address_status AS address_status_raw,
+      addr.pin_drift_m AS pin_drift_m,
       addr.street AS street_raw, addr.city AS city, addr.state AS state, addr.zip5 AS zipcode,
       addr.lat AS lat_raw, addr.lng AS lng_raw,
       coalesce(place_phone_e164, reg_phone_e164) AS phone_e164,
@@ -641,6 +757,7 @@ async function main() {
       FROM shaped WHERE has_place_listing AND zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
     CREATE TABLE shown AS SELECT s.*,
       CASE WHEN s.home_like OR s.is_individual THEN NULL ELSE s.street_raw END AS street,
+      CASE WHEN NOT s.has_place_listing OR s.home_like OR s.is_individual THEN NULL ELSE s.address_status_raw END AS address_status,
       CASE WHEN NOT s.has_place_listing OR s.is_individual THEN NULL
            WHEN s.home_like THEN coalesce(z.lat, z3.lat)
            ELSE s.lat_raw END AS lat,
@@ -650,6 +767,7 @@ async function main() {
       FROM shaped s LEFT JOIN zip_middle z USING (zipcode) LEFT JOIN zip3_middle z3 ON z3.zip3 = substr(s.zipcode, 1, 3);
     DROP VIEW shaped; DROP TABLE grouped;
   `);
+  const frozenMsftCount = rowsOf(await run('SELECT count(*) FILTER (WHERE addr_frozen_msft)::BIGINT AS n FROM shown'))[0].n;
 
   // 6. Pantopus ids (07-data-design.md 9.2).
   const previous = findPrevious(opts);
@@ -720,6 +838,7 @@ async function main() {
       s.phone_e164, s.phone_is_registry, s.extra_reg_phone_e164,
       coalesce(s.owned_website, s.any_website) AS website, s.website_domain, s.socials,
       s.hours_json, s.store_url, s.open_status, s.confidence, s.source_date, s.home_like,
+      s.address_status, s.pin_drift_m, s.addr_frozen_msft, s.addr_ovt_dataset, s.addr_ovt_version,
       s.has_place_listing, s.is_individual, s.individual_credential,
       s.not_commercial_kind, s.is_practitioner,
       s.reg_source, s.reg_source_id, s.reg_kind, s.reg_status, s.reg_since, s.reg_licence,
@@ -730,6 +849,22 @@ async function main() {
     DROP TABLE shown; DROP TABLE gid; DROP TABLE new_alias;
     COPY (SELECT * FROM final ORDER BY state, zipcode, pantopus_id) TO ${literal(path.join(buildDir, 'businesses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     COPY (SELECT * FROM ids ORDER BY source_key) TO ${literal(path.join(buildDir, 'ids.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
+    COPY (
+      SELECT pantopus_id, name, state, city, zipcode, street, lat, lng, website, website_domain,
+        source, addr_ovt_dataset AS ovt_dataset, addr_ovt_version AS ovt_version,
+        CAST(source_date AS VARCHAR) AS source_date, address_status,
+        CASE
+          WHEN address_status = 'unverified_street' THEN 'unverified_street'
+          WHEN addr_frozen_msft THEN 'frozen_microsoft'
+          ELSE 'pin_corrected'
+        END AS flag_reason,
+        pin_drift_m
+      FROM final
+      WHERE has_place_listing AND NOT is_individual AND NOT home_like
+        AND coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL
+        AND (address_status IN ('unverified_street', 'pin_corrected') OR addr_frozen_msft)
+      ORDER BY state, zipcode, pantopus_id
+    ) TO ${literal(path.join(buildDir, 'flagged_addresses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     DROP TABLE keys; DROP TABLE ids; DROP TABLE prev_ids;
     CREATE TABLE final_classified AS
       WITH base AS (
@@ -773,7 +908,14 @@ async function main() {
       count(*) FILTER (WHERE NOT has_place_listing) AS registry_only,
       count(*) FILTER (WHERE reg_source IS NOT NULL) AS with_registry_record,
       count(*) FILTER (WHERE has_place_listing AND reg_source IS NOT NULL) AS tied_place_and_registry,
-      count(*) FILTER (WHERE is_individual) AS individuals
+      count(*) FILTER (WHERE is_individual) AS individuals,
+      count(*) FILTER (WHERE has_place_listing AND address_status = 'verified') AS addr_verified,
+      count(*) FILTER (WHERE has_place_listing AND address_status = 'pin_corrected') AS addr_pin_corrected,
+      count(*) FILTER (WHERE has_place_listing AND address_status = 'wdc_verified') AS addr_wdc_verified,
+      count(*) FILTER (WHERE has_place_listing AND address_status = 'unverified_street') AS addr_unverified_street,
+      count(*) FILTER (WHERE has_place_listing AND NOT is_individual AND NOT home_like
+        AND coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL
+        AND (address_status IN ('unverified_street', 'pin_corrected') OR addr_frozen_msft)) AS flagged_addresses
     FROM final`))[0];
   const honest = rowsOf(await run(`
     SELECT
@@ -812,6 +954,17 @@ async function main() {
     },
     counts: {
       ...counts,
+      frozen_microsoft_addresses: frozenMsftCount,
+      address_validation: {
+        enabled: addrVal.enabled,
+        states_validated: addrVal.states_validated,
+        verified: counts.addr_verified,
+        pin_corrected: counts.addr_pin_corrected,
+        wdc_verified: counts.addr_wdc_verified,
+        unverified_street: counts.addr_unverified_street,
+        flagged_exported: counts.flagged_addresses,
+      },
+      wdc_repair: wdcRepair,
       total_listings: counts.businesses,
       ...honest,
       not_commercial_by_kind: notCommercialByKind,
@@ -881,7 +1034,8 @@ async function main() {
       CASE WHEN is_individual THEN 1 ELSE 0 END,
       CASE WHEN phone_is_registry THEN 1 ELSE 0 END,
       -- The business map's group (lib/sqlite.cjs fills it): none for a row never on the map.
-      CASE WHEN NOT has_place_listing OR is_individual OR not_commercial_kind IS NOT NULL THEN NULL ELSE '' END
+      CASE WHEN NOT has_place_listing OR is_individual OR not_commercial_kind IS NOT NULL THEN NULL ELSE '' END,
+      address_status
       FROM numbered WHERE ${whereClause} ORDER BY rid;
     INSERT INTO cat.registry_meta SELECT rid,
       CASE WHEN NOT has_place_listing THEN NULL ELSE reg_source END,
@@ -969,8 +1123,9 @@ async function main() {
     fs.renameSync(from, to);
   };
   const home = publishable ? opts.out : path.join(opts.out, 'quarantine');
-  for (const name of ['businesses.parquet', 'ids.parquet', 'report.json']) {
-    place(path.join(buildDir, name), path.join(home, 'build', opts.month, name));
+  for (const name of ['businesses.parquet', 'ids.parquet', 'flagged_addresses.parquet', 'report.json']) {
+    const srcPath = path.join(buildDir, name);
+    if (fs.existsSync(srcPath)) place(srcPath, path.join(home, 'build', opts.month, name));
   }
   place(gzFile, path.join(home, 'search', opts.month, 'catalog.sqlite.gz'));
   if (regGzFile) place(regGzFile, path.join(home, 'search', opts.month, 'registries.sqlite.gz'));

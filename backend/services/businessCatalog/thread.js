@@ -1,132 +1,177 @@
 'use strict';
 
 /**
- * A thread for reads of the catalog's search files that can take long. SQLite answers synchronously here, so on the main
- * thread one slow read holds up every request this server has. Each thread answers one question at a time, with a short
- * line for it, so its reads can never use more than one core (or two for a moment, while a stuck one is being stopped).
+ * A bounded pool of worker threads for reads of the catalog's search files that can take long. SQLite answers
+ * synchronously here, so on the main thread one slow read holds up every request this server has. Because the search
+ * files are opened strictly read-only (`query_only = 1`), multiple threads read concurrently without lock contention.
  *
- * The script gets each question as its message and answers { result } or { error }.
+ * Each worker runs one question at a time and answers `{ result }` or `{ error }`. When callers pass a versioned
+ * `sync` payload (`{ version, message }`), the pool delivers `sync.message` to each worker only when that worker's
+ * synced version lags `sync.version`, avoiding per-request structured cloning of large Maps/Sets.
  */
 
 const { Worker } = require('node:worker_threads');
 const logger = require('../../utils/logger');
 
-// How long past its time a question may hold the thread before the thread is stopped and another takes its place, so
-// one that never ends can't starve the ones after it.
+// How long past its time a question may hold a worker before that worker is stopped and another takes its place, so
+// one stuck read can't starve the ones after it (other workers in the pool keep serving uninterrupted).
 const KILL_GRACE_MS = 1000;
-// SQLite can put off a thread's end: past this many still ending, no new one is started until one has.
-const MAX_ENDING = 2;
 
 /**
- * @param {string} script  the thread's own file
- * @param {{ name: string, mostWaiting: number }} opts  `name` in the logs; past `mostWaiting` a question isn't queued:
- *   it would only run out of time waiting
- * @returns {{ ask: (message: object, until: number) => Promise<any|null> }}
+ * @param {string} script  the worker's own file
+ * @param {{ name: string, size?: number, mostWaiting: number, onEvent?: (event: object) => void }} opts
+ * @returns {{ ask: (message: object, until: number, opts?: { sync?: { version: number, message: object } }) => Promise<any|null>, stats: () => { size: number, active: number, waiting: number } }}
  */
-function threadFor(script, { name, mostWaiting }) {
-  let worker = null;
-  let running = null;
-  let killTimer = null;
+function poolFor(script, { name, size = 1, mostWaiting, onEvent = null }) {
+  const poolSize = Math.max(1, Math.floor(Number(size) || 1));
+  const maxEnding = Math.max(2, poolSize);
+  const slots = Array.from({ length: poolSize }, (_, id) => ({
+    id,
+    worker: null,
+    running: null,
+    killTimer: null,
+    syncVersion: 0,
+  }));
   let ending = 0;
   const queue = [];
 
-  function finish(job, result) {
+  function emit(event) {
+    if (!onEvent) return;
+    try { onEvent(event); } catch { /* metrics never break reads */ }
+  }
+
+  function finish(job, result, outcome) {
     if (job.done) return;
     job.done = true;
     clearTimeout(job.timer);
-    // One that ran out of time while it waited gives its place in the line back.
     const at = queue.indexOf(job);
     if (at !== -1) queue.splice(at, 1);
+    emit({ type: 'done', outcome, queueDepth: queue.length, waitMs: job.waitMs ?? (Date.now() - job.enqueuedAt) });
     job.resolve(result);
   }
 
-  /** Nothing is running any more; answers what was. */
-  function settle() {
-    clearTimeout(killTimer);
-    killTimer = null;
-    const job = running;
-    running = null;
+  /** Nothing is running on `slot` any more; answers what was. */
+  function settle(slot) {
+    clearTimeout(slot.killTimer);
+    slot.killTimer = null;
+    const job = slot.running;
+    slot.running = null;
+    if (slot.worker) slot.worker.unref();
     return job;
   }
 
-  /** The thread stopped: its question is answered as not done, and the next one starts another thread. */
-  function lost(thread, error) {
-    if (worker !== thread) return;
-    worker = null;
-    logger.warn(`${name}_stopped`, { error: error?.message || null });
-    const job = settle();
-    if (job) finish(job, null);
-    next();
+  /** One worker stopped: its question is answered as not done, and the next queued job starts a fresh worker. */
+  function lost(slot, thread, error) {
+    if (slot.worker !== thread) return;
+    slot.worker = null;
+    slot.syncVersion = 0;
+    logger.warn(`${name}_stopped`, { worker: slot.id, error: error?.message || null });
+    const job = settle(slot);
+    if (job) finish(job, null, 'error');
+    dispatch();
   }
 
-  function start() {
+  function start(slot) {
     const thread = new Worker(script);
+    slot.syncVersion = 0;
     thread.on('message', ({ result, error }) => {
-      if (worker !== thread) return;
-      if (error) logger.warn(`${name}_failed`, { error });
-      const job = settle();
-      if (job) finish(job, result ?? null);
-      next();
+      if (slot.worker !== thread) return;
+      if (error) logger.warn(`${name}_failed`, { worker: slot.id, error });
+      const job = settle(slot);
+      if (job) finish(job, result ?? null, error ? 'error' : 'ok');
+      dispatch();
     });
-    thread.on('error', (error) => lost(thread, error));
-    thread.on('exit', () => lost(thread));
-    // It never keeps the process alive by itself. After the listeners: adding one for messages takes that back.
+    thread.on('error', (error) => lost(slot, thread, error));
+    thread.on('exit', () => lost(slot, thread));
+    // Never keeps the process alive by itself. After listeners: adding one for messages takes that back.
     thread.unref();
     return thread;
   }
 
-  /** `job` still holds the thread after its time and the grace: let go of first, so no answer of its can be taken. */
-  function stopStuck(thread, job) {
-    killTimer = null;
-    if (worker !== thread || running !== job) return;
-    worker = null;
-    running = null;
+  /** `job` still holds `slot` after its deadline and grace: let go of it so a fresh worker can take its place. */
+  function stopStuck(slot, thread, job) {
+    slot.killTimer = null;
+    if (slot.worker !== thread || slot.running !== job) return;
+    slot.worker = null;
+    slot.running = null;
+    slot.syncVersion = 0;
     ending += 1;
-    thread.once('exit', () => { ending -= 1; next(); });
-    logger.warn(`${name}_terminated`, { waiting: queue.length, ending });
+    thread.once('exit', () => { ending -= 1; dispatch(); });
+    logger.warn(`${name}_terminated`, { worker: slot.id, waiting: queue.length, ending });
     thread.terminate().catch(() => {});
-    next();
+    dispatch();
   }
 
-  function next() {
-    while (!running && queue.length) {
-      if (!worker && ending >= MAX_ENDING) return;
+  function dispatch() {
+    while (queue.length) {
+      // Drop already-expired queued entries before touching a worker.
+      if (queue[0].done) { queue.shift(); continue; }
+      const slot = slots.find((s) => !s.running && (s.worker || ending < maxEnding));
+      if (!slot) return;
       const job = queue.shift();
-      running = job;
+      slot.running = job;
+      job.slot = slot;
+      job.waitMs = Math.max(0, Date.now() - job.enqueuedAt);
+      emit({ type: 'dispatch', queueDepth: queue.length, waitMs: job.waitMs });
       try {
-        worker = worker || start();
-        worker.postMessage(job.message);
+        slot.worker = slot.worker || start(slot);
+        // Keep the event loop alive while a query is in flight; unref'd again in settle() once idle.
+        slot.worker.ref();
+        // Deliver versioned snapshot only when this worker hasn't seen it yet (strict FIFO per worker).
+        if (job.sync && slot.syncVersion !== job.sync.version) {
+          slot.worker.postMessage(job.sync.message);
+          slot.syncVersion = job.sync.version;
+        }
+        slot.worker.postMessage(job.message);
       } catch (error) {
-        // No thread, or a question it can't be sent: that one isn't answered, and the next has its turn.
-        running = null;
-        logger.warn(`${name}_failed`, { error: error.message });
-        finish(job, null);
+        slot.running = null;
+        if (slot.worker) slot.worker.unref();
+        logger.warn(`${name}_failed`, { worker: slot.id, error: error.message });
+        finish(job, null, 'error');
       }
     }
   }
 
   return {
-    /** The answer, or null when there is none by `until`, when too many already wait, or when the thread failed. */
-    ask(message, until) {
-      const left = until - Date.now();
-      if (left <= 0 || queue.length >= mostWaiting) return Promise.resolve(null);
+    /** The answer, or null when there is none by `until`, when too many already wait, or when the worker failed. */
+    ask(message, until, { sync = null } = {}) {
+      const now = Date.now();
+      const left = until - now;
+      if (left <= 0 || queue.length >= mostWaiting) {
+        emit({ type: 'rejected', queueDepth: queue.length, waitMs: 0 });
+        return Promise.resolve(null);
+      }
       return new Promise((resolve) => {
-        const job = { message, resolve, done: false };
+        const job = { message, sync, resolve, done: false, enqueuedAt: now, waitMs: null, slot: null };
         job.timer = setTimeout(() => {
-          const holds = running === job;
-          logger.warn(`${name}_slow`, { waiting: queue.length, running: holds });
-          finish(job, null);
-          if (holds && worker) {
-            killTimer = setTimeout(stopStuck, KILL_GRACE_MS, worker, job);
-            killTimer.unref();
+          const slot = job.slot;
+          const holds = Boolean(slot && slot.running === job);
+          logger.warn(`${name}_slow`, { waiting: queue.length, running: holds, worker: slot?.id ?? null });
+          finish(job, null, 'timeout');
+          if (holds && slot.worker) {
+            slot.killTimer = setTimeout(stopStuck, KILL_GRACE_MS, slot, slot.worker, job);
+            slot.killTimer.unref();
           }
         }, left);
         job.timer.unref();
         queue.push(job);
-        next();
+        emit({ type: 'enqueue', queueDepth: queue.length });
+        dispatch();
       });
+    },
+    stats() {
+      return {
+        size: poolSize,
+        active: slots.filter((s) => Boolean(s.running)).length,
+        waiting: queue.length,
+      };
     },
   };
 }
 
-module.exports = { threadFor };
+/** Single-worker convenience wrapper (kept for backward compatibility). */
+function threadFor(script, opts) {
+  return poolFor(script, { ...opts, size: 1 });
+}
+
+module.exports = { poolFor, threadFor };

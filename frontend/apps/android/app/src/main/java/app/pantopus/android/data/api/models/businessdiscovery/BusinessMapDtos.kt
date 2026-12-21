@@ -169,6 +169,35 @@ data class BusinessMapSearchResponse(
     @Json(name = "listings_total") val listingsTotal: Int = 0,
     @Json(name = "listings_page") val listingsPage: Int = 1,
     @Json(name = "listings_has_more") val listingsHasMore: Boolean = false,
+    @Json(name = "expanded_search") val expandedSearch: Boolean = false,
+)
+
+/** `GET /api/businesses/suggest`: instant typeahead across businesses, catalog listings, categories and addresses. */
+@JsonClass(generateAdapter = true)
+data class BusinessSuggestResponse(
+    @Json(name = "suggestions") val suggestions: List<BusinessSuggestionDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessSuggestionDto(
+    @Json(name = "kind") val kind: String = "listing",
+    @Json(name = "id") val id: String = "",
+    @Json(name = "title") val title: String = "",
+    @Json(name = "subtitle") val subtitle: String? = null,
+    @Json(name = "query_text") val queryText: String? = null,
+    @Json(name = "business_user_id") val businessUserId: String? = null,
+    @Json(name = "username") val username: String? = null,
+    @Json(name = "listing_id") val listingId: String? = null,
+    @Json(name = "group") val group: String? = null,
+    @Json(name = "category") val category: String? = null,
+    @Json(name = "lat") val lat: Double? = null,
+    @Json(name = "lng") val lng: Double? = null,
+    @Json(name = "distance_m") val distanceM: Double? = null,
+    @Json(name = "open_now") val openNow: Boolean? = null,
+    @Json(name = "on_pantopus") val onPantopus: Boolean = false,
+    @Json(name = "verified") val verified: Boolean = false,
+    @Json(name = "serves_area") val servesArea: Boolean = false,
+    @Json(name = "place_id") val placeId: String? = null,
 )
 
 /** A listing in the list; a [servesArea] row has no point and no street. */
@@ -191,4 +220,40 @@ data class BusinessSearchListing(
 data class BusinessListingReportRequest(
     @Json(name = "kind") val kind: String,
     @Json(name = "note") val note: String? = null,
+)
+
+/** `POST /api/businesses/listings/submissions` (business-catalog-v2 Step 6a). */
+@JsonClass(generateAdapter = true)
+data class BusinessListingSubmissionRequest(
+    @Json(name = "name") val name: String,
+    @Json(name = "category_group") val categoryGroup: String,
+    @Json(name = "street") val street: String,
+    @Json(name = "city") val city: String,
+    @Json(name = "state") val state: String,
+    @Json(name = "zipcode") val zipcode: String,
+    @Json(name = "phone") val phone: String? = null,
+    @Json(name = "website") val website: String? = null,
+    @Json(name = "note") val note: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessListingSubmissionDto(
+    @Json(name = "id") val id: String,
+    @Json(name = "pantopus_id") val pantopusId: String,
+    @Json(name = "status") val status: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessListingSubmissionResponse(
+    @Json(name = "submission") val submission: BusinessListingSubmissionDto,
+)
+
+/** `GET /api/businesses/owner-prompt` (Wave 4 sole-proprietor prompts, Step 6b). */
+@JsonClass(generateAdapter = true)
+data class BusinessOwnerPromptResponse(
+    @Json(name = "has_business") val hasBusiness: Boolean = false,
+    @Json(name = "received_person_payments") val receivedPersonPayments: Int = 0,
+    @Json(name = "completed_gigs_as_worker") val completedGigsAsWorker: Int = 0,
+    @Json(name = "show_gig_prompt") val showGigPrompt: Boolean = false,
+    @Json(name = "show_wallet_prompt") val showWalletPrompt: Boolean = false,
 )

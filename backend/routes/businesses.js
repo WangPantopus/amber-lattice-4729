@@ -1272,11 +1272,9 @@ router.get('/discover', verifyToken, async (req, res) => {
     }
 
     const rows = businesses || [];
-    if (rows.length === 0) {
-      return res.json({ businesses: [] });
-    }
-
-    const businessIds = rows.map((b) => b.id);
+    let result = [];
+    if (rows.length > 0) {
+      const businessIds = rows.map((b) => b.id);
 
     // 2) Profiles + primary location for published businesses
     const [{ data: profiles }, { data: primaryLocations }, { data: follows }] = await Promise.all([
@@ -1363,11 +1361,59 @@ router.get('/discover', verifyToken, async (req, res) => {
         return String(a.username || '').localeCompare(String(b.username || ''));
       });
 
-    const result = ranked
-      .slice(safeOffset, safeOffset + safeLimit)
-      .map(({ _searchable, _score, ...rest }) => rest);
+      result = ranked
+        .slice(safeOffset, safeOffset + safeLimit)
+        .map(({ _searchable, _score, ...rest }) => rest);
+    }
 
-    res.json({ businesses: result });
+    // Optional catalog listings for Universal Search (when `include_listings=1` and `business_map` is on).
+    let listings;
+    if (req.query.include_listings === '1' && safeOffset === 0) {
+      try {
+        const { isFeatureEnabled } = require('../services/featureFlagService');
+        const mapEnabled = (await isFeatureEnabled('business_map', req.user.role === undefined ? req.user.id : req.user)) === true;
+        if (mapEnabled) {
+          let lat = parseFloat(req.query.lat) || parseFloat(req.query.latitude) || null;
+          let lng = parseFloat(req.query.lng) || parseFloat(req.query.lon) || parseFloat(req.query.longitude) || null;
+          if (lat == null || lng == null) {
+            const parsePostGISPoint = require('../utils/parsePostGISPoint');
+            const { data: occ } = await supabaseAdmin
+              .from('HomeOccupancy')
+              .select('home_id')
+              .eq('user_id', viewerId)
+              .eq('is_active', true)
+              .order('created_at', { ascending: true })
+              .limit(1)
+              .maybeSingle();
+            if (occ?.home_id) {
+              const { data: h } = await supabaseAdmin
+                .from('Home')
+                .select('location, map_center_lat, map_center_lng')
+                .eq('id', occ.home_id)
+                .maybeSingle();
+              const pt = h ? parsePostGISPoint(h.location) : null;
+              lat = pt?.latitude ?? (h?.map_center_lat != null ? Number(h.map_center_lat) : null);
+              lng = pt?.longitude ?? (h?.map_center_lng != null ? Number(h.map_center_lng) : null);
+            }
+          }
+          const { expandedCatalogSearch } = require('../services/businessMap/suggest');
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            const expanded = await expandedCatalogSearch({
+              q: queryText,
+              center: { lat, lng },
+              pageSize: safeLimit,
+            });
+            listings = expanded.listings;
+          } else {
+            listings = [];
+          }
+        }
+      } catch (listErr) {
+        logger.warn('Business discover catalog listings failed (non-critical)', { error: listErr.message });
+      }
+    }
+
+    res.json(listings !== undefined ? { businesses: result, listings } : { businesses: result });
   } catch (err) {
     logger.error('Business discover error', { error: err.message });
     res.status(500).json({ error: 'Failed to search businesses' });

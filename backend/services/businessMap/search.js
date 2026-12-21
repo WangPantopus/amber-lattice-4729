@@ -8,6 +8,7 @@
 const catalog = require('../businessCatalog');
 const { fold } = require('../businessCatalog/format');
 const exclusions = require('./exclusions');
+const { submissionToRow } = require('./submissions');
 const { openState } = require('./hours');
 
 const MAX_PAGE_SIZE = 50;
@@ -43,6 +44,154 @@ function boxAround(center, halfM, within) {
   });
 }
 
+function matchesStems(row, stems) {
+  if (!stems.length) return true;
+  const hay = ` ${fold([row.name, row.brand, row.category].filter(Boolean).join(' '))} `;
+  return stems.every((stem) => hay.includes(` ${stem}`));
+}
+
+function inView(lat, lng, view) {
+  return Number.isFinite(lat) && Number.isFinite(lng)
+    && lat >= view.south && lat <= view.north && lng >= view.west && lng <= view.east;
+}
+
+function parseHours(row) {
+  if (!row.hours_json) return null;
+  try { return JSON.parse(row.hours_json); } catch { return null; }
+}
+
+/**
+ * Compact search candidates for a set of geohash-5 cells matching `stems` and `groups`, with exclusions and
+ * overrides applied (used by readsWorker to populate the L1 search cache). Returns `{ overflow: true, entries: [] }`
+ * if the cells hold more than `READ_MOST` matches so dense views fall back to expanding-ring search.
+ */
+async function searchRowsInCells({ cells, stems = [], groups = null, ex: given = null }) {
+  const map = catalog.mapHandle();
+  if (!map || !cells || !cells.length) return { overflow: false, entries: [] };
+  return catalog.withReader(map.handle, async () => {
+    const { handle } = map;
+    const ex = given || await exclusions.current();
+    const { rows, more } = await catalog.listRowsInCellsAsync(handle, cells, { stems, groups, most: READ_MOST, withHours: false });
+    if (more) return { overflow: true, entries: [] };
+    const cellSet = new Set(cells);
+    const seenIds = new Set();
+    const entries = [];
+    const compact = (row, group) => ({
+      pantopus_id: row.pantopus_id,
+      name: row.name,
+      category: row.category || null,
+      city: row.city || null,
+      lat: row.lat,
+      lng: row.lng,
+      is_home_like: row.is_home_like === 1 ? 1 : 0,
+      hours_json: row.hours_json || null,
+      confidence: row.confidence ?? 0.5,
+      group,
+    });
+    for (const { row: rawRow, group } of rows) {
+      const id = rawRow.pantopus_id;
+      if (exclusions.hides(ex, id)) continue;
+      let row = rawRow;
+      const ov = ex.overrides?.get(id);
+      if (ov) {
+        row = exclusions.applyOverrideToRow(row, ov);
+        if (!row.geohash6 || !cellSet.has(row.geohash6.slice(0, 5))) continue;
+        if (ov.name && stems.length && !matchesStems(row, stems)) continue;
+      }
+      seenIds.add(id);
+      entries.push(compact(row, group));
+    }
+    const byCell5 = exclusions.indexOverrides(ex);
+    if (byCell5 && byCell5.size > 0) {
+      for (const c5 of cells) {
+        const list = byCell5.get(c5);
+        if (!list) continue;
+        for (const ov of list) {
+          if (seenIds.has(ov.pantopus_id) || exclusions.hides(ex, ov.pantopus_id)) continue;
+          const found = catalog.rawByIdInHandle(handle, ov.pantopus_id);
+          if (!found) continue;
+          const { row: baseRow, group } = found;
+          if (handle.schema >= 2 && (baseRow.has_place_listing !== 1 || baseRow.is_individual === 1)) continue;
+          if (baseRow.open_status === 'closed' || !group) continue;
+          if (groups && !groups.includes(group)) continue;
+          const row = exclusions.applyOverrideToRow(baseRow, ov);
+          if (!row.geohash6 || !cellSet.has(row.geohash6.slice(0, 5))) continue;
+          if (!matchesStems(row, stems)) continue;
+          if (entries.length >= READ_MOST) return { overflow: true, entries: [] };
+          seenIds.add(row.pantopus_id);
+          entries.push(compact(row, group));
+        }
+      }
+    }
+    const subsByCell5 = exclusions.indexSubmissions(ex);
+    if (subsByCell5 && subsByCell5.size > 0) {
+      for (const c5 of cells) {
+        const list = subsByCell5.get(c5);
+        if (!list) continue;
+        for (const sub of list) {
+          if (seenIds.has(sub.pantopus_id) || exclusions.hides(ex, sub.pantopus_id)) continue;
+          const group = sub.category_group || 'other';
+          if (groups && !groups.includes(group)) continue;
+          const ov = ex.overrides?.get(sub.pantopus_id);
+          const baseRow = submissionToRow(sub);
+          const row = ov ? exclusions.applyOverrideToRow(baseRow, ov) : baseRow;
+          if (!row.geohash6 || !cellSet.has(row.geohash6.slice(0, 5))) continue;
+          if (!matchesStems(row, stems)) continue;
+          if (entries.length >= READ_MOST) return { overflow: true, entries: [] };
+          seenIds.add(row.pantopus_id);
+          entries.push(compact(row, group));
+        }
+      }
+    }
+    return { overflow: false, entries };
+  });
+}
+
+function stemsOf(q) {
+  const folded = fold(q)
+    .replace(/([a-z])(\d)/g, '$1 $2')
+    .replace(/(\d)([a-z])/g, '$1 $2');
+  return folded.split(' ').filter(Boolean).slice(0, 6).map(stemOf);
+}
+
+/**
+ * Format exact search response from cached geohash-5 candidate entries: filters to exact `view`, computes exact
+ * `distance_m` from `center`, sorts nearest-first, and computes fresh `open_now` only for the returned page.
+ */
+function finishSearchFromEntries(entries, { view, center, page = 1, pageSize = 20, now = new Date() }) {
+  const size = Math.max(1, Math.min(Number(pageSize) || 20, MAX_PAGE_SIZE));
+  const pageNo = Math.max(1, Number(page) || 1);
+  const matched = [];
+  for (const row of entries) {
+    if (!inView(row.lat, row.lng, view)) continue;
+    matched.push({ row, distance: metres(center.lat, center.lng, row.lat, row.lng) });
+  }
+  matched.sort((a, b) => a.distance - b.distance || (b.row.confidence ?? 0.5) - (a.row.confidence ?? 0.5));
+  const total = matched.length;
+  const pageRows = matched.slice((pageNo - 1) * size, pageNo * size);
+  return {
+    listings: pageRows.map(({ row, distance }) => {
+      const servesArea = row.is_home_like === 1;
+      const open = row.hours_json ? openState(parseHours(row), row.lat, row.lng, now).open_now : null;
+      return {
+        id: row.pantopus_id,
+        name: row.name,
+        group: row.group,
+        category: row.category || null,
+        city: row.city || null,
+        lat: servesArea ? null : row.lat,
+        lng: servesArea ? null : row.lng,
+        serves_area: servesArea,
+        open_now: open,
+        distance_m: servesArea ? null : distance,
+      };
+    }),
+    listings_total: total,
+    listings_page: pageNo,
+    listings_has_more: pageNo * size < total,
+  };
+}
+
 /**
  * @param {{ q?: string, view, center: {lat, lng}, groups?: string[]|null, page?: number, pageSize?: number,
  *   now?: Date, ex? }} params  `ex`: the exclusions, when the caller has them (readsWorker)
@@ -63,7 +212,7 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
   now = new Date(), ex: given = null }) {
   const size = Math.max(1, Math.min(Number(pageSize) || 20, MAX_PAGE_SIZE));
   const pageNo = Math.max(1, Number(page) || 1);
-  const stems = fold(q).split(' ').filter(Boolean).slice(0, 6).map(stemOf);
+  const stems = stemsOf(q);
   const ex = given || await exclusions.current();
   const want = pageNo * size;
 
@@ -98,20 +247,80 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
     read = best ? best.read : { rows: [], more: true };
     radius = best ? best.half : 0;
   }
-  const hoursOf = (row) => {
-    if (!row.hours_json) return null;
-    try { return JSON.parse(row.hours_json); } catch { return null; }
-  };
+  const hoursOf = parseHours;
   const entries = [];
-  for (const { row, group } of read.rows) {
-    if (exclusions.hides(ex, row.pantopus_id)) continue;
+  const seenIds = new Set();
+  for (const { row: rawRow, group } of read.rows) {
+    const id = rawRow.pantopus_id;
+    if (exclusions.hides(ex, id)) continue;
+    let row = rawRow;
+    const ov = ex.overrides?.get(id);
+    if (ov) {
+      row = exclusions.applyOverrideToRow(row, ov);
+      if (!inView(row.lat, row.lng, view)) continue;
+      if (ov.name && stems.length && !matchesStems(row, stems)) continue;
+    }
+    seenIds.add(id);
     const distance = metres(center.lat, center.lng, row.lat, row.lng);
     if (distance > radius) continue;
-    // Open now: only listings known to be open (hours known and open at this moment).
-    const open = row.hours_json ? openState(hoursOf(row), row.lat, row.lng, now).open_now : null;
+    // Open now: evaluate every row only when filtering by openNow; otherwise evaluate just the returned page.
+    const open = openNow
+      ? (row.hours_json ? openState(hoursOf(row), row.lat, row.lng, now).open_now : null)
+      : undefined;
     if (openNow && open !== true) continue;
     entries.push({ row, group, distance, open });
   }
+
+  // Inject overrides that moved into this view from another geohash cell OR were renamed to match `q`.
+  const byCell5 = exclusions.indexOverrides(ex);
+  if (byCell5 && byCell5.size > 0) {
+    const candidates = byCell5.size <= 64
+      ? [...byCell5.values()].flat()
+      : catalog.cellsCovering(view, 5).flatMap((c5) => byCell5.get(c5) || []);
+    for (const ov of candidates) {
+      if (seenIds.has(ov.pantopus_id) || exclusions.hides(ex, ov.pantopus_id)) continue;
+      const found = catalog.rawByIdInHandle(handle, ov.pantopus_id);
+      if (!found) continue;
+      const { row: baseRow, group } = found;
+      if (handle.schema >= 2 && (baseRow.has_place_listing !== 1 || baseRow.is_individual === 1)) continue;
+      if (baseRow.open_status === 'closed' || !group) continue;
+      if (groups && !groups.includes(group)) continue;
+      const row = exclusions.applyOverrideToRow(baseRow, ov);
+      if (!inView(row.lat, row.lng, view)) continue;
+      if (!matchesStems(row, stems)) continue;
+      seenIds.add(row.pantopus_id);
+      const distance = metres(center.lat, center.lng, row.lat, row.lng);
+      if (distance > radius) continue;
+      const open = openNow
+        ? (row.hours_json ? openState(hoursOf(row), row.lat, row.lng, now).open_now : null)
+        : undefined;
+      if (openNow && open !== true) continue;
+      entries.push({ row, group, distance, open });
+    }
+  }
+
+  // Inject approved non-hidden neighbor submissions in view matching `groups` and `stems`.
+  const subsByCell5 = exclusions.indexSubmissions(ex);
+  if (subsByCell5 && subsByCell5.size > 0 && !openNow) {
+    const candidates = subsByCell5.size <= 64
+      ? [...subsByCell5.values()].flat()
+      : catalog.cellsCovering(view, 5).flatMap((c5) => subsByCell5.get(c5) || []);
+    for (const sub of candidates) {
+      if (seenIds.has(sub.pantopus_id) || exclusions.hides(ex, sub.pantopus_id)) continue;
+      const group = sub.category_group || 'other';
+      if (groups && !groups.includes(group)) continue;
+      const ov = ex.overrides?.get(sub.pantopus_id);
+      const baseRow = submissionToRow(sub);
+      const row = ov ? exclusions.applyOverrideToRow(baseRow, ov) : baseRow;
+      if (!inView(row.lat, row.lng, view)) continue;
+      if (!matchesStems(row, stems)) continue;
+      seenIds.add(row.pantopus_id);
+      const distance = metres(center.lat, center.lng, row.lat, row.lng);
+      if (distance > radius) continue;
+      entries.push({ row, group, distance, open: null });
+    }
+  }
+
   entries.sort((a, b) => a.distance - b.distance || (b.row.confidence ?? 0.5) - (a.row.confidence ?? 0.5));
   // A partial read knows only what it found: a lower bound, with more to come.
   const total = entries.length;
@@ -120,6 +329,9 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
   return {
     listings: pageRows.map(({ row, group, distance, open }) => {
       const servesArea = row.is_home_like === 1;
+      const openNowVal = open !== undefined
+        ? open
+        : (row.hours_json ? openState(hoursOf(row), row.lat, row.lng, now).open_now : null);
       return {
         id: row.pantopus_id,
         name: row.name,
@@ -129,7 +341,7 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
         lat: servesArea ? null : row.lat,
         lng: servesArea ? null : row.lng,
         serves_area: servesArea,
-        open_now: open,
+        open_now: openNowVal,
         distance_m: servesArea ? null : distance,
       };
     }),
@@ -139,4 +351,4 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
   };
 }
 
-module.exports = { listingsForSearch, stemOf };
+module.exports = { listingsForSearch, searchRowsInCells, finishSearchFromEntries, stemsOf, stemOf };

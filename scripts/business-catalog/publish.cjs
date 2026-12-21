@@ -85,9 +85,14 @@ function publish(bucket, out, raw) {
       }
     }
   }
-  for (const name of ['businesses.parquet', 'ids.parquet', 'report.json']) {
+  for (const name of ['businesses.parquet', 'ids.parquet', 'flagged_addresses.parquet', 'report.json']) {
+    const localFile = path.join(home, 'build', month, name);
+    if (!fs.existsSync(localFile)) {
+      if (name === 'flagged_addresses.parquet') continue;
+      throw new Error(`missing build artifact ${name}`);
+    }
     const key = prefix ? `${prefix}/build/${name}` : `build/${month}/${name}`;
-    aws(['s3', 'cp', path.join(home, 'build', month, name), `s3://${bucket}/${key}`]);
+    aws(['s3', 'cp', localFile, `s3://${bucket}/${key}`]);
     log(`uploaded ${key}`);
   }
   const searchKey = prefix ? `${prefix}/search/catalog.sqlite.gz` : `search/${month}/catalog.sqlite.gz`;

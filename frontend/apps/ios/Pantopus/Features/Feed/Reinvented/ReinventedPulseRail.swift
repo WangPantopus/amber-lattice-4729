@@ -246,8 +246,8 @@ struct ReinventedLensField: View {
     let map: ReinventedMapModel
     let onClose: () -> Void
     let onSearchAtlas: (String) -> Void
-    /// A place picked (2026-11-29): the map goes there. Nil offers no places.
-    var onPlace: ((String, CLLocationCoordinate2D) -> Void)?
+    /// A place or street address picked: the map goes there. Nil offers no places.
+    var onPlace: ((String, CLLocationCoordinate2D, Bool) -> Void)?
     /// Where nothing on the map can be asked (Explore): the field finds places only.
     var placesOnly = false
     @State private var text = ""
@@ -258,7 +258,7 @@ struct ReinventedLensField: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: Spacing.s2) {
                 Icon(.search, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
-                TextField(placesOnly ? "Find a town or a place" : "Ask the map or search", text: $text)
+                TextField(placesOnly ? "Find a town, place, or address" : "Ask the map, place, or address", text: $text)
                     .pulseFont(sized: 14)
                     .foregroundStyle(Theme.Color.appText)
                     .submitLabel(.search)

@@ -462,7 +462,16 @@ public struct YouTabRoot: View {
     @Environment(\.openURL) private var openURL
     /// The tab bar under this cover (RootTabView passes it in).
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
-    @State private var path = RouteStack<YouRoute>()
+    /// The stack's routes; everything here reads and changes them through `path`.
+    @State private var stack = RouteStack<YouRoute>()
+    /// On the copy of this root that wires a screen open beside a list (`openBeside(from:)`): where that screen stands.
+    private var besidePlace: BesidePlace<YouRoute>?
+    /// The stack as this root's screens see it: a screen open beside a list finds itself on it, as if it were pushed.
+    private var path: RouteStack<YouRoute> {
+        get { stack.seen(from: besidePlace) }
+        nonmutating set { stack.take(newValue, from: besidePlace) }
+    }
+
     @State private var showsSignOutConfirm = false
     @State private var showsEditProfile = false
     /// P6.6 — share system sheet driven by "Share train".
@@ -531,6 +540,7 @@ public struct YouTabRoot: View {
                 .navigationDestination(for: YouRoute.self) { route in
                     launchScopedDestination(for: route)
                         .readableColumn()
+                        .environment(\.openBeside, openBeside(from: route))
                         .modifier(OwnHeaderBar(drawsOwnHeader: route.isAvailableAtLaunch && Self.drawsOwnHeader(route)))
                 }
                 .confirmationDialog(
@@ -688,6 +698,26 @@ public struct YouTabRoot: View {
         }
     }
 
+    /// The screens a list on this stack shows beside itself (`\.openBeside`): each wired as when it is pushed, on a copy
+    /// of this root whose `path` has it right after its list.
+    private func openBeside(from list: YouRoute?) -> OpenBeside {
+        OpenBeside { key in
+            guard let route = key.base as? YouRoute else { return nil }
+            return AnyView(
+                OpenedBesideScreen(route: route, from: list) { place in
+                    wired(at: place).launchScopedDestination(for: place.route)
+                }
+                .id(route)
+            )
+        }
+    }
+
+    private func wired(at place: BesidePlace<YouRoute>) -> Self {
+        var root = self
+        root.besidePlace = place
+        return root
+    }
+
     /// Pushed screens that draw their own header (a Back or Close of their
     /// own). The stack's system bar is hidden on them so each shows exactly
     /// one Back. Every other route keeps the system bar, which is its only
@@ -743,6 +773,7 @@ public struct YouTabRoot: View {
         case let .person(userId): .publicProfile(userId: userId)
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
+        case .businessListing: .discoverBusinesses
         case let .home(homeId): .homeDashboard(homeId: homeId)
         }
     }
@@ -2444,29 +2475,38 @@ public struct YouTabRoot: View {
                 )
             )
         case .discoverBusinesses:
-            DiscoverBusinessesView(
-                viewModel: DiscoverBusinessesViewModel { target in
-                    Task { @MainActor in
-                        switch target {
-                        case let .business(businessId, _):
-                            path.append(.businessProfile(businessId: businessId))
-                        case .setHomeAddress:
-                            path.append(.addHome)
-                        case .inviteBusiness:
-                            let draft = MailDraft(
-                                subject: "Join Pantopus",
-                                body: "I'd love to see your business on Pantopus — people near me are "
-                                    + "looking for trusted local pros. \(PersonalInviteLink.shared.url.absoluteString)"
-                            )
-                            if MailDraft.canSendMail {
-                                systemSheet = .mail(draft)
-                            } else if let url = draft.mailtoURL {
-                                UIApplication.shared.open(url)
+            if BusinessMapFlags.shared.isOn {
+                BusinessMapView(actions: BusinessMapActions(
+                    openBusiness: { businessId in path.append(.businessProfile(businessId: businessId)) },
+                    openChat: { destination in path.append(.chatConversation(destination)) },
+                    claim: { _ in path.append(.createBusiness) }
+                ))
+                .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
+            } else {
+                DiscoverBusinessesView(
+                    viewModel: DiscoverBusinessesViewModel { target in
+                        Task { @MainActor in
+                            switch target {
+                            case let .business(businessId, _):
+                                path.append(.businessProfile(businessId: businessId))
+                            case .setHomeAddress:
+                                path.append(.addHome)
+                            case .inviteBusiness:
+                                let draft = MailDraft(
+                                    subject: "Join Pantopus",
+                                    body: "I'd love to see your business on Pantopus — people near me are "
+                                        + "looking for trusted local pros. \(PersonalInviteLink.shared.url.absoluteString)"
+                                )
+                                if MailDraft.canSendMail {
+                                    systemSheet = .mail(draft)
+                                } else if let url = draft.mailtoURL {
+                                    UIApplication.shared.open(url)
+                                }
                             }
                         }
                     }
-                }
-            )
+                )
+            }
         case .businessWaitlist, .createBusiness:
             // Waitlist is retired — both routes open the create wizard.
             CreateBusinessWizardView(

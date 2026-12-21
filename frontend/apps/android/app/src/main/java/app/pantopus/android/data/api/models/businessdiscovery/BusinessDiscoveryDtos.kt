@@ -11,6 +11,7 @@ data class BusinessDiscoverySearchResponse(
     @Json(name = "sort") val sort: String? = null,
     @Json(name = "sort_label") val sortLabel: String? = null,
     @Json(name = "banner") val banner: String? = null,
+    @Json(name = "listings") val listings: List<BusinessSearchListing> = emptyList(),
 ) {
     @JsonClass(generateAdapter = true)
     data class Pagination(

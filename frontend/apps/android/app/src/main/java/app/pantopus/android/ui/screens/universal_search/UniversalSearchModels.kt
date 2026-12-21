@@ -163,6 +163,10 @@ sealed interface UniversalSearchDestination {
         val businessId: String,
     ) : UniversalSearchDestination
 
+    data class BusinessListing(
+        val listingId: String,
+    ) : UniversalSearchDestination
+
     data class Home(
         val homeId: String,
     ) : UniversalSearchDestination

@@ -6,11 +6,11 @@ All schema changes are **strictly additive and backward compatible**. Deployed s
 
 ## 1. Database Migrations (Supabase / Postgres)
 
-### 1.1 Step 2: Unclaimed Listing Overrides (`BusinessListingOverride`)
+### 1.1 Step 2: Unclaimed Listing Overrides (Shipped — Option B: Additive Columns on `BusinessListingReport`)
 
-> **Founder decision gate:** Option A (dedicated `BusinessListingOverride` table, recommended) requires founder approval for a new table per `AGENTS.md`. If Option B is preferred instead, add the same nullable `override_*` columns to `public."BusinessListingReport"` and resolve the latest accepted `wrong_place` row per `pantopus_id`.
+> **Shipped in `supabase/migrations/20261221010000_business_listing_overrides.sql`:** Uses Option B (strictly additive nullable `override_*` columns + partial index + `sync_changed` `NOTIFY` triggers on existing `public."BusinessListingReport"` and `public."BusinessProfile"`, zero new tables, zero new Postgres connections). All REST API endpoints (§3.1–§3.2) and read-time overlay semantics are identical to Option A.
 
-**Option A (Recommended) DDL:**
+Option A (dedicated table, if ever separated later) DDL for reference:
 
 ```sql
 BEGIN;
