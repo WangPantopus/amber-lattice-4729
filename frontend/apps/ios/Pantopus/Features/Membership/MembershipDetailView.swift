@@ -177,7 +177,7 @@ public struct MembershipDetailView: View {
                     )
                 }
                 .padding(.top, loaded.slaAlert == nil ? Spacing.s0 : Spacing.s4)
-                .padSectionColumn(.leading, order: 1, trimsTop: Spacing.s4)
+                .padSectionColumn(.leading, order: 1, trimsTop: loaded.slaAlert == nil ? Spacing.s0 : Spacing.s4)
                 labeledSection("Your membership") {
                     tierCard(loaded, slaMissed: slaMissed)
                 }
