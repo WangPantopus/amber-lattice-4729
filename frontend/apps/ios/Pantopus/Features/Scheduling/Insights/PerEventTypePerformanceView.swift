@@ -67,18 +67,20 @@ struct PerEventTypePerformanceView: View {
 
     private var loadedBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                headerCard
-                funnelCard
-                tilesGrid
-                trendCard
-                editButton
-                Color.clear.frame(height: Spacing.s6)
+            // Two columns on a window wide enough: the event and its funnel left, the tiles and trend right.
+            WideColumns {
+                headerCard.schedulingSection(.leading, order: 0)
+                funnelCard.schedulingSection(.leading, order: 1)
+                tilesGrid.schedulingSection(.trailing, order: 2)
+                trendCard.schedulingSection(.trailing, order: 3)
+                editButton.schedulingSection(.leading, order: 4)
             }
-            .padding(.horizontal, Spacing.s3)
+            .padding(.bottom, Spacing.s4 + Spacing.s6)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
+        .wideColumnsScreen()
     }
 
     // MARK: Header
