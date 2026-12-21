@@ -90,6 +90,8 @@ function notAllowed(...texts) {
 const MEASURE_WORDS = 'sq|square|ft|foot|feet|in|inch|inches|yd|yards?|mm|cm|gb|tb|mb|kb|lbs?|pounds?|oz|kg|gal|gallons?|qt|quarts?|liters?|btu|watts?|volts?|amps?|hp|cc|psi'
   + '|pcs?|pieces?|packs?|x|by|beds?|bedrooms?|br|ba|baths?|bathrooms?|rooms?|drawers?|doors?|seats?|seater|model|coats?|percent|days?|hours?|hrs?|weeks?|months?|years?|times?|of|or|and|to';
 const NOT_A_MEASURE = `(?!(?:${MEASURE_WORDS})\\b)`;
+// Transform only the words (never the trailing \\b boundary) for case-sensitive street regexes.
+const NOT_A_MEASURE_ANY_CASE = `(?!(?:${MEASURE_WORDS.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`)})\\b)`;
 
 // Nothing an owner writes may carry a way to reach them or find the home: the handoff is arranged by the dispatch.
 const STREET = '(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pl|place|ter|terrace|cir|circle|loop|pkwy|parkway|hwy|highway)';
@@ -105,7 +107,7 @@ const CONTACT = [
   // A street address: a house number of three digits or more, or a shorter one before capitalised street words
   // ("12 Oak St"), so "12 drawers in the way" and "2 way radio" pass.
   new RegExp(`\\b\\d{3,6}\\s+${NOT_A_MEASURE}(?:[nsew]{1,2}\\.?\\s+)?(?:[a-z0-9']+\\s+){1,3}${STREET}\\b`, 'i'),
-  new RegExp(`\\b\\d{1,2}\\s+${NOT_A_MEASURE.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`)}(?:[NSEW]{1,2}\\.?\\s+)?(?:[A-Z][a-z0-9']*\\s+){1,3}${STREET_ANY_CASE}\\b`),
+  new RegExp(`\\b\\d{1,2}\\s+${NOT_A_MEASURE_ANY_CASE}(?:[NSEW]{1,2}\\.?\\s+)?(?:[A-Z][a-z0-9']*\\s+){1,3}${STREET_ANY_CASE}\\b`),
   /\b(?:text|call|dm|message|whats\s?app|venmo|zelle|cash\s?app|paypal|telegram|signal) me\b/i,
   // "find me on …", "my …": the places people name to be found.
   new RegExp(`\\b(?:(?:find|add|reach|contact|follow|look) (?:me )?(?:up )?on|my) (?:${ELSEWHERE})\\b`, 'i'),

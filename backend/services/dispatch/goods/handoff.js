@@ -246,8 +246,11 @@ async function reopen(row, actor) {
     }).catch((err) => logger.warn('dispatch.goods.floor_not_resumed', { dispatchId: row.id, error: err.message }));
   }
   // Back on offer: the people watching for one like it are told (once each; not waited for).
-  // eslint-disable-next-line global-require
-  if (!moved.replayed) void require('./wants').tellWatchers(moved.dispatch).catch((err) => logger.warn('dispatch.goods.watchers_untold', { dispatchId: row.id, error: err.message }));
+  if (!moved.replayed) {
+    // eslint-disable-next-line global-require
+    void Promise.resolve().then(() => require('./wants').tellWatchers(moved.dispatch))
+      .catch((err) => logger.warn('dispatch.goods.watchers_untold', { dispatchId: row.id, error: err.message }));
+  }
   return moved.dispatch;
 }
 
@@ -507,17 +510,37 @@ async function disputed(row) {
  */
 async function disputeClosed(row, { payment, won }) {
   try {
-    const problem = row.completion_proof?.problem;
-    if (row.status !== 'needs_attention' || problem?.kind !== 'dispute') return;
-    const proof = { ...row.completion_proof, resolved: { by: 'system', outcome: won ? 'dispute_won' : 'dispute_lost', at: new Date().toISOString() } };
-    if (!won && payment?.payment_status === 'refunded_full' && same(payment.id, row.payment_id)) {
-      await money().giveBackAll(row).catch((err) => logger.warn('dispatch.goods.dispute_rest_not_given_back', { dispatchId: row.id, error: err.message }));
-      await store.transition(row.id, ['needs_attention'], 'refunded', { actor: 'system', completion_proof: proof });
-      await floor.endFloor(row.id);
+    const rail = money().rail();
+    const stillDisputed = async (dispatch) => (rail ? (await rail.paymentsOf(dispatch)).some((one) => one.payment_status === 'disputed') : false);
+    const proof = { ...(row.completion_proof || {}), resolved: { by: 'system', outcome: won ? 'dispute_won' : 'dispute_lost', at: new Date().toISOString() } };
+    if (payment?.payment_status === 'refunded_full' && same(payment.id, row.payment_id)) {
+      if (['needs_attention', 'confirmed', 'recorded'].includes(row.status)) {
+        await money().giveBackAll(row).catch((err) => logger.warn('dispatch.goods.dispute_rest_not_given_back', { dispatchId: row.id, error: err.message }));
+        await store.transition(row.id, ['needs_attention', 'confirmed', 'recorded'], 'refunded', { actor: 'system', completion_proof: proof });
+        await floor.endFloor(row.id);
+      }
       return;
     }
+    if (row.status === 'recorded') {
+      // A redelivery after the move succeeded and settlement failed: finish settling once nothing is still disputed.
+      if (!(await stillDisputed(row))) await settleRecorded(row);
+      return;
+    }
+    const problem = row.completion_proof?.problem;
+    if (row.status !== 'needs_attention' || problem?.kind !== 'dispute') return;
+    // Keep the item paused if another payment on it (e.g. rent or deposit) is still under dispute.
+    if (await stillDisputed(row)) return;
     if (problem.earlier) {
-      await saveProof(row, { ...row.completion_proof, problem: problem.earlier });
+      let now = row;
+      for (let attempt = 0; attempt < 3 && now.status === 'needs_attention' && now.completion_proof?.problem?.kind === 'dispute' && now.completion_proof?.problem?.earlier; attempt += 1) {
+        try {
+          now = await saveProof(now, { ...now.completion_proof, problem: now.completion_proof.problem.earlier });
+          return;
+        } catch (err) {
+          if (err?.code !== 'INVALID_STATE') throw err;
+          now = (await store.readDispatch(row.id)) || now;
+        }
+      }
       return;
     }
     const to = row.confirmed_at ? 'recorded' : stoodAt(row);

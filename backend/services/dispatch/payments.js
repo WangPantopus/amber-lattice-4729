@@ -140,25 +140,29 @@ async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amoun
       && (!payeeId || same(earlier.payee_id, payeeId) || earlier.metadata?.payee_pending);
     if (sameTerms) {
       const now = await sync(earlier.id).catch(() => earlier);
-      return { payment_id: now.id, state: stateName(now, dispatch), sheet: now.payment_status === 'authorized' ? null : await sheetOf(now, await secretOf(now)) };
+      if (now.payment_status === 'authorized') return { payment_id: now.id, state: stateName(now, dispatch), sheet: null };
+      if (HOLD_STATES.includes(now.payment_status)) return { payment_id: now.id, state: stateName(now, dispatch), sheet: await sheetOf(now, await secretOf(now)) };
+      if ([...CAPTURED_STATES, 'capture_pending'].includes(now.payment_status)) {
+        throw fail(409, 'INVALID_STATE', 'This is already paid.', { dispatchId });
+      }
+      // Sync found the intent failed or was cancelled at Stripe: close if failed and fall through to a fresh hold.
+      if (now.payment_status === 'authorization_failed') await release(now.id);
+    } else {
+      // Other terms: the old hold is let go before a new one is made, so two never stand for one dispatch.
+      await release(earlier.id);
     }
-    // Other terms: the old hold is let go before a new one is made, so two never stand for one dispatch.
-    await release(earlier.id);
   } else if (earlier && [...CAPTURED_STATES, 'capture_pending'].includes(earlier.payment_status)) {
     throw fail(409, 'INVALID_STATE', 'This is already paid.', { dispatchId });
   }
 
-  // What the key ends with: the payment the row names, else the newest one ever made for this dispatch and role (a
-  // hold let go and forgotten by the row: dropHolds, an undone approval). A hold made again on the same terms is then
-  // a new intent, never Stripe's replay of the cancelled one.
-  let before = earlier ? earlier.id : null;
-  if (!before) {
-    const { data: last, error: lastError } = await supabaseAdmin.from('Payment').select('id')
-      .eq('sold_type', META_TYPE).eq('sold_id', dispatch.id).eq('metadata->>role', role)
-      .order('created_at', { ascending: false }).limit(1);
-    if (lastError) throw unavailable("We couldn't start this payment. Please try again.");
-    before = last?.[0]?.id || 'first';
-  }
+  // What the key ends with: the newest payment ever made for this dispatch and role (whether still named on the row,
+  // forgotten by dropHolds/unapprove, or released after a raced claim). A hold made again on the same terms is then
+  // a new intent, never Stripe's replay of a cancelled one.
+  const { data: last, error: lastError } = await supabaseAdmin.from('Payment').select('id')
+    .eq('sold_type', META_TYPE).eq('sold_id', dispatch.id).eq('metadata->>role', role)
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1);
+  if (lastError) throw unavailable("We couldn't start this payment. Please try again.");
+  const before = last?.[0]?.id || earlier?.id || 'first';
 
   const made = await stripeService().createPaymentIntentForGig({
     payerId,
@@ -208,7 +212,14 @@ async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amoun
     }
   }
   const payment = await readPayment(made.paymentId);
-  return { payment_id: payment.id, state: stateName(payment, dispatch), sheet: await sheetOf(payment, made.clientSecret) };
+  if (!payment || payment.payment_status === 'canceled') {
+    throw fail(409, 'PAYMENT_IN_PROGRESS', 'This payment changed while it was starting. Try again.', { dispatchId });
+  }
+  return {
+    payment_id: payment.id,
+    state: stateName(payment, dispatch),
+    sheet: payment.payment_status === 'authorized' ? null : await sheetOf(payment, made.clientSecret),
+  };
 }
 
 /** Puts the person who accepted in a hold's payee place, priced for them. Only while the hold is still a hold. */
@@ -622,9 +633,9 @@ async function unfreeze(dispatchId) {
   const dispatch = await readDispatch(dispatchId);
   if (!dispatch) return;
   for (const payment of await paymentsOf(dispatch)) {
-    if (payment.payout_after !== 'infinity') continue;
+    if (payment.payout_after !== 'infinity' || payment.payment_status === 'disputed') continue;
     const { error } = await supabaseAdmin.from('Payment').update({ payout_after: new Date(Date.now() + PAYOUT_AFTER_MS).toISOString() })
-      .eq('id', payment.id).eq('payout_after', 'infinity').is('transfer_completed_at', null);
+      .eq('id', payment.id).eq('payout_after', 'infinity').neq('payment_status', 'disputed').is('transfer_completed_at', null);
     if (error) throw unavailable();
   }
 }
@@ -729,12 +740,24 @@ async function pauseForDispute(dispatch, payment) {
  * the requester's confirm ends it. The status first, then the release.
  */
 async function afterDispute(dispatch, payment, won) {
-  if (dispatch.status !== 'needs_attention') return;
+  if (!won) await recountCustomer(payment);
   const store = require('./store');
-  if (!won && payment.payment_status === 'refunded_full') {
-    await store.transition(dispatch.id, ['needs_attention'], 'refunded', { actor: 'system' });
+  // All of the dispatch's payment went back to the payer (lost in full, or refunded in full before closing): refunded,
+  // also if pauseForDispute had missed moving a confirmed/recorded row to needs_attention.
+  if (payment.payment_status === 'refunded_full' && same(payment.id, dispatch.payment_id)) {
+    if (['needs_attention', 'confirmed', 'recorded'].includes(dispatch.status)) {
+      await store.transition(dispatch.id, ['needs_attention', 'confirmed', 'recorded'], 'refunded', { actor: 'system' });
+    }
     return;
   }
+  if (dispatch.status === 'recorded') {
+    // A redelivery after the move succeeded and an earlier unfreeze failed: let held payouts go on if nothing is still disputed.
+    if (!(await paymentsOf(dispatch)).some((row) => row.payment_status === 'disputed')) await unfreeze(dispatch.id);
+    return;
+  }
+  if (dispatch.status !== 'needs_attention') return;
+  // Keep the dispatch paused if another payment on it is still disputed.
+  if ((await paymentsOf(dispatch)).some((row) => row.payment_status === 'disputed')) return;
   if (!dispatch.confirmed_at) return;
   await store.transition(dispatch.id, ['needs_attention'], 'recorded', { actor: 'system' });
   await unfreeze(dispatch.id);

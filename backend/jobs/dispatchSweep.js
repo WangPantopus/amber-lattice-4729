@@ -127,11 +127,13 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
 
   // Booked work on the rail that nobody started: a day after its time ended it is called off and its card hold let
   // go in full. It is never charged for (payments.keepBeforeLapse leaves such a hold alone). After the step above, so
-  // money a confirm took is marked confirmed first; a capture still going through is left for the next run.
+  // money a confirm took is marked confirmed first; a capture still going through or a dispute is left alone.
+  // Read without the 10-day updated_at window: a multi-week window booked earlier still needs its no-show ending.
   result.no_shows = await each(
-    await rows((query) => onRail(query).eq('status', 'scheduled').lte('scheduled_end_at', new Date(now - 24 * HOUR).toISOString()), { oldestFirst: true }),
+    await rows((query) => query.in('route_mode', RAIL_MODES).is('linked_quote_id', null).not('payment_id', 'is', null)
+      .eq('status', 'scheduled').lte('scheduled_end_at', new Date(now - 24 * HOUR).toISOString()), { oldestFirst: true }),
     async (row) => {
-      const taken = (await payments.paymentsOf(row)).some((payment) => payment.payment_status === 'capture_pending'
+      const taken = (await payments.paymentsOf(row)).some((payment) => ['capture_pending', 'disputed'].includes(payment.payment_status)
         || (payments.CAPTURED_STATES.includes(payment.payment_status) && !payment.metadata?.captured_to_hold));
       if (taken) return false;
       const moved = await store.transition(row.id, ['scheduled'], 'cancelled', { actor: 'system' });
@@ -151,28 +153,35 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
       return true;
     }, 'no_show');
 
-  result.confirmed = await each(
-    // Only rows old enough to be due under the shortest wait, the longest-waiting first: fresh reports never crowd
-    // out one that is due (a report's time is the row's last move).
-    await rows((query) => query.eq('status', 'reported_done').in('route_mode', Object.keys(AUTO_CONFIRM_MS)).is('linked_quote_id', null)
-      .lte('updated_at', new Date(now - Math.min(...Object.values(AUTO_CONFIRM_MS))).toISOString()), { oldestFirst: true }),
-    async (row) => {
-      const reported = Date.parse(row.completion_proof?.reported_at || row.updated_at);
-      if (!(now - reported >= AUTO_CONFIRM_MS[row.route_mode])) return false;
-      // Its card hold is gone (it lapsed while the sweep was down, or the bank took it back): the requester is asked
-      // for it again on the request itself, and the team hears once. Nothing is confirmed without the money.
-      const gone = (await payments.paymentsOf(row)).some((payment) => payment.payment_status === 'canceled');
-      if (gone) {
-        void require('../services/alertingService').sendAlert({
-          severity: 'warning', title: 'Work is reported done and its card hold is gone',
-          message: 'A dispatch on the dispatch rail was reported done and its card hold is no longer there. The requester is asked to pay again.',
-          metadata: { dispatch_id: row.id }, dedup_key: `dispatch-hold-gone:${row.id}`,
-        }).catch(() => {});
-        return false;
-      }
-      await lifecycle.completeBySystem(row);
-      return true;
-    }, 'auto_confirm');
+  // Group by wait duration (24h for crew_day vs 72h for individual_paid/favor) so not-yet-due 72h rows between 24h
+  // and 72h old never fill the oldestFirst batch and crowd out due 24h crew_day rows.
+  const confirmGroups = new Map();
+  for (const [mode, waitMs] of Object.entries(AUTO_CONFIRM_MS)) {
+    confirmGroups.set(waitMs, [...(confirmGroups.get(waitMs) || []), mode]);
+  }
+  result.confirmed = 0;
+  for (const [waitMs, modes] of confirmGroups) {
+    result.confirmed += await each(
+      await rows((query) => query.eq('status', 'reported_done').in('route_mode', modes).is('linked_quote_id', null)
+        .lte('updated_at', new Date(now - waitMs).toISOString()), { oldestFirst: true }),
+      async (row) => {
+        const reported = Date.parse(row.completion_proof?.reported_at || row.updated_at);
+        if (!(now - reported >= AUTO_CONFIRM_MS[row.route_mode])) return false;
+        // Its card hold is gone (it lapsed while the sweep was down, or the bank took it back): the requester is asked
+        // for it again on the request itself, and the team hears once. Nothing is confirmed without the money.
+        const gone = (await payments.paymentsOf(row)).some((payment) => payment.payment_status === 'canceled');
+        if (gone) {
+          void require('../services/alertingService').sendAlert({
+            severity: 'warning', title: 'Work is reported done and its card hold is gone',
+            message: 'A dispatch on the dispatch rail was reported done and its card hold is no longer there. The requester is asked to pay again.',
+            metadata: { dispatch_id: row.id }, dedup_key: `dispatch-hold-gone:${row.id}`,
+          }).catch(() => {});
+          return false;
+        }
+        await lifecycle.completeBySystem(row);
+        return true;
+      }, 'auto_confirm');
+  }
 
   result.taken = await each(
     await rows((query) => onRail(query).in('status', ['confirmed', 'recorded'])),

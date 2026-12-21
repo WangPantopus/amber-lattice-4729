@@ -150,12 +150,13 @@ const ZONE = 'America/Los_Angeles';
 /** The weekday (0 = Sunday) and the "HH:MM" of a time on the clock of a zone. */
 const clockFormats = new Map();
 function localClock(time, zone) {
+  const tz = zone || ZONE;
   let parts;
   try {
-    if (!clockFormats.has(zone)) clockFormats.set(zone, new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
-    parts = clockFormats.get(zone).formatToParts(new Date(time));
+    if (!clockFormats.has(tz)) clockFormats.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+    parts = clockFormats.get(tz).formatToParts(new Date(time));
   } catch (_) {
-    return localClock(time, ZONE);
+    return tz === ZONE ? { day: 0, clock: '00:00' } : localClock(time, ZONE);
   }
   const of = (type) => parts.find((part) => part.type === type)?.value;
   return { day: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(of('weekday')), clock: `${of('hour')}:${of('minute')}` };
@@ -173,8 +174,10 @@ function clocksOf(startAt, endAt, zone, now = Date.now()) {
   if (!Number.isFinite(end) || end <= start) return [localClock(start, zone)];
   const from = Math.max(start, Math.min(now, end));
   const until = Math.min(end, from + 7 * 24 * HOUR);
+  if (from >= until) return [localClock(Math.max(start, end - 1), zone)];
   const out = [];
-  for (let at = from; at <= until; at += 15 * 60 * 1000) out.push(localClock(at, zone));
+  // Half-open [from, until): a window ending at 12:00 does not overlap a helper whose hours begin at 12:00.
+  for (let at = from; at < until; at += 15 * 60 * 1000) out.push(localClock(at, zone));
   return out;
 }
 
@@ -382,7 +385,7 @@ async function send(dispatch, pool) {
   const chosen = await pick({ dispatch, pool, offerCents: offer });
   // How long people have to answer: until the window ends (never its start: a window for "this week" starts at a
   // midnight that has passed), a day at most for a favor and two for paid help, and never less than an hour.
-  const end = Date.parse(dispatch.scheduled_end_at) || Date.parse(dispatch.scheduled_start_at);
+  const end = Date.parse(dispatch.scheduled_end_at) || Date.parse(dispatch.scheduled_start_at) || 0;
   const until = new Date(Math.min(Date.now() + (pool === 'paid' ? PAID_ROUTING_MS : FAVOR_ROUTING_MS), Math.max(end, Date.now() + HOUR))).toISOString();
   if (!chosen.length) {
     // Nobody can be asked after all (they paused, hit a cap, or the offer is under every rate): never an empty wait.

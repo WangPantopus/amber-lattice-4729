@@ -802,14 +802,16 @@ async function landConfirm(dispatch) {
 }
 
 /**
- * A confirmed dispatch whose card hold was never taken (a stop between the two): taken now. Safe to repeat; answers
- * whether it took anything.
+ * A confirmed dispatch whose card hold was never taken (a stop between the two), or whose held payout was never
+ * unfrozen (a stop after a confirm or a closed dispute): settled now. Safe to repeat; answers whether it moved anything.
  */
 async function captureConfirmed(dispatch) {
   if (!onRail(dispatch) || !['confirmed', 'recorded'].includes(dispatch.status)) return false;
-  const waiting = (await payments().paymentsOf(dispatch)).filter((payment) => payment.payment_status === 'authorized' && (payment.metadata?.role || 'price') !== 'deposit');
-  if (!waiting.length) return false;
-  await captureFor(dispatch);
+  const list = await payments().paymentsOf(dispatch);
+  const waiting = list.filter((payment) => payment.payment_status === 'authorized' && (payment.metadata?.role || 'price') !== 'deposit');
+  const frozen = list.some((payment) => payment.payout_after === 'infinity' && !payment.transfer_completed_at && payment.payment_status !== 'disputed');
+  if (!waiting.length && !frozen) return false;
+  if (waiting.length) await captureFor(dispatch);
   await payments().unfreeze(dispatch.id);
   await record(dispatch);
   return true;

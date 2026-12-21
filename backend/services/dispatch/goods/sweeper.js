@@ -424,7 +424,10 @@ async function sweepLapsed() {
  * each: the notice's own key), also where the pass that follows the owner's own tap stopped or never ran.
  */
 async function sweepWatchers() {
-  const rows = (await itemsIn(['routing', 'offers_ready'], (query) => query.is('accepted_fulfiller_id', null).gt('updated_at', ago(11 * 60 * 1000)))).filter(scope.isOffer);
+  const now = Date.now();
+  const rows = (await itemsIn(['routing', 'offers_ready'], (query) => query.is('accepted_fulfiller_id', null)
+    .is('scope_packet->>deal', null).gt('updated_at', ago(11 * 60 * 1000))))
+    .filter((row) => scope.isOffer(row) && !row.scope_packet?.deal && (!row.routing_expires_at || Date.parse(row.routing_expires_at) > now));
   // eslint-disable-next-line global-require
   await each(rows, 'watchers', async (row) => { await require('./wants').tellWatchers(row); return false; });
   return 0;

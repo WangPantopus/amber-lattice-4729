@@ -19,7 +19,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { fail, unavailable, isUuid } = require('./errors');
 const { timezoneFromCoordinates, validTimezone } = require('../../utils/timezone');
-const { NOT_A_MEASURE } = require('./goods/policy');
+const { MEASURE_WORDS, NOT_A_MEASURE } = require('./goods/policy');
 
 const SCHEMA_VERSION = 1;
 const MAX_PROMPT = 1000;
@@ -38,15 +38,17 @@ const SCRUBS = [
   [/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, ' '],                                           // emails
   [/\b(?:https?:\/\/|www\.)\S+/gi, ' '],                                              // links
   [/(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g, ' '],                  // phone numbers
-  // A house number, a name and a street word. A number that is a size or a count is no house number ("1500 sq ft").
-  [new RegExp(`\\b\\d{1,6}[a-z]?\\s+${NOT_A_MEASURE}(?:[nsew]\\.?\\s+|north\\s+|south\\s+|east\\s+|west\\s+)?(?:[a-z0-9'.-]+\\s+){0,3}(?:${STREET_WORDS})\\b\\.?(?:\\s+(?:[nsew]{1,2}|north|south|east|west|northeast|northwest|southeast|southwest))?`, 'gi'), ' '],
+  // A house number, a name and a street word. A number that is a size or a count is no house number ("1500 sq ft"),
+  // and a bare street word right after a number ("3 way switch", "2 place rack") has no street name before it.
+  [new RegExp(`\\b\\d{1,6}[a-z]?\\s+${NOT_A_MEASURE}(?:(?:[nsew]{1,2}\\.?\\s+|north\\s+|south\\s+|east\\s+|west\\s+)(?:[a-z0-9'.-]+\\s+){0,3}|(?:[a-z0-9'.-]+\\s+){1,3})(?:${STREET_WORDS})\\b\\.?(?:\\s+(?:[nsew]{1,2}|north|south|east|west|northeast|northwest|southeast|southwest)\\b)?`, 'gi'), ' '],
   [/(?:\b(?:apt|apartment|unit|suite|ste)\.?|(?<!\w)#)\s*[a-z]?\d+[a-z]?\b/gi, ' '],    // unit numbers ("#4B" too: no word edge before a #)
   [/\b(?:gate|door|garage|lock ?box|alarm|entry|access|key ?pad)\s*(?:code|pin|combo|combination)\s*(?:is|:|=)?\s*[#*\w-]{2,12}/gi, ' '],
   [/\b(?:code|pin|combo|combination)\s*(?:is|:|=)\s*[#*\w-]{2,12}/gi, ' '],
-  // Postal codes: said to be one ("zip 98607"), after a state ("WA 98607"), or with their four more digits. Never
-  // every five-digit number: "12000 BTU" and "$15000" are not places.
-  [/\bzip(?:\s*code)?\s*:?\s*\d{5}(?:-\d{4})?\b/gi, ' '],
+  // Postal codes: said to be one ("zip 98607", "zip is 98607"), after a state ("WA 98607", ", wa 98607"), or with
+  // their four more digits. Never every five-digit number: "12000 BTU" and "$15000" are not places.
+  [/\b(?:zip|postal)(?:\s*code)?(?:\s*(?:is|:|=))?\s*\d{5}(?:-\d{4})?\b/gi, ' '],
   [new RegExp(`\\b(?:${STATES}),?\\s+\\d{5}(?:-\\d{4})?\\b`, 'g'), ' '],
+  [new RegExp(`,\\s*(?:${STATES}),?\\s+\\d{5}(?:-\\d{4})?\\b(?!\\s+(?:${MEASURE_WORDS})\\b)`, 'gi'), ' '],
   [/\b\d{5}-\d{4}\b/g, ' '],
 ];
 

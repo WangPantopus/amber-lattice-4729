@@ -32,7 +32,7 @@ const URGENCIES = new Set(['emergency', 'soon', 'flexible']);
 // Never kept in a summary a business reads before it is booked (the server scrubs too).
 const PRIVATE_BITS = [
   // (A number that is a size or a count is no house number: "a 1500 sq ft house", goods/policy.js NOT_A_MEASURE.)
-  new RegExp(`\\b\\d{1,6}[a-z]?\\s+${require('../dispatch/goods/policy').NOT_A_MEASURE}(?:[a-z0-9.'-]+\\s+){0,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|pl|place|pkwy|parkway|hwy|highway|ter|terrace|cir|circle|way|loop|trl|trail|crossing|xing|square)\\b`, 'i'),
+  new RegExp(`\\b\\d{1,6}[a-z]?\\s+${require('../dispatch/goods/policy').NOT_A_MEASURE}(?:[a-z0-9.'-]+\\s+){1,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|pl|place|pkwy|parkway|hwy|highway|ter|terrace|cir|circle|way|loop|trl|trail|crossing|xing|square)\\b`, 'i'),
   /\b(?:apt|apartment|unit|suite|ste)\.?\s*[a-z]?\d+[a-z]?\b/i,
   /[\w.+-]+@[\w-]+\.[\w.]+/,
   /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/,

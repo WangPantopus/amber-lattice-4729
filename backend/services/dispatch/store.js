@@ -110,7 +110,7 @@ async function inTurns(list, limit, fn) {
       out[index] = await fn(list[index], index);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), list.length) }, worker));
   return out;
 }
 

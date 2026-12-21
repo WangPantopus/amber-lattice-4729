@@ -86,7 +86,8 @@ const itemToolDefinitions = [
 const ITEM_TOOL_NAMES = new Set(itemToolDefinitions.map((tool) => tool.name));
 
 // A street address, a phone number, an email or a link never goes into a want (the goods service refuses them too).
-const CONTACT = /\b\d{1,6}\s+(?:[a-z0-9.'-]+\s+){0,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|way)\b|[\w.+-]+@[\w-]+\.[\w.]+|(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}|https?:\/\//i;
+// (A number that is a size or a count is no house number: "512 GB solid state drive", goods/policy.js NOT_A_MEASURE.)
+const CONTACT = new RegExp(`\\b\\d{1,6}[a-z]?\\s+${require('../dispatch/goods/policy').NOT_A_MEASURE}(?:[a-z0-9.'-]+\\s+){1,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|way)\\b|[\\w.+-]+@[\\w-]+\\.[\\w.]+|(?:\\+?1[\\s.-]?)?\\(?\\d{3}\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{4}|https?:\\/\\/`, 'i');
 
 const WORDS = {
   NOT_FOUND: "That item isn't one they can see, or it's no longer offered.",

@@ -417,7 +417,10 @@ async function settleConfirmed(row) {
         // Nothing to keep and nothing to give back.
       } else if (!['captured', 'refunded_part', 'refunded'].includes(state)) settled = false;
       else if (kept < row.deposit_cents && state === 'captured') {
-        await payments.refund(row.deposit_payment_id, { amountCents: row.deposit_cents - kept, actor: 'team', reason: 'requested_by_customer', requestId: requestId(row.id, 'deposit-rest', kept) });
+        const dep = await payments.readPayment(row.deposit_payment_id);
+        if (dep && !dep.transfer_completed_at && (dep.refunded_amount || 0) < row.deposit_cents - kept) {
+          await payments.refund(row.deposit_payment_id, { amountCents: row.deposit_cents - kept, actor: 'team', reason: 'requested_by_customer', requestId: requestId(row.id, 'deposit-rest', kept) });
+        }
       }
     }
   }
