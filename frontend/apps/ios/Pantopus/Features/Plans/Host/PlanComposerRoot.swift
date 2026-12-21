@@ -48,6 +48,7 @@ struct PlanComposerRoot: View {
             if let posted = model.posted, posted.card.isBusiness {
                 // Posted as a business (board B3): bring your regulars.
                 PlanBusinessPostedScreen(plan: posted, onSeePlan: { onFinish(posted.id) }, onDone: { onFinish(nil) })
+                    .readableColumn()
             } else if let posted = model.posted {
                 PlanPostedScreen(
                     plan: posted,
@@ -236,11 +237,12 @@ struct PlanTypePicker: View {
         model?.hostAs
     }
 
-    /// Two columns; one at the largest text sizes.
+    /// As many as fit at 160 pt: two on every phone (the iPhone SE's 343 pt included, as before), three or four on the
+    /// open iPhone Duo and an iPad; one at the largest text sizes.
     private var columns: [GridItem] {
         typeSize.isAccessibilitySize
             ? [GridItem(.flexible())]
-            : [GridItem(.flexible(), spacing: Spacing.s3), GridItem(.flexible(), spacing: Spacing.s3)]
+            : [GridItem(.adaptive(minimum: 160), spacing: Spacing.s3)]
     }
 
     private func card(_ kind: PlanKind) -> some View {

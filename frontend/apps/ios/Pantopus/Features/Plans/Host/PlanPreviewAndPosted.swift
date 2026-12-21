@@ -215,6 +215,8 @@ struct PlanPostedScreen: View {
                 }
                 sheet
                     .frame(height: max(geo.size.height * 0.53, 420))
+                    // In the reading column on a big screen, over the whole map; a phone's screen is narrower.
+                    .readableWidth()
             }
             .ignoresSafeArea(edges: .bottom)
         }
