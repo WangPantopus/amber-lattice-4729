@@ -134,6 +134,9 @@ struct PantopusApp: App {
                 capturePrivacy.coversAppSwitcher = true
             }
         }
+        // An iPad keyboard's ⌘F search, ⌘N new post and ⌘1–⌘6 tabs, in the menu bar and the list held ⌘ shows; each
+        // does what the window in use offers (`AppKeyboardShortcuts`). No change on a phone without a keyboard.
+        .commands { AppCommands() }
     }
 
     /// Pick the AuthManager for this launch. Under `UI_TESTS_SIGNED_IN=1`
