@@ -46,7 +46,7 @@ struct VaultListView: View {
                 Divider().background(Theme.Color.appBorderSubtle)
             }
             ListOfRowsView(dataSource: viewModel)
-                .id(viewModel.searchResets)
+                .id(viewModel.listResets)
                 .frame(maxWidth: .infinity)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

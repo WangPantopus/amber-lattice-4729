@@ -188,8 +188,11 @@ public final class VaultListViewModel: ListOfRowsDataSource {
     private var openFolderId: String?
     /// The drawer's folders are being read.
     private(set) var isLoadingFolders = false
-    /// Counts the searches ended by picking a folder: the search field keeps its own text, so it is made anew then.
-    private(set) var searchResets = 0
+    /// Counts the reads of the folders as they start, so one that ends late doesn't end the loading of a newer one.
+    private var startedReads = 0
+    /// Counts the picks in that column that make the list anew: it opens at its top, whatever the last one was scrolled
+    /// to, and with an empty search field (the field keeps its own text).
+    private(set) var listResets = 0
     /// How many items each folder holds, as its last page said.
     private var folderTotals: [String: Int] = [:]
     /// The folder whose next page is being read.
@@ -257,7 +260,9 @@ public final class VaultListViewModel: ListOfRowsDataSource {
             await performSearch()
             return
         }
-        await fetch()
+        guard showsFolders else { return await fetch() }
+        // Picking a folder makes the list anew, which would stop a read that belongs to the old one's pull to refresh.
+        await Task { await fetch() }.value
     }
 
     /// The next page of the picked folder. The list of every folder shows each one's latest items only.
@@ -370,7 +375,11 @@ public final class VaultListViewModel: ListOfRowsDataSource {
 
     private func fetch() async {
         let drawer = drawer
+        startedReads += 1
+        let read = startedReads
         isLoadingFolders = true
+        // However this read ends, stopped halfway included.
+        defer { if read == startedReads { isLoadingFolders = false } }
         do {
             let folderResp: VaultFoldersResponse = try await api.request(
                 MailboxVaultEndpoints.folders(drawer: drawer)
@@ -410,13 +419,11 @@ public final class VaultListViewModel: ListOfRowsDataSource {
             }
             // Stopped halfway (the list was made anew or left): the next `load()` reads it all.
             guard drawer == self.drawer, !Task.isCancelled else { return }
-            isLoadingFolders = false
             folderTotals = totals
             folderPageError = nil
             ingest(folders: folders, itemsByFolder: itemsByFolder)
         } catch {
             guard drawer == self.drawer, !Task.isCancelled else { return }
-            isLoadingFolders = false
             if showsSearchResults { return }
             phase = .error(
                 message: (error as? APIError)?.errorDescription
@@ -563,11 +570,13 @@ extension VaultListViewModel {
     func openFolder(_ folder: VaultFolderDTO?) {
         openFolderId = folder?.id
         folderPageError = nil
-        if !query.isEmpty {
+        let endsSearch = !query.isEmpty
+        if endsSearch {
             searchTask?.cancel()
             query = ""
-            searchResets += 1
         }
+        // While the first rows are still being read, the list on screen is the one reading them.
+        if endsSearch || folderRowsLoaded { listResets += 1 }
         guard folderRowsLoaded else {
             // Still being read, or that failed behind a search's matches.
             phase = .loading
