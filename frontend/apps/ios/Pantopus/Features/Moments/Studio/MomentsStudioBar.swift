@@ -29,7 +29,9 @@ struct MomentsStudioRail: View {
     var openLoop: (() -> Void)?
     /// Sound (phase 2): Voice Spark or place sound (`MomentsStudioSoundSheet`).
     var openSound: (() -> Void)?
-    /// Trim (phase 5 A2, `MomentsStudioTrimSheet`): opened from the rail itself.
+    /// Trim (phase 5 A2, `MomentsStudioTrimSheet`): the stage's, so its panel on a big screen is drawn over the
+    /// controls; without one the rail opens it itself.
+    var openTrim: (() -> Void)?
     @State private var showsTrim = false
 
     var body: some View {
@@ -63,7 +65,7 @@ struct MomentsStudioRail: View {
             if model.offersTrim {
                 tool(model.studioTrim == nil ? "Trim" : "Trimmed", id: "moments.studio.rail.trim") {
                     Icon(.scissors, size: 19, strokeWidth: 2.2, color: .white)
-                } action: { showsTrim = true }
+                } action: { if let openTrim { openTrim() } else { showsTrim = true } }
             }
             if let openLoop, model.offersLoop {
                 tool(model.studioLoop == nil ? "Loop" : "Loop on", id: "moments.studio.rail.loop") {

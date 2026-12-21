@@ -99,29 +99,35 @@ extension MomentsViewer {
                         .frame(width: size.width, height: size.height)
                     duoStage(
                         size: frame.size,
-                        barsTop: frame.minY > 0 ? Spacing.s3 : barsTop(from: frame.minX, to: frame.maxX),
+                        // In the frame's own points: under the status bar where the frame reaches the top.
+                        barsTop: max(Spacing.s3, barsTop(from: frame.minX, to: frame.maxX) - frame.minY),
                         headerButtons: true
                     )
                     .clipShape(RoundedRectangle(cornerRadius: frame.height < size.height - 1 ? 28 : 0, style: .continuous))
                     .shadow(color: .black.opacity(0.5), radius: 30)
                     .offset(x: frame.minX, y: frame.minY)
+                }
+            }
+            .ignoresSafeArea()
+            // The layer that rides above the keyboard: the reply box under the frame and, on a big window, the column
+            // (its own reply box stays in view while typing).
+            GeometryReader { geo in
+                let place = framedPlacement(in: duo.size)
+                let frame = place.frame
+                ZStack(alignment: .topLeading) {
                     if let column = place.column {
                         besideColumn
-                            .frame(width: column.width, height: column.height)
+                            .frame(width: column.width, height: max(min(column.maxY, geo.size.height - Spacing.s3) - column.minY, 0))
                             .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
                             .shadow(color: .black.opacity(0.32), radius: 22, x: 0, y: 12)
                             .offset(x: column.minX, y: column.minY)
                     }
+                    // Under the frame: its width, its bottom (or the keyboard's top, whichever is higher).
+                    bottomColumn(floating: true, showsReact: true)
+                        .frame(width: frame.width, height: min(geo.size.height, frame.maxY))
+                        .offset(x: frame.minX)
                 }
-            }
-            .ignoresSafeArea()
-            GeometryReader { geo in
-                let frame = framedPlacement(in: duo.size).frame
-                // Under the frame: its width, its bottom (or the keyboard's top, whichever is higher).
-                bottomColumn(floating: true, showsReact: true)
-                    .frame(width: frame.width, height: min(geo.size.height, frame.maxY))
-                    .offset(x: frame.minX)
-                    .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             }
             .ignoresSafeArea(.container)
         }
