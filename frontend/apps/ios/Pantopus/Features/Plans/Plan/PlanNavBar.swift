@@ -59,6 +59,9 @@ struct PlanNavBar: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s1)
         .frame(minHeight: 52)
+        // Back or Close in the window's corner on a big screen, as the system's bar puts it; the form stays in the
+        // column (the composer's cover, pushed Plans pages).
+        .topBarSpansWindow()
     }
 
     private func navButton(_ icon: PantopusIcon, label: String) -> some View {
@@ -83,4 +86,20 @@ enum PlanReportReason {
         ("misinformation", "Not a real plan"),
         ("other", "Something else")
     ]
+}
+
+/// A sheet's body that has no scroll view of its own (its button kept at the bottom by a spacer on a phone): in a card
+/// sized to its content on an iPad (`presentationDetentsFittingContentOnIPad`) it scrolls, so fields that appear after
+/// it opened (a price, a part to refund) never push its button out of the card. Elsewhere it is the body as it was.
+struct PlanFittedCardScroll<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+
+    var body: some View {
+        if isFittedCard {
+            ScrollView { content() }
+        } else {
+            content()
+        }
+    }
 }

@@ -238,8 +238,10 @@ struct PlanCancelSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         // Just tall enough (board H12); taller than the screen opens fully and scrolls.
-        .presentationDetents(contentHeight > 0 ? [.height(contentHeight), .large] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(
+            contentHeight > 0 ? [.height(contentHeight), .large] : [.large],
+            dragIndicator: .visible
+        )
         .presentationCornerRadius(26)
         // Opaque, as the boards draw the modal: the plan behind must not show through.
         .presentationBackground(Theme.Color.appSurface)
