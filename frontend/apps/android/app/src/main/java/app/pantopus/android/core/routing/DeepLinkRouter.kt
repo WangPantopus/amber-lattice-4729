@@ -625,6 +625,14 @@ object DeepLinkRouter {
     val pending: StateFlow<Destination?> = _pending.asStateFlow()
 
     /**
+     * True while [pending] came into the app from outside (a link, a push, or one kept through sign-in), not from a tap
+     * inside it: a personal one leaves Business Mode first (nav simplification, lead ruling 2026-12-20).
+     */
+    @Volatile
+    var pendingFromOutside: Boolean = false
+        private set
+
+    /**
      * Set when a signed-out deep link should auto-present Sign-in
      * (auth-owned or deferred content). The signed-out Place launch host
      * observes this and opens the existing auth cover without disrupting
@@ -777,6 +785,7 @@ object DeepLinkRouter {
         apply(
             destination = resolve(uri),
             persistencePath = Paths.normalized(uri.toString()),
+            fromOutside = true,
         )
     }
 
@@ -798,16 +807,25 @@ object DeepLinkRouter {
             }
             return
         }
-        if (current == expectedUserId) handle(path)
+        if (current == expectedUserId) handleArrival(path)
     }
 
     /** Receive a payload path through the same resolver as full URL links. */
-    fun handle(path: String) {
+    fun handle(path: String) = arrive(path, fromOutside = false)
+
+    /** [handle] for a path that came from outside the app: a push's link, or a link kept through sign-in. */
+    fun handleArrival(path: String) = arrive(path, fromOutside = true)
+
+    private fun arrive(
+        path: String,
+        fromOutside: Boolean,
+    ) {
         val normalized = Paths.normalizeIncoming(path)
         if (Paths.isOAuthCallback(normalized)) return
         apply(
             destination = resolveString(normalized),
             persistencePath = Paths.normalized(normalized),
+            fromOutside = fromOutside,
         )
     }
 
@@ -954,6 +972,7 @@ object DeepLinkRouter {
     fun consume(): Destination? {
         val current = _pending.value
         _pending.value = null
+        pendingFromOutside = false
         return current
     }
 
@@ -977,6 +996,7 @@ object DeepLinkRouter {
     /** Drop in-memory pending + login prompt (sign-out / invalid). */
     fun clearPending() {
         _pending.value = null
+        pendingFromOutside = false
         _prefersLoginPresentation.value = false
     }
 
@@ -991,6 +1011,7 @@ object DeepLinkRouter {
     private fun apply(
         destination: Destination,
         persistencePath: String,
+        fromOutside: Boolean,
     ) {
         val userId = signedInUserIdProvider()
         when (routingKind(destination)) {
@@ -1001,6 +1022,7 @@ object DeepLinkRouter {
             RoutingKind.AuthOwned -> {
                 // Auth stack ([AuthNavHost]) owns reset / verify — park
                 // in-memory only; do NOT persist across process death.
+                pendingFromOutside = fromOutside
                 _pending.value = destination
                 if (userId == null) {
                     _prefersLoginPresentation.value = true
@@ -1014,6 +1036,7 @@ object DeepLinkRouter {
                 // post-login replay rather than dropping them.
                 if (userId != null) {
                     _prefersLoginPresentation.value = false
+                    pendingFromOutside = fromOutside
                     _pending.value = destination
                     PendingDeepLinkStore.runOffMainIfNeeded {
                         if (retainsArrival(destination)) {
