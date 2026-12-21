@@ -72,12 +72,15 @@ struct ChatConversationPlaceholder: View {
 // MARK: - A panel beside the screen, where there is room
 
 extension View {
-    /// Presents `panel` while `isPresented` is true: as a panel on the trailing side of this view (an inspector)
-    /// where this view is regular width and keeps at least a phone's width beside a panel `idealWidth` wide (an iPad
-    /// window, the open iPhone Duo held sideways), so the screen stays in view and in use; elsewhere as the sheet it
-    /// was (every phone, a narrow iPad window, a conversation beside the chat list). Which one is decided while it is
-    /// closed, so it is already right in the pass that opens it, and kept while it is open. `panel` is told which it is
-    /// in.
+    /// Presents `panel` while `isPresented` is true: in a column at the window's trailing edge, beside this screen,
+    /// where both fit (an iPad window, the open iPhone Duo held sideways: one each side of its fold), so the screen
+    /// stays in view and in use; elsewhere as the sheet it was (every phone, a narrow iPad window, a conversation
+    /// beside the chat list). `panel` is told which it is in, and stays there until it closes: a window that gets too
+    /// narrow for both shows the panel over the screen, with what is typed in it.
+    ///
+    /// Put it on a screen, inside its reading column. Closed, the screen is laid out as if there were no panel. The
+    /// panel is part of the screen, so a stack of its own would sit inside the screen's: what it opens goes in a sheet
+    /// or a cover.
     func panelBesideOrSheet(
         isPresented: Binding<Bool>,
         idealWidth: CGFloat,
@@ -92,33 +95,127 @@ private struct PanelBesideOrSheet<Panel: View>: ViewModifier {
     let idealWidth: CGFloat
     let panel: (Bool) -> Panel
 
-    @Environment(\.horizontalSizeClass) private var widthClass
-    /// This view's width before the panel takes its share.
-    @State private var width: CGFloat = 0
-    @State private var asPanel = false
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content.modifier(PanelBeside(isPresented: $isPresented, idealWidth: idealWidth, panel: panel))
+        } else {
+            content.sheet(isPresented: $isPresented) { panel(false) }
+        }
+    }
+}
 
-    /// Regular width (where `.inspector` is a column at all) with a phone's width left beside the panel: the rule a
-    /// column beside the chat list uses (`SideBySideColumnWidth.fitsBeside(in:)`).
+/// The panel on an iPad or an iPhone Duo. A column of our own, never `.inspector`: SwiftUI hands an inspector's binding
+/// to the app's commands, and a binding made in a view's body is a new one each time, so the screen was laid out again
+/// without end and the app froze, with the panel closed (Today on an iPad, 2026-12-21).
+private struct PanelBeside<Panel: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    let idealWidth: CGFloat
+    let panel: (Bool) -> Panel
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.readableColumnInsets) private var column
+    @Environment(\.readableColumnWidth) private var readingWidth
+    /// This screen's width and the margins of the reading column around it; 0 until it is known.
+    @State private var reach: CGFloat = 0
+    /// The Duo's fold where it runs down that width.
+    @State private var hinge: PlaceHinge?
+    /// Where the open panel opened: beside the screen or in a sheet. Nil while it is closed.
+    @State private var openedBeside: Bool?
+
+    /// Whether this screen is what the reading column holds. A screen in a sheet or a card has the environment of the
+    /// screen under it, but not its column.
+    private var fillsColumn: Bool {
+        column.space.width > 0 && abs(column.space.width - reach) < 1
+    }
+
+    /// The margins the reading column leaves beside this screen.
+    private var margins: ReadableColumnInsets {
+        fillsColumn ? column : .zero
+    }
+
+    /// The width the screen and the panel share: the window's, a split view column's or a sheet's.
+    private var room: CGFloat {
+        fillsColumn ? reach : reach - column.leading - column.trailing
+    }
+
+    /// A phone's width stays beside the panel, as beside the chat list. One column at the accessibility text sizes.
     private var fits: Bool {
-        widthClass == .regular
-            && SideBySideColumnWidth(min: idealWidth, ideal: idealWidth, max: idealWidth).fitsBeside(in: width)
+        !dynamicTypeSize.isAccessibilitySize
+            && SideBySideColumnWidth(min: idealWidth, ideal: idealWidth, max: idealWidth).fitsBeside(in: room)
+    }
+
+    /// Where the screen ends and the panel's content starts, from the room's leading edge: each side of the Duo's fold,
+    /// else `idealWidth` from the end.
+    private var edges: (screen: CGFloat, panel: CGFloat) {
+        let start = column.leading - margins.leading
+        if let hinge, hinge.minX - start >= 320, room + start - hinge.maxX >= 320 {
+            return (hinge.minX - start, hinge.maxX - start)
+        }
+        return (room - idealWidth, room - idealWidth)
     }
 
     func body(content: Content) -> some View {
+        let isOpen = isPresented && room > 0
+        let isBeside = isOpen && (openedBeside ?? fits)
+        // Both in view; else the open panel lies over the screen.
+        let splits = isBeside && fits
+        let (edges, margins) = (edges, margins)
+        // The reading column gives the two its margins; what it still holds counts toward the panel.
+        let width = room - margins.leading - margins.trailing
+        let taken = splits ? min(width, max(0, room - edges.screen - margins.trailing)) : 0
+        let inset = splits && fillsColumn ? max(0, ((width - taken - readingWidth) / 2).rounded(.down)) : 0
         content
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .inspector(isPresented: Binding(get: { isPresented && asPanel }, set: { if !$0 { isPresented = false } })) {
-                panel(true)
+            .safeAreaPadding(.horizontal, inset)
+            .environment(\.readableColumnInsets, splits && fillsColumn ? besidePanel(inset: inset, taken: taken) : column)
+            .padding(.trailing, taken)
+            .background(splits ? Theme.Color.appBg : Color.clear)
+            .background {
+                Color.clear
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { reach = $0 }
+                    .readsPlaceHinge($hinge)
+                    .padding(.leading, -column.leading)
+                    .padding(.trailing, -column.trailing)
+                    .readableColumnWidens(from: splits && fillsColumn ? 0 : .infinity)
             }
-            .sheet(isPresented: Binding(get: { isPresented && !asPanel }, set: { if !$0 { isPresented = false } })) {
+            .overlay(alignment: .trailing) {
+                ZStack {
+                    if isBeside {
+                        panel(true)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(.leading, splits ? edges.panel - edges.screen : 0)
+                            .background(Theme.Color.appSurface)
+                            .overlay(alignment: .leading) {
+                                Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea()
+                            }
+                            .frame(width: splits ? room - edges.screen : room)
+                            .sheetLeavesScreenColumn()
+                            .environment(\.readableColumnWidth, .infinity)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityAddTraits(splits ? [] : .isModal)
+                            .transition(.move(edge: .trailing))
+                    }
+                }
+                // At the end of the room, past the margin the reading column still holds.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .padding(.trailing, -margins.trailing)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: isBeside)
+            }
+            .sheet(isPresented: Binding(get: { isOpen && !isBeside }, set: { if !$0 { isPresented = false } })) {
                 panel(false)
             }
-            // Decided while closed, so the pass that opens it already asks for the right one; frozen while open.
-            .onChange(of: width, initial: true) { _, _ in
-                if !isPresented { asPanel = fits }
-            }
-            .onChange(of: widthClass) { _, _ in
-                if !isPresented { asPanel = fits }
-            }
+            .onChange(of: isOpen, initial: true) { _, isOpen in openedBeside = isOpen ? fits : nil }
+    }
+
+    /// The reading column as it is beside the panel, for the screen's own top bar, which spans the screen's part of the
+    /// window.
+    private func besidePanel(inset: CGFloat, taken: CGFloat) -> ReadableColumnInsets {
+        var space = column.space
+        space.size.width = edges.screen
+        return ReadableColumnInsets(
+            leading: column.leading + inset,
+            trailing: edges.screen - room + column.trailing + taken + inset,
+            space: space
+        )
     }
 }
