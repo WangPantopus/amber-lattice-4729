@@ -71,6 +71,7 @@ private struct MailCounterRow: View {
             .accessibilityIdentifier("mailCounterPiece.\(item.id)")
             // The letter opens out of this piece and goes back into it.
             .itemZoomSource(.mailPiece, id: item.id)
+            .mailRowEffects(id: item.id)
             HStack(alignment: .center, spacing: Spacing.s2) {
                 (Text(item.lineTitle).fontWeight(.semibold)
                     + Text(item.lineDetail.map { " · \($0)" } ?? "")
@@ -90,6 +91,7 @@ private struct MailCounterRow: View {
                             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mailCounterAction.\(item.id)")
@@ -165,6 +167,7 @@ struct MailVaultShelf: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
                             .frame(minHeight: 44)
+                            .pointerHighlight()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("mailVaultAllFolders")
@@ -334,6 +337,7 @@ private struct MailVaultFolder: View {
                 .shadow(color: .black.opacity(0.08), radius: 1, x: 0, y: 1)
             }
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(folder.label), \(folder.itemCount ?? 0) filed")
@@ -416,6 +420,7 @@ struct MailHomeWaitingBanner: View {
             .frame(minHeight: 44)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailHomeWaiting")
@@ -483,6 +488,7 @@ struct MailHoldBanner: View {
             .padding(Spacing.s3)
             .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(Theme.Color.infoLight, lineWidth: 1))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

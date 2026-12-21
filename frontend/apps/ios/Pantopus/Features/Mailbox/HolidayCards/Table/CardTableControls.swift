@@ -490,6 +490,7 @@ struct CardTableRoundButton: View {
                 .frame(width: 40, height: 40)
                 .background { CardTableGlass(shape: Circle()) }
                 .contentShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

@@ -1,0 +1,135 @@
+//
+//  MailboxKeys.swift
+//  Pantopus
+//
+//  The Mailbox and mail search from an iPad's keyboard and pointer. ↑ ↓ go through the mail the list shows and ↩ opens
+//  the piece they are on, as a tap does; going over a piece opens nothing, since opening marks it read. A row tints
+//  under the pointer. Phones have none of this.
+//
+
+import SwiftUI
+
+extension EnvironmentValues {
+    /// The piece ↑ ↓ are on in this list of mail; nil for none.
+    @Entry var mailKeyRow: String?
+    /// Whether ↑ ↓ ↩ are this list's now: not the Mailbox's while a search covers it, and neither list's while a screen
+    /// other than a piece (a card being written, Hold my mail) is open beside it, which ↩ would replace.
+    @Entry var mailListTakesKeys = true
+}
+
+/// ↑ ↓ ↩ through a list of mail, on the list itself. Its rows show the piece the keys are on (`mailRowEffects(id:)`).
+struct MailListKeys<Row: Hashable>: ViewModifier {
+    let proxy: ScrollViewProxy
+    /// The rows the list shows, top to bottom, by the ids it scrolls to.
+    let rows: @MainActor () -> [Row]
+    /// A row's piece.
+    let pieceId: @MainActor (Row) -> String
+    let open: @MainActor (Row) -> Void
+    @State private var row: Row?
+    @Environment(\.openMailPieceId) private var openPieceId
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content
+                .environment(\.mailKeyRow, row.map(pieceId))
+                // In a view of its own behind the list: moving a row draws that and the two rows, not the list.
+                .background { MailListKeyButtons(row: $row, proxy: proxy, rows: rows, pieceId: pieceId, open: open) }
+                // The piece opened beside the list has its outline there, and ↑ ↓ go on from it.
+                .onChange(of: openPieceId) { _, id in
+                    if id != nil { row = nil }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// The unseen buttons the keys press.
+private struct MailListKeyButtons<Row: Hashable>: View {
+    @Binding var row: Row?
+    let proxy: ScrollViewProxy
+    let rows: @MainActor () -> [Row]
+    let pieceId: @MainActor (Row) -> String
+    let open: @MainActor (Row) -> Void
+    @Environment(\.openMailPieceId) private var openPieceId
+    @Environment(\.mailListTakesKeys) private var takesKeys
+
+    var body: some View {
+        let rows = rows()
+        ZStack {
+            // While anything is typed (a note beside the Mailbox, the Vault's search) the keys are the text's.
+            if takesKeys, !TextEditingState.shared.isEditing {
+                Color.clear
+                    .arrowKeysMove(selection: place(in: rows), through: rows, scrollingWith: proxy) { target in
+                        // The piece already open beside the list isn't opened again.
+                        if pieceId(target) == openPieceId { row = nil } else { open(target) }
+                    }
+            }
+        }
+        .frame(width: 1, height: 1)
+        // Another drawer or tab, or the piece has left the list: the keys start again.
+        .onChange(of: rows) { _, rows in
+            if let row, !rows.contains(row) { self.row = nil }
+        }
+    }
+
+    /// Where the keys are: the row they went to, else the piece open beside the list.
+    private func place(in rows: [Row]) -> Binding<Row?> {
+        Binding(
+            get: { row ?? rows.first { pieceId($0) == openPieceId } },
+            set: { row = $0 }
+        )
+    }
+}
+
+extension MailboxRootViewModel {
+    /// The mail on show, top to bottom, as ↑ ↓ go through it: what was sent, or this tab's pieces and the Vault's
+    /// matches or archived mail.
+    var mailInOrder: [String] {
+        // An offer or the Earn wallet is open beside the Mailbox: ↩ would put a piece in its place.
+        guard openOffer == nil, !showsEarnWallet else { return [] }
+        if showsSent {
+            guard case .loaded = sent.state else { return [] }
+            return (sent.waiting + sent.days.flatMap(\.pieces)).map(\.id)
+        }
+        guard !(isLive && showsClosedHome) else { return [] }
+        let filed = pieceSections.flatMap(\.pieces)
+        switch state {
+        case .loading, .error: return []
+        case .loaded, .empty:
+            guard currentTab == .vault else { return filed.map(\.id) }
+            return (vaultResults ?? filed + (openFolder == nil ? archivedPieces : [])).map(\.id)
+        }
+    }
+
+    /// ↩ on one of them, as a tap on its row.
+    func openFromKeys(_ id: String) {
+        if showsSent { openSentCard(id) } else { openMail(id) }
+    }
+}
+
+extension View {
+    /// A piece's row under an iPad's pointer and ↑ ↓: tinted a little around the piece, more while the keys are on it.
+    func mailRowEffects(id: String) -> some View {
+        modifier(MailRowEffects(id: id))
+    }
+}
+
+private struct MailRowEffects: ViewModifier {
+    let id: String
+    @Environment(\.mailKeyRow) private var keyRow
+    private static let around: CGFloat = 6
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content
+                .padding(Self.around)
+                .arrowKeyHighlight(keyRow == id)
+                .pointerRowHover(cornerRadius: Radii.md)
+                // Drawn past the row's edges, so the row keeps its size and place.
+                .padding(-Self.around)
+        } else {
+            content
+        }
+    }
+}

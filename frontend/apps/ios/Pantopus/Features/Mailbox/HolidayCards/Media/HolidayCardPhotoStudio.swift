@@ -47,6 +47,10 @@ struct HolidayCardPhotoStudio: View {
     @FocusState private var typing: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    /// The frame and the style the studio opened with.
+    private let openedFrame: CardPhotoFrame
+    private let openedStyleId: String?
+
     private static let maxZoom: CGFloat = 4
     /// What the window keeps above and below the card in two columns: the status bar, the title row and its gap, and
     /// a bottom margin.
@@ -57,9 +61,11 @@ struct HolidayCardPhotoStudio: View {
         self.spec = spec
         self.year = year
         _image = State(initialValue: viewModel.photoCardSource)
-        _frame = State(initialValue: CardPhotoFrame(viewModel.photoFront?.frame ?? spec.defaultFrame))
+        openedFrame = CardPhotoFrame(viewModel.photoFront?.frame ?? spec.defaultFrame)
+        _frame = State(initialValue: openedFrame)
         let kept = viewModel.photoFront?.style
-        _styleId = State(initialValue: viewModel.photoCardStyles.contains { $0.id == kept } ? kept : nil)
+        openedStyleId = viewModel.photoCardStyles.contains { $0.id == kept } ? kept : nil
+        _styleId = State(initialValue: openedStyleId)
         _caption = State(initialValue: viewModel.photoFront?.caption ?? "")
     }
 
@@ -123,7 +129,14 @@ struct HolidayCardPhotoStudio: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
-            read(item)
+            read { try? await item.loadTransferable(type: Data.self) }
+        }
+        .acceptsDroppedPhotos(limit: 1, enabled: !reading && !cutting) { photos in
+            read { photos.first?.data }
+        }
+        // Esc leaves the caption's box, then closes as ✕ does, but not while the photo, its crop, its look or the words would go.
+        .closesOnEscape(enabled: typing || (losesNothing && !cutting)) {
+            if typing { typing = false } else { viewModel.makesPhotoCard = false }
         }
         .task { await CardTableSmallArt.shared.load() }
         .task(id: image.map(ObjectIdentifier.init)) { rowPhoto = await HolidayCardPhotoShapes.small(image) }
@@ -307,7 +320,7 @@ struct HolidayCardPhotoStudio: View {
         VStack(spacing: Spacing.s3) {
             HStack(spacing: Spacing.s2) {
                 ForEach(shapes) { each in
-                    HolidayCardPaperButton(title: Self.shapeTitle(each.id), isPressed: each.id == shape?.id) {
+                    HolidayCardPaperButton(title: each.title, isPressed: each.id == shape?.id) {
                         shapeId = each.id
                         zoom = 1
                         offset = .zero
@@ -418,13 +431,10 @@ struct HolidayCardPhotoStudio: View {
 
     // MARK: Doing
 
-    private static func shapeTitle(_ id: String) -> String {
-        switch id {
-        case "portrait": "Portrait"
-        case "square": "Square"
-        case "landscape": "Landscape"
-        default: id.capitalized
-        }
+    /// Closing would lose nothing: the photo, its crop, shape, frame, style and caption are as the studio opened with them.
+    private var losesNothing: Bool {
+        image === viewModel.photoCardSource && zoom == 1 && offset == .zero && shapeId == nil
+            && frame == openedFrame && styleId == openedStyleId && caption == viewModel.photoFront?.caption ?? ""
     }
 
     private func clampZoom(_ value: CGFloat) -> CGFloat {
@@ -439,12 +449,13 @@ struct HolidayCardPhotoStudio: View {
         )
     }
 
-    private func read(_ item: PhotosPickerItem) {
+    /// The photo picked or dropped here, as it loads.
+    private func read(_ load: @escaping () async -> Data?) {
         reading = true
         failed = nil
         Task {
             defer { reading = false }
-            guard let data = try? await item.loadTransferable(type: Data.self),
+            guard let data = await load(),
                   let photo = await Task.detached(priority: .userInitiated, operation: { CardPhotoCrop.prepared(data) }).value
             else {
                 failed = "Couldn’t read that photo. Try another one."
@@ -482,17 +493,5 @@ struct HolidayCardPhotoStudio: View {
             viewModel.photoCardSource = image
             viewModel.usePhotoCard(photo: data, frame: frame, style: style, caption: caption)
         }
-    }
-}
-
-/// The photo's place: a rectangle, Winter Arch's rounded top, or a style's mask, over the window inside the cut.
-private struct PhotoPlaceShape: Shape {
-    let window: CGRect
-    let frame: CardPhotoFrame
-    let style: CardPhotoStyle?
-    let u: CGFloat
-
-    func path(in _: CGRect) -> Path {
-        CardPhotoFrontLayout.outline(window, frame: frame, style: style, u: u)
     }
 }

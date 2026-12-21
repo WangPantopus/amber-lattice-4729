@@ -182,6 +182,7 @@ private struct LocalOfferRow: View {
                     .stroke(item.unread ? Theme.Color.warningLight : Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

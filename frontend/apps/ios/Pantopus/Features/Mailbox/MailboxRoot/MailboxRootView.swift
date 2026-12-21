@@ -88,6 +88,7 @@ public struct MailboxRootView: View {
                 // A new layout of the Mail tab (folding, turning the open Duo) draws a new Mailbox: at the piece
                 // open beside it, or where the last one was.
                 .modifier(MailboxPlaceKeeper(model: viewModel, openPieceId: openPieceId, proxy: proxy))
+                .modifier(MailListKeys(proxy: proxy, rows: { viewModel.mailInOrder }, pieceId: { $0 }, open: viewModel.openFromKeys))
             }
         }
         .scrollAwayHeader { topBar }
@@ -164,6 +165,7 @@ public struct MailboxRootView: View {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -181,6 +183,7 @@ public struct MailboxRootView: View {
                 Icon(.search, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Search all mail")
@@ -242,6 +245,7 @@ public struct MailboxRootView: View {
             Icon(.moreVertical, size: 22, color: Theme.Color.appText)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .accessibilityLabel("More mail options")
         .accessibilityIdentifier("mailboxRootSettings")
@@ -410,57 +414,6 @@ struct MailLoadMoreFooter: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .accessibilityLabel("Loading more mail")
         }
-    }
-}
-
-/// A piece and the line under it, opening the piece.
-struct MailPieceRow: View {
-    let piece: MailPieceModel
-    let onOpen: () -> Void
-
-    var body: some View {
-        Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 6) {
-                MailPieceView(model: piece)
-                    .mailOpenOutline(id: piece.id)
-                MailPieceMetaLine(meta: piece.meta)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(MailPieceButtonStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(piece.spokenWithArrival)
-        .accessibilityAddTraits(.isButton)
-        .mailOpenSelection(id: piece.id)
-        .accessibilityIdentifier("mailPiece.\(piece.id)")
-        // The letter opens out of this piece and goes back into it.
-        .itemZoomSource(.mailPiece, id: piece.id)
-    }
-}
-
-/// The line under a piece: when it came, opened or not, what's due.
-struct MailPieceMetaLine: View {
-    let meta: MailPieceMeta
-
-    var body: some View {
-        (Text(meta.parts.joined(separator: " · "))
-            + Text(meta.due.map { " · \($0)" } ?? "")
-            .foregroundColor(meta.dueIsSettled ? Theme.Color.success : Theme.Color.warning)
-            .fontWeight(.semibold))
-            .font(.system(size: 13))
-            .foregroundStyle(Theme.Color.appTextMuted)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Pressing a piece lifts it a little, like picking up an envelope.
-struct MailPieceButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

@@ -947,6 +947,12 @@ struct HolidayCardWriteStep: View {
                 }
             }
         }
+        // A photo dragged here from another app goes on the card as a picked one does.
+        .acceptsDroppedPhotos(limit: 1, enabled: takesMedia && cards.takesPhoto && !viewModel.isPhotoCard) { photos in
+            guard let photo = photos.first else { return }
+            Keyboard.close()
+            if needsStamp { viewModel.openStampsForMedia() } else { viewModel.attachments.add(photo.data) }
+        }
         .sheet(isPresented: $signing) {
             CardTableSignPad(
                 initial: viewModel.signature,
@@ -1099,10 +1105,6 @@ struct HolidayCardWriteStep: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("sendCardPersonalize")
         }
-        // The card's own photo and greeting (memories plan steps 4 and 7): one person's card only (a list too with
-        // `improved`, cards-next Wave 2), while the server takes them.
-        let takesMedia = viewModel.improved || viewModel.recipient?.entries == nil
-        let needsStamp = cards.mediaStamp == .buy || viewModel.mediaNeedsAnyStamp
         let attachments = viewModel.attachments
         if attachments.photo != nil || attachments.voice != nil || attachments.recorder.recording
             || (takesMedia && (cards.takesPhoto || cards.takesVoice)) {
@@ -1145,6 +1147,17 @@ struct HolidayCardWriteStep: View {
             }
         }
         .padding(.top, turns ? Spacing.s2 : Spacing.s6)
+    }
+
+    /// The card's own photo and greeting (memories plan steps 4 and 7): one person's card only (a list too with
+    /// `improved`, cards-next Wave 2), while the server takes them.
+    private var takesMedia: Bool {
+        viewModel.improved || viewModel.recipient?.entries == nil
+    }
+
+    /// Adding either opens the stamp books instead.
+    private var needsStamp: Bool {
+        cards.mediaStamp == .buy || viewModel.mediaNeedsAnyStamp
     }
 
     /// "Help me write it": three notes from Pantopus AI to pick from; the one picked lands on the back, face up.

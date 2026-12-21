@@ -87,19 +87,16 @@ struct MailSentShelf: View {
                     .accessibilityIdentifier("mailSentWaiting")
                 }
             }
-            ForEach(viewModel.days) { day in
+            // Each row is the list's own, not its day's, so the list can scroll to a piece that isn't drawn yet.
+            ForEach(viewModel.dayRows) { dayRow in
                 VStack(alignment: .leading, spacing: 10) {
-                    dayTitle(day.title)
-                    VStack(alignment: .leading, spacing: 22) {
-                        ForEach(day.pieces) { piece in
-                            row(piece)
-                                .onAppear {
-                                    if piece.id == viewModel.items.last?.id {
-                                        Task { await viewModel.loadMoreIfNeeded() }
-                                    }
-                                }
+                    if let title = dayRow.dayTitle { dayTitle(title) }
+                    row(dayRow.piece)
+                        .onAppear {
+                            if dayRow.id == viewModel.items.last?.id {
+                                Task { await viewModel.loadMoreIfNeeded() }
+                            }
                         }
-                    }
                 }
             }
             footer
@@ -211,6 +208,7 @@ private struct MailSentRow: View {
                 .accessibilityAddTraits(.isButton)
                 .mailOpenSelection(id: piece.id)
                 .accessibilityIdentifier("mailSentRow.\(piece.id)")
+                .mailRowEffects(id: piece.id)
                 if piece.canTakeBack {
                     Button(action: onTakeBack) {
                         ZStack {
@@ -222,6 +220,7 @@ private struct MailSentRow: View {
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .disabled(isTakingBack)

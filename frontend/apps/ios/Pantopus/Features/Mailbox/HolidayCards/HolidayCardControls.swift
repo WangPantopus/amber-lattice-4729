@@ -36,6 +36,7 @@ struct HolidayCardWaxButton: View {
             .background(MailPaper.wax, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(isEnabled ? 1 : 0.5)
             .contentShape(Rectangle())
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)
@@ -71,6 +72,7 @@ struct HolidayCardPaperButton: View {
             )
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardFieldEdge, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(isLoading)
@@ -104,6 +106,7 @@ struct HolidayCardQuietButton: View {
             .frame(minHeight: 44)
             .opacity(isEnabled ? 1 : 0.5)
             .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .disabled(isLoading)
@@ -235,6 +238,7 @@ struct HolidayCardRow: View {
             .background(MailPaper.cardNote, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(MailPieceButtonStyle())
         .accessibilityElement(children: .combine)
