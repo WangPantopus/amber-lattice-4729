@@ -166,6 +166,7 @@ import app.pantopus.android.ui.screens.businesses.mode.BusinessQuickAction
 import app.pantopus.android.ui.screens.businesses.mode.BusinessScrollPane
 import app.pantopus.android.ui.screens.businesses.mode.BusinessSub
 import app.pantopus.android.ui.screens.businesses.mode.BusinessTab
+import app.pantopus.android.ui.screens.businesses.mode.BusinessTabLoading
 import app.pantopus.android.ui.screens.businesses.mode.BusinessTabScaffold
 import app.pantopus.android.ui.screens.businesses.mode.BusinessUrgentLine
 import app.pantopus.android.ui.screens.businesses.mode.businessTabs
@@ -194,6 +195,7 @@ import app.pantopus.android.ui.screens.businesses.quotes.BusinessQuotesListScree
 import app.pantopus.android.ui.screens.businesses.team.BusinessTeamScreen
 import app.pantopus.android.ui.screens.businessmap.BusinessMapCustomerRoutes
 import app.pantopus.android.ui.screens.businessmap.BusinessMapGateViewModel
+import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
 import app.pantopus.android.ui.screens.businessmap.BusinessMapScreen
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailViewModel
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailWizardScreen
@@ -522,7 +524,6 @@ import app.pantopus.android.ui.screens.place.privacy.PRIVACY_MIRROR_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.privacy.PlacePrivacyMirrorScreen
 import app.pantopus.android.ui.screens.place.pulse.PLACE_PULSE_HOME_ID_KEY
 import app.pantopus.android.ui.screens.place.pulse.PlacePulseScreen
-import app.pantopus.android.ui.screens.place.today.NeedsYouLiveRow
 import app.pantopus.android.ui.screens.place.today.TodayQuickActions
 import app.pantopus.android.ui.screens.place.today.TodayTabScreen
 import app.pantopus.android.ui.screens.place.today.TodayTabViewModel
@@ -725,6 +726,13 @@ private object ChildRoutes {
 
     /** The business map (founder, 2026-12-09), while the server switch `business_map` is on: the side menu's Discover businesses. */
     const val BUSINESS_MAP = "business-map"
+
+    /** [BUSINESS_MAP] as its destination names it, with what another screen may ask it to open on. */
+    val BUSINESS_MAP_ROUTE = BUSINESS_MAP + BusinessMapOpening.ARGUMENTS.joinToString("&", prefix = "?") { "$it={$it}" }
+
+    /** The map opened on some words or on one place's card; without an [opening], where the person is. */
+    fun businessMap(opening: BusinessMapOpening?): String =
+        BUSINESS_MAP + opening?.query()?.takeIf { it.isNotEmpty() }?.let { "?$it" }.orEmpty()
     const val CLAIM_OWNERSHIP = "homes/{$CLAIM_OWNERSHIP_HOME_ID_KEY}/claim"
 
     /** Residency-verification variant of the evidence wizard. */
@@ -1357,9 +1365,6 @@ private object ChildRoutes {
     /** "Order, book & shop" (nav simplification spec 2.1b): the doorway behind 🔍, Today's Order & Book and the menu's row. */
     const val ORDER_BOOK_SHOP = "shop"
 
-    /** Search opened on its Items tab: what businesses sell, each with Order · Book · Sold out (the doorway's intents). */
-    const val SEARCH_ITEMS = "search/items"
-
     /** Hub menu icon target. Replaced by Settings in T3.1. */
     const val MENU = "settings"
 
@@ -1375,6 +1380,9 @@ private object ChildRoutes {
 
     /** Privacy preferences (T3.1). */
     const val SETTINGS_PRIVACY = "settings/privacy"
+
+    /** Settings → Delete account: Privacy, opened at its Delete part. */
+    const val SETTINGS_PRIVACY_DELETE = "settings/privacy/delete"
 
     /** Wave A — Privacy → "Businesses that know me" (board U1). */
     const val SETTINGS_BUSINESSES_THAT_KNOW_ME = "settings/privacy/businesses"
@@ -1612,6 +1620,12 @@ private object ChildRoutes {
      */
     const val BEACON_SEARCH = "search/beacons"
     const val UNIVERSAL_SEARCH = "search"
+    const val UNIVERSAL_SEARCH_WORDS_KEY = "words"
+    const val UNIVERSAL_SEARCH_ROUTE = "$UNIVERSAL_SEARCH?$UNIVERSAL_SEARCH_WORDS_KEY={$UNIVERSAL_SEARCH_WORDS_KEY}"
+
+    /** Search with [words] typed already ("Search people, homes and more" on Order, book & shop). */
+    fun universalSearch(words: String): String =
+        if (words.isBlank()) UNIVERSAL_SEARCH else "$UNIVERSAL_SEARCH?$UNIVERSAL_SEARCH_WORDS_KEY=${Uri.encode(words)}"
 
     /** Gig detail target — placeholder until T2.6 Transactional Detail. */
     const val GIG_DETAIL_ID_KEY = "gigId"
@@ -2755,6 +2769,21 @@ private fun NavHostController.openBookedBusinessChat(
 
 private fun NavHostController.isOnBackStack(route: String): Boolean = runCatching { getBackStackEntry(route) }.isSuccess
 
+/** The person's own chat with [personId], or in room [roomId], is the screen on top. */
+private fun NavHostController.isOnChat(
+    roomId: String,
+    personId: String?,
+): Boolean {
+    val open = currentBackStackEntry?.takeIf { it.destination.route == ChildRoutes.CHAT_CONVERSATION }?.arguments ?: return false
+    if (!open.getString(ChildRoutes.CHAT_BUSINESS_ID_KEY).isNullOrBlank()) return false
+    val id = open.getString(ChildRoutes.CHAT_ID_KEY)
+    return when (open.getString(ChildRoutes.CHAT_KIND_KEY)) {
+        "person" -> personId != null && id == personId
+        "room" -> id == roomId
+        else -> false
+    }
+}
+
 private tailrec fun android.content.Context.findActivity(): android.app.Activity? =
     when (this) {
         is android.app.Activity -> this
@@ -3016,8 +3045,8 @@ private val SAVED_PAGE_OFFLINE_STRIP_ROUTES =
         ChildRoutes.PULSE_FEED, ChildRoutes.PULSE_POST, ChildRoutes.CHAT_CONVERSATION, ChildRoutes.PROFILE,
         ChildRoutes.PUBLIC_PROFILE, ChildRoutes.NOTIFICATIONS_ROUTE, ChildRoutes.CONNECTIONS_ROUTE, ChildRoutes.MY_POSTS_ROUTE,
         ChildRoutes.SAVED_PLACES, ChildRoutes.MENU, ChildRoutes.EXPLORE_ROUTE,
-        ChildRoutes.SETTINGS_NOTIFICATIONS, ChildRoutes.SETTINGS_PRIVACY,
-        ChildRoutes.BUSINESS_OWNER, ChildRoutes.BUSINESS_CUSTOMERS, ChildRoutes.BUSINESS_MAP,
+        ChildRoutes.SETTINGS_NOTIFICATIONS, ChildRoutes.SETTINGS_PRIVACY, ChildRoutes.SETTINGS_PRIVACY_DELETE,
+        ChildRoutes.BUSINESS_OWNER, ChildRoutes.BUSINESS_CUSTOMERS, ChildRoutes.BUSINESS_MAP_ROUTE, ChildRoutes.ORDER_BOOK_SHOP,
         MailOffersRoutes.BUSINESS_MAIL_OFFERS, MailOffersRoutes.BUSINESS_CAMPAIGN, MailOffersRoutes.OFFER,
     )
 
@@ -3574,12 +3603,20 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 // Chat push taps carry `/chat/<roomId>` (+ optional `name`
                 // appended by NotificationDispatcher from the push title).
                 // Land on the Messages tab first so Back pops to the chat
-                // list, then push the thread itself.
-                navController.navigateToRootTab(PantopusRoute.messagesTab)
+                // list, then push the thread itself. In Business Mode it opens over the business's tab instead, so
+                // Back returns to the counter (lead ruling L18, 2026-12-21).
+                val overBusiness = pending.opensOverBusiness() && bizLinks.underChat()
+                if (!overBusiness) navController.navigateToRootTab(PantopusRoute.messagesTab)
                 // A direct room with one other person opens that person's
                 // thread (Report / Block in its details); anything else, or a
                 // failed read, opens the room exactly as before.
                 val person = pending.id.takeIf { it.isNotBlank() }?.let { deepLinkChatResolver.directCounterpart(it) }
+                // That chat is already open there: it stays as it is, its unsent words too.
+                if (overBusiness && navController.isOnChat(pending.id, person?.userId)) {
+                    DeepLinkRouter.completeArrival(pending)
+                    DeepLinkRouter.consume()
+                    return@LaunchedEffect
+                }
                 if (person != null) {
                     val chatRoute =
                         ChildRoutes.chatConversationFromPicker(
@@ -4137,6 +4174,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     }
     LaunchedEffect(businessIds) { navSimple.refresh(businessIds) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { navSimple.refresh(currentBusinessIds) }
+    // Today and a business's Home show the counts: read again when the person comes back to one of them.
+    val onCounts = topRoute == PantopusRoute.Today.path || topRoute == ChildRoutes.BIZ_HOME
+    LaunchedEffect(onCounts) { if (onCounts) navSimple.returned(currentBusinessIds) }
     var createOpen by rememberSaveable { mutableStateOf(false) }
     val openShop: () -> Unit = { navController.navigate(ChildRoutes.ORDER_BOOK_SHOP) { launchSingleTop = true } }
     val createAskEntry = remember(navController) { CreateAskEntry(openShop = openShop, openCreate = { createOpen = true }) }
@@ -4158,8 +4198,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val openBusiness: (NavigationDrawerSwitchTarget) -> Unit = { target -> openBusinessTab(target, BusinessTab.Home, null, null) }
     val bizContext = switcherState.context as? NavigationDrawerContext.Business
     val bizAccess = switcherState.contextAccess
-    // What the person may open there decides the tabs; read whenever a business is picked or kept from last time.
-    LaunchedEffect(bizContext?.id) { if (bizContext != null) switcher.loadAccess() }
+    // What the person may open there decides the tabs; read whenever a business is picked or kept from last time, and
+    // again once the phone is back online if that read failed.
+    LaunchedEffect(bizContext?.id, online) { if (bizContext != null) switcher.loadAccess() }
     // No longer on that business's team: back to Personal.
     LaunchedEffect(bizContext?.id, bizAccess) {
         if (bizContext != null && bizAccess != null && !bizAccess.hasAccess) {
@@ -4187,10 +4228,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             return@LaunchedEffect
         }
         if (bizAccess?.hasAccess != true) return@LaunchedEffect
+        // A chat link waits for the business and opens over it (L18).
+        val linkFirst = DeepLinkRouter.pending.value?.opensOverBusiness() == false
+        if (!linkFirst && !navController.isOnBackStack(ChildRoutes.BIZ_HOME)) {
+            navController.currentBackStackEntryFlow.first()
+            navController.navigate(ChildRoutes.bizTab(id, BusinessTab.Home))
+        }
         bizReopened = true
-        if (DeepLinkRouter.pending.value != null || navController.isOnBackStack(ChildRoutes.BIZ_HOME)) return@LaunchedEffect
-        navController.currentBackStackEntryFlow.first()
-        navController.navigate(ChildRoutes.bizTab(id, BusinessTab.Home))
     }
     val leaveBusiness: () -> Unit = {
         switcher.pick(NavigationDrawerSwitchChoice.Personal)
@@ -4218,6 +4262,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         bizLinks.loaded = switcherState.businessesLoaded
         bizLinks.open = openBusinessTab
         bizLinks.leave = leaveForLink
+        bizLinks.tabsOpen = { navController.isOnBackStack(ChildRoutes.BIZ_HOME) }
+        bizLinks.settled =
+            bizReopened || !switcher.keptOnBusiness() || (switcherState.businessesLoaded && bizContext == null)
     }
     // The tab lit on the business bar: the last tab root under whatever is on top.
     var litBizTab by rememberSaveable { mutableStateOf(BusinessTab.Home) }
@@ -4232,7 +4279,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
             // Two or more and none opened yet on this phone: the switcher lists them.
             else ->
-                NavigationDrawerOwnerChip("${switcherState.businesses.size} businesses", businessPending.values.sum()) {
+                NavigationDrawerOwnerChip(
+                    "${switcherState.businesses.size} businesses",
+                    switcherState.businesses.sumOf { businessPending[it.id] ?: 0 },
+                ) {
                     drawerSwitcherOpen = true
                     switcher.refresh()
                 }
@@ -4244,83 +4294,32 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(ChildRoutes.myOrders(ActivitySegment.Active))
             }
         }
-    // Needs you's live rows on Today (spec 2.1): a business's new orders, a pickup ready, bills, a booking soon, quotes.
-    val todayLiveRows =
-        buildList {
-            switcherState.businesses.forEach { business ->
-                val n = businessPending[business.id] ?: 0
-                if (n > 0) {
-                    add(
-                        NeedsYouLiveRow(
-                            icon = PantopusIcon.Store,
-                            title = "${business.title} · $n new order${if (n == 1) "" else "s"} waiting",
-                            subtitle = "Open its orders",
-                            tag = "needsYou.live.business.${business.id}",
-                            // One tap into Business Mode, on its Orders tab (spec 2.1).
-                            onOpen = { openBusinessTab(business, BusinessTab.Orders, BusinessSub.Orders, null) },
-                        ),
-                    )
-                }
-            }
-            navSummary?.readyPickups?.forEach { order ->
-                add(
-                    NeedsYouLiveRow(
-                        icon = PantopusIcon.ShoppingBag,
-                        title = "Pickup order ${order.orderNumber} ready".replace("  ", " "),
-                        subtitle = listOfNotNull(order.business?.name, "Show your code at the counter").joinToString(" · "),
-                        tag = "needsYou.live.pickup.${order.id}",
-                        onOpen = { navController.navigate(ChildRoutes.orderTracker(order.id)) },
-                    ),
-                )
-            }
-            if (toPayCount > 0) {
-                add(
-                    NeedsYouLiveRow(
-                        icon = PantopusIcon.ReceiptText,
-                        title = if (toPayCount == 1) "1 bill to pay" else "$toPayCount bills to pay",
-                        subtitle = "Pay & Wallet",
-                        tag = "needsYou.live.toPay",
-                        onOpen = { navController.navigate(ChildRoutes.RECEIVED_INVOICES) },
-                    ),
-                )
-            }
-            val today = java.time.LocalDate.now()
-            val soon =
-                navSummary?.bookingsOn(today).orEmpty().map { it to "today" } +
-                    navSummary?.bookingsOn(today.plusDays(1)).orEmpty().map { it to "tomorrow" }
-            soon
-                .firstOrNull()
-                ?.let { (booking, day) ->
-                    add(
-                        NeedsYouLiveRow(
-                            icon = PantopusIcon.CalendarCheck,
-                            title = "Appointment $day",
-                            subtitle = listOfNotNull(booking.title, booking.whenText).joinToString(" · ").ifBlank { null },
-                            tag = "needsYou.live.booking",
-                            onOpen = { navController.navigate(ChildRoutes.myOrders(ActivitySegment.Bookings)) },
-                        ),
-                    )
-                }
-            navSummary?.quotesWaiting?.takeIf { it > 0 }?.let { n ->
-                add(
-                    NeedsYouLiveRow(
-                        icon = PantopusIcon.FileText,
-                        title = if (n == 1) "1 quote waiting for you" else "$n quotes waiting for you",
-                        subtitle = "Orders, bookings & rewards",
-                        tag = "needsYou.live.quotes",
-                        onOpen = { navController.navigate(ChildRoutes.myOrders(ActivitySegment.Active)) },
-                    ),
-                )
-            }
-        }
+    // Needs you's live rows on Today (spec 2.1).
+    val liveRows =
+        todayLiveRows(
+            businesses = switcherState.businesses,
+            newOrders = businessPending,
+            summary = navSummary,
+            toPay = toPayCount,
+            owed = navSimple.owed.collectAsStateWithLifecycle().value,
+            routes =
+                TodayLiveRowRoutes(
+                    // One tap into Business Mode, on its Orders tab.
+                    onBusinessOrders = { openBusinessTab(it, BusinessTab.Orders, BusinessSub.Orders, null) },
+                    onOrder = { navController.navigate(ChildRoutes.orderTracker(it)) },
+                    onActive = { navController.navigate(ChildRoutes.myOrders(ActivitySegment.Active)) },
+                    onToPay = { navController.navigate(ChildRoutes.RECEIVED_INVOICES) },
+                    onBookings = { navController.navigate(ChildRoutes.myOrders(ActivitySegment.Bookings)) },
+                ),
+        )
     // What do you need? (Track A) while the server has it on for the person: "Find help or quotes" asks it.
     val dispatchOnForCreate = guidance?.repository?.state?.collectAsStateWithLifecycle()?.value?.dispatch == true
     val findHelp: () -> Unit = {
         navController.navigate(
             when {
                 dispatchOnForCreate -> ChildRoutes.dispatchAsk(null)
-                LaunchFeatures.businessDirectory -> ChildRoutes.DISCOVER_BUSINESSES
-                else -> ChildRoutes.UNIVERSAL_SEARCH
+                // Order, book & shop, as every other door (L17); it is Search without the business directory.
+                else -> ChildRoutes.ORDER_BOOK_SHOP
             },
         )
     }
@@ -4633,7 +4632,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 onOrderBook = openShop,
                                 onPay = { navController.navigate(ChildRoutes.WALLET) },
                                 onPost = { createOpen = true },
-                                liveRows = todayLiveRows,
+                                liveRows = liveRows,
                             ),
                         onOpenMenu = openMenu,
                         skyShare = skyShare,
@@ -5124,11 +5123,24 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                     )
                 }
-                composable(ChildRoutes.BUSINESS_MAP) {
+                composable(
+                    route = ChildRoutes.BUSINESS_MAP_ROUTE,
+                    arguments =
+                        BusinessMapOpening.ARGUMENTS.map { key ->
+                            navArgument(key) {
+                                type = NavType.StringType
+                                nullable = true
+                            }
+                        },
+                ) { entry ->
                     // The business map's server switch (CONTRACT 2): off, the route is today's placeholder.
                     if (!businessMapOn) return@composable LaunchCutPlaceholder("Business map", navController)
+                    // Back to the screen it was opened from, as it was left; the side menu only with nothing under the map.
+                    val back: () -> Unit = { navController.popBackStack() }
+                    val hasScreenUnder = remember(entry) { navController.previousBackStackEntry != null }
                     BusinessMapScreen(
                         onOpenMenu = openMenu,
+                        onBack = back.takeIf { hasScreenUnder },
                         onOpenBusiness = { businessId ->
                             navController.navigate(ChildRoutes.businessProfile(businessId, source = BusinessBeaconSource.BusinessMap.key))
                         },
@@ -7998,8 +8010,18 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBack = { navController.popBackStack() },
                     )
                 }
-                composable(ChildRoutes.UNIVERSAL_SEARCH) {
+                composable(
+                    route = ChildRoutes.UNIVERSAL_SEARCH_ROUTE,
+                    arguments =
+                        listOf(
+                            navArgument(ChildRoutes.UNIVERSAL_SEARCH_WORDS_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                            },
+                        ),
+                ) { entry ->
                     UniversalSearchScreen(
+                        initialWords = entry.arguments?.getString(ChildRoutes.UNIVERSAL_SEARCH_WORDS_KEY).orEmpty(),
                         onOpen = { destination ->
                             navController.navigate(routeForUniversalSearch(destination))
                         },
@@ -8278,43 +8300,34 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         routes =
                             OrderBookShopRoutes(
                                 onBack = { navController.popBackStack() },
-                                onSelect = { target ->
-                                    when (target) {
-                                        is DiscoverBusinessesTarget.Business ->
-                                            navController.navigate(
-                                                ChildRoutes.businessProfile(target.businessId, source = BusinessBeaconSource.Search.key),
-                                            )
-                                        is DiscoverBusinessesTarget.Listing ->
-                                            navController.navigate(ChildRoutes.BUSINESS_MAP)
-                                        DiscoverBusinessesTarget.SetHomeAddress -> navController.navigate(ChildRoutes.ADD_HOME)
-                                        DiscoverBusinessesTarget.InviteBusiness ->
-                                            inviteShare.withLink { link ->
-                                                appContext.composeEmail(
-                                                    subject = "Join Pantopus",
-                                                    body =
-                                                        "I'd love to see your business on Pantopus — people near " +
-                                                            "me are looking for trusted local pros. $link",
-                                                )
-                                            }
-                                    }
+                                onBusiness = { id ->
+                                    navController.navigate(ChildRoutes.businessProfile(id, source = BusinessBeaconSource.Search.key))
                                 },
-                                onSearchAll = { navController.navigate(ChildRoutes.UNIVERSAL_SEARCH) },
-                                onSearchItems = { navController.navigate(ChildRoutes.SEARCH_ITEMS) },
-                                onMap = ({ navController.navigate(ChildRoutes.BUSINESS_MAP) }).takeIf { businessMapOn },
-                                onAskQuote = {
-                                    navController.navigate(if (dispatchOn) ChildRoutes.dispatchAsk(null) else ChildRoutes.UNIVERSAL_SEARCH)
+                                // As Search's Items open it.
+                                onItem = { businessId, itemId, orderable ->
+                                    navController.navigate(
+                                        routeForUniversalSearch(UniversalSearchDestination.Item(businessId, itemId, orderable)),
+                                    )
                                 },
+                                onMap =
+                                    { opening: BusinessMapOpening? -> navController.navigate(ChildRoutes.businessMap(opening)) }
+                                        .takeIf { businessMapOn },
+                                onAskLocalPros = ({ navController.navigate(ChildRoutes.dispatchAsk(null)) }).takeIf { dispatchOn },
+                                onSearchAll = { words -> navController.navigate(ChildRoutes.universalSearch(words)) },
                                 onOpenBag = { navController.openBag(it) },
                                 onOpenRewards = { navController.navigate(ChildRoutes.myOrders(ActivitySegment.Rewards)) },
+                                onAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+                                onInviteBusiness = {
+                                    inviteShare.withLink { link ->
+                                        appContext.composeEmail(
+                                            subject = "Join Pantopus",
+                                            body =
+                                                "I'd love to see your business on Pantopus — people near " +
+                                                    "me are looking for trusted local pros. $link",
+                                        )
+                                    }
+                                },
                             ),
-                    )
-                }
-                composable(ChildRoutes.SEARCH_ITEMS) {
-                    UniversalSearchScreen(
-                        initialTab = app.pantopus.android.ui.screens.universal_search.UniversalSearchTab.Items,
-                        onOpen = { destination -> navController.navigate(routeForUniversalSearch(destination)) },
-                        onBrowseNearbyBusinesses = { navController.navigate(ChildRoutes.ORDER_BOOK_SHOP) },
-                        onBack = { navController.popBackStack() },
                     )
                 }
                 composable(ChildRoutes.DISCOVER_BUSINESSES) {
@@ -8459,6 +8472,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 SettingsRoute.Blocks -> navController.navigate(ChildRoutes.SETTINGS_BLOCKED_USERS)
                                 // Parked until P8.5 — see docs/t6-open-questions-decisions.md Q7.
                                 SettingsRoute.DataExport -> navController.navigate(ChildRoutes.SETTINGS_DATA_EXPORT)
+                                SettingsRoute.DeleteAccount -> navController.navigate(ChildRoutes.SETTINGS_PRIVACY_DELETE)
                                 SettingsRoute.Memory -> navController.navigate(ChildRoutes.SETTINGS_MEMORY)
                                 SettingsRoute.Rules -> navController.navigate(ChildRoutes.SETTINGS_RULES)
                                 SettingsRoute.WaysICanHelp -> navController.navigate(ChildRoutes.SETTINGS_WAYS_I_CAN_HELP)
@@ -8501,16 +8515,20 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(ChildRoutes.SETTINGS_STORAGE) {
                     StorageDataScreen(onBack = { navController.popBackStack() })
                 }
-                composable(ChildRoutes.SETTINGS_PRIVACY) {
-                    PrivacySettingsScreen(
-                        onBack = { navController.popBackStack() },
-                        onOpenDataExport = { navController.navigate(ChildRoutes.SETTINGS_DATA_EXPORT) },
-                        onOpenEditProfile = { navController.navigate(ChildRoutes.EDIT_PROFILE) },
-                        onOpenPrivacyPolicy = {
-                            navController.navigate(ChildRoutes.settingsLegalContent(LegalDocument.Privacy.rowId))
-                        },
-                        onOpenBusinessesThatKnowMe = { navController.navigate(ChildRoutes.SETTINGS_BUSINESSES_THAT_KNOW_ME) },
-                    )
+                // Privacy, from the top or (Settings' "Delete account") at its Delete part: one screen, two addresses.
+                listOf(ChildRoutes.SETTINGS_PRIVACY, ChildRoutes.SETTINGS_PRIVACY_DELETE).forEach { privacyRoute ->
+                    composable(privacyRoute) {
+                        PrivacySettingsScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenDataExport = { navController.navigate(ChildRoutes.SETTINGS_DATA_EXPORT) },
+                            onOpenEditProfile = { navController.navigate(ChildRoutes.EDIT_PROFILE) },
+                            onOpenPrivacyPolicy = {
+                                navController.navigate(ChildRoutes.settingsLegalContent(LegalDocument.Privacy.rowId))
+                            },
+                            onOpenBusinessesThatKnowMe = { navController.navigate(ChildRoutes.SETTINGS_BUSINESSES_THAT_KNOW_ME) },
+                            atDelete = privacyRoute == ChildRoutes.SETTINGS_PRIVACY_DELETE,
+                        )
+                    }
                 }
                 composable(ChildRoutes.SETTINGS_BUSINESSES_THAT_KNOW_ME) {
                     BusinessesThatKnowMeScreen(onBack = { navController.popBackStack() })
@@ -9543,6 +9561,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 switcherState.contextAccess.takeIf {
                                     (switcherState.context as? NavigationDrawerContext.Business)?.id == id
                                 },
+                            accessFailed = switcherState.contextAccessFailed,
+                            onRetryAccess = switcher::loadAccess,
                             pending = businessPending[id] ?: 0,
                             moments = momentsOn || pulseReinvented,
                             onOpenMenu = openMenu,
@@ -11083,7 +11103,7 @@ private fun routeForUniversalSearch(destination: UniversalSearchDestination): St
         is UniversalSearchDestination.Beacon -> ChildRoutes.beaconProfile(destination.handle)
         is UniversalSearchDestination.Business ->
             ChildRoutes.businessProfile(destination.businessId, source = BusinessBeaconSource.Search.key)
-        is UniversalSearchDestination.BusinessListing -> ChildRoutes.BUSINESS_MAP
+        is UniversalSearchDestination.BusinessListing -> ChildRoutes.businessMap(destination.place)
         is UniversalSearchDestination.Home -> ChildRoutes.homeDashboard(destination.homeId)
         is UniversalSearchDestination.Item ->
             ChildRoutes.businessProfile(
@@ -11211,6 +11231,9 @@ private fun BusinessModeTab(
     entry: NavBackStackEntry,
     business: NavigationDrawerSwitchTarget?,
     access: NavigationDrawerAccess?,
+    /** The read of [access] failed; [onRetryAccess] reads it again. */
+    accessFailed: Boolean,
+    onRetryAccess: () -> Unit,
     pending: Int,
     moments: Boolean,
     onOpenMenu: () -> Unit,
@@ -11252,7 +11275,7 @@ private fun BusinessModeTab(
             },
         onOpenMenu = onOpenMenu,
         tab = tab,
-        subs = subs,
+        subs = if (access == null) emptyList() else subs,
         selected = sub,
         onSelect = { picked = it.key },
         actions =
@@ -11266,8 +11289,11 @@ private fun BusinessModeTab(
             BusinessModeHome(navController, businessId, access, pending, moments, onOpenTab)
             return@BusinessTabScaffold
         }
-        // Until the access read answers, the sub-tab isn't known yet: nothing is drawn rather than the wrong one.
-        if (access == null) return@BusinessTabScaffold
+        // Until the access read answers, the sub-tab isn't known yet: a skeleton rather than the wrong one.
+        if (access == null) {
+            if (accessFailed) ErrorState(onRetry = onRetryAccess) else BusinessTabLoading()
+            return@BusinessTabScaffold
+        }
         when (sub) {
             null -> Unit
             BusinessSub.Orders ->
@@ -11328,7 +11354,7 @@ private fun BusinessModeTab(
                 BusinessScrollPane {
                     app.pantopus.android.ui.screens.businesses.catalog.importer.BusinessPosPanel(
                         viewModel = hiltViewModel(),
-                        canManage = access?.business("catalog.manage") == true,
+                        canManage = access.business("catalog.manage"),
                         onOpenPayments = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
                     )
                 }
@@ -11492,16 +11518,39 @@ private class BizLinkHolder {
 
     /** Out of Business Mode for a personal link or push from outside the app. */
     var leave: (() -> Unit)? = null
+
+    /** The business's tabs are open, under whatever is on top. */
+    var tabsOpen: () -> Boolean = { false }
+
+    /** A launch kept in Business Mode has opened it again, or won't: until then its access is being read. */
+    var settled by mutableStateOf(true)
+
+    /**
+     * True when a chat link opens over Business Mode: its tabs are open, or this launch was kept there and opens them
+     * once the access read says the person still may. Past [BIZ_LINK_WAIT_MS], or on a failed read, the app is
+     * Personal and the chat opens there.
+     */
+    suspend fun underChat(): Boolean {
+        if (!tabsOpen() && !settled) {
+            withTimeoutOrNull(BIZ_LINK_WAIT_MS) { snapshotFlow { settled }.first { it } } ?: leave?.invoke()
+        }
+        return tabsOpen()
+    }
 }
 
 private const val BIZ_LINK_WAIT_MS = 4_000L
 
+/** A chat: the one personal link that opens over Business Mode and leaves it be (lead ruling L18, 2026-12-21). */
+private fun DeepLinkRouter.Destination.opensOverBusiness(): Boolean =
+    this is DeepLinkRouter.Destination.Conversation && id.isNotBlank()
+
 /**
- * True for a personal link: everything but a business's own screens (they open in Business Mode) and the sign-in
- * stack's links (reset, verify, join), which never open a screen here.
+ * True for a personal link: everything but a chat ([opensOverBusiness]), a business's own screens (they open in Business
+ * Mode) and the sign-in stack's links (reset, verify, join), which never open a screen here.
  */
 private fun DeepLinkRouter.Destination.leavesBusinessMode(): Boolean =
     when (this) {
+        is DeepLinkRouter.Destination.Conversation -> !opensOverBusiness()
         is DeepLinkRouter.Destination.BusinessOwner,
         is DeepLinkRouter.Destination.BusinessOrder,
         is DeepLinkRouter.Destination.BusinessConversation,

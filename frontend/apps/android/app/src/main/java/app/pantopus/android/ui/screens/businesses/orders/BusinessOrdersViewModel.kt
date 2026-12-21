@@ -345,7 +345,10 @@ class BusinessOrdersViewModel
         ) {
             val known = _ui.value.order(order.id)
             put(order)
-            pending?.let { count -> _ui.update { it.copy(counts = it.counts.copy(placed = count)) } }
+            pending?.let { count ->
+                _ui.update { it.copy(counts = it.counts.copy(placed = count)) }
+                orders.noteNewOrders(businessId, count)
+            }
             if (known == null && order.status == OrderStatus.PLACED) {
                 _notices.tryEmit(OrdersNotice("New order ${order.orderNumber}", newOrder = true))
             }
@@ -354,8 +357,8 @@ class BusinessOrdersViewModel
             }
         }
 
-        /** Puts the server's newest [order] where it now stands. */
-        private fun put(order: BusinessOrderDto) =
+        /** Puts the server's newest [order] where it now stands; the tab's badge, the menu and Today follow. */
+        private fun put(order: BusinessOrderDto) {
             _ui.update { ui ->
                 val open = order.status !in OrderStatus.CLOSED
                 val active =
@@ -375,6 +378,9 @@ class BusinessOrdersViewModel
                 val scheduled = ui.counts.scheduled?.let { next.orders(OrdersQueueTab.Scheduled).size }
                 next.copy(counts = countsOf(active).copy(scheduled = scheduled))
             }
+            // Before the first read this phone knows only the one order.
+            if (!_ui.value.loading) orders.noteNewOrders(businessId, _ui.value.counts.placed)
+        }
 
         // ---- the counter's buttons ----
 

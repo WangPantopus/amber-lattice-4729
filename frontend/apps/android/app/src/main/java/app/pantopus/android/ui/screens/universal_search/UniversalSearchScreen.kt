@@ -89,9 +89,10 @@ fun UniversalSearchScreen(
     onBrowseNearbyBusinesses: () -> Unit = {},
     onBack: () -> Unit = {},
     initialTab: UniversalSearchTab = UniversalSearchTab.All,
+    initialWords: String = "",
     viewModel: UniversalSearchViewModel = hiltViewModel(),
 ) {
-    LaunchedEffect(Unit) { viewModel.selectTab(initialTab) }
+    LaunchedEffect(Unit) { viewModel.open(initialTab, initialWords) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()

@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.universal_search
 import androidx.compose.ui.graphics.Color
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
+import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -163,8 +164,9 @@ sealed interface UniversalSearchDestination {
         val businessId: String,
     ) : UniversalSearchDestination
 
+    /** A place not on Pantopus yet: its card on the business map. */
     data class BusinessListing(
-        val listingId: String,
+        val place: BusinessMapOpening.Place,
     ) : UniversalSearchDestination
 
     data class Home(

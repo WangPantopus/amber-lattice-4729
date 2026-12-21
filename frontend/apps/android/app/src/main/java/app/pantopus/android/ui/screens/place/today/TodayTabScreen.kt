@@ -381,9 +381,21 @@ fun TodayTabScreen(
                     top = top,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    // With no sky to sit under (no place, a claim in review, Today couldn't load), Needs you comes first.
+                    // Under the house and its sky: Ask Pantopus, Order & Book, Pay and Post (spec 2.1).
+                    val quickStrip: (@Composable (Modifier) -> Unit)? =
+                        quick?.let { actions ->
+                            { place ->
+                                TodayQuickStrip(
+                                    actions,
+                                    place,
+                                    fallbackAsk = onAsk?.let { ask -> { ask(AIScreenContext.today(viewModel.shownHomeId)) } },
+                                )
+                            }
+                        }
+                    // With no sky to sit under (no place, a claim in review, Today couldn't load), they come first.
                     val liveRows = quick?.liveRows.orEmpty()
-                    val needsYouFirst: @Composable () -> Unit = {
+                    val withoutSky: @Composable () -> Unit = {
+                        quickStrip?.invoke(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp))
                         NeedsYouCard(
                             needsYouItems,
                             onOpen = onOpenLink,
@@ -429,7 +441,7 @@ fun TodayTabScreen(
                         TodayTabUiState.NoPlace -> {
                             ScrollAwayHeaderPage(scroll)
                             Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
-                                needsYouFirst()
+                                withoutSky()
                                 // No address yet and no city kept: Today starts where they are.
                                 TodayAreaStartCard(
                                     locating = locating,
@@ -442,15 +454,17 @@ fun TodayTabScreen(
                         is TodayTabUiState.ClaimInReview -> {
                             ScrollAwayHeaderPage(scroll)
                             Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
-                                needsYouFirst()
+                                withoutSky()
                                 ClaimInReviewCard(current.claim) { onCheckClaim(current.claim.homeId) }
                             }
                         }
-                        is TodayTabUiState.Error ->
-                            Column(modifier = Modifier.fillMaxSize().padding(top = top)) {
-                                needsYouFirst()
-                                ErrorState(message = current.message, onRetry = pullAll, modifier = Modifier.weight(1f))
+                        is TodayTabUiState.Error -> {
+                            ScrollAwayHeaderPage(scroll)
+                            Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
+                                withoutSky()
+                                ErrorState(message = current.message, onRetry = pullAll, modifier = Modifier.padding(vertical = 48.dp))
                             }
+                        }
                         is TodayTabUiState.Loaded -> {
                             ScrollAwayHeaderPage(scroll)
                             Column(
@@ -494,22 +508,15 @@ fun TodayTabScreen(
                                         onRadonShown = onRadonShown,
                                         needsYou = {
                                                 agendaTaskIds ->
-                                            NeedsYouCard(needsYouItems, onOpenLink, agendaTaskIds = agendaTaskIds, live = liveRows)
+                                            NeedsYouCard(
+                                                needsYouItems,
+                                                onOpenLink,
+                                                agendaTaskIds = agendaTaskIds,
+                                                topGap = 16.dp,
+                                                live = liveRows,
+                                            )
                                         },
-                                        // Under the house and its sky: Ask Pantopus, Order & Book, Pay and Post (spec 2.1).
-                                        quickStrip =
-                                            quick?.let { actions ->
-                                                {
-                                                    TodayQuickStrip(
-                                                        actions,
-                                                        Modifier.padding(top = 10.dp),
-                                                        fallbackAsk =
-                                                            onAsk?.let { ask ->
-                                                                { ask(AIScreenContext.today(viewModel.shownHomeId)) }
-                                                            },
-                                                    )
-                                                }
-                                            },
+                                        quickStrip = quickStrip?.let { strip -> { strip(Modifier.padding(top = 10.dp)) } },
                                         // The top alert block already names the advisory: the hourly strip leaves out its band.
                                         dedupeAlertBand = quick != null,
                                         skyShare = skyShare,

@@ -571,6 +571,7 @@ private val personalSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Radio, "My Beacon", NavigationDrawerDestination.MyBeacon),
                     item(PantopusIcon.Tag, "My Listings", NavigationDrawerDestination.MyListings),
+                    item(PantopusIcon.FileText, "My Pulse", NavigationDrawerDestination.MyPulse),
                     item(PantopusIcon.Utensils, "Support Trains", NavigationDrawerDestination.SupportTrains),
                     item(PantopusIcon.ListChecks, "My Tasks", NavigationDrawerDestination.MyTasks),
                     item(PantopusIcon.Hand, "My Bids", NavigationDrawerDestination.MyBids),

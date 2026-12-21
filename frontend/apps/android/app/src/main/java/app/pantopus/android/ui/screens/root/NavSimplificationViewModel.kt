@@ -1,10 +1,15 @@
 package app.pantopus.android.ui.screens.root
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessInvoicesRepository
+import app.pantopus.android.data.money.MoneyRepository
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.rewards.Offered
 import app.pantopus.android.data.rewards.RewardsRepository
@@ -15,12 +20,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -28,9 +33,10 @@ import javax.inject.Inject
 
 /**
  * The nav simplification's live counts (spec 2.1 and 2.2), read when the app comes back, when the side menu opens and
- * when Today shows: what is open with businesses ([ActivitySummary]) for "Active now" and Needs you, and each of the
- * person's businesses' new orders for "Open <Business> · N new" and the owner's Needs you row. Every read is optional:
- * a refusal or an older server reads as nothing, and nothing is drawn for it. A change of account starts empty.
+ * when Today or a business's Home comes back: what is open with businesses ([ActivitySummary]) and the bills to pay for
+ * "Active now" and Needs you, and each of the person's businesses' new orders for "Open <Business> · N new" and the
+ * owner's Needs you row. Every read is optional: a refusal or an older server reads as nothing, and nothing is drawn for
+ * it. A change of account starts empty.
  */
 @HiltViewModel
 class NavSimplificationViewModel
@@ -40,6 +46,8 @@ class NavSimplificationViewModel
         private val orders: StorefrontOrdersRepository,
         private val rewards: RewardsRepository,
         private val supportTrains: SupportTrainsRepository,
+        private val invoices: BusinessInvoicesRepository,
+        private val money: MoneyRepository,
         auth: AuthRepository,
         @ApplicationContext context: Context,
     ) : ViewModel() {
@@ -47,10 +55,13 @@ class NavSimplificationViewModel
         private val _summary = MutableStateFlow<ActivitySummary?>(null)
         val summary: StateFlow<ActivitySummary?> = _summary.asStateFlow()
 
-        private val _pending = MutableStateFlow<Map<String, Int>>(emptyMap())
-
         /** New orders waiting, by business id (only businesses whose queue the person may read). */
-        val pending: StateFlow<Map<String, Int>> = _pending.asStateFlow()
+        val pending: StateFlow<Map<String, Int>> = orders.newOrders
+
+        private val _owed = MutableStateFlow<List<BusinessInvoiceDto>>(emptyList())
+
+        /** The bills and requests the person has to pay, as the To pay list reads them (overdue ones among them). */
+        val owed: StateFlow<List<BusinessInvoiceDto>> = _owed.asStateFlow()
 
         private val _readyRewards = MutableStateFlow(0)
 
@@ -70,6 +81,7 @@ class NavSimplificationViewModel
         private var account: String? = null
         private var job: Job? = null
         private var readFor: List<String>? = null
+        private var readAt = 0L
 
         init {
             viewModelScope.launch {
@@ -80,12 +92,21 @@ class NavSimplificationViewModel
                         account = userId
                         job?.cancel()
                         _summary.value = null
-                        _pending.value = emptyMap()
+                        _owed.value = emptyList()
+                        readAt = 0L
+                        orders.clearNewOrders()
                         _readyRewards.value = 0
                         _supportTrainActive.value = false
                         _lastBusiness.value = userId?.let { prefs.getString(lastKey(it), null) }
                     }
             }
+            // A bill was paid or declined, or a new one came: what each is for is read again with the number.
+            viewModelScope.launch { money.toPayCount.drop(1).collect { if (account != null) readOwed() } }
+        }
+
+        /** Today, or a business's Home, came back: read again unless that was only just done. */
+        fun returned(businessIds: List<String>) {
+            if (SystemClock.elapsedRealtime() - readAt >= RETURN_MS) refresh(businessIds)
         }
 
         /** Reads again; [businessIds] are the person's businesses (the menu's switcher list). */
@@ -97,6 +118,7 @@ class NavSimplificationViewModel
                 job?.cancel()
             }
             readFor = businessIds
+            readAt = SystemClock.elapsedRealtime()
             job =
                 viewModelScope.launch {
                     coroutineScope {
@@ -114,19 +136,25 @@ class NavSimplificationViewModel
                                     else -> 0
                                 }
                             }
-                        val pending =
-                            businessIds.take(MAX_BUSINESSES).map { id ->
-                                async {
-                                    val counts = (orders.queue(id, "placed") as? NetworkResult.Success)?.data
-                                    id to (counts?.counts?.placed ?: counts?.pendingOrdersCount ?: 0)
-                                }
-                            }
+                        businessIds.take(MAX_BUSINESSES).forEach { id -> launch { readNewOrders(id) } }
+                        launch { readOwed() }
                         _summary.value = summary.await()
                         _readyRewards.value = ready.await()
                         _supportTrainActive.value = train.await()
-                        _pending.value = pending.awaitAll().toMap()
                     }
                 }
+        }
+
+        /** The queue's own read keeps the number; a person who may not see that queue has none, a failed read keeps it. */
+        private suspend fun readNewOrders(businessId: String) {
+            val refused = (orders.queue(businessId, "placed") as? NetworkResult.Failure)?.error ?: return
+            if (refused is NetworkError.Forbidden || refused == NetworkError.NotFound) orders.noteNewOrders(businessId, 0)
+        }
+
+        private suspend fun readOwed() {
+            val read = invoices.receivedInvoices(page = 1, pageSize = OWED_PAGE, state = "owed") as? NetworkResult.Success ?: return
+            // A person's own "Pay" was paid at once: never something to pay (as the To pay list reads it).
+            _owed.value = read.data.invoices.filterNot { it.kind == "payment" || it.wayIn == "person_pay" }
         }
 
         /** Remembers [businessId] as the one last opened from the menu. */
@@ -143,6 +171,11 @@ class NavSimplificationViewModel
 
             /** Owners of more businesses than this see the first ones' counts only (one read each). */
             const val MAX_BUSINESSES = 5
+
+            const val OWED_PAGE = 50
+
+            /** Coming back to Today or Home sooner than this after a read doesn't read again. */
+            const val RETURN_MS = 5_000L
         }
     }
 

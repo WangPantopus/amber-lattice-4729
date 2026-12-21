@@ -1,10 +1,13 @@
 package app.pantopus.android.ui.screens.orders
 
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.transactions.TransactionDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.dispatch.DispatchRepository
+import app.pantopus.android.data.guidance.GuidanceRepository
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.transactions.TransactionsRepository
 import kotlinx.coroutines.async
@@ -25,15 +28,20 @@ data class ActivitySummary(
     /** What waits for the person in the orders list: bills to pay, quotes to answer (the server's "To do" count). */
     val toDo: Int = 0,
     /** Quotes from businesses waiting for the person's answer (on the To do list's first page). */
-    val quotesWaiting: Int = 0,
+    val quotes: List<TransactionDto> = emptyList(),
+    /** "What do you need?" requests with something to answer: quotes to compare, a helper to confirm, a new time. */
+    val requestsWaiting: Int = 0,
     /** The person has ordered for pickup before (the hub opens on Orders when nothing is open). */
     val hasPastOrders: Boolean = false,
 ) {
+    /** Quotes to answer, sent straight to the person or to a request of theirs. */
+    val quotesWaiting: Int get() = quotes.size + requestsWaiting
+
     /** The pickup orders ready to collect. */
     val readyPickups: List<BuyerOrderDto> get() = pickups.filter { it.status == OrderStatus.READY }
 
     /** Everything open: the hub's Active segment is chosen first while this is above zero. */
-    val activeTotal: Int get() = pickups.size + upcomingBookings.size + toDo
+    val activeTotal: Int get() = pickups.size + upcomingBookings.size + toDo + requestsWaiting
 
     /** Bookings that start on [day] in [zone]. */
     fun bookingsOn(
@@ -52,6 +60,8 @@ class ActivitySummaryReader
     constructor(
         private val orders: StorefrontOrdersRepository,
         private val transactions: TransactionsRepository,
+        private val dispatch: DispatchRepository,
+        private val guidance: GuidanceRepository,
     ) {
         /** [past]: also ask whether the person has ordered before (the hub's first segment); the side menu doesn't. */
         suspend fun read(past: Boolean = false): ActivitySummary =
@@ -68,13 +78,25 @@ class ActivitySummaryReader
                         (transactions.page("upcoming", kind = "booking") as? NetworkResult.Success)?.data?.items.orEmpty()
                     }
                 val toDo = async { (transactions.page("action_needed") as? NetworkResult.Success)?.data }
+                val requests =
+                    async {
+                        // Only while "What do you need?" is on for the person, as the hub lists them.
+                        if (guidance.state.value?.dispatch != true) return@async 0
+                        val open = (dispatch.mine("active") as? NetworkResult.Success)?.data?.dispatches.orEmpty()
+                        open.count { it.waitsForRequester() }
+                    }
                 val waiting = toDo.await()
                 ActivitySummary(
                     pickups = active.await(),
                     upcomingBookings = upcoming.await(),
                     toDo = waiting?.let { it.actionNeededCount ?: it.items.size } ?: 0,
-                    quotesWaiting = waiting?.items.orEmpty().count { it.kind == "quote" },
+                    quotes = waiting?.items.orEmpty().filter { it.kind == "quote" },
+                    requestsWaiting = requests.await(),
                     hasPastOrders = pastOrders.await().isNotEmpty(),
                 )
             }
     }
+
+/** The person who asked has something to answer on this request (iOS's "action needed" requests). */
+private fun DispatchDto.waitsForRequester(): Boolean =
+    actions?.approve == true || actions?.confirm == true || pendingApproval?.pay != null || status == "changed"

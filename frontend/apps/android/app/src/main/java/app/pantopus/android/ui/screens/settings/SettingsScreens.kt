@@ -214,6 +214,8 @@ fun PrivacySettingsScreen(
     onOpenEditProfile: () -> Unit = {},
     /** "Businesses that know me" (Wave A, board U1); the row shows only while the server offers the list. */
     onOpenBusinessesThatKnowMe: () -> Unit = {},
+    /** Opened from Settings' "Delete account": the page starts at its Delete part. */
+    atDelete: Boolean = false,
     viewModel: PrivacySettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -268,6 +270,7 @@ fun PrivacySettingsScreen(
             onRefresh = viewModel::refresh,
             banner = banner,
             header = { PrivacyHeader(onOpenEditProfile) },
+            startAtGroup = PRIVACY_DELETE_GROUP.takeIf { atDelete },
             callbacks =
                 GroupedListCallbacks(
                     onBack = onBack,

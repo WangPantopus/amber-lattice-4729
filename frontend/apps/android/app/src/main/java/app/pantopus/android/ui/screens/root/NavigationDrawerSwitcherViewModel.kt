@@ -18,7 +18,7 @@ import app.pantopus.android.ui.screens.place.PlaceSwitcherRow
 import app.pantopus.android.ui.screens.place.placeSwitcherRows
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,9 +39,14 @@ data class NavigationDrawerSwitcherState(
     val businessesLoaded: Boolean = false,
     /** What the person may open in each Home or Business, by [accessKey]; read when the menu opens. */
     val access: Map<String, NavigationDrawerAccess> = emptyMap(),
+    /** Those whose last read failed (no answer, not a refusal). */
+    val accessFailed: Set<String> = emptySet(),
 ) {
     /** What the person may open where the menu is (null until read). */
     val contextAccess: NavigationDrawerAccess? get() = context.accessKey()?.let { access[it] }
+
+    /** The read of [contextAccess] failed and nothing is known yet: a Business Mode tab offers to try again. */
+    val contextAccessFailed: Boolean get() = contextAccess == null && context.accessKey() in accessFailed
 }
 
 /** The key of a Home's or Business's access: `home:<id>`, `business:<id>`; null for Personal. */
@@ -95,15 +100,19 @@ class NavigationDrawerSwitcherViewModel
             homesRepository.myHomesCopy()?.let { copy ->
                 if (!_state.value.homesLoaded) _state.value = _state.value.copy(homes = homeTargets(copy))
             }
-            val homesRead = viewModelScope.async { homesRepository.myHomesStored(force = true).data }
-            val businessesRead = viewModelScope.async { businessesRepository.myBusinesses() }
-            homesRead.await()?.let { homes ->
-                _state.value = _state.value.copy(homes = homeTargets(homes), homesLoaded = true)
+            // Each list applies as it answers: a business link that opens a closed app waits for the Businesses only.
+            coroutineScope {
+                launch {
+                    val homes = homesRepository.myHomesStored(force = true).data ?: return@launch
+                    _state.value = _state.value.copy(homes = homeTargets(homes), homesLoaded = true)
+                    restoreOrDropContext()
+                }
+                launch {
+                    val businesses = (businessesRepository.myBusinesses() as? NetworkResult.Success)?.data ?: return@launch
+                    _state.value = _state.value.copy(businesses = businessTargets(businesses), businessesLoaded = true)
+                    restoreOrDropContext()
+                }
             }
-            (businessesRead.await() as? NetworkResult.Success)?.let { result ->
-                _state.value = _state.value.copy(businesses = businessTargets(result.data), businessesLoaded = true)
-            }
-            restoreOrDropContext()
         }
 
         /**
@@ -114,11 +123,17 @@ class NavigationDrawerSwitcherViewModel
             if (account == null) return
             val context = _state.value.context
             val key = context.accessKey() ?: return
+            _state.value = _state.value.copy(accessFailed = _state.value.accessFailed - key)
             viewModelScope.launch {
-                val read = accessReader.read(context) ?: return@launch
-                if (_state.value.context.accessKey() == key) {
-                    _state.value = _state.value.copy(access = _state.value.access + (key to read))
-                }
+                val read = accessReader.read(context)
+                val state = _state.value
+                if (state.context.accessKey() != key) return@launch
+                _state.value =
+                    if (read == null) {
+                        state.copy(accessFailed = state.accessFailed + key)
+                    } else {
+                        state.copy(access = state.access + (key to read))
+                    }
             }
         }
 
@@ -136,6 +151,9 @@ class NavigationDrawerSwitcherViewModel
             _state.value = _state.value.copy(context = next)
             save(next)
         }
+
+        /** This account's menu was kept on a business, read again or not. */
+        fun keptOnBusiness(): Boolean = key()?.let { prefs.getString(it, null) }?.startsWith("business:") == true
 
         private fun key(): String? = account?.let { "context.$it" }
 

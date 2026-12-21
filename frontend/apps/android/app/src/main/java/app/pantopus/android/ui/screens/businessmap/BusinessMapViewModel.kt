@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.businessmap
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryItem
@@ -296,7 +297,7 @@ private fun BusinessMapMarker.asPin(): BusinessPin? = asPantopus().takeIf { it.p
 private fun BusinessMapListing.asPin(): BusinessPin.Listing =
     BusinessPin.Listing(id = id, name = name, group = group, category = category, point = ReinventedPoint(lat, lng), openNow = openNow)
 
-private fun BusinessSearchListing.asPin(): BusinessPin.Listing =
+internal fun BusinessSearchListing.asPin(): BusinessPin.Listing =
     BusinessPin.Listing(
         id = id,
         name = name,
@@ -307,6 +308,23 @@ private fun BusinessSearchListing.asPin(): BusinessPin.Listing =
         city = city,
         servesArea = servesArea,
         distanceM = distanceM,
+    )
+
+/** This place's card, for the map to open on from another screen. */
+internal fun BusinessSearchListing.asOpening(): BusinessMapOpening.Place =
+    BusinessMapOpening.Place(id = id, name = name, group = group, category = category, city = city, point = asPin().point)
+
+/** The pin of a place another screen opened, until its card is read. */
+private fun BusinessMapOpening.Place.asPin(): BusinessPin.Listing =
+    BusinessPin.Listing(
+        id = id,
+        name = name,
+        group = group,
+        category = category,
+        point = point,
+        openNow = null,
+        city = city,
+        servesArea = point == null,
     )
 
 /**
@@ -328,6 +346,8 @@ class BusinessMapViewModel
         /** Wave F §4.1: a card opened and its buttons tapped, counted for the business without saying who. */
         private val beacons: BusinessBeacons? = null,
         private val geoApi: GeoApi? = null,
+        /** What another screen asked it to open on ([BusinessMapOpening]). */
+        savedState: SavedStateHandle? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow(BusinessMapState())
         val state: StateFlow<BusinessMapState> = _state.asStateFlow()
@@ -365,6 +385,19 @@ class BusinessMapViewModel
             val fix = location.cachedCoordinate()?.let { ReinventedPoint(it.latitude, it.longitude) }
             if (fix != null || savedRecents.isNotEmpty()) {
                 _state.update { it.copy(center = fix ?: it.center, recents = savedRecents) }
+            }
+            when (val asked = savedState?.let { BusinessMapOpening.from(it) }) {
+                // The first box the map rests on is where they are looked for ([moved]).
+                is BusinessMapOpening.Words ->
+                    _state.update {
+                        val words = asked.words.take(MAX_QUERY)
+                        it.copy(typed = words, searched = words, list = BusinessMapList(loading = true))
+                    }
+                is BusinessMapOpening.Place -> {
+                    asked.point?.let { point -> _state.update { it.copy(center = point) } }
+                    open(asked.asPin())
+                }
+                null -> Unit
             }
             // As Pulse finds its start: the phone's fix and the home at once; the map goes to the fix as soon as it comes,
             // else to the home; neither holds the map for long. Distances are from the home when there is one.

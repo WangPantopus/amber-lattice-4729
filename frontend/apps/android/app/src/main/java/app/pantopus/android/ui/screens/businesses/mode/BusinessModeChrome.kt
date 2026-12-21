@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.NavigationMenuButton
+import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -364,6 +365,19 @@ fun BusinessLinkRow(
         PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextMuted)
     }
 }
+
+/** A tab while what the person may open there is read: rows like the lists inside it. */
+@Composable
+fun BusinessTabLoading() {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(Spacing.s4).testTag("businessTab.loading"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        repeat(LOADING_ROWS) { Shimmer(width = 320.dp, height = 72.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) }
+    }
+}
+
+private const val LOADING_ROWS = 5
 
 /** A sub-tab whose screen is a panel rather than a list (Registers): it scrolls in the tab's room. */
 @Composable

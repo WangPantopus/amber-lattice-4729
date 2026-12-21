@@ -108,7 +108,7 @@ fun NeedsYouCard(
 ) {
     val shown = needsYouShown(items, agendaTaskIds)
     if (shown.isEmpty() && live.isEmpty()) return
-    NeedsYouRows(live.map { NeedsYouLine.of(it) } + shown.map { item -> NeedsYouLine.of(item, onOpen) }, modifier, topGap)
+    NeedsYouRows(live.map { NeedsYouLine.of(it) }, shown.map { item -> NeedsYouLine.of(item, onOpen) }, modifier, topGap)
 }
 
 /**
@@ -150,9 +150,9 @@ fun TodayHouseNeedsYouCard(
             NeedsYouLine(PantopusIcon.Trash2, PlaceTileTone.HOME, "Pickup is tomorrow", kinds, "today.house.pickupRow", open)
         }
     val listed = needsYouShown(items, page.agendaTaskIds).map { NeedsYouLine.of(it, onOpen) }
-    val rows = live.map { NeedsYouLine.of(it) } + listOfNotNull(mail) + listed + listOfNotNull(pickup)
+    val rows = listOfNotNull(mail) + listed + listOfNotNull(pickup)
     when {
-        rows.isNotEmpty() -> NeedsYouRows(rows, modifier, topGap = 16.dp)
+        rows.isNotEmpty() || live.isNotEmpty() -> NeedsYouRows(live.map { NeedsYouLine.of(it) }, rows, modifier, topGap = 16.dp)
         page.hasHome -> NeedsYouQuiet(modifier.padding(top = 10.dp))
     }
 }
@@ -203,10 +203,14 @@ private data class NeedsYouLine(
     }
 }
 
-/** "Needs you", up to three rows and "Show all (N)" over three. */
+/**
+ * "Needs you": every [live] row, then up to three of the [listed] ones, and "Show all (N)" over three of those. The live
+ * rows come on top and take none of the listed ones' places.
+ */
 @Composable
 private fun NeedsYouRows(
-    shown: List<NeedsYouLine>,
+    live: List<NeedsYouLine>,
+    listed: List<NeedsYouLine>,
     modifier: Modifier,
     topGap: Dp,
 ) {
@@ -222,15 +226,15 @@ private fun NeedsYouRows(
             modifier = Modifier.padding(top = topGap, bottom = 8.dp, start = 2.dp).semantics { heading() },
         )
         Column(modifier = Modifier.fillMaxWidth().animateContentSize().placeSurface().padding(horizontal = 14.dp)) {
-            val rows = if (showsAll) shown else shown.take(NEEDS_YOU_FIRST_ROWS)
+            val rows = live + if (showsAll) listed else listed.take(NEEDS_YOU_FIRST_ROWS)
             rows.forEachIndexed { index, line ->
                 if (index > 0) TodayHairline()
                 NeedsYouRow(line)
             }
-            if (shown.size > NEEDS_YOU_FIRST_ROWS) {
+            if (listed.size > NEEDS_YOU_FIRST_ROWS) {
                 TodayHairline()
                 TodayTextAction(
-                    if (showsAll) "Show fewer" else "Show all (${shown.size})",
+                    if (showsAll) "Show fewer" else "Show all (${live.size + listed.size})",
                     onClick = { showsAll = !showsAll },
                     modifier = Modifier.testTag("needsYou.showAll"),
                 )
