@@ -180,6 +180,8 @@ targets:
         # top row (ShareSuggestions.swift donates them; PantopusShare takes the tap).
         NSUserActivityTypes:
           - INSendMessageIntent
+          # A chat, a post or a plan opened in a window of its own on an iPad (AppWindowLink).
+          - app.pantopus.window
     entitlements:
       path: Pantopus/Resources/Pantopus.entitlements
       properties:
