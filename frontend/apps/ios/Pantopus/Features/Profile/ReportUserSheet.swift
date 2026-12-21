@@ -262,8 +262,7 @@ public struct ReportUserSheet: View {
                 if newState == .succeeded { onSubmitted() }
             }
         }
-        // Sized here, not by its callers (profiles, business profiles, reviews, mail, the card table): a card as
-        // tall as the form on an iPad; the same full sheet as before on phones.
+        .modifier(ReportCardSize())
         .presentationDetentsFittingContentOnIPad([.large])
     }
 
@@ -379,6 +378,17 @@ public struct ReportUserSheet: View {
             .accessibilityIdentifier("reportUser_cancelGhost")
         }
         .padding(.top, Spacing.s2)
+    }
+}
+
+/// NavigationStack around a scroll view has no useful ideal height. Allow for the inline bar,
+/// intro, six reasons, four lines of details and both actions. The scroll view handles overflow.
+private struct ReportCardSize: ViewModifier {
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 760
+
+    func body(content: Content) -> some View {
+        content.frame(idealHeight: isFittedCard ? formHeight : nil)
     }
 }
 
