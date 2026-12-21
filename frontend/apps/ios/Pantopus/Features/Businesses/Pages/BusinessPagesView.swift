@@ -5,15 +5,31 @@
 //  C4 — custom business Pages (the multi-page CMS index). Create a page,
 //  delete a non-default page, expand revision history, restore a revision,
 //  and open the block builder for a page. Mirrors RN
-//  `src/components/business/tabs/PagesTab.tsx`.
+//  `src/components/business/tabs/PagesTab.tsx`. On a big screen a page's
+//  blocks open beside the list, with the page as visitors see it beside them
+//  where the window has the room.
 //
 
 import SwiftUI
+
+/// A page open beside the list.
+private struct OpenPage: Hashable {
+    let id: String
+    let title: String
+    /// Goes up when an older version has replaced its draft, so its blocks are read again.
+    var reading = 0
+}
 
 /// Pages index for one business.
 @MainActor
 public struct BusinessPagesView: View {
     @State private var viewModel: BusinessPagesViewModel
+    /// The page open beside the list, on a big screen. Elsewhere the host pushes it (`onOpenPage`).
+    @State private var form = BesideForm<OpenPage>()
+    /// The open page is being saved or published: it stays, and the list waits, until that is done.
+    @State private var isSavingOpenPage = false
+    /// An older version of the open page, while the person is asked about the unsaved edits it would replace.
+    @State private var pendingRestore: Int?
     private let onBack: @MainActor () -> Void
     /// Host pushes the block builder for the tapped page.
     private let onOpenPage: @MainActor (BusinessPageRow) -> Void
@@ -40,14 +56,17 @@ public struct BusinessPagesView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .bottom) {
-            content
-            if let toast = viewModel.toastMessage {
-                ToastView(message: ToastMessage(text: toast, kind: .neutral))
-                    .padding(.bottom, Spacing.s16)
-                    .dismissToast(after: toast, minimum: 2) {
-                        viewModel.toastMessage = nil
-                    }
+        Group {
+            if showsBeside {
+                ListBesideDetail(opened: opened) { beside in
+                    list(beside: beside)
+                } detail: { page in
+                    editor(page)
+                } placeholder: {
+                    placeholder
+                }
+            } else {
+                list(beside: false)
             }
         }
         .background(Theme.Color.appBg)
@@ -57,7 +76,7 @@ public struct BusinessPagesView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { onBack() } label: {
+                Button { if canMove(), form.canLeave() { onBack() } } label: {
                     Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                 }
                 .accessibilityLabel("Back")
@@ -75,7 +94,12 @@ public struct BusinessPagesView: View {
             }
         }
         .task { await viewModel.load() }
-        .refreshable { await viewModel.refresh() }
+        .asksBeforeDiscarding($form, replacesBack: false, leave: onBack)
+        .onChange(of: viewModel.state) { _, _ in
+            // Removed somewhere else, with nothing changed here to lose.
+            if let open = form.item, !form.hasChanges, isGone(open) { form.close() }
+        }
+        .onChange(of: form.item) { _, _ in isSavingOpenPage = false }
         // An alert keeps Cancel; iOS 27 shows a confirmation dialog as a popover with only the destructive choice.
         .alert(
             viewModel.pendingDelete.map { "Delete “\($0.title)”?" } ?? "",
@@ -86,6 +110,7 @@ public struct BusinessPagesView: View {
                 Task {
                     await viewModel.deletePage(row)
                     viewModel.pendingDelete = nil
+                    if let open = form.item, open.id == row.id, isGone(open) { form.close() }
                 }
             }
             .accessibilityIdentifier("businessPages.deleteConfirm")
@@ -93,12 +118,36 @@ public struct BusinessPagesView: View {
         } message: { row in
             Text("The page “\(row.title)”, its blocks and its revision history are removed for good.")
         }
+        .alert("Replace your unsaved edits?", isPresented: restoreBinding, presenting: pendingRestore) { revision in
+            Button("Restore v\(revision)", role: .destructive) {
+                if let open = form.item { restore(revision, pageId: open.id) }
+            }
+            Button("Keep editing", role: .cancel) {}
+        } message: { revision in
+            Text("Restoring v\(revision) replaces the draft you're editing.")
+        }
         .accessibilityIdentifier("businessPages.screen")
+    }
+
+    /// The list, as the whole screen or in its column.
+    private func list(beside: Bool) -> some View {
+        ZStack(alignment: .bottom) {
+            content(beside: beside)
+            if let toast = viewModel.toastMessage {
+                ToastView(message: ToastMessage(text: toast, kind: .neutral))
+                    .padding(.bottom, Spacing.s16)
+                    .dismissToast(after: toast, minimum: 2) {
+                        viewModel.toastMessage = nil
+                    }
+            }
+        }
+        .refreshable { await viewModel.refresh() }
+        .disabled(isSavingOpenPage)
     }
 
     // MARK: - States
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func content(beside: Bool) -> some View {
         switch viewModel.state {
         case .loading:
             loadingSkeleton
@@ -130,7 +179,7 @@ public struct BusinessPagesView: View {
                 LazyVStack(spacing: Spacing.s2) {
                     if viewModel.showsAddForm { addForm }
                     ForEach(rows) { row in
-                        pageCard(row)
+                        pageCard(row, beside: beside)
                     }
                 }
                 .padding(Spacing.s4)
@@ -191,9 +240,10 @@ public struct BusinessPagesView: View {
 
     // MARK: - Rows
 
-    private func pageCard(_ row: BusinessPageRow) -> some View {
-        VStack(spacing: Spacing.s0) {
-            Button { onOpenPage(row) } label: {
+    private func pageCard(_ row: BusinessPageRow, beside: Bool) -> some View {
+        let isOpen = beside && form.item?.id == row.id
+        return VStack(spacing: Spacing.s0) {
+            Button { open(row, beside: beside) } label: {
                 HStack(spacing: Spacing.s3) {
                     VStack(alignment: .leading, spacing: Spacing.s1) {
                         HStack(spacing: Spacing.s2) {
@@ -220,6 +270,7 @@ public struct BusinessPagesView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
             .accessibilityIdentifier("businessPages.row.\(row.slug)")
 
             HStack(spacing: Spacing.s3) {
@@ -254,14 +305,15 @@ public struct BusinessPagesView: View {
             .padding(.horizontal, Spacing.s3)
 
             if viewModel.expandedRevisionsPageId == row.id {
-                BusinessPageRevisionsPanel(viewModel: viewModel, pageId: row.id)
+                BusinessPageRevisionsPanel(viewModel: viewModel) { askToRestore($0, pageId: row.id) }
             }
         }
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         .overlay {
+            // The one open beside the list is outlined.
             RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+                .strokeBorder(isOpen ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1)
         }
     }
 
@@ -281,80 +333,97 @@ public struct BusinessPagesView: View {
             set: { if !$0 { viewModel.pendingDelete = nil } }
         )
     }
+
+    private var restoreBinding: Binding<Bool> {
+        Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } })
+    }
 }
 
-@MainActor
-private struct BusinessPageRevisionsPanel: View {
-    let viewModel: BusinessPagesViewModel
-    let pageId: String
+// MARK: - Beside the list
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            if let message = viewModel.revisionsErrorMessage {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button {
-                    Task { await viewModel.retryRevisions() }
-                } label: {
-                    Text("Retry")
-                        .font(.caption)
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Retry revision history")
-                .accessibilityIdentifier("businessPages.retryRevisions")
-            }
-            if viewModel.isLoadingRevisions {
-                Shimmer(height: 40, cornerRadius: Radii.sm)
-                Shimmer(height: 40, cornerRadius: Radii.sm)
-            } else if viewModel.revisions.isEmpty {
-                if viewModel.revisionsErrorMessage == nil {
-                    Text("No revision history")
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                }
-            } else {
-                ForEach(viewModel.revisions) { revision in
-                    HStack(spacing: Spacing.s2) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(revision.title)
-                                .pantopusTextStyle(.small)
-                                .foregroundStyle(Theme.Color.appTextStrong)
-                            Text(revision.subtitle)
-                                .pantopusTextStyle(.caption)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
-                        Spacer()
-                        Button {
-                            Task { await viewModel.restore(revision: revision.revision, pageId: pageId) }
-                        } label: {
-                            HStack(spacing: Spacing.s1) {
-                                Icon(.undo2, size: 14, color: Theme.Color.appTextInverse)
-                                Text("Restore")
-                                    .pantopusTextStyle(.caption)
-                                    .foregroundStyle(Theme.Color.appTextInverse)
-                            }
-                            .padding(.horizontal, Spacing.s3)
-                            .padding(.vertical, Spacing.s1)
-                            .background(Theme.Color.primarySolid)
-                            .clipShape(Capsule())
-                            .hitArea(vertical: 11)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(viewModel.restoringRevision != nil)
-                        .accessibilityIdentifier("businessPages.restore.\(revision.revision)")
-                    }
-                }
-            }
+private extension BusinessPagesView {
+    /// Pages to pick from. With none, or none read, the list has the screen to itself; what is open stays open.
+    var showsBeside: Bool {
+        if form.item != nil { return true }
+        return switch viewModel.state {
+        case .loading, .loaded: true
+        case .empty, .error: false
         }
-        .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurfaceSunken)
-        .accessibilityIdentifier("businessPages.revisions")
+    }
+
+    var opened: Binding<OpenPage?> {
+        Binding(get: { form.item }, set: { page in if canMove() { form.show(page) } })
+    }
+
+    /// Whether the open page can be left, asking about unsaved edits aside: not while it is being saved or published.
+    func canMove() -> Bool {
+        if isSavingOpenPage { viewModel.toastMessage = "Wait for the current update to finish, then try again." }
+        return !isSavingOpenPage
+    }
+
+    func editor(_ page: OpenPage) -> some View {
+        BusinessPageBlocksView(
+            businessId: viewModel.businessId,
+            pageId: page.id,
+            pageTitle: page.title,
+            onSaving: { isSavingOpenPage = $0 },
+            onPublished: { revision in
+                // Its row says which version is live. The first read of the page says it too, with nothing new.
+                if viewModel.row(id: page.id)?.publishedRevision != revision { Task { await viewModel.refresh() } }
+            }
+        )
+        // An older version is about to replace what is here.
+        .disabled(viewModel.restoringRevision != nil)
+        // The keyboard is the list's: only its form for a new page is typed in here, a block has its own sheet.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    /// Beside the list while no page is open.
+    @ViewBuilder var placeholder: some View {
+        if case .loaded = viewModel.state {
+            Text("Pick a page to change what's on it and see how it looks.")
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
+                .padding(Spacing.s6)
+                .accessibilityIdentifier("businessPages.besidePlaceholder")
+        }
+    }
+
+    func open(_ row: BusinessPageRow, beside: Bool) {
+        guard beside else {
+            onOpenPage(row)
+            return
+        }
+        if form.item?.id != row.id { form.show(OpenPage(id: row.id, title: row.title)) }
+    }
+
+    /// The list is read and doesn't have it.
+    func isGone(_ page: OpenPage) -> Bool {
+        switch viewModel.state {
+        case .loaded: viewModel.row(id: page.id) == nil
+        case .empty: true
+        case .loading, .error: false
+        }
+    }
+
+    /// "Restore" on an older version: first asks where it would replace edits that aren't saved.
+    func askToRestore(_ revision: Int, pageId: String) {
+        if form.item?.id == pageId, form.hasChanges {
+            pendingRestore = revision
+        } else {
+            restore(revision, pageId: pageId)
+        }
+    }
+
+    func restore(_ revision: Int, pageId: String) {
+        Task {
+            guard await viewModel.restore(revision: revision, pageId: pageId) else { return }
+            // Open beside the list, the page is read again from its new draft.
+            guard var open = form.item, open.id == pageId else { return }
+            open.reading += 1
+            form.close()
+            form.show(open)
+        }
     }
 }

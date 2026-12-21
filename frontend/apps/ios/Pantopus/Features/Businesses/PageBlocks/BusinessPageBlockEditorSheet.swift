@@ -29,19 +29,21 @@ public struct BusinessPageBlockTypePicker: View {
         self.onClose = onClose
     }
 
-    /// The iPad card's height for the twelve kinds, two across, at the default text size.
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 830
+    /// The iPad card's height for the twelve kinds, three across, at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 590
+
+    /// Two across on a phone, as many as fit on a big screen (three in an iPad's card).
+    private var columns: [GridItem] {
+        guard dynamicTypeSize.isAccessibilitySize else {
+            return WideLayout.gridColumns(phone: 2, minimum: 140, spacing: Spacing.s3)
+        }
+        return Array(repeating: GridItem(spacing: Spacing.s3), count: horizontalSizeClass != .regular ? 1 : 2)
+    }
 
     public var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(
-                    columns: Array(
-                        repeating: GridItem(spacing: Spacing.s3),
-                        count: dynamicTypeSize.isAccessibilitySize && horizontalSizeClass != .regular ? 1 : 2
-                    ),
-                    spacing: Spacing.s3
-                ) {
+                LazyVGrid(columns: columns, spacing: Spacing.s3) {
                     ForEach(BusinessPageBlockKind.pickable, id: \.rawValue) { kind in
                         let entry = BusinessPageBlockRegistry.entry(for: kind)
                         Button {
@@ -93,7 +95,8 @@ public struct BusinessPageBlockTypePicker: View {
 // MARK: - Block editor
 
 /// Field editor for one block. Edits a local copy and hands it back on Done,
-/// matching RN's modal semantics (Cancel discards).
+/// matching RN's modal semantics (Cancel discards). In a sheet wide enough
+/// for two columns the block shows beside its fields as it is typed.
 @MainActor
 public struct BusinessPageBlockEditorSheet: View {
     @State private var draft: BusinessPageBlock
@@ -119,10 +122,15 @@ public struct BusinessPageBlockEditorSheet: View {
     public var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    typeBadge
-                    fields
-                    settingsSection
+                WideColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        typeBadge
+                        fields
+                        settingsSection
+                    }
+                    .placeColumn(.leading, order: 0)
+                    BlockDraftPreview(block: draft)
+                        .placeColumn(.trailing, order: 1)
                 }
                 .padding(Spacing.s4)
             }
@@ -551,5 +559,38 @@ public struct BusinessPageBlockEditorSheet: View {
 
     private func setStats(_ stats: [BusinessPageBlockStat]) {
         draft.data["stats"] = .array(stats.map(\.json))
+    }
+}
+
+/// The block as visitors get it, following its fields. Beside them only: on a phone the page's own preview shows it.
+@MainActor
+private struct BlockDraftPreview: View {
+    let block: BusinessPageBlock
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
+        if isBeside {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                HStack(spacing: Spacing.s2) {
+                    Icon(block.isVisible ? .eye : .eyeOff, size: 16, color: Theme.Color.appTextSecondary)
+                    Text(block.isVisible ? "On your page" : "Hidden from visitors")
+                        .scaledFont(12)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .accessibilityElement(children: .combine)
+                BusinessPageBlockPreview(block: block)
+                    .opacity(block.isVisible ? 1 : 0.5)
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("businessPageBlocks.editor.preview")
+        }
     }
 }

@@ -186,10 +186,7 @@ public struct BusinessPageBlockPreview: View {
     }
 
     private var stats: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(spacing: Spacing.s2), count: usesVerticalActions ? 1 : 2),
-            spacing: Spacing.s2
-        ) {
+        LazyVGrid(columns: statColumns, spacing: Spacing.s2) {
             ForEach(Array(block.stats.enumerated()), id: \.offset) { _, stat in
                 VStack(spacing: Spacing.s1) {
                     Text(stat.value)
@@ -206,6 +203,14 @@ public struct BusinessPageBlockPreview: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
         }
+    }
+
+    /// Two across on a phone, as many as fit on a big screen.
+    private var statColumns: [GridItem] {
+        guard dynamicTypeSize.isAccessibilitySize else {
+            return WideLayout.gridColumns(phone: 2, minimum: 140, spacing: Spacing.s2)
+        }
+        return Array(repeating: GridItem(spacing: Spacing.s2), count: usesVerticalActions ? 1 : 2)
     }
 
     @ViewBuilder private var embed: some View {
