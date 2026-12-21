@@ -62,6 +62,7 @@ public struct TransactionalDetailShell: View {
     private let activeGlassActions: Set<PantopusIcon>
     private let scrollFooter: AnyView?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     /// The Duo's fold where it runs down the page (held sideways): the side panel starts past it.
     @State private var hinge: PlaceHinge?
     /// The dock's height, kept clear at the foot of the side panel it sits on.
@@ -172,7 +173,9 @@ public struct TransactionalDetailShell: View {
     @ViewBuilder
     private func loadedFrame(_ content: ContentDetailContent) -> some View {
         if WideLayout.mayBeBigScreen {
+            // An invoice has nothing but its total for the panel: open beside its list it stays one page.
             let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+                && (hasPanelParts(content) || !isOpenedBesideList)
             GeometryReader { proxy in
                 adaptiveFrame(
                     content,
@@ -280,9 +283,19 @@ public struct TransactionalDetailShell: View {
         }
     }
 
-    /// The panel's parts: the numbers, the other person and the trust notes, as the one page shows them.
+    /// Whether the page has the numbers, the other person or trust notes to put in the panel (an invoice has none).
+    private func hasPanelParts(_ content: ContentDetailContent) -> Bool {
+        !content.statStrip.isEmpty || content.counterparty != nil || !content.trustCapsules.isEmpty
+    }
+
+    /// The panel's parts: the numbers, the other person and the trust notes, as the one page shows them; the price where
+    /// a page has none of them, so an invoice's total sits with its buttons.
     private func sidePanelParts(_ content: ContentDetailContent) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
+            if !hasPanelParts(content), content.hero.priceLine != nil {
+                priceBlock(content.hero, kind: content.kind)
+                    .padding(.horizontal, Spacing.s5)
+            }
             if !content.statStrip.isEmpty {
                 statStrip(content.statStrip)
                     .padding(.horizontal, Spacing.s5)
@@ -379,7 +392,7 @@ public struct TransactionalDetailShell: View {
     /// the side panel instead.
     private func contentBody(_ content: ContentDetailContent, panelParts: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            heroBlock(content)
+            heroBlock(content, showsPrice: panelParts || hasPanelParts(content))
             if panelParts, !content.statStrip.isEmpty {
                 statStrip(content.statStrip)
                     .padding(.horizontal, Spacing.s5)
@@ -509,17 +522,17 @@ public struct TransactionalDetailShell: View {
     // MARK: - Hero
 
     @ViewBuilder
-    private func heroBlock(_ content: ContentDetailContent) -> some View {
+    private func heroBlock(_ content: ContentDetailContent, showsPrice: Bool) -> some View {
         if content.kind == .listing {
-            listingHero(content)
+            listingHero(content, showsPrice: showsPrice)
         } else {
-            standardHero(content)
+            standardHero(content, showsPrice: showsPrice)
         }
     }
 
     /// Gig + invoice ordering: status pill → mono ref → title → subtitle →
     /// price.
-    private func standardHero(_ content: ContentDetailContent) -> some View {
+    private func standardHero(_ content: ContentDetailContent, showsPrice: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             if let pill = content.statusPill {
                 statusPillView(pill)
@@ -540,7 +553,7 @@ public struct TransactionalDetailShell: View {
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, 10)
             }
-            if content.hero.priceLine != nil {
+            if showsPrice, content.hero.priceLine != nil {
                 priceBlock(content.hero, kind: content.kind)
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, 18)
@@ -550,7 +563,7 @@ public struct TransactionalDetailShell: View {
 
     /// Listing ordering: optional sold pill (+ age meta) → price (struck +
     /// sale tag) → title → inline condition/pickup/distance pills.
-    private func listingHero(_ content: ContentDetailContent) -> some View {
+    private func listingHero(_ content: ContentDetailContent, showsPrice: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             if let pill = content.statusPill {
                 HStack(spacing: 10) {
@@ -564,7 +577,7 @@ public struct TransactionalDetailShell: View {
                 .padding(.top, Spacing.s1)
                 .padding(.leading, Spacing.s5)
             }
-            if content.hero.priceLine != nil {
+            if showsPrice, content.hero.priceLine != nil {
                 priceBlock(content.hero, kind: content.kind)
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, content.statusPill == nil ? 18 : 12)
