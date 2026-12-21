@@ -16,7 +16,10 @@ struct MyBusinessesEmptyView: View {
     let onClaim: @Sendable () -> Void
 
     private struct Proof: Identifiable {
-        let id = UUID()
+        var id: String {
+            title
+        }
+
         let icon: PantopusIcon
         let title: String
         let sub: String
@@ -44,7 +47,9 @@ struct MyBusinessesEmptyView: View {
                 actions
                     .placeColumn(.leading, order: 2)
             }
-            .padding(.horizontal, Spacing.s6)
+            // The light page stays in the reading column (no wideColumnsScreen): two ~380 pt columns, not two halves
+            // of a 13" window.
+            .wideColumnsMargins(Spacing.s6)
             .padding(.vertical, Spacing.s10)
             .frame(maxWidth: .infinity)
             // Half folded like a book, the page keeps to the larger side of the fold instead of centering its
@@ -220,6 +225,7 @@ struct MyBusinessesErrorView: View {
                 .frame(maxWidth: 240)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Half folded like a book, beside the fold instead of on the crease.
+        .centeredClearOfFold()
     }
 }
