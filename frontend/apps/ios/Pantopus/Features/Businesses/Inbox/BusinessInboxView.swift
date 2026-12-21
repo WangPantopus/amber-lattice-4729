@@ -6,7 +6,8 @@
 //  (same idiom as the owner ↔ catalog toggle). Messages lists the rooms
 //  addressed to the business identity; Mentions lists the neighborhood
 //  posts matched to the business. Both ship loading / empty / loaded /
-//  error.
+//  error. On a big screen the tapped conversation or post opens beside
+//  its list.
 //
 //  Android twin: `ui/screens/businesses/inbox/BusinessInboxScreen.kt`.
 //
@@ -17,6 +18,10 @@ import SwiftUI
 public struct BusinessInboxView: View {
     @State private var viewModel: BusinessInboxViewModel
     @State private var replyTarget: BusinessInboxMention?
+    /// Open beside the list on a big screen: a conversation from Messages, a post from Mentions. Each half keeps its own.
+    @State private var openedRoom: BusinessInboxOpened?
+    @State private var openedPost: BusinessInboxOpened?
+    @Environment(\.openBeside) private var openBeside
 
     private let onBack: @MainActor () -> Void
     /// Drawn as Business Mode's Orders · Inbox (2026-12-20): the tab's header replaces the bar.
@@ -60,13 +65,18 @@ public struct BusinessInboxView: View {
             if !embedded {
                 ContentDetailTopBar(title: headerTitle, onBack: onBack, action: nil)
             }
-            sectionToggle
-            if let failure = viewModel.refreshFailure, viewModel.section == .messages {
-                Button(failure) { Task { await viewModel.refresh() } }
-                    .font(Theme.Font.caption)
-                    .padding(Spacing.s3)
+            if openBeside == nil {
+                list(beside: false)
+            } else {
+                ListBesideDetail(
+                    opened: viewModel.section == .messages ? $openedRoom : $openedPost,
+                    hasRows: hasRows,
+                    onItemChanged: { Task { await viewModel.refresh() } },
+                    list: { beside in list(beside: beside) },
+                    detail: { item in detail(item) },
+                    placeholder: { placeholder }
+                )
             }
-            stateBody
         }
         // No `.offlineBanner` here — this frame always renders inside
         // `BusinessOwnerView`, which already carries the offline strip.
@@ -77,6 +87,9 @@ public struct BusinessInboxView: View {
         .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.chats, kind: .messagesList) }, perform: {
             viewModel.invalidateMessages()
         })
+        .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange), perform: postChanged)
+        .onChange(of: replyTarget) { answered, _ in cardClosed(on: answered) }
+        .onChange(of: viewModel.state) { _, state in follow(state) }
         .sheet(item: $replyTarget) { mention in
             BusinessInboxReplySheet(viewModel: viewModel, mention: mention)
                 .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
@@ -85,6 +98,19 @@ public struct BusinessInboxView: View {
 
     private var headerTitle: String {
         viewModel.totalUnread > 0 ? "Inbox (\(viewModel.totalUnread))" : "Inbox"
+    }
+
+    /// `beside`: a tap opens beside it.
+    private func list(beside: Bool) -> some View {
+        VStack(spacing: Spacing.s0) {
+            sectionToggle
+            if let failure = viewModel.refreshFailure, viewModel.section == .messages {
+                Button(failure) { Task { await viewModel.refresh() } }
+                    .font(Theme.Font.caption)
+                    .padding(Spacing.s3)
+            }
+            stateBody(beside: beside)
+        }
     }
 
     // MARK: - Section toggle
@@ -137,7 +163,7 @@ public struct BusinessInboxView: View {
 
     // MARK: - States
 
-    @ViewBuilder private var stateBody: some View {
+    @ViewBuilder private func stateBody(beside: Bool) -> some View {
         switch viewModel.state {
         case .loading:
             loadingLayout
@@ -145,8 +171,8 @@ public struct BusinessInboxView: View {
             ScrollView {
                 LazyVStack(spacing: Spacing.s2) {
                     ForEach(rooms) { room in
-                        BusinessInboxRoomCard(room: room) {
-                            onOpenRoom(room.id, room.title, room.handle)
+                        BusinessInboxRoomCard(room: room, isOpen: beside && openedRoom?.id == room.id) {
+                            open(room, beside: beside)
                         }
                     }
                     if viewModel.canLoadMore {
@@ -167,7 +193,7 @@ public struct BusinessInboxView: View {
                 LazyVStack(spacing: Spacing.s2) {
                     mentionsHeaderBanner
                     ForEach(mentions) { mention in
-                        mentionRow(mention)
+                        mentionRow(mention, beside: beside)
                     }
                 }
                 .padding(Spacing.s4)
@@ -233,11 +259,17 @@ public struct BusinessInboxView: View {
     }
 
     @ViewBuilder
-    private func mentionRow(_ mention: BusinessInboxMention) -> some View {
+    private func mentionRow(_ mention: BusinessInboxMention, beside: Bool) -> some View {
+        let isOpen = beside && openedPost?.id == mention.id
         if mention.canReply {
-            BusinessInboxMentionCard(mention: mention, onOpen: { onOpenPost(mention.id) }, onReply: { replyTarget = mention })
+            BusinessInboxMentionCard(
+                mention: mention,
+                isOpen: isOpen,
+                onOpen: { open(mention, beside: beside) },
+                onReply: { replyTarget = mention }
+            )
         } else {
-            BusinessInboxMentionCard(mention: mention) { onOpenPost(mention.id) }
+            BusinessInboxMentionCard(mention: mention, isOpen: isOpen) { open(mention, beside: beside) }
         }
     }
 
@@ -272,165 +304,92 @@ public struct BusinessInboxView: View {
     }
 }
 
-// MARK: - Rows
+// MARK: - Beside the list
 
-@MainActor
-struct BusinessInboxRoomCard: View {
-    let room: BusinessInboxRoom
-    let onOpen: @MainActor () -> Void
+/// What is open beside the list. A conversation keeps the name it was opened with: the rows are read again as messages
+/// come, and another name would make the conversation anew.
+private enum BusinessInboxOpened: Hashable {
+    case room(id: String, name: String)
+    case post(id: String)
 
-    var body: some View {
-        Button { onOpen() } label: {
-            HStack(spacing: Spacing.s3) {
-                ZStack {
-                    Circle()
-                        .fill(room.isUnread ? Theme.Color.businessBg : Theme.Color.appSurfaceSunken)
-                        .frame(width: 44, height: 44)
-                    Text(initials)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.Color.business)
-                    AvatarPhoto(url: room.avatarURL)
-                        .frame(width: 44, height: 44)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: Spacing.s2) {
-                        Text(room.title)
-                            .font(.system(size: 14, weight: room.isUnread ? .bold : .semibold))
-                            .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
-                        Spacer(minLength: Spacing.s1)
-                        if !room.timeAgo.isEmpty {
-                            Text(room.timeAgo)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.Color.appTextMuted)
-                        }
-                    }
-                    if !room.preview.isEmpty {
-                        Text(room.preview)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(
-                                room.isUnread ? Theme.Color.appText : Theme.Color.appTextSecondary
-                            )
-                            .lineLimit(1)
-                    }
-                }
-                if room.isUnread {
-                    Text("\(room.unreadCount)")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Theme.Color.appTextInverse)
-                        .padding(.horizontal, Spacing.s2)
-                        .frame(minWidth: 20, minHeight: 20)
-                        .background(Theme.Color.businessSolid)
-                        .clipShape(Capsule())
-                }
-            }
-            .padding(14)
-            .contentShape(Rectangle())
+    var id: String {
+        switch self {
+        case let .room(id, _), let .post(id): id
         }
-        .buttonStyle(.plain)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .accessibilityIdentifier("businessInbox.room.\(room.id)")
-    }
-
-    private var initials: String {
-        let source = room.title.hasPrefix("@") ? String(room.title.dropFirst()) : room.title
-        let letters = source
-            .split(separator: " ")
-            .prefix(2)
-            .compactMap { $0.first.map(String.init) }
-            .joined()
-        return letters.isEmpty ? "?" : letters.uppercased()
     }
 }
 
-@MainActor
-struct BusinessInboxMentionCard: View {
-    let mention: BusinessInboxMention
-    let onOpen: @MainActor () -> Void
-    var onReply: (@MainActor () -> Void)?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Button { onOpen() } label: {
-                HStack(alignment: .top, spacing: Spacing.s3) {
-                    ZStack {
-                        Circle().fill(Theme.Color.businessBg).frame(width: 44, height: 44)
-                        Icon(.fileText, size: 18, color: Theme.Color.business)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: Spacing.s2) {
-                            Text(mention.authorName)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.Color.appText)
-                                .lineLimit(1)
-                            if let basis = mention.basisLabel {
-                                Text(basis)
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(Theme.Color.business)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Theme.Color.businessBg))
-                            }
-                            Spacer(minLength: Spacing.s1)
-                            if !mention.timeAgo.isEmpty {
-                                Text(mention.timeAgo)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Theme.Color.appTextMuted)
-                            }
-                        }
-                        if !mention.body.isEmpty {
-                            Text(mention.body)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(3)
-                        }
-                        if !mention.engagement.isEmpty {
-                            Text(mention.engagement)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.Color.appTextMuted)
-                                .padding(.top, Spacing.s1)
-                        }
-                    }
-                    Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
-                        .padding(.top, Spacing.s1)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if mention.alreadyReplied {
-                Text("Replied as business")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.business)
-                    .padding(.leading, 56)
-            } else if let onReply {
-                Button(action: onReply) {
-                    HStack(spacing: 5) {
-                        Icon(.messageSquare, size: 12, color: .white)
-                        Text("Reply as business")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 30)
-                    .background(Capsule().fill(Theme.Color.businessSolid))
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 56)
-                .accessibilityIdentifier("businessInbox.mention.reply.\(mention.id)")
-            }
+private extension BusinessInboxView {
+    func open(_ room: BusinessInboxRoom, beside: Bool) {
+        if !beside {
+            onOpenRoom(room.id, room.title, room.handle)
+        } else if openedRoom?.id != room.id {
+            openedRoom = .room(id: room.id, name: room.title)
         }
-        .padding(14)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .accessibilityIdentifier("businessInbox.mention.\(mention.id)")
+    }
+
+    func open(_ mention: BusinessInboxMention, beside: Bool) {
+        if beside { openedPost = .post(id: mention.id) } else { onOpenPost(mention.id) }
+    }
+
+    /// The screen a tap pushes elsewhere. A conversation there would mark what arrives as read, so it isn't there while
+    /// the inbox is behind another sub-tab.
+    @ViewBuilder func detail(_ item: BusinessInboxOpened) -> some View {
+        switch item {
+        case let .room(id, name):
+            openBeside?(HubRoute.chatConversation(BusinessOrdersTabRoot.room(id, name, viewModel.businessId)))
+                .environment(\.chatConversationShowsBack, false)
+                .leavesWithItsSubTab()
+        case let .post(id):
+            openBeside?(HubRoute.pulsePost(postId: id))
+        }
+    }
+
+    var placeholder: some View {
+        Text(viewModel.section == .messages ? "Pick a conversation to read it here." : "Pick a post to read it here.")
+            .scaledFont(15)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .padding(Spacing.s6)
+            .accessibilityIdentifier("businessInbox.besidePlaceholder")
+    }
+
+    var hasRows: Bool {
+        switch viewModel.state {
+        case .loading, .loadedRooms, .loadedMentions: true
+        case .empty, .error: false
+        }
+    }
+
+    /// The post beside the list was answered or changed on its own page: its card follows.
+    func postChanged(_ note: Notification) {
+        guard let openedPost, let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange,
+              change.postId == openedPost.id, viewModel.section == .mentions else { return }
+        Task { await viewModel.refresh() }
+    }
+
+    /// The other way round: "Reply as business" was open over the post's card, and the post beside it shows the reply.
+    func cardClosed(on mention: BusinessInboxMention?) {
+        guard let mention, mention.id == openedPost?.id else { return }
+        let topics: Set<String> = [ScreenTopic.post(mention.id)]
+        NotificationCenter.default.post(name: .screenStoreChanged, object: nil, userInfo: ["topics": topics])
+    }
+
+    /// The list was read again: what it no longer has closes beside it.
+    func follow(_ state: BusinessInboxSectionState) {
+        switch state {
+        case .loading:
+            break
+        case let .loadedRooms(rooms):
+            // With more to load, one that isn't here can be further down.
+            if let openedRoom, !viewModel.canLoadMore, !rooms.contains(where: { $0.id == openedRoom.id }) { self.openedRoom = nil }
+        case let .loadedMentions(mentions):
+            if let openedPost, !mentions.contains(where: { $0.id == openedPost.id }) { self.openedPost = nil }
+        case .empty:
+            if viewModel.section == .messages { openedRoom = nil } else { openedPost = nil }
+        case .error:
+            // For the conversations: this member may not read them any more. For the posts: only that they weren't read.
+            if viewModel.section == .messages { openedRoom = nil }
+        }
     }
 }
