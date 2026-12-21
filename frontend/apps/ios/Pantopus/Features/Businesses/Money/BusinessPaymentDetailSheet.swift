@@ -7,7 +7,8 @@
 //  negative line is a deduction), the payout, and the Refund card — Full or
 //  Part, the tip rule, and after payout the server's reason plus "Contact
 //  Pantopus support". On a big screen the invoice list opens it beside itself
-//  instead: the figures and the refund, side by side where they fit.
+//  instead: what it was for, the figures and the refund, side by side where
+//  they fit.
 //
 
 import SwiftUI
@@ -25,6 +26,9 @@ struct BusinessPaymentDetailSheet: View {
     let onChanged: @MainActor () -> Void
     /// Open beside the list it was picked from, not in a sheet: no Done.
     private let isBesideList: Bool
+    /// What it was for: the invoice's own lines, shown when it is open beside the list, whose card leaves them out.
+    /// The server's lines are only the money.
+    private let items: [BusinessInvoiceRow.LineItem]
     /// Whether a refund is in flight: a list this is open beside keeps it open until the answer is in, as the sheet
     /// can't close until then.
     private let onRefunding: @MainActor (Bool) -> Void
@@ -37,6 +41,7 @@ struct BusinessPaymentDetailSheet: View {
         paymentId: String,
         canRefund: Bool,
         isBesideList: Bool = false,
+        items: [BusinessInvoiceRow.LineItem] = [],
         onChanged: @escaping @MainActor () -> Void = {},
         onRefunding: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
@@ -46,6 +51,7 @@ struct BusinessPaymentDetailSheet: View {
             canRefund: canRefund
         ))
         self.isBesideList = isBesideList
+        self.items = items
         self.onRefunding = onRefunding
         self.onChanged = onChanged
     }
@@ -131,13 +137,17 @@ struct BusinessPaymentDetailSheet: View {
                             .accessibilityAddTraits(.isHeader)
                         if viewModel.canRefund, let refundable = payment.refundable {
                             WideColumns {
-                                VStack(alignment: .leading, spacing: Spacing.s4) { figures(payment) }
-                                    .placeColumn(.leading, order: 0)
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    itemsCard
+                                    figures(payment)
+                                }
+                                .placeColumn(.leading, order: 0)
                                 refundCard(payment, refundable: refundable)
                                     .padding(.top, Spacing.s4)
                                     .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                             }
                         } else {
+                            itemsCard
                             figures(payment)
                         }
                     }
@@ -152,6 +162,14 @@ struct BusinessPaymentDetailSheet: View {
                     .padding(Spacing.s4)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var itemsCard: some View {
+        if !items.isEmpty {
+            MoneyLinesCard(lines: items.map { MoneyLineDTO(key: "item.\($0.id)", label: $0.title, cents: 0, text: $0.amountLabel) })
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("moneyPayment.items")
         }
     }
 

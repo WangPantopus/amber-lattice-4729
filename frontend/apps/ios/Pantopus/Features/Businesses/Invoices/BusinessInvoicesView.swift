@@ -52,12 +52,16 @@ public struct BusinessInvoicesView: View {
         .background(Theme.Color.appBg)
         .navigationTitle(viewModel.showsPayLinks ? "Invoices & links" : "Invoices")
         .navigationBarTitleDisplayMode(.inline)
+        // Beside the list too a refund finishes before its payment can be left, as in its sheet.
+        .navigationBarBackButtonHidden(isRefunding)
+        .swipeBackDisabled(isRefunding)
         .toolbar {
             if viewModel.canManage {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { openSend() } label: {
                         Icon(.plus, size: 18, strokeWidth: 2.4, color: Theme.Color.business)
                     }
+                    .disabled(isRefunding)
                     .accessibilityLabel("New invoice")
                     .accessibilityIdentifier("businessInvoices.new")
                 }
@@ -102,7 +106,10 @@ public struct BusinessInvoicesView: View {
     /// The Void confirmation: on an iPad it points at what it is on, so one open beside the list asks from its own card.
     private func asksToVoid(when here: Bool) -> VoidConfirmation {
         VoidConfirmation(target: $voidTarget, isHere: here) { id in
-            Task { await viewModel.voidInvoice(id: id) }
+            Task {
+                // Not in what was read again: it has left this filter, or is on a later page. Nothing left to do with it.
+                if await viewModel.voidInvoice(id: id), opened?.id == id, !isListed(id) { opened = nil }
+            }
         }
     }
 
@@ -305,9 +312,14 @@ private extension BusinessInvoicesView {
         openedUnder = viewModel.filter
     }
 
+    func isListed(_ id: String) -> Bool {
+        guard case let .loaded(rows) = viewModel.state else { return false }
+        return rows.contains { $0.id == id }
+    }
+
     /// The list was read again: the open one shows as it is now. One another filter leaves out closes, and so does an
-    /// invoice this one no longer has (voided). A payment stays, with what its refund answered, though a refund can take
-    /// it out of "Paid".
+    /// invoice this one no longer has, once there is no later page it could be on (reading again brings the first). A
+    /// payment stays, with what its refund answered, though a refund can take it out of "Paid".
     func follow(_ state: BusinessInvoicesState) {
         guard let open = opened, !isRefunding else { return }
         let listed: [BusinessInvoiceRow]
@@ -319,7 +331,7 @@ private extension BusinessInvoicesView {
         if let now = listed.first(where: { $0.id == open.id }) {
             opened = now
             openedUnder = viewModel.filter
-        } else if open.paymentId == nil || openedUnder != viewModel.filter {
+        } else if openedUnder != viewModel.filter || (open.paymentId == nil && !viewModel.hasMore) {
             opened = nil
         }
     }
@@ -332,6 +344,7 @@ private extension BusinessInvoicesView {
                 paymentId: paymentId,
                 canRefund: viewModel.canRefund,
                 isBesideList: true,
+                items: row.lineItems,
                 onChanged: { Task { await viewModel.refresh() } },
                 onRefunding: { isRefunding = $0 }
             )
