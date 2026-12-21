@@ -110,12 +110,8 @@ struct MomentsStudioRail: View {
         .opacity(model.isPosting ? 0.5 : 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tools")
-        .sheet(isPresented: $showsTrim) {
+        .studioToolSheet(isPresented: $showsTrim, detents: [.medium]) {
             MomentsStudioTrimSheet(model: model) { showsTrim = false }
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
         }
     }
 
