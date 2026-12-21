@@ -194,6 +194,8 @@ struct ProfileAskRecordScreen: View {
             .safeAreaInset(edge: .bottom) {
                 if let box = model.ready { composer(box) }
             }
+            // A page-sized sheet on an iPad: the answers and the composer in the profile's column.
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationTitle("Ask the record")
             .navigationBarTitleDisplayMode(.inline)
