@@ -41,7 +41,7 @@ struct PlanDetailsForm: View {
             )
             HStack(alignment: .top, spacing: 0) {
                 form
-                    .frame(maxWidth: previewBeside ? Self.formWidth : .infinity)
+                    .frame(maxWidth: previewBeside ? PlanDetailsPreviewColumn.formWidth : .infinity)
                 if previewBeside { PlanDetailsPreviewColumn(model: model) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -57,9 +57,6 @@ struct PlanDetailsForm: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planDetailsForm")
     }
-
-    /// The form's width beside the preview: a phone's form, a little roomier.
-    private static let formWidth: CGFloat = 600
 
     private var form: some View {
         ScrollView {
