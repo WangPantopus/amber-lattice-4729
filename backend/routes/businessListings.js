@@ -19,7 +19,7 @@ const verifyToken = require('../middleware/verifyToken');
 const requireFeatureFlag = require('../middleware/requireFeatureFlag');
 const logger = require('../utils/logger');
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { listingCard, showableRow } = require('../services/businessMap/listing');
+const { listingCardWithMeta, showableRow } = require('../services/businessMap/listing');
 
 const router = express.Router();
 const mapOn = requireFeatureFlag('business_map');
@@ -39,9 +39,12 @@ const notFound = (res) => res.status(404).json({ error: 'Not found' });
 
 router.get('/listings/:id', verifyToken, mapOn, cardLimiter, async (req, res) => {
   try {
-    const card = await listingCard(req.params.id);
-    if (!card) return notFound(res);
-    return res.json(card);
+    const result = await listingCardWithMeta(req.params.id);
+    if (!result) return notFound(res);
+    res.set('ETag', result.etag);
+    res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
+    if (req.fresh) return res.status(304).end();
+    return res.json(result.card);
   } catch (err) {
     logger.error('business_map.listing_failed', { error: err.message });
     return res.status(500).json({ error: 'Something went wrong. Please try again.' });

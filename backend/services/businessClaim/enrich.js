@@ -212,6 +212,16 @@ async function enrichPreview(body, { userId, signal }) {
       const { ok, value } = await sources.call('catalog', 'byId', [ref.pantopusId], null);
       if (!ok) return { unavailable: true };
       place = value;
+      if (place) {
+        try {
+          const exclusions = require('../businessMap/exclusions');
+          const ex = await exclusions.current();
+          const ov = ex?.overrides?.get(place.pantopus_id);
+          if (ov) place = exclusions.applyOverrideToPlace(place, ov);
+        } catch {
+          // Best-effort overlay: never block claim prefill if exclusions are unavailable.
+        }
+      }
     } else if (ref?.osmRef) {
       osmRef = ref.osmRef;
     }

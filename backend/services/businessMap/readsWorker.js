@@ -1,13 +1,14 @@
 'use strict';
 
-// Runs one map/search read at a time for reads.js, in its own thread and on its own read-only handle.
+// Runs one map/search/cell5 read at a time for reads.js, in its own thread and on its own read-only handle.
 // Accepts two message shapes:
-//   - { type: 'sync_ex', version, ex }  (updates cached snapshot; sends no reply)
-//   - { kind: 'map'|'search', file, params, ex? }  (answers { result } or { error })
+//   - { type: 'sync_ex', version, ex }  (updates cached snapshot & builds geohash-5 override index; sends no reply)
+//   - { kind: 'map'|'search'|'cell5', file, params, ex? }  (answers { result } or { error })
 const { parentPort } = require('node:worker_threads');
 const catalog = require('../businessCatalog');
-const { listingsForMap } = require('./map');
-const { listingsForSearch } = require('./search');
+const exclusions = require('./exclusions');
+const { listingsForMap, pinnableRowsInCell } = require('./map');
+const { listingsForSearch, searchRowsInCells } = require('./search');
 
 let open = null;
 let cachedEx = null;
@@ -15,6 +16,7 @@ let cachedEx = null;
 parentPort.on('message', async (msg) => {
   if (msg && msg.type === 'sync_ex') {
     cachedEx = msg.ex || null;
+    if (cachedEx) exclusions.indexOverrides(cachedEx);
     return;
   }
   const { kind, file, params, ex } = msg || {};
@@ -24,7 +26,18 @@ parentPort.on('message', async (msg) => {
       catalog.swap(catalog.openFile(file));
       open = file;
     }
-    const result = await (kind === 'map' ? listingsForMap : listingsForSearch)({ ...params, ex: ex || cachedEx });
+    const activeEx = ex || cachedEx;
+    if (activeEx && !activeEx.overridesByCell5) exclusions.indexOverrides(activeEx);
+    let result;
+    if (kind === 'cell5') {
+      result = await pinnableRowsInCell({ ...params, ex: activeEx });
+    } else if (kind === 'search_cells') {
+      result = await searchRowsInCells({ ...params, ex: activeEx });
+    } else if (kind === 'map') {
+      result = await listingsForMap({ ...params, ex: activeEx });
+    } else {
+      result = await listingsForSearch({ ...params, ex: activeEx });
+    }
     parentPort.postMessage({ result });
   } catch (error) {
     parentPort.postMessage({ error: error.message });
