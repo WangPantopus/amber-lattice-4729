@@ -88,14 +88,16 @@ struct DateOverridesView: View {
             }
         case .ready:
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    calendarCard
-                    composerCard
-                    rangeLinkRow
-                    overridesSection
-                    holidayCard
+                // Where the screen holds two phone-wide columns: the month and the day's editor on the left, the
+                // overrides and holidays on the right; elsewhere one column in this order.
+                WideColumns {
+                    calendarCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    composerCard.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    rangeLinkRow.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                    Group { overridesSection }.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                    holidayCard.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                     if viewModel.holidaysEnabled {
-                        holidayImportSection
+                        Group { holidayImportSection }.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
