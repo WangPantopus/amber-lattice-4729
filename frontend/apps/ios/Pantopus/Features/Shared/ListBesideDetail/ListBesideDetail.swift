@@ -25,6 +25,8 @@ import SwiftUI
 /// A list with the opened item beside it where both fit, else the list alone.
 struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeholder: View>: View {
     @Binding private var opened: Item?
+    private let hasRows: Bool
+    private let onItemChanged: (@MainActor () -> Void)?
     private let list: (_ beside: Bool) -> ListContent
     private let detail: (Item) -> Detail
     private let placeholder: () -> Placeholder
@@ -35,16 +37,24 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
 
     /// - Parameters:
     ///   - opened: the item open beside the list; set it from a row's tap where `list` is told `beside`.
+    ///   - hasRows: false once the list says it has none, or couldn't read them: the side beside it stays blank then, not
+    ///     "Pick a …" next to "No polls yet". True while it reads them, so the note doesn't blink on every tab change.
+    ///   - onItemChanged: the opened item changed, or closed itself (`\.besideList`): read the list's rows again.
     ///   - list: the list; `beside` says whether a tap opens beside it (set `opened`) or pushes as before.
-    ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back.
-    ///   - placeholder: beside the list while nothing is open (a short "Pick a …" note).
+    ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back, and given
+    ///     `\.besideList` to close itself and to say it changed.
+    ///   - placeholder: beside the list while nothing is open and it has rows (a short "Pick a …" note).
     init(
         opened: Binding<Item?>,
+        hasRows: Bool = true,
+        onItemChanged: (@MainActor () -> Void)? = nil,
         @ViewBuilder list: @escaping (_ beside: Bool) -> ListContent,
         @ViewBuilder detail: @escaping (Item) -> Detail,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
         _opened = opened
+        self.hasRows = hasRows
+        self.onItemChanged = onItemChanged
         self.list = list
         self.detail = detail
         self.placeholder = placeholder
@@ -85,23 +95,39 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                     detail(opened)
                         .id(opened)
                         .environment(\.isOpenedBesideList, true)
+                        .environment(\.besideList, besideList(with: opened))
                         .frame(maxHeight: .infinity)
                 }
                 .frame(width: detailWidth)
                 .frame(maxHeight: .infinity)
                 .background(Theme.Color.appBg)
             } else if beside {
-                placeholder()
-                    .centeredClearOfFold()
-                    .frame(width: detailWidth)
-                    .frame(maxHeight: .infinity)
-                    .background(Theme.Color.appBg)
+                ZStack {
+                    if hasRows {
+                        placeholder()
+                            .centeredClearOfFold()
+                    }
+                }
+                .frame(width: detailWidth)
+                .frame(maxHeight: .infinity)
+                .background(Theme.Color.appBg)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
         // The two take the screen's whole width, not the reading column's.
         .readableColumnWidens(from: allowed ? ListBesideDetailWidth.minimumScreenWidth : .infinity)
+    }
+
+    private func besideList(with item: Item) -> BesideList {
+        BesideList(
+            close: {
+                // A delete that finishes after another item was opened leaves that one open.
+                if opened == item { opened = nil }
+                onItemChanged?()
+            },
+            itemChanged: { onItemChanged?() }
+        )
     }
 
     /// Above the item kept open after narrowing: back to the list.
@@ -113,7 +139,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                 HStack(spacing: Spacing.s1) {
                     Icon(.chevronLeft, size: 20, color: Theme.Color.primaryInk)
                     Text("Back to the list")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -158,6 +184,84 @@ enum ListBesideDetailWidth {
 
 extension EnvironmentValues {
     /// This screen is open beside the list it was opened from (`ListBesideDetail`): it hides its own Back, since the
-    /// list is right there.
+    /// list is right there. A screen it pushes doesn't inherit this; a sheet or cover it presents does, and isn't beside
+    /// the list. The sheet helpers (`presentationDetentsFittingContentOnIPad` and the page-sized ones) turn it off; a
+    /// plain `.sheet` or `.fullScreenCover` puts `.sheetLeavesScreenColumn()` on its content, which clears this and
+    /// `besideList`.
     @Entry var isOpenedBesideList = false
+
+    /// The list this screen is open beside (`ListBesideDetail`); nil everywhere else, where a screen that is done pops
+    /// itself and its list reads its rows again on the way back.
+    @Entry var besideList: BesideList?
+}
+
+/// What a screen open beside its list can tell it. Its own `onBack`, `onClose` or `dismiss()` would pop the list.
+struct BesideList {
+    /// Closes this screen, where it would pop itself once it is done (its item was deleted); the list reads its rows
+    /// again.
+    let close: @MainActor @Sendable () -> Void
+    /// The item changed (paid, voted on, finished): the list reads its rows again and this screen stays open.
+    let itemChanged: @MainActor @Sendable () -> Void
+}
+
+/// A screen a list builds itself and opens beside it, in the reading column as when it is pushed. `screen` gets the list
+/// it is beside: `close` for the screen's `onBack`, `itemChanged` for its `onChanged`.
+struct OpenedBesideList<Screen: View>: View {
+    @Environment(\.besideList) private var besideList
+    private let screen: (BesideList) -> Screen
+
+    init(@ViewBuilder screen: @escaping (BesideList) -> Screen) {
+        self.screen = screen
+    }
+
+    var body: some View {
+        if let besideList {
+            screen(besideList)
+                .readableColumn()
+        }
+    }
+}
+
+extension View {
+    /// A screen's own Back (the shells' top bars use it): hidden, its room kept so the bar's title stays put, while
+    /// the screen is open beside the list it came from (`\.isOpenedBesideList`), where the list is right there and
+    /// the Back would close nothing. Everywhere else, and on phones always, it shows as before. `when` false leaves it
+    /// (a Close that dismisses).
+    func backHiddenBesideList(when applies: Bool = true) -> some View {
+        modifier(BackHiddenBesideList(applies: applies))
+    }
+
+    /// The screen's title in the navigation bar, as `navigationTitle(_:)`; beside a list the bar is the list's and keeps
+    /// the list's title.
+    func navigationTitleUnlessBesideList(_ title: String) -> some View {
+        modifier(TitleUnlessBesideList(title: title))
+    }
+}
+
+private struct TitleUnlessBesideList: ViewModifier {
+    let title: String
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+
+    func body(content: Content) -> some View {
+        if isOpenedBesideList {
+            content
+        } else {
+            content.navigationTitle(title)
+        }
+    }
+}
+
+private struct BackHiddenBesideList: ViewModifier {
+    let applies: Bool
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+
+    func body(content: Content) -> some View {
+        let hidden = applies && isOpenedBesideList
+        // Not drawn, not tapped, not reached by VoiceOver or a keyboard's focus.
+        content
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .disabled(hidden)
+            .accessibilityHidden(hidden)
+    }
 }

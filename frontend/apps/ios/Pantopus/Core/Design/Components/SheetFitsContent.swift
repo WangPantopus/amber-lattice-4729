@@ -65,8 +65,12 @@ private struct PageSheetOnIPad: ViewModifier {
 extension View {
     /// A sheet is not in the reading column of the screen it covers: a top bar in it keeps to the sheet
     /// (`topBarSpansWindow()` reads the column's room, which a sheet would otherwise take from the screen under it).
+    /// Nor is it beside the list its presenter was opened from: a screen in it keeps its own Back and closes itself, not
+    /// its presenter (`\.isOpenedBesideList` and `\.besideList`, which a sheet would otherwise inherit).
     func sheetLeavesScreenColumn() -> some View {
         environment(\.readableColumnInsets, .zero)
+            .environment(\.isOpenedBesideList, false)
+            .environment(\.besideList, nil)
     }
 }
 
