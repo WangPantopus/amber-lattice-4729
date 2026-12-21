@@ -426,6 +426,7 @@ class BusinessOwnerViewModel
                 // The dashboard says whether Wave F is on, so its entries draw with the page, not after Insights loads.
                 insightsV2 = dashboard.features?.insightsV2 == true,
                 takesOrders = dashboard.commerceSettings != null,
+                orderingOn = dashboard.commerceSettings?.orderingEnabled == true,
                 pendingOrders = dashboard.pendingOrdersCount ?: 0,
             ).let { content -> insights?.let { content.withInsights(it) } ?: content }
         }
@@ -442,6 +443,7 @@ class BusinessOwnerViewModel
             val customers = insights.customers
             return copy(
                 insights = v2Tiles(insights),
+                week = weekTiles(insights, orderingOn),
                 insightsV2 = true,
                 actionQueue = insights.actionQueue,
                 customersSummary =

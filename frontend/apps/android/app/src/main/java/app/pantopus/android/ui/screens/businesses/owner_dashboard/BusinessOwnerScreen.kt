@@ -649,6 +649,7 @@ private fun OwnerSections(
     if (content.allows(BusinessPermission.INSIGHTS_VIEW)) {
         InsightTiles(
             insights = content.insights,
+            week = content.week,
             onOpenInsights = onOpenInsights,
             modifier = Modifier.padding(top = if (waiting != null) Spacing.s2 else 14.dp),
             title = if (content.insightsV2) "Last 7 days" else "This week",

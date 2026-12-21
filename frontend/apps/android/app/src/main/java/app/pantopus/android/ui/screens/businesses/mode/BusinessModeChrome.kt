@@ -8,8 +8,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,14 +45,17 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.root.tabLabelFontScale
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
@@ -190,7 +196,10 @@ private fun SubChip(
     }
 }
 
-/** The five-tab bar (or fewer, by permission), violet for the business; [badges]: Orders' new orders. */
+/**
+ * The five-tab bar (or fewer, by permission), violet for the business; [badges]: Orders' new orders. Its labels and the
+ * badge follow the Personal bar's text-size rule, so none is cut at a large text size.
+ */
 @Composable
 fun BusinessModeBar(
     tabs: List<BusinessTab>,
@@ -198,64 +207,90 @@ fun BusinessModeBar(
     onSelect: (BusinessTab) -> Unit,
     badges: Map<BusinessTab, Int> = emptyMap(),
 ) {
-    Row(
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val labelScale =
+            tabLabelFontScale(
+                labels = tabs.map { it.label },
+                tabWidth = maxWidth / tabs.size.coerceAtLeast(1),
+                style = barLabelStyle.copy(fontWeight = FontWeight.Bold),
+            )
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(PantopusColors.appSurface)
+                    .border(1.dp, PantopusColors.appBorder)
+                    .navigationBarsPadding()
+                    .height(72.dp)
+                    .selectableGroup()
+                    .testTag("businessBar"),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab -> BarTab(tab, tab == lit, badges[tab] ?: 0, labelScale) { onSelect(tab) } }
+        }
+    }
+}
+
+private val barLabelStyle = PantopusTextStyle.caption.copy(fontSize = 11.sp)
+
+@Composable
+private fun RowScope.BarTab(
+    tab: BusinessTab,
+    on: Boolean,
+    badge: Int,
+    labelScale: Float,
+    onClick: () -> Unit,
+) {
+    val tint = if (on) PantopusColors.business else PantopusColors.appTextSecondary
+    Column(
         modifier =
             Modifier
-                .fillMaxWidth()
-                .background(PantopusColors.appSurface)
-                .border(1.dp, PantopusColors.appBorder)
-                .navigationBarsPadding()
-                .height(72.dp)
-                .selectableGroup()
-                .testTag("businessBar"),
-        horizontalArrangement = Arrangement.SpaceAround,
-        verticalAlignment = Alignment.CenterVertically,
+                .weight(1f)
+                .fillMaxSize()
+                .selectable(selected = on, role = Role.Tab, onClick = onClick)
+                .semantics {
+                    selected = on
+                    contentDescription = if (badge > 0) "${tab.label}, $badge new" else tab.label
+                }
+                .testTag("businessBar.${tab.key}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        tabs.forEach { tab ->
-            val on = tab == lit
-            val tint = if (on) PantopusColors.business else PantopusColors.appTextSecondary
-            val badge = badges[tab] ?: 0
-            Column(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .selectable(selected = on, role = Role.Tab, onClick = { onSelect(tab) })
-                        .semantics {
-                            selected = on
-                            contentDescription = if (badge > 0) "${tab.label}, $badge new" else tab.label
-                        }
-                        .testTag("businessBar.${tab.key}"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Box {
-                    PantopusIconImage(
-                        icon = tab.icon,
-                        contentDescription = null,
-                        size = 22.dp,
-                        strokeWidth = if (on) 2.4f else 2f,
-                        tint = tint,
-                    )
-                    if (badge > 0) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 10.dp, y = (-6).dp)
-                                    .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
-                                    .clip(CircleShape)
-                                    .background(PantopusColors.error)
-                                    .padding(horizontal = 3.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(if (badge > 99) "99+" else badge.toString(), fontSize = 10.sp, color = PantopusColors.appTextInverse)
-                        }
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, labelScale)) {
+            Box {
+                PantopusIconImage(
+                    icon = tab.icon,
+                    contentDescription = null,
+                    size = 22.dp,
+                    strokeWidth = if (on) 2.4f else 2f,
+                    tint = tint,
+                )
+                if (badge > 0) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 10.dp, y = (-6).dp)
+                                .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                                .clip(CircleShape)
+                                .background(PantopusColors.error)
+                                .padding(horizontal = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(if (badge > 99) "99+" else badge.toString(), fontSize = 10.sp, color = PantopusColors.appTextInverse)
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(tab.label, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = tint, maxLines = 1)
             }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                tab.label,
+                style = barLabelStyle,
+                fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                color = tint,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
