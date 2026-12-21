@@ -52,11 +52,6 @@ struct MailPartyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        // On an iPad window wide enough the piece being opened sits beside the reactions and who to hand it to, and the
-        // parties happening now beside the mail to start one from.
-        .readableColumnWidens(
-            from: WideLayout.isPad && (viewModel.live != nil || discoverHasBoth) ? WideLayout.minimumScreenWidth : .infinity
-        )
         .accessibilityIdentifier("mailParty")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toastOverlay }
@@ -138,12 +133,6 @@ struct MailPartyView: View {
         }
     }
 
-    /// Parties are happening and there is mail to start one from: the two columns' worth.
-    private var discoverHasBoth: Bool {
-        if case let .loaded(sessions, startable) = viewModel.discover { return !sessions.isEmpty && !startable.isEmpty }
-        return false
-    }
-
     @ViewBuilder
     private func discoverBody(
         sessions: [MailPartySessionCard],
@@ -178,6 +167,8 @@ struct MailPartyView: View {
                 .padding(.bottom, Spacing.s10)
             }
             .refreshable { await viewModel.refresh() }
+            // Only this two-column page takes a big window's width; the one-column page keeps the reading column.
+            .wideColumnsScreen()
             .accessibilityIdentifier("mailParty_discoverList")
         } else {
             phoneDiscoverBody(sessions: sessions, startable: startable)
@@ -338,6 +329,8 @@ struct MailPartyView: View {
                 .wideColumnsMargins(Spacing.s4)
                 .padding(.bottom, Spacing.s10)
             }
+            // Only this two-column page takes a big window's width.
+            .wideColumnsScreen()
             .accessibilityIdentifier("mailParty_session")
         } else {
             ScrollView {
