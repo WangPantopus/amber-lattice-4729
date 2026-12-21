@@ -180,7 +180,7 @@ export function activityWords({ action, metadata }: BusinessAuditEntry): string 
 
 /** Who did it. No account behind a line: Pantopus itself, or someone whose account is gone. */
 export function activityActor(actor: BusinessAuditEntry['actor']): string {
-  return actor?.name || chosenUsername(actor?.username) || (actor ? 'Team member' : 'Pantopus or a former member');
+  return actor?.name || chosenUsername(actor?.username) || (actor ? 'Someone on your team' : 'Pantopus or a former member');
 }
 
 function EntryRow({ entry }: { entry: BusinessAuditEntry }) {
