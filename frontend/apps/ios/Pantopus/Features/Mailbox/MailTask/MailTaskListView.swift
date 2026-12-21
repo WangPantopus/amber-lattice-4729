@@ -120,6 +120,8 @@ public struct MailTaskListView: View {
     private var content: some View {
         if viewModel.mode == .create {
             createFrame
+                // A form: half folded like a book, the iPhone Duo keeps it on the page beside the fold.
+                .readableColumnBesideFold()
         } else {
             switch viewModel.state {
             case .loading:

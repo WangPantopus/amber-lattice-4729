@@ -41,6 +41,8 @@ public struct PackageGigView: View {
             }
         }
         .background(Theme.Color.appBg)
+        // One column of fields and a button: half folded like a book, the iPhone Duo keeps it on the page beside the fold.
+        .readableColumnBesideFold()
         .accessibilityIdentifier("packageGig")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .alert(

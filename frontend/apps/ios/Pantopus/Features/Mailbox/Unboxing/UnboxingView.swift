@@ -393,6 +393,8 @@ public struct UnboxingView: View {
         body()
             // Not stretched across an iPad window.
             .mailPadBarWidth()
+            // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s4)
