@@ -46,7 +46,7 @@ public struct IdentityCenterView: View {
                     onSelect: { _ in switcherVisible = false },
                     onClose: { switcherVisible = false }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
         }
     }

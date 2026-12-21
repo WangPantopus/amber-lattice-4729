@@ -114,6 +114,8 @@ public struct MembersListView: View {
                     }
                 }
             }
+            // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+            .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(isPresented: $showingResidencyReview, onDismiss: { Task { await viewModel.refresh() } }, content: {
             NavigationStack {
@@ -133,6 +135,8 @@ public struct MembersListView: View {
                         ? (left ? "You left this Home." : "Member removed.") : "Nothing changed."
                 }
             }
+            // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+            .presentationDetentsFittingContentOnIPad([.large])
         })
         .modifier(MemberActionsDialogs(
             viewModel: viewModel,
