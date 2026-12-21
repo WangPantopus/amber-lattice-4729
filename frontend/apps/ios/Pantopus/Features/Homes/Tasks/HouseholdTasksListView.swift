@@ -15,6 +15,7 @@ import SwiftUI
 struct HouseholdTasksListView: View {
     @State private var viewModel: HouseholdTasksListViewModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openBeside) private var openBeside
     @State private var deleteTarget: DeleteTarget?
     @State private var isVisible = false
     private let isActive: Bool
@@ -26,6 +27,12 @@ struct HouseholdTasksListView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensBeside(openBeside, placeholder: "Pick a task to see it here.") { row in
+                [
+                    HubRoute.householdTaskDetail(homeId: viewModel.homeId, taskId: row.id),
+                    YouRoute.householdTaskDetail(homeId: viewModel.homeId, taskId: row.id)
+                ]
+            }
             .accessibilityIdentifier("householdTasksList")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .onAppear { isVisible = true

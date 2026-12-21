@@ -144,6 +144,7 @@ final class BillDetailViewModel {
 
 struct BillDetailView: View {
     @State private var viewModel: BillDetailViewModel
+    @Environment(\.besideList) private var besideList
     private let onBack: @Sendable () -> Void
     private let onEdit: @Sendable () -> Void
 
@@ -198,7 +199,10 @@ struct BillDetailView: View {
     }
 
     private func markPaid() {
-        Task { await viewModel.markPaid() }
+        Task {
+            await viewModel.markPaid()
+            if viewModel.saveError == nil { besideList?.itemChanged() }
+        }
     }
 
     private func removeBill() {

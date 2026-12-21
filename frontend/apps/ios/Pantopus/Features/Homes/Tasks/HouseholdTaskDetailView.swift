@@ -3,6 +3,7 @@ import SwiftUI
 /// Task browsing is independent of the editable creation form.
 struct HouseholdTaskDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.besideList) private var besideList
     @State private var viewModel: HouseholdTaskDetailViewModel
     @State private var isVisible = false
     @State private var mountOwner: UUID?
@@ -58,7 +59,10 @@ struct HouseholdTaskDetailView: View {
                         }
                         if task.capabilities?.canComplete == true {
                             Button(task.status == "done" ? "Mark not done" : "Mark done") {
-                                Task { await viewModel.toggleDone() }
+                                Task {
+                                    await viewModel.toggleDone()
+                                    besideList?.itemChanged()
+                                }
                             }
                             .disabled(viewModel.acting)
                             .accessibilityIdentifier("householdTaskDetail.complete")
@@ -110,7 +114,7 @@ struct HouseholdTaskDetailView: View {
                 }
             }
         }
-        .navigationTitle("Task")
+        .navigationTitleUnlessBesideList("Task")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("householdTaskDetail")
         .sheet(item: $attachmentPresentation) { presentation in

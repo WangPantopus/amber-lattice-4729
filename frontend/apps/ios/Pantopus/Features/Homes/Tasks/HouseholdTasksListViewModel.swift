@@ -193,6 +193,7 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         return false
     }
 
+    let homeId: String
     private let onOpenTask: @MainActor @Sendable (String) -> Void
     private let onAddTask: @MainActor @Sendable () -> Void
     /// Inject a stable "now" for tests; production uses `Date()`.
@@ -206,6 +207,7 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         access: HomeTaskAccess? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.homeId = homeId
         self.access = access ?? HomeTaskAccess(homeId: homeId, api: api)
         self.onOpenTask = onOpenTask
         self.onAddTask = onAddTask
