@@ -909,7 +909,9 @@ public struct ChatConversationView: View {
                     .presentationDetentsFittingContentOnIPad([.medium])
             }
         }
-        .sheet(isPresented: $viewModel.isShowingDetails) {
+        // Where the conversation has room (an iPad window, the open Duo sideways) the details open as a panel beside
+        // it, which stays readable and in use; elsewhere, as on every phone, they are the same sheet as before.
+        .panelBesideOrSheet(isPresented: $viewModel.isShowingDetails, idealWidth: 360) { inPanel in
             ChatConversationDetailsSheet(
                 viewModel: viewModel,
                 onBlocked: {
@@ -919,7 +921,8 @@ public struct ChatConversationView: View {
                 },
                 onSendCard: sendCardAction
             )
-            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+            .inspectorColumnWidth(min: 300, ideal: 360, max: 440)
+            .modifier(DetailsSheetSizing(inPanel: inPanel))
         }
         // A one-to-one chat with a person: may a Christmas card go to them (TABCARD)?
         .task(id: "\(cardRecipientId ?? "")|\(HolidayCardDoors.shared.isOpen)") {
@@ -5296,5 +5299,19 @@ enum ChatImageSniffer {
         if head.count >= 4, head[0] == 0x89, head[1] == 0x50, head[2] == 0x4E, head[3] == 0x47 { return ("image/png", "png") }
         if head.count >= 12, head[8] == 0x57, head[9] == 0x45, head[10] == 0x42, head[11] == 0x50 { return ("image/webp", "webp") }
         return nil
+    }
+}
+
+/// The details' sheet keeps its sizes as before (a card sized to it on an iPad, half or full height on a phone); the
+/// panel beside the conversation needs none.
+private struct DetailsSheetSizing: ViewModifier {
+    let inPanel: Bool
+
+    func body(content: Content) -> some View {
+        if inPanel {
+            content
+        } else {
+            content.presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        }
     }
 }
