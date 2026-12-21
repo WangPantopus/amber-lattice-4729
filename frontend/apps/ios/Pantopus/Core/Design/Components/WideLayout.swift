@@ -238,7 +238,7 @@ final class BigScreenWatch {
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState != .unattached }
             .flatMap(\.windows)
-        let open = windows.contains(where: Self.hasFold)
+        let open = windows.contains { Self.hasFold($0) }
         guard open != duoIsOpen else { return }
         duoIsOpen = open
         NotificationCenter.default.post(name: .duoOpenedOrClosed, object: nil)

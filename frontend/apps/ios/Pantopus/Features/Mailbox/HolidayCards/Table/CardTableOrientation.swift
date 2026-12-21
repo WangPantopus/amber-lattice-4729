@@ -55,7 +55,7 @@ enum CardTableOrientation {
         for window in scene.windows {
             window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
         }
-        if upright, !scene.windows.contains(where: BigScreenWatch.hasFold) {
+        if upright, !scene.windows.contains(where: { BigScreenWatch.hasFold($0) }) {
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
         }
     }
