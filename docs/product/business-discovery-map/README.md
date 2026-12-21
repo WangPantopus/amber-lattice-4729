@@ -11,8 +11,10 @@ businesses."
 
 Read against `master` at `16893b18` and `dev` at `041215d4`. It sits beside the
 [business file plan](../business-catalog-claim-plan-2026-11-11.md) (this is its step 5),
-[fast business onboarding](../fast-business-onboarding/PLAN.md) and the
-[data design](../business-graph/07-data-design.md). Four screens are drawn in the
+[fast business onboarding](../fast-business-onboarding/PLAN.md), the
+[data design](../business-graph/07-data-design.md), and the December 20, 2026 follow-on
+[Business Catalog v2 plan & serving spec](../business-catalog-v2/README.md) (address accuracy, coverage expansion,
+caching, concurrency, and HA). Four screens are drawn in the
 [Pantopus business map](https://claude.ai/artifact/GY2MH33SydupXjLd6ZN8kg) design (private): the web's full map, a
 listing's card and a Pantopus business's card on a phone, and the zoomed-out view. Its businesses are made up.
 

@@ -25,6 +25,11 @@ start the day the founder says go.
 
 Beside this folder:
 
+- [Business Catalog v2](../business-catalog-v2/README.md): the December 20, 2026
+  accuracy, coverage, and high-performance serving plan (freshness merge rules,
+  Foursquare, `wrong_place` overrides, read-time OSM fallback, NAD validation,
+  commercial permit pins, community submissions, website JSON-LD verification,
+  worker pools, caching, and HA).
 - [The business file plan](../business-catalog-claim-plan-2026-11-11.md): the
   sources, the rules and the six steps. Step 1 is live.
 - [Plans with businesses](https://github.com/WangPantopus/skinny-pantopus/pull/3964):
