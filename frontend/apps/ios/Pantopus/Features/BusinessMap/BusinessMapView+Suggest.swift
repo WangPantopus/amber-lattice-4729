@@ -9,6 +9,52 @@ import MapKit
 import SwiftUI
 
 extension BusinessMapView {
+    @ViewBuilder
+    var suggestOverlay: some View {
+        if suggest.isOpen, !list.findsItems {
+            BusinessMapSuggestOverlay(
+                model: suggest,
+                query: list.text,
+                onPickItem: pickSuggestion,
+                onPickRecent: pickRecent,
+                onSubmit: search
+            )
+            .padding(.top, Spacing.s2 + Spacing.s12 + Spacing.s2)
+            .transition(.opacity)
+        }
+    }
+
+    func handleSuggestFocus(_ focused: Bool) {
+        if focused {
+            suggest.isOpen = true
+            suggest.update(
+                query: list.text,
+                region: map.region,
+                box: map.box,
+                origin: map.origin?.coordinate,
+                filters: map.filters
+            )
+        } else {
+            suggest.close()
+        }
+    }
+
+    func handleSuggestText(_ text: String) {
+        if text.isEmpty, list.isSearching {
+            list.clearSearch(in: map.box)
+            map.show(search: nil)
+        }
+        if suggest.isOpen {
+            suggest.update(
+                query: text,
+                region: map.region,
+                box: map.box,
+                origin: map.origin?.coordinate,
+                filters: map.filters
+            )
+        }
+    }
+
     func pickSuggestion(_ item: BusinessMapSuggestItem) {
         suggest.close()
         Keyboard.close()

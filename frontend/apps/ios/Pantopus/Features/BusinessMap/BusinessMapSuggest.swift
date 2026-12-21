@@ -13,7 +13,7 @@ import Observation
 import SwiftUI
 
 /// A street address or area chosen from autocomplete to locate the Business Map.
-struct BusinessMapSearchedAddress: Equatable, Sendable {
+struct BusinessMapSearchedAddress: Equatable {
     let label: String
     let shortLabel: String
     let latitude: Double
@@ -27,7 +27,7 @@ struct BusinessMapSearchedAddress: Equatable, Sendable {
 }
 
 /// Persisted recent search or located place on this device (per account).
-struct BusinessMapRecentSearch: Codable, Equatable, Hashable, Identifiable, Sendable {
+struct BusinessMapRecentSearch: Codable, Equatable, Hashable, Identifiable {
     let id: String
     let label: String
     let kind: String // "query" | "address" | "place"
@@ -159,14 +159,14 @@ final class BusinessMapSuggestModel: NSObject, MKLocalSearchCompleterDelegate {
             )
             do {
                 let answer: BusinessSuggestResponse = try await api.request(endpoint)
-                guard !Task.isCancelled, self.activeQuery == trimmed else { return }
-                self.remoteItems = answer.suggestions
-                self.loading = false
-                self.rebuild()
+                guard !Task.isCancelled, activeQuery == trimmed else { return }
+                remoteItems = answer.suggestions
+                loading = false
+                rebuild()
             } catch {
-                guard !Task.isCancelled, self.activeQuery == trimmed else { return }
-                self.loading = false
-                self.rebuild()
+                guard !Task.isCancelled, activeQuery == trimmed else { return }
+                loading = false
+                rebuild()
             }
         }
     }

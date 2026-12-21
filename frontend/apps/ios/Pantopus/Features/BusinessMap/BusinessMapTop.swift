@@ -37,14 +37,14 @@ struct BusinessMapTopLine: View {
                 list.findsItems ? "Sourdough, latte, haircut\u{2026}" : "Search businesses, services, or addresses\u{2026}",
                 text: $list.text
             )
-                .pulseFont(sized: 15)
-                .foregroundStyle(Theme.Color.appText)
-                .focused($typing)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .onSubmit(onSearch)
-                .accessibilityLabel(list.findsItems ? "Search items nearby" : "Search businesses or addresses")
-                .accessibilityIdentifier("businessMap.search")
+            .pulseFont(sized: 15)
+            .foregroundStyle(Theme.Color.appText)
+            .focused($typing)
+            .submitLabel(.search)
+            .autocorrectionDisabled()
+            .onSubmit(onSearch)
+            .accessibilityLabel(list.findsItems ? "Search items nearby" : "Search businesses or addresses")
+            .accessibilityIdentifier("businessMap.search")
             if !list.text.isEmpty || list.isSearching {
                 Button {
                     onClear()

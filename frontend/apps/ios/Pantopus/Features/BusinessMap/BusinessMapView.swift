@@ -130,35 +130,8 @@ struct BusinessMapView: View {
                 map: map,
                 onSearch: search,
                 onClear: clearSearch,
-                onFocusChange: { focused in
-                    if focused {
-                        suggest.isOpen = true
-                        suggest.update(
-                            query: list.text,
-                            region: map.region,
-                            box: map.box,
-                            origin: map.origin?.coordinate,
-                            filters: map.filters
-                        )
-                    } else {
-                        suggest.close()
-                    }
-                },
-                onTextChange: { text in
-                    if text.isEmpty, list.isSearching {
-                        list.clearSearch(in: map.box)
-                        map.show(search: nil)
-                    }
-                    if suggest.isOpen {
-                        suggest.update(
-                            query: text,
-                            region: map.region,
-                            box: map.box,
-                            origin: map.origin?.coordinate,
-                            filters: map.filters
-                        )
-                    }
-                }
+                onFocusChange: handleSuggestFocus,
+                onTextChange: handleSuggestText
             )
             BusinessMapChips(filters: map.filters, findsItems: list.findsItems, onItems: findItems, onChange: apply)
             if let addr = map.searchedAddress, !suggest.isOpen {
@@ -178,19 +151,7 @@ struct BusinessMapView: View {
                     .onChange(of: geo.size.height) { _, now in headerHeight = now }
             }
         }
-        .overlay(alignment: .top) {
-            if suggest.isOpen, !list.findsItems {
-                BusinessMapSuggestOverlay(
-                    model: suggest,
-                    query: list.text,
-                    onPickItem: pickSuggestion,
-                    onPickRecent: pickRecent,
-                    onSubmit: search
-                )
-                .padding(.top, Spacing.s2 + Spacing.s12 + Spacing.s2)
-                .transition(.opacity)
-            }
-        }
+        .overlay(alignment: .top) { suggestOverlay }
         .overlay(alignment: .bottom) {
             // Moved by its own height under the chips: an alignment guide isn't followed in an overlay's conditional
             // content (as `ReinventedPulseSheet` notes).

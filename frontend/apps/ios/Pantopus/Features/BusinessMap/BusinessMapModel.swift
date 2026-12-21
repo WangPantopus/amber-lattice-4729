@@ -412,7 +412,9 @@ final class BusinessMapModel {
             }
         }
     }
+}
 
+extension BusinessMapModel {
     /// "0.4 mi from home" / "0.4 mi away", when there is somewhere to measure from.
     func distanceLine(to coordinate: CLLocationCoordinate2D?) -> String? {
         guard let coordinate else { return nil }
@@ -442,9 +444,7 @@ final class BusinessMapModel {
     var largestCell: Int {
         cells.map(\.count).max() ?? 0
     }
-}
 
-extension BusinessMapModel {
     /// Locate a street address or city/ZIP chosen from autocomplete.
     func flyToAddress(_ address: BusinessMapSearchedAddress) {
         searchedAddress = address

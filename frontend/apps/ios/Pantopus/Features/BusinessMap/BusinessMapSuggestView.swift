@@ -25,7 +25,7 @@ struct BusinessMapSuggestOverlay: View {
         }
     }
 
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    private func card(@ViewBuilder _ content: () -> some View) -> some View {
         ViewThatFits(in: .vertical) {
             VStack(alignment: .leading, spacing: 0) {
                 content()
