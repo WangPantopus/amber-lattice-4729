@@ -140,7 +140,9 @@ struct BookResourceView: View {
     }
 
     private var hourGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 4), spacing: Spacing.s2) {
+        // Four across on a phone; on a big screen as many hours as fit at the narrowest phone's cell width, so a narrow
+        // window still has four.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 4, minimum: 60, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(viewModel.hours, id: \.self) { hour in
                 let state = viewModel.cellState(for: hour)
                 Button { viewModel.tap(hour: hour) } label: {
