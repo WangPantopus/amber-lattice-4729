@@ -40,6 +40,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -59,6 +60,7 @@ import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.data.api.models.reinvented.shownConvergence
 import app.pantopus.android.data.api.models.reinvented.shownPinboard
 import app.pantopus.android.data.api.models.reinvented.shownRetake
+import app.pantopus.android.data.living.LivingAskCitationDto
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.ui.screens.feed.living.LivingAtlasSearch
@@ -599,7 +601,7 @@ private fun ReinventedFollowPane(
         // "Back to where I am" (2026-12-04) stays over the list: the map is covered and no place is searched, so the full
         // list is here only because the map was left away from the person's own place.
         if (!mapVisible && searched == null) ReinventedOwnPlaceChip(pane.onClearPlace)
-        Box(Modifier.weight(1f).pullRefresh(pull)) {
+        Box(Modifier.weight(1f).clipToBounds().pullRefresh(pull)) {
             ReinventedFollowList(
                 pane.follow,
                 nowMs,
@@ -757,6 +759,27 @@ private fun ReinventedPulseLayout(
                     mapModel.firstLook.moved()
                     followModel.clearPlace()
                 },
+                pickers =
+                    ReinventedPulseLensPickers(
+                        onPickBusiness = { biz ->
+                            val bizId = biz.businessUserId
+                            if (bizId != null) {
+                                actions.onOpenAuthor?.invoke(PulseAuthorLink.Business(bizId))
+                            } else if (biz.lat != null && biz.lng != null) {
+                                mapModel.flyTo(app.pantopus.android.data.pulse.ReinventedPoint(biz.lat, biz.lng))
+                                if (height == ReinventedHeight.List) onHeight(ReinventedHeight.Middle)
+                            }
+                        },
+                        onPickPost = { post ->
+                            if (post.kind == "post") {
+                                actions.onOpenPost(post.id)
+                            } else if (post.lat != null && post.lng != null) {
+                                mapModel.flyTo(app.pantopus.android.data.pulse.ReinventedPoint(post.lat, post.lng))
+                            }
+                        },
+                        onPickPlan = { plan -> actions.onOpenPlan(plan.id) },
+                        onPickPerson = { person -> actions.onOpenAuthor?.invoke(PulseAuthorLink.Person(person.id)) },
+                    ),
             ),
         )
     val clearPlace = { followModel.clearPlace(home = true) }
@@ -903,6 +926,57 @@ private fun ReinventedPulseLayout(
         ReinventedFirstLookHooks(mapModel.firstLook, camera, followOn && searched == null, followState, pulseMap) { follow.openPart }
         val asked by tools.ask.state.collectAsStateWithLifecycle()
         LaunchedEffect(asked.q) { if (asked.q != null) mapModel.firstLook.moved() }
+        LaunchedEffect(asked.answer?.headline) {
+            if (asked.answer != null && height == ReinventedHeight.Map) onHeight(ReinventedHeight.Middle)
+        }
+        val onAskCitation: (LivingAskCitationDto) -> Unit = { citation ->
+            when (citation.kind) {
+                "post" -> actions.onOpenPost(citation.id)
+                "plan" -> actions.onOpenPlan(citation.id)
+                "business", "listing" -> {
+                    val bizId = citation.businessUserId
+                    if (bizId != null) {
+                        actions.onOpenAuthor?.invoke(PulseAuthorLink.Business(bizId))
+                    } else if (citation.lat != null && citation.lng != null) {
+                        mapModel.flyTo(app.pantopus.android.data.pulse.ReinventedPoint(citation.lat, citation.lng))
+                    }
+                }
+                else ->
+                    if (citation.lat != null && citation.lng != null) {
+                        mapModel.flyTo(app.pantopus.android.data.pulse.ReinventedPoint(citation.lat, citation.lng))
+                    }
+            }
+        }
+        val partsWithAnswer =
+            ReinventedLayoutParts(
+                header = parts.header,
+                map = parts.map,
+                mapExtras = parts.mapExtras,
+                add = parts.add,
+                onAdd = parts.onAdd,
+                list = { modifier, peeking ->
+                    Column(modifier) {
+                        val answer = asked.answer
+                        if (answer != null && !atlas.on) {
+                            ReinventedPulseAnswerCard(
+                                answer = answer,
+                                fallbackTime = asked.fallbackTime,
+                                fallbackCount = asked.fallbackCount,
+                                onCitation = onAskCitation,
+                                onSwitchAllTime = {
+                                    val prevQ = asked.q ?: return@ReinventedPulseAnswerCard
+                                    mapModel.pickTime("all")
+                                    tools.ask.mapAt(mapState.answered ?: defaultPulseBox(mapState.center), "all", mapState.items)
+                                    tools.ask.ask(prevQ)
+                                },
+                                onClear = tools.ask::clear,
+                            )
+                        }
+                        list(Modifier.weight(1f).clipToBounds(), peeking)
+                    }
+                },
+                postWindow = parts.postWindow,
+            )
         // The note goes under the filters' pill while one shows.
         val noteTop = if (reinventedFilterLine(tools.applied, tools.filters, tools.rail.time) != null) LOOK_UNDER_PILL else 0.dp
         // Before the first answer for this area the line names only the time: never "Nothing here yet" before a read.
@@ -927,7 +1001,17 @@ private fun ReinventedPulseLayout(
                     ReinventedFiltersCard(tools, mapState.time, mapModel, modifier, onClose)
                 }
             val end: @Composable RowScope.() -> Unit = { retry() }
-            ReinventedPanelLayout(height, onHeight, size, line, parts, end, follow::uncovered, lineDim, wideFilters) { top, left ->
+            ReinventedPanelLayout(
+                height,
+                onHeight,
+                size,
+                line,
+                partsWithAnswer,
+                end,
+                follow::uncovered,
+                lineDim,
+                wideFilters,
+            ) { top, left ->
                 ReinventedPhoneOverMap(tools, top, left, REINVENTED_PANEL, atlas.on, camera.isMoving, mapModel)
                 ReinventedFirstLookNote(mapModel.firstLook, top + noteTop, left)
             }
@@ -942,7 +1026,7 @@ private fun ReinventedPulseLayout(
                 onHeight,
                 phone,
                 line,
-                parts,
+                partsWithAnswer,
                 sheetEnd,
                 follow::uncovered,
                 onMapRest = { mapRest = it },

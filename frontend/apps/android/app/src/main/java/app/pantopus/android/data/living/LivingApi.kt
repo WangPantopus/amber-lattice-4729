@@ -40,6 +40,12 @@ interface LivingApi {
         @Body body: LivingAskBody,
     ): LivingAskAnswer
 
+    /** Unified 5-type Pulse autocomplete (places, businesses, posts/moments, plans, people) in POST body. */
+    @POST("api/reinvented/suggest")
+    suspend fun suggest(
+        @Body body: LivingSuggestBody,
+    ): LivingSuggestResponse
+
     /** CONTRACT 9b, Atlas search: 20 a page, newest first; the words in the body. */
     @POST("api/reinvented/atlas/search")
     suspend fun atlasSearch(
@@ -335,10 +341,123 @@ data class LivingAskMatchDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class LivingAskCitationDto(
+    val kind: String,
+    val id: String,
+    val title: String,
+    val subtitle: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val username: String? = null,
+    @Json(name = "business_user_id") val businessUserId: String? = null,
+    @Json(name = "listing_id") val listingId: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class LivingAskAnswerCardDto(
+    val headline: String = "",
+    val summary: String = "",
+    @Json(name = "ai_generated") val aiGenerated: Boolean = false,
+    @Lossy val citations: List<LivingAskCitationDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
 data class LivingAskAnswer(
     @Lossy val matches: List<LivingAskMatchDto> = emptyList(),
     val more: Boolean = false,
+    val intent: String? = null,
+    val answer: LivingAskAnswerCardDto? = null,
+    @Json(name = "fallback_time") val fallbackTime: String? = null,
+    @Json(name = "fallback_count") val fallbackCount: Int = 0,
 )
+
+@JsonClass(generateAdapter = true)
+data class LivingSuggestBody(
+    val q: String,
+    val south: Double? = null,
+    val west: Double? = null,
+    val north: Double? = null,
+    val east: Double? = null,
+    val time: String = "live",
+)
+
+@JsonClass(generateAdapter = true)
+data class LivingSuggestBusinessDto(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val subtitle: String? = null,
+    val category: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    @Json(name = "distance_m") val distanceM: Double? = null,
+    @Json(name = "serves_area") val servesArea: Boolean = false,
+    @Json(name = "open_now") val openNow: Boolean? = null,
+    @Json(name = "on_pantopus") val onPantopus: Boolean = false,
+    val verified: Boolean = false,
+    @Json(name = "business_user_id") val businessUserId: String? = null,
+    val username: String? = null,
+    @Json(name = "listing_id") val listingId: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class LivingSuggestPostDto(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val subtitle: String? = null,
+    @Json(name = "author_name") val authorName: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    @Json(name = "outside_time") val outsideTime: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class LivingSuggestPlanDto(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val subtitle: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    @Json(name = "place_name") val placeName: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class LivingSuggestPlaceDto(
+    val id: String,
+    val kind: String = "place",
+    val title: String,
+    val subtitle: String? = null,
+    val label: String = "",
+    val lat: Double? = null,
+    val lng: Double? = null,
+    @Json(name = "is_address") val isAddress: Boolean = false,
+    @Json(name = "distance_m") val distanceM: Double? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class LivingSuggestPersonDto(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val subtitle: String? = null,
+    val username: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class LivingSuggestResponse(
+    val intent: String = "search",
+    @Lossy val places: List<LivingSuggestPlaceDto> = emptyList(),
+    @Lossy val businesses: List<LivingSuggestBusinessDto> = emptyList(),
+    @Lossy val posts: List<LivingSuggestPostDto> = emptyList(),
+    @Lossy val plans: List<LivingSuggestPlanDto> = emptyList(),
+    @Lossy val people: List<LivingSuggestPersonDto> = emptyList(),
+) {
+    val isQuestionIntent: Boolean get() = intent in setOf("overview", "weekend", "tonight", "question")
+    val hasResults: Boolean get() =
+        places.isNotEmpty() || businesses.isNotEmpty() || posts.isNotEmpty() || plans.isNotEmpty() || people.isNotEmpty()
+}
 
 @JsonClass(generateAdapter = true)
 data class LivingAtlasSearchBody(

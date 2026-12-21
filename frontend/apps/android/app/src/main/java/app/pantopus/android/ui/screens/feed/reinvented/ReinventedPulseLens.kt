@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.ui.screens.feed.living.LivingSearchBox
 import app.pantopus.android.ui.screens.feed.living.LivingSearchLook
 import app.pantopus.android.ui.screens.feed.living.LivingSearchMode
@@ -86,11 +92,12 @@ internal class ReinventedLensActions(
     val onAsk: (String) -> Unit,
     val onSearchAtlas: (String) -> Unit,
     val onPlace: ((ReinventedSearchedPlace) -> Unit)? = null,
+    val pickers: ReinventedPulseLensPickers = ReinventedPulseLensPickers(),
 )
 
 private val LENS_LOOK =
     LivingSearchLook(
-        hint = "Ask the map or search",
+        hint = "Ask the map, places, posts…",
         fieldTag = "reinventedPulse.lens.field",
         clearTag = "reinventedPulse.lens.clear",
         clearWords = "Clear the words",
@@ -129,6 +136,7 @@ internal fun ReinventedLensButton(
 internal fun RowScope.ReinventedLensField(
     lens: ReinventedLens,
     actions: ReinventedLensActions,
+    suggestModel: ReinventedPulseSuggestViewModel = hiltViewModel(),
 ) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -156,6 +164,7 @@ internal fun RowScope.ReinventedLensField(
             val words = lens.text.trim()
             if (words.length >= MIN_WORDS) {
                 focusManager.clearFocus()
+                suggestModel.recordRecent(words)
                 actions.onAsk(words)
                 lens.close()
             }
@@ -165,36 +174,101 @@ internal fun RowScope.ReinventedLensField(
     )
 }
 
-/** Under the open lens, once it holds words: the places found first (2026-11-29), "Ask the map: …", then the person's Atlas. */
+/** Under the open lens: starter chips + recents when empty, or unified 5-type autocomplete + Ask the map + Atlas. */
 @Composable
+@Suppress("LongMethod", "LongParameterList")
 internal fun ReinventedLensSuggestions(
     lens: ReinventedLens,
     actions: ReinventedLensActions,
     modifier: Modifier = Modifier,
+    box: ReinventedBox? = null,
+    time: String = "live",
+    suggestModel: ReinventedPulseSuggestViewModel = hiltViewModel(),
 ) {
+    if (!lens.open) return
     val words = lens.text.trim()
-    if (!lens.open || words.length < MIN_WORDS) return
+    val suggestState by suggestModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(words, box, time) { suggestModel.update(words, box, time) }
     val focusManager = LocalFocusManager.current
+    if (words.length < MIN_WORDS) {
+        ReinventedPulseStarterChips(
+            recents = suggestState.recents,
+            onPickQuery = { query ->
+                focusManager.clearFocus()
+                suggestModel.recordRecent(query)
+                actions.onAsk(query)
+                lens.close()
+            },
+            onClearRecents = suggestModel::clearRecents,
+            modifier = modifier,
+        )
+        return
+    }
     val shape = RoundedCornerShape(16.dp)
+    val response = suggestState.response
+    val isQuestion = response?.isQuestionIntent == true
+    val wrappedPickers =
+        ReinventedPulseLensPickers(
+            onPickPlace = { place ->
+                focusManager.clearFocus()
+                suggestModel.recordRecent(place.label)
+                lens.close()
+                actions.onPlace?.invoke(place)
+            },
+            onPickBusiness = { biz ->
+                focusManager.clearFocus()
+                suggestModel.recordRecent(biz.title)
+                lens.close()
+                actions.pickers.onPickBusiness?.invoke(biz)
+            },
+            onPickPost = { post ->
+                focusManager.clearFocus()
+                suggestModel.recordRecent(post.title)
+                lens.close()
+                actions.pickers.onPickPost?.invoke(post)
+            },
+            onPickPlan = { plan ->
+                focusManager.clearFocus()
+                suggestModel.recordRecent(plan.title)
+                lens.close()
+                actions.pickers.onPickPlan?.invoke(plan)
+            },
+            onPickPerson = { person ->
+                focusManager.clearFocus()
+                lens.close()
+                actions.pickers.onPickPerson?.invoke(person)
+            },
+        )
     Column(
         modifier =
             modifier
                 .clip(shape)
                 .background(PantopusColors.appSurface)
                 .border(1.dp, PantopusColors.appBorder, shape)
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(vertical = 4.dp)
                 .testTag("reinventedPulse.lens.suggestions"),
     ) {
-        actions.onPlace?.let { onPlace ->
-            ReinventedLensPlaces(words, onPlace = { place ->
-                onPlace(place)
+        if (isQuestion) {
+            Suggestion(PantopusIcon.Sparkles, "Ask the map: “$words”", "reinventedPulse.lens.ask") {
+                focusManager.clearFocus()
+                suggestModel.recordRecent(words)
+                actions.onAsk(words)
                 lens.close()
-            })
+            }
+            HorizontalDivider(color = PantopusColors.appBorder.copy(alpha = 0.6f))
         }
-        Suggestion(PantopusIcon.MapPin, "Ask the map: “$words”", "reinventedPulse.lens.ask") {
-            focusManager.clearFocus()
-            actions.onAsk(words)
-            lens.close()
+        if (response != null && response.hasResults) {
+            ReinventedPulseSuggestGroups(response, wrappedPickers)
+        }
+        if (!isQuestion) {
+            Suggestion(PantopusIcon.Sparkles, "Ask the map: “$words”", "reinventedPulse.lens.ask") {
+                focusManager.clearFocus()
+                suggestModel.recordRecent(words)
+                actions.onAsk(words)
+                lens.close()
+            }
         }
         Suggestion(PantopusIcon.Layers, "Search your Atlas for “$words”", "reinventedPulse.lens.atlas") {
             focusManager.clearFocus()
