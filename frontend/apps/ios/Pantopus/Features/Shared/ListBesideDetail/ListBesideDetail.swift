@@ -113,7 +113,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                 HStack(spacing: Spacing.s1) {
                     Icon(.chevronLeft, size: 20, color: Theme.Color.primaryInk)
                     Text("Back to the list")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .padding(.horizontal, Spacing.s4)
