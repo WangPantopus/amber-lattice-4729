@@ -136,23 +136,37 @@ struct PlaceColumnsLayout: Layout {
         PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: minimumColumn)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+    /// Which column each balanced section went in, kept while the width and the sections stay, so a section that grows
+    /// or shrinks in use (a toast, a part that loads) doesn't send the ones after it to the other column.
+    struct Cache {
+        var width: CGFloat = -1
+        var inLeading: [Bool] = []
+    }
+
+    func makeCache(subviews _: Subviews) -> Cache {
+        Cache()
+    }
+
+    /// Kept as it is: `columns(_:split:width:cache:)` decides when the sections go in their columns again.
+    func updateCache(_: inout Cache, subviews _: Subviews) {}
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? PlaceColumnsSplit.minimumColumn
         guard splits, let split = split(width: width) else {
             return CGSize(width: width, height: Self.frames(subviews[...], width: width, trims: false).height)
         }
-        let columns = columns(subviews, split: split)
+        let columns = columns(subviews, split: split, width: width, cache: &cache)
         let leading = Self.frames(columns.leading, width: split.leadingWidth, trims: true)
         let trailing = Self.frames(columns.trailing, width: split.trailingWidth, trims: true)
         return CGSize(width: width, height: max(leading.height, trailing.height))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         guard splits, let split = split(width: bounds.width) else {
             Self.place(subviews[...], at: bounds.origin, width: bounds.width, trims: false)
             return
         }
-        let columns = columns(subviews, split: split)
+        let columns = columns(subviews, split: split, width: bounds.width, cache: &cache)
         Self.place(columns.leading, at: bounds.origin, width: split.leadingWidth, trims: true)
         Self.place(
             columns.trailing,
@@ -163,28 +177,62 @@ struct PlaceColumnsLayout: Layout {
     }
 
     /// The sections of each column, in the written order: the ones each names, or, balanced, each in the column that
-    /// is shorter when it comes (the leading one on a tie).
-    private func columns(_ subviews: Subviews, split: PlaceColumnsSplit) -> (leading: [LayoutSubview], trailing: [LayoutSubview]) {
+    /// is shorter when it comes (the leading one on a tie). A balanced page keeps its columns while its width and
+    /// sections stay and the two columns stay within a screenful-ish of each other.
+    private func columns(
+        _ subviews: Subviews,
+        split: PlaceColumnsSplit,
+        width: CGFloat,
+        cache: inout Cache
+    ) -> (leading: [LayoutSubview], trailing: [LayoutSubview]) {
         guard balanced else {
             return (
                 subviews.filter { $0[PlaceColumnKey.self].column == .leading },
                 subviews.filter { $0[PlaceColumnKey.self].column == .trailing }
             )
         }
+        let heights = subviews.indices.map { index in
+            (
+                leading: subviews[index].sizeThatFits(ProposedViewSize(width: split.leadingWidth, height: nil)).height,
+                trailing: subviews[index].sizeThatFits(ProposedViewSize(width: split.trailingWidth, height: nil)).height
+            )
+        }
+        if cache.width != width || cache.inLeading.count != subviews.count || Self.unbalanced(cache.inLeading, heights) {
+            cache.width = width
+            cache.inLeading = Self.balance(heights)
+        }
         var leading: [LayoutSubview] = []
         var trailing: [LayoutSubview] = []
-        var leadingHeight: CGFloat = 0
-        var trailingHeight: CGFloat = 0
-        for subview in subviews {
-            if leadingHeight <= trailingHeight {
-                leading.append(subview)
-                leadingHeight += subview.sizeThatFits(ProposedViewSize(width: split.leadingWidth, height: nil)).height
-            } else {
-                trailing.append(subview)
-                trailingHeight += subview.sizeThatFits(ProposedViewSize(width: split.trailingWidth, height: nil)).height
-            }
+        for (subview, inLeading) in zip(subviews, cache.inLeading) {
+            if inLeading { leading.append(subview) } else { trailing.append(subview) }
         }
         return (leading, trailing)
+    }
+
+    /// Each section in the column that is shorter when it comes, the leading one on a tie.
+    private static func balance(_ heights: [(leading: CGFloat, trailing: CGFloat)]) -> [Bool] {
+        var leadingHeight: CGFloat = 0
+        var trailingHeight: CGFloat = 0
+        return heights.map { height in
+            if leadingHeight <= trailingHeight {
+                leadingHeight += height.leading
+                return true
+            }
+            trailingHeight += height.trailing
+            return false
+        }
+    }
+
+    /// The kept columns have drifted far apart (a part loaded much taller): more than a third of the taller column and
+    /// more than 320 pt. A toast or a line of text never moves a section.
+    private static func unbalanced(_ inLeading: [Bool], _ heights: [(leading: CGFloat, trailing: CGFloat)]) -> Bool {
+        var leadingHeight: CGFloat = 0
+        var trailingHeight: CGFloat = 0
+        for (inLeading, height) in zip(inLeading, heights) {
+            if inLeading { leadingHeight += height.leading } else { trailingHeight += height.trailing }
+        }
+        let gap = abs(leadingHeight - trailingHeight)
+        return gap > 320 && gap > max(leadingHeight, trailingHeight) / 3
     }
 
     /// Each section's top and height in a column of this width, and the column's height. The first section with
