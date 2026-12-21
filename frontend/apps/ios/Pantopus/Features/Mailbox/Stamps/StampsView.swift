@@ -59,8 +59,7 @@ public struct StampsView: View {
             onDismiss: { Task { await stamps.refresh(history: true) } },
             content: {
                 StampBooksSheet(store: stamps, season: season)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             }
         )
     }
@@ -176,6 +175,8 @@ private struct StampsRealWalletBody: View {
             .buttonStyle(.plain)
             // Not stretched across an iPad window.
             .mailPadBarWidth()
+            // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appBg)
@@ -814,7 +815,8 @@ private struct StampsErrorBody: View {
             .accessibilityIdentifier("stampsRetry")
         }
         .padding(.horizontal, Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Centered, and beside the half-folded Duo's fold rather than on it.
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("stampsError")
     }

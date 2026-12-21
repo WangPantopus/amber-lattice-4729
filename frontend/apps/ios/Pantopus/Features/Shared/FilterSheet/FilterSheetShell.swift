@@ -87,8 +87,11 @@ public struct FilterSheetShell: View {
             footer
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        .presentationDragIndicator(.visible)
+        // A card sized to its filters in an iPad window, not a half-empty half sheet; phones keep their detents.
+        .presentationDetentsFittingContentOnIPad(
+            dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large],
+            dragIndicator: .visible
+        )
         .pantopusAnimation(.componentState, value: working)
         .accessibilityIdentifier("filterSheet")
     }

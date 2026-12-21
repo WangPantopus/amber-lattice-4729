@@ -104,8 +104,7 @@ public struct DeliveryProofSheetView: View {
             }
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents(submitted ? [.medium] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(submitted ? [.medium] : [.large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deliveryProofSheet")
         .photosPicker(

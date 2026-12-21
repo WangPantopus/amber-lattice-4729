@@ -42,6 +42,8 @@ public struct BookingPageManagementView: View {
             .sheet(item: $activeSheet, content: sheetBody)
             .fullScreenCover(item: $previewRequest) { request in
                 BookingPagePreviewView(owner: viewModel.owner, slug: request.slug)
+                    // A cover gets no reading column from the screen under it (iPhones: no change).
+                    .readableColumn()
             }
             .accessibilityIdentifier("bookingPageManagement.screen")
     }
@@ -150,8 +152,7 @@ public struct BookingPageManagementView: View {
                 onRegenerate: { Task { await viewModel.regenerateLink() } },
                 onTurnOnPage: viewModel.isAcceptingBookings ? nil : { Task { await viewModel.turnOnPage() } }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
     }
 

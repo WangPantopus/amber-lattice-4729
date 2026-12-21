@@ -139,26 +139,24 @@ extension MomentsViewer {
     }
 
     /// The … menu and the report reasons. On a wide screen they're popovers pointing at the view they're attached
-    /// to: the whole screen for a cover, the More button for a card.
+    /// to: the More button for the options (a cover's and a card's), the whole screen for the rest.
     func menuDialogs(on view: some View, active: Bool) -> some View {
-        view
-            .confirmationDialog(
-                "Moment options",
-                isPresented: Binding(get: { showsMenu && active }, set: { if active { showsMenu = $0 } }),
-                titleVisibility: .hidden
-            ) { menu }
-            .confirmationDialog(
-                "Report this Moment?",
-                isPresented: Binding(get: { showsReport && active }, set: { if active { showsReport = $0 } }),
-                titleVisibility: .visible
-            ) {
-                ForEach(Self.reportReasons, id: \.token) { reason in
-                    Button(reason.label) { Task { await model.report(reason: reason.token) } }
-                        .accessibilityIdentifier("moments.report.\(reason.token)")
+        // On a phone and the closed Duo the options open as they always have; on the open Duo and an iPad, as a bubble
+        // from the More button that opened them (`MomentsMoreAnchorKey`), not from the middle of the screen.
+        let fromMore = duo.pose.isOpen
+        return moreDialogs(on: view, active: active && !fromMore)
+            .overlayPreferenceValue(MomentsMoreAnchorKey.self) { anchor in
+                GeometryReader { proxy in
+                    let more = anchor.map { proxy[$0] } ?? CGRect(origin: .zero, size: proxy.size)
+                    moreDialogs(
+                        on: Color.clear
+                            .frame(width: more.width, height: more.height)
+                            .offset(x: more.minX, y: more.minY)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true),
+                        active: active && fromMore
+                    )
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Reports go to the Pantopus team. The person isn't told who reported.")
             }
             .alert(
                 "Delete this Moment?",
@@ -177,6 +175,29 @@ extension MomentsViewer {
                 } onClose: {
                     editing = nil
                 }
+            }
+    }
+
+    /// More's options, and the report reasons they lead to.
+    private func moreDialogs(on view: some View, active: Bool) -> some View {
+        view
+            .confirmationDialog(
+                "Moment options",
+                isPresented: Binding(get: { showsMenu && active }, set: { if active { showsMenu = $0 } }),
+                titleVisibility: .hidden
+            ) { menu }
+            .confirmationDialog(
+                "Report this Moment?",
+                isPresented: Binding(get: { showsReport && active }, set: { if active { showsReport = $0 } }),
+                titleVisibility: .visible
+            ) {
+                ForEach(Self.reportReasons, id: \.token) { reason in
+                    Button(reason.label) { Task { await model.report(reason: reason.token) } }
+                        .accessibilityIdentifier("moments.report.\(reason.token)")
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Reports go to the Pantopus team. The person isn't told who reported.")
             }
     }
 

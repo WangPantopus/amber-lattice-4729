@@ -209,9 +209,26 @@ async function enrichPreview(body, { userId, signal }) {
   } else {
     const ref = catalogRefOf(candidateId);
     if (ref?.pantopusId) {
-      const { ok, value } = await sources.call('catalog', 'byId', [ref.pantopusId], null);
-      if (!ok) return { unavailable: true };
-      place = value;
+      if (/^biz_sub_[a-z0-9]{1,32}$/.test(ref.pantopusId)) {
+        // eslint-disable-next-line global-require
+        const submissions = require('../businessMap/submissions');
+        const sub = await submissions.getApprovedSubmission(ref.pantopusId);
+        place = sub ? submissions.submissionToCatalogPlace(sub) : null;
+      } else {
+        const { ok, value } = await sources.call('catalog', 'byId', [ref.pantopusId], null);
+        if (!ok) return { unavailable: true };
+        place = value;
+      }
+      if (place) {
+        try {
+          const exclusions = require('../businessMap/exclusions');
+          const ex = await exclusions.current();
+          const ov = ex?.overrides?.get(place.pantopus_id);
+          if (ov) place = exclusions.applyOverrideToPlace(place, ov);
+        } catch {
+          // Best-effort overlay: never block claim prefill if exclusions are unavailable.
+        }
+      }
     } else if (ref?.osmRef) {
       osmRef = ref.osmRef;
     }

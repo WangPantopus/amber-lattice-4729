@@ -78,10 +78,15 @@ extension MomentsTextCardEditor {
         return ZStack(alignment: .topLeading) {
             // The card in the Moment's tall shape, in the middle of the left half, 12 pt from the top and the keyboard.
             GeometryReader { geo in
-                let height = max(geo.size.height - 24, 160)
-                let width = (height * 9 / 16).rounded()
+                // A big window with no fold (an iPad): no wider than the controls' card beside it, so it fits its half,
+                // and level with it, under the status bar. The Duo keeps board O8.
+                let bigWindow = duo.fold == nil
+                let top = bigWindow ? max(12, column.minY) : 12
+                let tall = max(geo.size.height - top - 12, 160)
+                let width = bigWindow ? min((tall * 9 / 16).rounded(), column.width) : (tall * 9 / 16).rounded()
+                let height = bigWindow ? (width * 16 / 9).rounded() : tall
                 card(colors: colors, width: width, height: height)
-                    .offset(x: ((duo.leftHalf.width - width) / 2).rounded(), y: 12)
+                    .offset(x: ((duo.leftHalf.width - width) / 2).rounded(), y: top)
             }
             .ignoresSafeArea(.container)
             // The right half, in the card's place beside the map.

@@ -341,7 +341,8 @@ async function answers(want, item, places) {
 
 /** An item was put up: each person watching for one like it is told once, quietly. → how many were told */
 async function tellWatchers(item) {
-  if (!scope.isOffer(item) || !OPEN.includes(item.status)) return 0;
+  if (!scope.isOffer(item) || !OPEN.includes(item.status) || item.accepted_fulfiller_id || item.scope_packet?.deal) return 0;
+  if (item.routing_expires_at && Date.parse(item.routing_expires_at) <= Date.now()) return 0;
   const itemPlace = (await people.placesOf([item.home_id])).get(people.key(item.home_id));
   const wants = await watching(item.origin_user_id, itemPlace?.point);
   if (!wants.length) return 0;

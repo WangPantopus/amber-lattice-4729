@@ -160,8 +160,7 @@ struct ApproveDeclineSheet: View {
             .padding(.top, Spacing.s4)
             .padding(.bottom, Spacing.s6)
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("scheduling.approveDeclineSheet")
     }

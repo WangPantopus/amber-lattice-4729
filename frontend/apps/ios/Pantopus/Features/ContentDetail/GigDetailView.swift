@@ -46,6 +46,10 @@ public struct GigDetailView: View {
     @State private var showRescheduleSheet = false
     /// Non-nil while the "Share to feed" composer is presented.
     @State private var shareToFeedTarget: PulseTaskShare?
+    /// Wave 4 (Step 6b): post-Gig 60-second business page prompt for workers & Option A share invite for owners.
+    @State private var showWorkerBusinessPrompt = false
+    @State private var gigPromptDismissed = UserDefaults.standard.bool(forKey: "pantopus.wave4.gigPromptDismissed")
+    @State private var invitingWorker = false
     private let onBack: @MainActor () -> Void
     private let onOpenChat: (@MainActor (InboxConversationDestination) -> Void)?
     /// The poster's profile, from the Posted By card.
@@ -136,7 +140,7 @@ public struct GigDetailView: View {
                 },
                 failure: bidFailure
             )
-            .presentationDetents([.large])
+            .presentationDetentsFittingContentOnIPad([.large])
         }
         .sheet(item: $deliveryTarget, onDismiss: { viewModel.retireDeliveryProof() }, content: { target in
             DeliveryProofSheetView(
@@ -393,12 +397,103 @@ public struct GigDetailView: View {
                     onLeaveReview: presentReviewSheet
                 )
             }
+            if viewModel.isCompletedWorker, !gigPromptDismissed {
+                if showWorkerBusinessPrompt {
+                    workerBusinessPromptCard
+                } else {
+                    Color.clear
+                        .frame(height: 0)
+                        .task {
+                            if let res = try? await APIClient.shared.request(
+                                BusinessMapEndpoints.ownerPrompt(),
+                                as: BusinessOwnerPromptResponse.self
+                            ), res.showGigPrompt {
+                                showWorkerBusinessPrompt = true
+                            }
+                        }
+                }
+            }
+            if viewModel.isCompletedOwner {
+                ownerInviteWorkerCard
+            }
             if LaunchFeatures.openGigs {
                 GigQuestionsSection(viewModel: viewModel) { message in
                     toast = ToastMessage(text: message, kind: .error)
                 }
             }
         }
+    }
+
+    private var workerBusinessPromptCard: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                Icon(.store, size: 20, strokeWidth: 2, color: Theme.Color.primaryTint)
+                    .padding(Spacing.s2)
+                    .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary50))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Offer this to more neighbors?")
+                        .pulseFont(sized: 15, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Create your free Pantopus business page in 60 seconds so local neighbors can find and hire you.")
+                        .pulseFont(sized: 13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    gigPromptDismissed = true
+                    UserDefaults.standard.set(true, forKey: "pantopus.wave4.gigPromptDismissed")
+                } label: {
+                    Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
+            }
+            Button {
+                DeepLinkRouter.shared.handle(path: "/businesses/new")
+            } label: {
+                Text("Create free business page")
+                    .pulseFont(sized: 14, weight: .semibold)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Spacing.s2)
+                    .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primarySolid))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(Spacing.s4)
+        .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .accessibilityIdentifier("gigDetail.workerBusinessPrompt")
+    }
+
+    private var ownerInviteWorkerCard: some View {
+        HStack(spacing: Spacing.s3) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Loved their work?")
+                    .pulseFont(sized: 14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                Text("Send them a free link to list their services on Pantopus.")
+                    .pulseFont(sized: 12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            Spacer(minLength: 0)
+            Button("Invite") { invitingWorker = true }
+                .pulseFont(sized: 13, weight: .semibold)
+                .foregroundStyle(Theme.Color.primaryTint)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, Spacing.s2)
+                .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary50))
+                .buttonStyle(.plain)
+        }
+        .padding(Spacing.s4)
+        .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .sheet(isPresented: $invitingWorker) {
+            if let text = BusinessMapOpen.inviteText(name: viewModel.pendingReview?.revieweeName ?? "") {
+                SystemShareSheet(items: [text]).presentationDetents([.medium, .large])
+            }
+        }
+        .accessibilityIdentifier("gigDetail.ownerInviteWorker")
     }
 
     private func presentSavedStop() {
@@ -684,7 +779,7 @@ public struct GigDetailView: View {
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity)
-        .presentationDetents([.height(410)])
+        .presentationDetentsFittingContentOnIPad([.height(410)])
         .presentationBackground(Theme.Color.appSurface)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tip.amount")
@@ -909,7 +1004,7 @@ private struct GigLifecycleSheets: ViewModifier {
                     },
                     onCancel: { reviewTarget = nil }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
     }
 

@@ -42,8 +42,7 @@ struct WaitlistJoinSheet: View {
             }
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.hidden)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         .accessibilityIdentifier("scheduling.waitlistJoin")
     }
 

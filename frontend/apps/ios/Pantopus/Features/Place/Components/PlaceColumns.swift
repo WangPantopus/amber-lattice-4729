@@ -58,6 +58,9 @@ extension EnvironmentValues {
 
 /// Sections in two columns where both fit beside each other, else in one.
 struct PlaceColumns<Content: View>: View {
+    /// Each section goes in whichever column is shorter so far, in the written order, instead of the column it names
+    /// (a Place section page, whose sections come and go with the home and the viewer): neither column is left empty.
+    var balanced = false
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hinge: PlaceHinge?
@@ -65,7 +68,7 @@ struct PlaceColumns<Content: View>: View {
 
     var body: some View {
         let splits = !dynamicTypeSize.isAccessibilitySize
-        PlaceColumnsLayout(splits: splits, hinge: hinge) { content() }
+        PlaceColumnsLayout(splits: splits, hinge: hinge, balanced: balanced) { content() }
             .environment(\.placeColumnsSplit, splits && PlaceColumnsSplit(width: width, hinge: hinge) != nil)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .readsPlaceHinge($hinge)
@@ -126,38 +129,136 @@ struct PlaceColumnsLayout: Layout {
     var gap = PlaceColumnsSplit.gap
     /// The narrowest a column gets.
     var minimumColumn = PlaceColumnsSplit.minimumColumn
+    /// Each section in the column that is shorter so far, instead of the one it names (`PlaceColumns(balanced:)`).
+    var balanced = false
+    /// When one of the two columns would have nothing in it (every section of that side absent), one column in the
+    /// written order instead of the other side squeezed beside a blank half. Off for Place and Today, as before.
+    var oneColumnWhenOneSided = false
 
     private func split(width: CGFloat) -> PlaceColumnsSplit? {
         PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: minimumColumn)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+    /// Which column each balanced section went in, kept while the width and the sections stay, so a section that grows
+    /// or shrinks in use (a toast, a part that loads) doesn't send the ones after it to the other column.
+    struct Cache {
+        var width: CGFloat = -1
+        var inLeading: [Bool] = []
+    }
+
+    func makeCache(subviews _: Subviews) -> Cache {
+        Cache()
+    }
+
+    /// Kept as it is: `columns(_:split:width:cache:)` decides when the sections go in their columns again.
+    func updateCache(_: inout Cache, subviews _: Subviews) {}
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? PlaceColumnsSplit.minimumColumn
         guard splits, let split = split(width: width) else {
             return CGSize(width: width, height: Self.frames(subviews[...], width: width, trims: false).height)
         }
-        let leading = Self.frames(subviews.filter { $0[PlaceColumnKey.self].column == .leading }, width: split.leadingWidth, trims: true)
-        let trailing = Self.frames(subviews.filter { $0[PlaceColumnKey.self].column == .trailing }, width: split.trailingWidth, trims: true)
+        let columns = columns(subviews, split: split, width: width, cache: &cache)
+        if oneSided(columns, split: split) {
+            return CGSize(width: width, height: Self.frames(subviews[...], width: width, trims: false).height)
+        }
+        let leading = Self.frames(columns.leading, width: split.leadingWidth, trims: true)
+        let trailing = Self.frames(columns.trailing, width: split.trailingWidth, trims: true)
         return CGSize(width: width, height: max(leading.height, trailing.height))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         guard splits, let split = split(width: bounds.width) else {
             Self.place(subviews[...], at: bounds.origin, width: bounds.width, trims: false)
             return
         }
+        let columns = columns(subviews, split: split, width: bounds.width, cache: &cache)
+        if oneSided(columns, split: split) {
+            Self.place(subviews[...], at: bounds.origin, width: bounds.width, trims: false)
+            return
+        }
+        Self.place(columns.leading, at: bounds.origin, width: split.leadingWidth, trims: true)
         Self.place(
-            subviews.filter { $0[PlaceColumnKey.self].column == .leading },
-            at: bounds.origin,
-            width: split.leadingWidth,
-            trims: true
-        )
-        Self.place(
-            subviews.filter { $0[PlaceColumnKey.self].column == .trailing },
+            columns.trailing,
             at: CGPoint(x: bounds.minX + split.trailingX, y: bounds.minY),
             width: split.trailingWidth,
             trims: true
         )
+    }
+
+    /// The sections of each column, in the written order: the ones each names, or, balanced, each in the column that
+    /// is shorter when it comes (the leading one on a tie). A balanced page keeps its columns while its width and
+    /// sections stay and the two columns stay within a screenful-ish of each other.
+    private func columns(
+        _ subviews: Subviews,
+        split: PlaceColumnsSplit,
+        width: CGFloat,
+        cache: inout Cache
+    ) -> (leading: [LayoutSubview], trailing: [LayoutSubview]) {
+        guard balanced else {
+            return (
+                subviews.filter { $0[PlaceColumnKey.self].column == .leading },
+                subviews.filter { $0[PlaceColumnKey.self].column == .trailing }
+            )
+        }
+        let heights = subviews.indices.map { index in
+            (
+                leading: subviews[index].sizeThatFits(ProposedViewSize(width: split.leadingWidth, height: nil)).height,
+                trailing: subviews[index].sizeThatFits(ProposedViewSize(width: split.trailingWidth, height: nil)).height
+            )
+        }
+        let inLeading: [Bool]
+        if !width.isFinite {
+            // A stack asking how wide this could grow: answer it without forgetting the columns kept for the screen.
+            inLeading = Self.balance(heights)
+        } else {
+            if cache.width != width || cache.inLeading.count != subviews.count || Self.unbalanced(cache.inLeading, heights) {
+                cache.width = width
+                cache.inLeading = Self.balance(heights)
+            }
+            inLeading = cache.inLeading
+        }
+        var leading: [LayoutSubview] = []
+        var trailing: [LayoutSubview] = []
+        for (subview, inLeading) in zip(subviews, inLeading) {
+            if inLeading { leading.append(subview) } else { trailing.append(subview) }
+        }
+        return (leading, trailing)
+    }
+
+    /// `oneColumnWhenOneSided` and a column with no section of any height.
+    private func oneSided(_ columns: (leading: [LayoutSubview], trailing: [LayoutSubview]), split: PlaceColumnsSplit) -> Bool {
+        guard oneColumnWhenOneSided else { return false }
+        func empty(_ column: [LayoutSubview], width: CGFloat) -> Bool {
+            !column.contains { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height > 0 }
+        }
+        return empty(columns.leading, width: split.leadingWidth) || empty(columns.trailing, width: split.trailingWidth)
+    }
+
+    /// Each section in the column that is shorter when it comes, the leading one on a tie.
+    private static func balance(_ heights: [(leading: CGFloat, trailing: CGFloat)]) -> [Bool] {
+        var leadingHeight: CGFloat = 0
+        var trailingHeight: CGFloat = 0
+        return heights.map { height in
+            if leadingHeight <= trailingHeight {
+                leadingHeight += height.leading
+                return true
+            }
+            trailingHeight += height.trailing
+            return false
+        }
+    }
+
+    /// The kept columns have drifted far apart (a part loaded much taller): more than a third of the taller column and
+    /// more than 320 pt. A toast or a line of text never moves a section.
+    private static func unbalanced(_ inLeading: [Bool], _ heights: [(leading: CGFloat, trailing: CGFloat)]) -> Bool {
+        var leadingHeight: CGFloat = 0
+        var trailingHeight: CGFloat = 0
+        for (inLeading, height) in zip(inLeading, heights) {
+            if inLeading { leadingHeight += height.leading } else { trailingHeight += height.trailing }
+        }
+        let gap = abs(leadingHeight - trailingHeight)
+        return gap > 320 && gap > max(leadingHeight, trailingHeight) / 3
     }
 
     /// Each section's top and height in a column of this width, and the column's height. The first section with

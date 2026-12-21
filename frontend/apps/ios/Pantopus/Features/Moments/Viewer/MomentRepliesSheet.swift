@@ -134,6 +134,10 @@ struct MomentRepliesSheet: View {
     }
 
     var body: some View {
+        reportDialog(page, at: .screen)
+    }
+
+    private var page: some View {
         VStack(spacing: Spacing.s0) {
             header
             Divider()
@@ -143,9 +147,14 @@ struct MomentRepliesSheet: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.load() }
-        .confirmationDialog(
+        .accessibilityIdentifier("moments.replies")
+    }
+
+    /// The report reasons: over the sheet on phones, from the reply's own Report on a big screen.
+    private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Why are you reporting this reply?",
-            isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),
+            isPresented: place.isPresented($reporting),
             titleVisibility: .visible,
             presenting: reporting
         ) { reply in
@@ -154,7 +163,6 @@ struct MomentRepliesSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .accessibilityIdentifier("moments.replies")
     }
 
     private var header: some View {
@@ -260,6 +268,7 @@ struct MomentRepliesSheet: View {
                 } else {
                     Button("Report") { reporting = reply }
                         .accessibilityIdentifier("moments.replies.report")
+                        .dialogsOpenHere { reportDialog($0, at: .button(reply.id)) }
                 }
             }
         }

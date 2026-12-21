@@ -229,8 +229,35 @@ struct MomentsStrip: View {
     @State private var askedPosting: String?
 
     var body: some View {
+        postingDialog(strip, at: .screen)
+    }
+
+    /// What to do with the tapped posting: over the strip on phones, from its own circle on a big screen.
+    private func postingDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            asked.map { Self.didFail($0) ? "Your Moment didn't post" : "Your Moment is posting" } ?? "",
+            isPresented: place.isPresented(asked?.id) { askedPosting = nil },
+            titleVisibility: .visible,
+            presenting: asked
+        ) { posting in
+            // One that is still going up can be let go too: nothing else on the screen stops it.
+            if Self.didFail(posting) {
+                Button("Try again") { onRetry(posting.id) }
+            }
+            Button("Discard", role: .destructive) { onDiscard(posting.id) }
+            Button(Self.didFail(posting) ? "Cancel" : "Keep posting", role: .cancel) {}
+        } message: { posting in
+            if case let .failed(message) = posting.phase {
+                Text(message)
+            } else {
+                Text("It keeps posting while you use Pantopus.")
+            }
+        }
+    }
+
+    private var strip: some View {
         let rings = viewModel.stripRings
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             header(rings)
                 .frame(height: 44)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -255,28 +282,6 @@ struct MomentsStrip: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(viewModel.focus.map { "Moments at \($0.title)" } ?? title)
         .accessibilityIdentifier("moments.strip")
-        .confirmationDialog(
-            asked.map { Self.didFail($0) ? "Your Moment didn't post" : "Your Moment is posting" } ?? "",
-            isPresented: Binding(get: { asked != nil }, set: { if !$0 { askedPosting = nil } }),
-            titleVisibility: .visible,
-            presenting: asked
-        ) { posting in
-            // One that is still going up can be let go too: nothing else on the screen stops it.
-            if Self.didFail(posting) {
-                Button("Try again") { onRetry(posting.id) }
-                Button("Discard", role: .destructive) { onDiscard(posting.id) }
-                Button("Cancel", role: .cancel) {}
-            } else {
-                Button("Discard", role: .destructive) { onDiscard(posting.id) }
-                Button("Keep posting", role: .cancel) {}
-            }
-        } message: { posting in
-            if case let .failed(message) = posting.phase {
-                Text(message)
-            } else {
-                Text("It keeps posting while you use Pantopus.")
-            }
-        }
     }
 
     /// The tapped posting as it is now; none once it's live or gone.
@@ -372,6 +377,7 @@ struct MomentsStrip: View {
         .accessibilityLabel(failed ? "Your Moment didn't post. Try again" : (isLive ? "Your Moment is live" : "Your Moment is posting"))
         .accessibilityHint(failed ? "Try again or discard" : (isLive ? "" : "Discard"))
         .accessibilityIdentifier("moments.strip.posting")
+        .dialogsOpenHere { postingDialog($0, at: .button(posting.id)) }
     }
 }
 

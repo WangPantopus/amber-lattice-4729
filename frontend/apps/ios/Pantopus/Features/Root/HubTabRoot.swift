@@ -982,6 +982,7 @@ public struct HubTabRoot: View {
             consumeBusinessRequestIfNeeded()
         }
         .onChange(of: rootTabs.businessRequest) { _, _ in consumeBusinessRequestIfNeeded() }
+        .onChange(of: rootTabs.businessesKnown) { _, _ in consumeDeepLinkIfNeeded(pending: router.pending) }
         .task(id: rootTabs.selected) {
             // Let the NavigationStack install its initial binding before
             // pushing a cold-start destination; otherwise its empty-path
@@ -1645,6 +1646,7 @@ public struct HubTabRoot: View {
         case let .person(userId): .publicProfile(userId: userId)
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
+        case .businessListing: .businessMap
         // Home rows come from `/api/homes/discover`, which only returns
         // `public_preview` homes the viewer may not belong to. The home
         // dashboard falls back to the public profile for non-members
@@ -1696,6 +1698,8 @@ public struct HubTabRoot: View {
         // mount task in the same frame. Never push that stale value twice.
         guard let pending, pending == router.pending,
               Self.ownsDeepLink(pending, tab: owningTab) else { return }
+        // A business's link waits until the person's businesses are known: it may open in Business Mode instead.
+        guard rootTabs.businessesKnown || !pending.isBusinessLink else { return }
         // Mailbox is off for launch: a mailbox link or mail push opens the
         // "not in the app yet" placeholder (the mailbox root's launch scope).
         if pending.opensMailbox, !LaunchFeatures.mailbox {
@@ -2311,7 +2315,11 @@ public struct HubTabRoot: View {
                         Task { @MainActor in push(.businessOwner(businessId: businessId)) }
                     },
                     onRegister: { Task { @MainActor in push(.createBusiness) } },
-                    onClaim: { Task { @MainActor in push(.discoverBusinesses) } }
+                    onClaim: {
+                        Task { @MainActor in
+                            push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses)
+                        }
+                    }
                 )
             )
         case .myListings:
@@ -3376,7 +3384,11 @@ public struct HubTabRoot: View {
                 onOpen: { destination in
                     Task { @MainActor in push(Self.route(forUniversalSearch: destination)) }
                 },
-                onBrowseNearbyBusinesses: { Task { @MainActor in push(.discoverBusinesses) } },
+                onBrowseNearbyBusinesses: {
+                    Task { @MainActor in
+                        push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses)
+                    }
+                },
                 onBack: pop
             )
         case let .gigDetail(gigId):
@@ -3721,7 +3733,7 @@ public struct HubTabRoot: View {
                             case .seeAllPeople:
                                 push(.connections(initialTab: nil))
                             case .seeAllBusinesses:
-                                push(.discoverBusinesses)
+                                push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses)
                             case .seeAllGigs:
                                 push(.gigsFeed)
                             case .seeAllListings:

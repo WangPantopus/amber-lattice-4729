@@ -232,6 +232,8 @@ struct ProfileShelfEditor: View {
         .background(Theme.Color.appBg)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { bottomBar }
+        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
+        .readableColumnBesideFold()
         .profileColumn()
         .navigationTitle("Your shelf")
         .navigationBarTitleDisplayMode(.inline)

@@ -37,11 +37,6 @@ struct DateOverridesView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .accessibilityIdentifier("scheduling.dateOverrides")
-        .sheet(item: $editingBlock) { block in
-            TimeRangePickerSheet(range: block) { start, end in
-                viewModel.updateCustomBlock(block.id, start: start, end: end)
-            }
-        }
         .alert("Couldn't save", isPresented: errorPresented) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -333,6 +328,14 @@ struct DateOverridesView: View {
     /// under a "+ Add a block" affordance. Design `PickerBlock` (AVAIL-08) —
     /// a day can hold several windows, and each block persists as its own
     /// override row for that date (mirrors the web `DateOverrideEditor`).
+    /// Whether `block`'s picker is open.
+    private func editing(_ block: TimeRange) -> Binding<Bool> {
+        Binding(
+            get: { editingBlock?.id == block.id },
+            set: { if !$0, editingBlock?.id == block.id { editingBlock = nil } }
+        )
+    }
+
     private var customHoursBlocks: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ForEach(viewModel.customBlocks) { block in
@@ -345,6 +348,12 @@ struct DateOverridesView: View {
                         : nil
                 )
                 .accessibilityIdentifier("scheduling.dateOverrides.customHoursButton")
+                // The block's picker points at its button on iPad; a sheet on phones.
+                .pickerPopover(isPresented: editing(block)) {
+                    TimeRangePickerSheet(range: block) { start, end in
+                        viewModel.updateCustomBlock(block.id, start: start, end: end)
+                    }
+                }
             }
             Button {
                 viewModel.addCustomBlock()
@@ -467,8 +476,7 @@ struct DateOverridesView: View {
             Spacer()
         }
         .padding(Spacing.s4)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 
     // MARK: Overrides list

@@ -45,7 +45,8 @@ struct ReinventedReachDial: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView { choices }
-                .navigationDestination(for: ReinventedCircleRoute.self) { route in destination(route) }
+                .readableColumn()
+                .navigationDestination(for: ReinventedCircleRoute.self) { route in destination(route).readableColumn() }
                 .toolbar(.hidden, for: .navigationBar)
         }
         .presentationDetents([.medium, .large], selection: $detent)

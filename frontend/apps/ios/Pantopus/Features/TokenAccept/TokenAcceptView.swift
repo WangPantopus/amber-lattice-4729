@@ -113,19 +113,31 @@ public struct TokenAcceptView: View {
     private func offerBody(_ offer: TokenAcceptOffer, submitting: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
+                // Where the page holds two columns: the invitation, its safety note and when it ends on the left, the
+                // role and what comes with it on the right. One column (phones, narrow windows) keeps this order.
+                WideColumns {
                     headerCard(offer)
+                        .placeColumn(.leading, order: 0)
                     roleCard(offer)
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                     if !offer.benefits.isEmpty {
                         benefitsCard(offer)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 2)
                     }
                     safetyBand(offer.safetyBand)
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.leading, order: 3)
                     if let expiry = offer.expiry {
                         expiryCard(text: expiry)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.leading, order: 4)
                     }
-                    Spacer(minLength: Spacing.s8)
                 }
                 .padding(Spacing.s4)
+                // The stack's last spacing and its closing spacer.
+                .padding(.bottom, Spacing.s4 + Spacing.s8)
             }
             stickyCTAs(offer: offer, submitting: submitting)
         }
@@ -304,6 +316,9 @@ public struct TokenAcceptView: View {
                 .accessibilityIdentifier("tokenAcceptAccept")
                 .disabled(submitting)
             }
+            // Buttons, not a banner, across a wide iPad window; half folded like a book, on one side of the Duo's fold.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(Spacing.s4)
             .background(Theme.Color.appSurface)
         }

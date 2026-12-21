@@ -75,11 +75,9 @@ public struct EarnView: View {
             }
         }
         .background(Theme.Color.appBg)
-        // The earnings dashboard lays its sections in two columns across an iPad window wide enough; the offers
-        // keep the reading column.
-        .readableColumnWidens(
-            from: WideLayout.isPad && selectedTab == .earnings ? WideLayout.minimumScreenWidth : .infinity
-        )
+        // The earnings dashboard lays its sections in two columns across an iPad window wide enough, and the offers
+        // as many cards across as fit (three at most).
+        .readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
         .accessibilityIdentifier("earn")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         // The earnings dashboard only pays for its fetch once the user
@@ -443,6 +441,8 @@ public struct EarnView: View {
             content()
                 // Not stretched across an iPad window.
                 .mailPadBarWidth()
+                // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s5)
                 .padding(.top, Spacing.s2)

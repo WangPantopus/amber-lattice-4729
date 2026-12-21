@@ -60,8 +60,7 @@ struct WorkflowsListView: View {
         .refreshable { await model.refresh() }
         .sheet(isPresented: $model.showRemindersSheet, onDismiss: { model.remindersSheetDismissed() }, content: {
             DefaultRemindersView(owner: model.owner) { model.showRemindersSheet = false }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         })
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.workflows.list")

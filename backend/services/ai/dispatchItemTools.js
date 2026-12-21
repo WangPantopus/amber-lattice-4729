@@ -86,7 +86,8 @@ const itemToolDefinitions = [
 const ITEM_TOOL_NAMES = new Set(itemToolDefinitions.map((tool) => tool.name));
 
 // A street address, a phone number, an email or a link never goes into a want (the goods service refuses them too).
-const CONTACT = /\b\d{1,6}\s+(?:[a-z0-9.'-]+\s+){0,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|way)\b|[\w.+-]+@[\w-]+\.[\w.]+|(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}|https?:\/\//i;
+// (A number that is a size or a count is no house number: "512 GB solid state drive", goods/policy.js NOT_A_MEASURE.)
+const CONTACT = new RegExp(`\\b\\d{1,6}[a-z]?\\s+${require('../dispatch/goods/policy').NOT_A_MEASURE}(?:[a-z0-9.'-]+\\s+){1,4}(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|ct|court|blvd|boulevard|way)\\b|[\\w.+-]+@[\\w-]+\\.[\\w.]+|(?:\\+?1[\\s.-]?)?\\(?\\d{3}\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{4}|https?:\\/\\/`, 'i');
 
 const WORDS = {
   NOT_FOUND: "That item isn't one they can see, or it's no longer offered.",
@@ -232,9 +233,11 @@ async function getItem(args, ctx) {
       model_text: clip(facts.model, 80),
       dimensions: facts.dimensions || null,
       facts_text: (Array.isArray(facts.facts) ? facts.facts : []).slice(0, 12).map((f) => ({ label: clip(f?.label, 40), value: clip(f?.value, 120) })),
-      price_cents: facts.price_cents ?? null,
-      rent_day_cents: facts.rent_day_cents ?? null,
-      deposit_cents: facts.deposit_cents ?? null,
+      // What it costs, in the item's own words (goods.publicFacts answers texts: "$90.00", "$12.00 a day", "Free").
+      what: MODE_WORDS[facts.route_mode] || null,
+      price: facts.price_text || null,
+      deposit: facts.deposit_text || null,
+      max_days: facts.max_days ?? null,
       area: clip(facts.area_label, 60),
     },
   };

@@ -261,8 +261,7 @@ extension PublicProfileView {
                 .padding(Spacing.s4)
             }
             .background(Theme.Color.appBg)
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
     }
 

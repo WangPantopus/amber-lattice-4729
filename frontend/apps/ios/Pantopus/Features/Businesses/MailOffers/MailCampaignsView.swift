@@ -61,7 +61,8 @@ struct MailCampaignsView: View {
         )) {
             if let composer {
                 MailCampaignComposerSheet(viewModel: composer) { closeComposer() }
-                    .presentationDetents([.large])
+                    // A long editor: a page-sized sheet on an iPad; phones keep the full-height sheet (the default).
+                    .presentationSizingPageOnIPad()
             }
         }
         .onChange(of: viewModel.isUnavailable) { _, gone in

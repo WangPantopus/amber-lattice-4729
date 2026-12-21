@@ -235,6 +235,7 @@ internal data class LivingFoundPlace(
     val line: String,
     val latitude: Double,
     val longitude: Double,
+    val isAddress: Boolean = false,
 )
 
 /**
@@ -340,12 +341,21 @@ internal suspend fun findPlaces(
                 runCatching { geocoder.getFromLocationName(words, MOST_FOUND) }.getOrNull().orEmpty()
             }
         addresses.filter { it.hasLatitude() && it.hasLongitude() }.map { address ->
-            val label = address.locality ?: address.featureName ?: words
+            val street = listOfNotNull(address.subThoroughfare, address.thoroughfare).joinToString(" ").trim()
+            val isAddress = street.isNotEmpty()
+            val label = if (isAddress) street else (address.locality ?: address.featureName ?: words)
+            val lineParts =
+                if (isAddress) {
+                    listOfNotNull(address.locality, address.adminArea)
+                } else {
+                    listOfNotNull(address.adminArea, address.countryName)
+                }
             LivingFoundPlace(
                 label = label.take(MAX_FIND),
-                line = listOfNotNull(address.adminArea, address.countryName).filter { it != label }.joinToString(", "),
+                line = lineParts.filter { it != label }.joinToString(", "),
                 latitude = address.latitude,
                 longitude = address.longitude,
+                isAddress = isAddress,
             )
         }.distinctBy { it.label + it.line }
     }

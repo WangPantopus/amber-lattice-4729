@@ -4,6 +4,7 @@
 // Asked { file, files, match, limit }; answers { result: row ids } or { error }.
 const { parentPort } = require('node:worker_threads');
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+const { sqliteReadPragmas } = require('./index');
 
 const open = new Map(); // file → { db, statement }
 
@@ -16,7 +17,7 @@ function statementFor(file, files) {
   }
   if (!open.has(file)) {
     const db = new DatabaseSync(file, { readOnly: true });
-    db.exec('PRAGMA cache_size = -16000; PRAGMA mmap_size = 268435456; PRAGMA query_only = 1;');
+    db.exec(sqliteReadPragmas({ defaultCacheKb: 32768 }));
     open.set(file, { db, statement: db.prepare('SELECT rowid FROM places_fts WHERE places_fts MATCH ? LIMIT ?') });
   }
   return open.get(file).statement;

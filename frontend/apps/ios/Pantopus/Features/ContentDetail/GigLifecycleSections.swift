@@ -773,7 +773,7 @@ struct GigCounterSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetents([.height(380)])
+        .presentationDetentsFittingContentOnIPad([.height(380)])
         .accessibilityIdentifier("gigDetail.counterSheet")
     }
 
@@ -861,7 +861,7 @@ struct GigReportSheet: View {
             }
             .padding(Spacing.s5)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("gigDetail.reportSheet")
     }
 }
@@ -941,7 +941,7 @@ struct GigCancelSheet: View {
             }
             .padding(Spacing.s5)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("gigDetail.cancelSheet")
     }
 
@@ -1038,7 +1038,7 @@ struct GigRescheduleSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetents([.height(360)])
+        .presentationDetentsFittingContentOnIPad([.height(360)])
         .accessibilityIdentifier("gigDetail.rescheduleSheet")
     }
 
@@ -1117,7 +1117,7 @@ struct GigNoShowSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetents([.height(320)])
+        .presentationDetentsFittingContentOnIPad([.height(320)])
         .accessibilityIdentifier("gigDetail.noShowSheet")
     }
 }
@@ -1579,7 +1579,7 @@ struct GigChangeOrderSheet: View {
             }
             .padding(Spacing.s5)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("gigDetail.changeSheet")
     }
 
@@ -1785,7 +1785,7 @@ struct GigRunningLateSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetents([.height(340)])
+        .presentationDetentsFittingContentOnIPad([.height(340)])
         .accessibilityIdentifier("gigDetail.runningLateSheet")
     }
 

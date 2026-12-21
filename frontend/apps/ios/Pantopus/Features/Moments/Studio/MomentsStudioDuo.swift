@@ -15,7 +15,7 @@ import SwiftUI
 extension MomentsStudioRoom {
     /// The open Duo held sideways: the left screen, from the safe area's top to its bottom, up to the fold.
     static func besideFold(_ duo: MomentsDuoScreen, top: CGFloat) -> CGRect? {
-        guard duo.pose.isWide, let fold = duo.fold, fold.minX > 120 else { return nil }
+        guard duo.pose.isWide, let fold = duo.divide, fold.minX > 120 else { return nil }
         let bottom = duo.size.height - duo.insets.bottom
         guard bottom > top + 120 else { return nil }
         return CGRect(x: 0, y: top, width: fold.minX, height: bottom - top)
@@ -29,7 +29,7 @@ struct MomentsStudioBesideFold: ViewModifier {
     @Environment(\.momentsDuoScreen) private var duo
 
     func body(content: Content) -> some View {
-        let fold = duo.pose.isWide ? duo.fold : nil
+        let fold = duo.pose.isWide ? duo.divide : nil
         content
             // The controls' own frame starts at the safe area's leading edge; past the fold by the card's 7.5 pt.
             .padding(.leading, fold.map { max($0.maxX + 7.5 - duo.insets.leading, 0) } ?? 0)

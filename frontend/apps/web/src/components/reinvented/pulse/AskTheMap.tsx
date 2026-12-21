@@ -9,7 +9,7 @@
 // action that lights matching pins in view comes under them, unchanged.
 
 import { useEffect, useRef, useState } from 'react';
-import { MapPin, Search, Sparkles, UserRoundSearch, X } from 'lucide-react';
+import { MapPin, Navigation, Search, Sparkles, UserRoundSearch, X } from 'lucide-react';
 import { geo } from '@pantopus/api';
 import type { Ring } from '@pantopus/api/endpoints/moments';
 import { post } from '@pantopus/api/client';
@@ -43,9 +43,11 @@ export function litFor(lit: Lit | null, box: Box | null): Lit | null {
   return lit && (!lit.box || boxKey(lit.box) === boxKey(box)) ? lit : null;
 }
 
-/** A place picked in the lens: its name with its region ("Seattle, WA") and its point. */
+/** A place or street address picked in the lens: its name with its region and its point. */
 export interface FoundPlace extends Point {
   label: string;
+  /** 'address' for street addresses (flies closer and omits Follow); town/place otherwise. */
+  kind?: string;
 }
 
 /** How many places the lens offers above its words' own action. */
@@ -75,11 +77,11 @@ function usePlaces(
           const seen = new Set<string>();
           const places: FoundPlace[] = [];
           for (const s of suggestions || []) {
-            if (s.kind === 'address' || !s.center || (!s.center.lat && !s.center.lng)) continue;
+            if (!s.center || (!s.center.lat && !s.center.lng)) continue;
             const label = [s.primary_text, s.secondary_text].filter(Boolean).join(', ').trim();
             if (!label || seen.has(label)) continue;
             seen.add(label);
-            places.push({ label, latitude: s.center.lat, longitude: s.center.lng });
+            places.push({ label, latitude: s.center.lat, longitude: s.center.lng, kind: s.kind });
             if (places.length >= MOST_PLACES) break;
           }
           setFound({ q, places });
@@ -242,7 +244,7 @@ export default function AskTheMap({
           value={text}
           maxLength={100}
           onChange={(e) => setText(e.target.value)}
-          placeholder={placesOnly ? 'Find a town or a place' : 'Ask the map: cozy study cafe'}
+          placeholder={placesOnly ? 'Find a town, place, or address' : 'Ask the map, or enter an address…'}
           aria-label={placesOnly ? 'Find a place' : 'Ask the map'}
           enterKeyHint="search"
           disabled={busy}
@@ -270,10 +272,10 @@ export default function AskTheMap({
           {places.map((p) => (
             <li key={p.label} className="am-place">
               <button type="button" className="am-place-go" onClick={() => onPlace?.(p)}>
-                <MapPin size={15} aria-hidden="true" />
+                {p.kind === 'address' ? <Navigation size={15} aria-hidden="true" /> : <MapPin size={15} aria-hidden="true" />}
                 <span>{p.label}</span>
               </button>
-              {onFollow && (
+              {onFollow && p.kind !== 'address' && (
                 <button
                   type="button"
                   className="am-place-follow"

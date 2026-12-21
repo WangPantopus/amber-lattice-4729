@@ -205,7 +205,8 @@ async function editItem({ user, dispatchId, itemSpecs = undefined, terms = undef
   // then the packet, written only while nobody has been approved.
   // eslint-disable-next-line global-require
   const ended = await require('./offers').endOpenOffers(row, 'changed');
-  const { data, error } = await supabaseAdmin.from('Dispatch').update({ scope_packet: next })
+  // (The change is the row's last move: the sweeper's pass for watchers reads items by it.)
+  const { data, error } = await supabaseAdmin.from('Dispatch').update({ scope_packet: next, updated_at: new Date().toISOString() })
     .eq('id', row.id).in('status', OPEN).is('accepted_fulfiller_id', null).select('*').maybeSingle();
   if (error) throw unavailable();
   if (!data) throw invalidState(row.id);
@@ -218,7 +219,16 @@ async function editItem({ user, dispatchId, itemSpecs = undefined, terms = undef
     await floor.setFloor({ dispatchId: row.id, ownerId: user.id, homeId: row.home_id, title: specs.title, askCents: ask, floorCentsWanted: kept });
   }
   await Promise.all(ended.map((invite) => notices.offerEnded(saved, invite, 'changed')));
+  // On its new terms it may answer a watch it did not before (a lower price): the watchers are told, as at a publish.
+  tellWatchersLater(saved);
   return saved;
+}
+
+/** Tells the people watching for an item like this one, without being waited for. Never throws. */
+function tellWatchersLater(row) {
+  // eslint-disable-next-line global-require
+  void Promise.resolve().then(() => require('./wants').tellWatchers(row))
+    .catch((err) => logger.warn('dispatch.goods.watchers_untold', { dispatchId: row.id, error: err.message }));
 }
 
 /** `offers_ready` → `routing` once no offer waits (the database refuses while one does). Answers the row either way. */
@@ -268,11 +278,8 @@ async function publish({ user, dispatchId, floorCents = undefined }) {
     ...amounts(row.route_mode, terms),
   });
   row = moved.dispatch;
-  if (!moved.replayed) {
-    // Never fails the publish: the watchers are told by the next sweep if this one stops.
-    // eslint-disable-next-line global-require
-    await require('./wants').tellWatchers(row).catch((err) => logger.warn('dispatch.goods.watchers_untold', { dispatchId: row.id, error: err.message }));
-  }
+  // Never fails or holds up the publish: the watchers are told by the next sweep if this stops (sweeper.sweepWatchers).
+  if (!moved.replayed) tellWatchersLater(row);
   return row;
 }
 

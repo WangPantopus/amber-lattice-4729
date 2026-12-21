@@ -94,8 +94,7 @@ private struct BookingCalendarSheets: ViewModifier {
                 onICSReady: { data in close { shared = ICSShareItem(data: data) } },
                 onDone: { isPresented = false }
             )
-            .presentationDetents([.fraction(0.65), .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.fraction(0.65), .large], dragIndicator: .visible)
         }
     }
 

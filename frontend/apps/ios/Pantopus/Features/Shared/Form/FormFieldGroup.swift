@@ -32,5 +32,7 @@ public struct FormFieldGroup<Content: View>: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .padding(.horizontal, Spacing.s4)
         }
+        // In a form on a big screen, groups flow into two columns (`FormColumnsLayout`).
+        .formColumnGroup()
     }
 }
