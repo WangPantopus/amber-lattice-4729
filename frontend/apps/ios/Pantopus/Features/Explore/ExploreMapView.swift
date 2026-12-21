@@ -50,6 +50,9 @@ public struct ExploreMapView: View {
             // The sheet runs under the tab bar to the screen edge; its stops measure the part above it.
             let bottomInset = geo.safeAreaInsets.bottom
             let sheetHeight = max(120, totalHeight * viewModel.sheetStop.heightFraction + dragTranslation) + bottomInset
+            // Where a phone-wide column fits beside the map (as Plans and Pulse do), the list is a panel down the
+            // leading side over the whole map, instead of the sheet from the bottom.
+            let beside = SideBySideColumnWidth.nearby.fitsBeside(in: geo.size.width)
             ZStack(alignment: .top) {
                 mapLayer
                     .mapFillsPadWindow()
@@ -57,13 +60,20 @@ public struct ExploreMapView: View {
                 // controls a status bar's height lower than designed, over more of the map.
                 floatingPill
                     .padding(.top, 4)
-                typeToggle
-                    .padding(.top, 50)
-                mapControls(bottomInset: sheetHeight + 14)
-                bottomSheet(height: sheetHeight, screenHeight: totalHeight, contentBottomInset: bottomInset)
+                if beside {
+                    mapControls(bottomInset: bottomInset + 14)
+                    sidePanel(contentBottomInset: bottomInset)
+                } else {
+                    typeToggle
+                        .padding(.top, 50)
+                    mapControls(bottomInset: sheetHeight + 14)
+                    bottomSheet(height: sheetHeight, screenHeight: totalHeight, contentBottomInset: bottomInset)
+                }
             }
             .ignoresSafeArea(edges: .bottom)
         }
+        // From the width where the list panel fits beside the map, the reading column leaves Explore the window.
+        .readableColumnWidens(from: SideBySideColumnWidth.nearby.screenWidthBeside)
         .overlay(alignment: .bottom) { savedAffordanceOverlay }
         .onAppear { focusOnMap(focus) }
         .onChange(of: focus) { _, newValue in focusOnMap(newValue) }
@@ -460,7 +470,7 @@ public struct ExploreMapView: View {
                     .padding(.bottom, Spacing.s1)
                     .accessibilityHidden(true)
                 sheetHeader
-                sheetBody
+                sheetBody()
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             // Content stays above the tab bar and home indicator; only the background runs under them.
@@ -485,6 +495,29 @@ public struct ExploreMapView: View {
                     }
             )
         }
+        .accessibilityIdentifier("exploreSheet")
+    }
+
+    /// The list beside the map on a big screen: the kinds, the count and sort, and the whole list, in a phone-wide
+    /// panel down the leading side under the top pill.
+    private func sidePanel(contentBottomInset: CGFloat) -> some View {
+        VStack(spacing: Spacing.s0) {
+            typeToggle
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s3)
+            sheetHeader
+            sheetBody(beside: true)
+                .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .padding(.bottom, contentBottomInset)
+        .frame(width: SideBySideColumnWidth.nearby.ideal)
+        .frame(maxHeight: .infinity)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 4)
+        .padding(.leading, 14)
+        .padding(.top, 60)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("exploreSheet")
     }
 
@@ -557,7 +590,8 @@ public struct ExploreMapView: View {
         return label
     }
 
-    @ViewBuilder private var sheetBody: some View {
+    /// `beside`: the panel beside the map, which always shows the whole list.
+    @ViewBuilder private func sheetBody(beside: Bool = false) -> some View {
         switch viewModel.state {
         case .loading:
             ExploreSkeletonRail()
@@ -579,7 +613,7 @@ public struct ExploreMapView: View {
                     emptyBody
                 }
             } else {
-                switch viewModel.sheetStop {
+                switch beside ? ExploreSheetStop.expanded : viewModel.sheetStop {
                 case .collapsed: collapsedBody
                 case .standard: standardBody(loaded)
                 case .expanded: expandedBody(loaded)
