@@ -139,7 +139,7 @@ extension View {
 
 private struct AskPantopusPresenter: ViewModifier {
     @Binding var topic: AIAskTopic?
-    /// The last topic shown, so its thread stays drawn while the panel or sheet closes.
+    /// The last topic shown, so its thread stays drawn while the sheet closes.
     @State private var shown: AIAskTopic?
 
     func body(content: Content) -> some View {
@@ -151,13 +151,15 @@ private struct AskPantopusPresenter: ViewModifier {
                 if let thread = topic ?? shown {
                     AskPantopusThread(topic: thread, inPanel: inPanel) { topic = nil }
                         .id(thread.id)
+                        // Closed and gone, not only covered (a composer, another tab): the thread is let go.
+                        .onDisappear {
+                            guard topic == nil else { return }
+                            shown = nil
+                            AskPantopusThreads.forget()
+                        }
                 }
             }
-            .onChange(of: topic?.id) { _, id in
-                if let topic { shown = topic }
-                // Closed: the thread is let go, as the sheet's dismissal did. The last one stays drawn as it goes.
-                if id == nil { AskPantopusThreads.forget() }
-            }
+            .onChange(of: topic?.id) { if let topic { shown = topic } }
     }
 }
 
@@ -202,8 +204,8 @@ private enum AskPantopusRoute: Hashable, Identifiable {
     }
 }
 
-/// The existing assistant thread in a sheet, with its own stack for the composers a draft card opens; beside the screen
-/// on an iPad, where the screen's stack is around it already, they open over both.
+/// The existing assistant thread in a sheet, with its own stack for the composers a draft card opens. In a panel, which
+/// is part of the screen and so has no stack of its own, they open over both.
 private struct AskPantopusThread: View {
     let topic: AIAskTopic
     let inPanel: Bool
@@ -219,6 +221,8 @@ private struct AskPantopusThread: View {
                         destination(route)
                             .readableColumn()
                     }
+                    // The identifier below names the panel, and what is in it keeps its own, as in the sheet's stack.
+                    .accessibilityElement(children: .contain)
             } else {
                 NavigationStack(path: $path) {
                     conversation
@@ -244,7 +248,8 @@ private struct AskPantopusThread: View {
             viewModel: AskPantopusThreads.model(for: topic, userId: currentUserId),
             mode: .aiAssistant,
             onUseAIDraft: { draft in
-                if let route = Self.route(for: draft) { path.append(route) }
+                guard let route = Self.route(for: draft) else { return }
+                if inPanel { path = [route] } else { path.append(route) }
             },
             onBack: { dismiss() }
         )
