@@ -39,7 +39,7 @@ struct ReinventedPulseView: View {
     @State private var spotGroup: ReinventedSpotGroup?
     /// "This Moment has ended." after a link to one that can't be played.
     @State private var linkNote: String?
-    /// 700 pt wide or more (PHASE-6 E): the list floats as a panel at the left, folded away to a peek when asked.
+    /// 660 pt wide or more (PHASE-6 E): the list floats as a panel at the left, folded away to a peek when asked.
     @State private var folded = false
     /// 700 pt wide or more (PHASE-6 §8 O): a Moment opened here plays in its own window over the map.
     @State private var postWindow = ReinventedPostWindowModel()
@@ -51,7 +51,7 @@ struct ReinventedPulseView: View {
     var body: some View {
         // Read in layout, so the first pass already picks over the map or beside it.
         GeometryReader { geo in
-            let sideBySide = ReinventedPulseColumns.fits(width: geo.size.width)
+            let sideBySide = ReinventedPulseColumns.listWindowFits(width: geo.size.width)
             ZStack(alignment: .top) {
                 ReinventedPulseMap(model: map) { open($0, group: $1, half: openArea(in: geo, sideBySide: sideBySide, rest: .half)) }
                     .ignoresSafeArea()
@@ -64,7 +64,8 @@ struct ReinventedPulseView: View {
                 }
                 ReinventedPostWindowHost(
                     model: postWindow,
-                    wide: sideBySide,
+                    // From 700 pt: narrower, a Moment's card would be under a phone's width (`panelFrom`).
+                    wide: ReinventedPulseColumns.fits(width: geo.size.width),
                     size: geo.size,
                     // Where the list window rests (PHASE-6 §8 M); nil while it is put away.
                     besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame,
@@ -325,7 +326,7 @@ extension ReinventedPulseView {
             .background(height == .full ? Theme.Color.appBg : Color.clear)
     }
 
-    /// 700 pt wide or more (PHASE-6 E): the map fills the screen and the list floats as a panel at the left.
+    /// 660 pt wide or more (PHASE-6 E): the map fills the screen and the list floats as a panel at the left.
     private func panel(in geo: GeometryProxy) -> some View {
         ReinventedPulsePanel(
             folded: $folded,
