@@ -72,10 +72,10 @@ struct EarnOffersTab: View {
                 hero(balance)
                 capBanner
                 sectionOverline("Offers for you")
-                if WideLayout.isBigScreen {
+                if WideLayout.mayBeBigScreen {
                     // On a big screen, as many offers across as fit at a phone card's width.
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
+                        columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
                         alignment: .leading,
                         spacing: Spacing.s3
                     ) {

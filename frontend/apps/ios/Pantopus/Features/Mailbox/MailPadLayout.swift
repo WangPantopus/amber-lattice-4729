@@ -90,12 +90,10 @@ private struct MailPadBarWidth: ViewModifier {
     var alignment: Alignment = .center
 
     func body(content: Content) -> some View {
-        if WideLayout.isBigScreen {
-            content
-                .frame(maxWidth: width, alignment: alignment)
-                .frame(maxWidth: .infinity)
-        } else {
-            content
-        }
+        // The same views on every screen (no width asked for on a phone or the closed Duo), so folding keeps what is typed.
+        let isBig = WideLayout.isBigScreen
+        content
+            .frame(maxWidth: isBig ? width : nil, alignment: alignment)
+            .frame(maxWidth: isBig ? .infinity : nil)
     }
 }
