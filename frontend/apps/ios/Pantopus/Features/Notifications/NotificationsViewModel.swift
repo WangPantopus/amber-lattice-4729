@@ -328,6 +328,9 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
     private let timeZone: TimeZone
 
     private var notifications: [NotificationDTO] = []
+    /// The notification open beside the list on a big screen. It keeps its row when the list is read again: opening it
+    /// marked it read, and Unread would drop it and close what the person is reading.
+    @ObservationIgnored private var openedBeside: NotificationDTO?
     private var hasMore: Bool = false
     private var loadingPage: Bool = false
     /// Bumped by every first-page load (tab, zone, refresh), so a page that
@@ -514,6 +517,7 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
         let previous = notifications
         let previousUnread = unreadCount
         notifications.removeAll { $0.id == id }
+        if openedBeside?.id == id { openedBeside = nil }
         if target.isRead != true { unreadCount = max(0, previousUnread - 1) }
         rebuild()
         do {
@@ -554,6 +558,7 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
     // MARK: - Tab switching
 
     private func reloadForTab() async {
+        openedBeside = nil
         notifications = []
         hasMore = false
         offsets = [:]
@@ -610,7 +615,7 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
             // still count them, so paging stays aligned with the server).
             incoming = incoming.filter(Self.isAvailableAtLaunch)
             notifications = reset
-                ? Self.sortedByRecency(incoming)
+                ? Self.merged(existing: incoming, incoming: openedBeside.map { [$0] } ?? [])
                 : Self.merged(existing: notifications, incoming: incoming)
             hasMore = anyMore
             unreadCount = sawUnreadCount
@@ -797,6 +802,21 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
             && dto.userId == taskActorId && (dto.context == nil || dto.context == "personal"))
     }
 
+    /// The page a row can open beside the list; nil for a row that opens as it does on a phone.
+    func page(of id: String) -> NotificationPage? {
+        let known = notifications.first { $0.id == id } ?? openedBeside.flatMap { $0.id == id ? $0 : nil }
+        guard let dto = known, mayOpenTaskNotification(dto), let link = Self.link(of: dto) else { return nil }
+        return NotificationPage(path: link)
+    }
+
+    /// The notification's page opened beside the list: read, as a tap marks it.
+    func openedBesideList(_ id: String) {
+        guard let dto = notifications.first(where: { $0.id == id }) else { return }
+        openedBeside = dto.markedRead()
+        Task { await markRead(id: id) }
+        onSelect(dto)
+    }
+
     private func handleTap(dto: NotificationDTO) {
         guard mayOpenTaskNotification(dto) else { return }
         if dto.isRead != true {
@@ -805,14 +825,18 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
                 await markRead(id: dto.id)
             }
         }
+        if let link = Self.link(of: dto), !link.isEmpty { DeepLinkRouter.shared.handle(path: link) }
+        onSelect(dto)
+    }
+
+    /// Where a notification leads.
+    private static func link(of dto: NotificationDTO) -> String? {
         // A brief or nudge opens the assistant at its message (AI assistant phase 2); a brief linked to Today, Today.
-        let link = DeepLinkRouter.assistantPath(
+        DeepLinkRouter.assistantPath(
             type: dto.type, notificationId: dto.id, conversationId: dto.metadata?.conversationId, link: dto.link
         )
             ?? HomeTaskNotificationRoute.path(type: dto.type, homeId: dto.metadata?.homeId, taskId: dto.metadata?.taskId)
             ?? DeepLinkRouter.notificationPath(type: dto.type, link: dto.link, opens: dto.metadata?.opens)
-        if let link, !link.isEmpty { DeepLinkRouter.shared.handle(path: link) }
-        onSelect(dto)
     }
 
     // MARK: - Pure projections (test surface)

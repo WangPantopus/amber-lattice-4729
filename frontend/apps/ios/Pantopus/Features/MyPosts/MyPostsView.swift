@@ -19,6 +19,7 @@ import SwiftUI
 
 public struct MyPostsView: View {
     @State private var viewModel: MyPostsViewModel
+    @Environment(\.openBeside) private var openBeside
 
     public init(viewModel: MyPostsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -29,6 +30,9 @@ public struct MyPostsView: View {
         return ListOfRowsView(dataSource: viewModel)
             .rowContent { row in
                 viewModel.visibleCards.cards.first { $0.id == row.id }.map { AnyView(postCard($0, row: row)) }
+            }
+            .opensBeside(openBeside, placeholder: "Pick a post to see it here.") { row in
+                [HubRoute.pulsePost(postId: row.id), YouRoute.pulsePost(postId: row.id)]
             }
             .overlay(alignment: .bottom) {
                 // A failed archive, restore or delete says so (the row is already back); so does a pin.

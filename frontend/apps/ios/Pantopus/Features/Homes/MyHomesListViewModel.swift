@@ -57,6 +57,9 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
     private var generation = 0
     private var visible = false
     private var entries: [MyHome] = []
+    /// The Homes whose row opened their overview when last read: one open beside the list stays while the list, put away
+    /// under another screen, is empty.
+    @ObservationIgnored private var overviewIds: Set<String> = []
     private var requests: [PersonalHomeResidencyRequest] = []
     private var nextCursor: String?
     private var homesError: String?
@@ -272,6 +275,7 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
     }
 
     private func row(for entry: MyHome, revision: Int) -> RowModel {
+        if entry.accessKind == "shared" { overviewIds.insert(entry.id) } else { overviewIds.remove(entry.id) }
         let home = entry.home
         let personal = Self.pendingVerification(for: entry) == .residency ? requests.first { $0.homeId == entry.id } : nil
         let fallback = Self.pendingVerification(for: entry) == .residency ? "Residency request · \(entry.id.suffix(8))" : "Home"
@@ -373,6 +377,11 @@ extension MyHomesListViewModel {
 // MARK: - Row footers
 
 extension MyHomesListViewModel {
+    /// The row opens a Home's overview, not its tasks or a step of its verification.
+    func opensOverview(_ rowId: String) -> Bool {
+        overviewIds.contains(rowId)
+    }
+
     /// A claim (ownership, or a renter's residency document) is already filed
     /// for this Home. Its status lives in the Waiting Room (which also offers
     /// "Update evidence"), not a blank upload.

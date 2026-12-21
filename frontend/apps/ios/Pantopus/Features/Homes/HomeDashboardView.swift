@@ -14,6 +14,7 @@ import SwiftUI
 struct HomeDashboardView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @State private var viewModel: HomeDashboardViewModel
     @State private var showsInviteOwner = false
     @State private var isVisible = false
@@ -235,7 +236,8 @@ struct HomeDashboardView: View {
                 viewModel.retireSession()
             }
         }
-        .toolbar(onBack == nil ? .automatic : .hidden, for: .navigationBar)
+        // Beside My homes the bar is that list's, with its title and Back.
+        .toolbar(onBack == nil || isOpenedBesideList ? .automatic : .hidden, for: .navigationBar)
     }
 
     /// Room below the last card for the floating + button and its margin.
@@ -254,7 +256,7 @@ struct HomeDashboardView: View {
 
     private func limitedEntry(_ content: HomeDashboardLimitedContent) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            if let onBack { Button("Back", action: onBack) }
+            if let onBack, !isOpenedBesideList { Button("Back", action: onBack) }
             Text(content.title).font(.title2).bold()
             Text(content.message)
             if content.canOpenTasks {
