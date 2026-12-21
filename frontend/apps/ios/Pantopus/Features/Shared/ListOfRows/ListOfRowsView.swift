@@ -694,7 +694,8 @@ private struct LoadedList: View {
                     .closesKeyboardFirst(isTyping)
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
-                    .listRowBackground(row.id == openedRowID ? Theme.Color.primary50 : Color.clear)
+                    // The open row's own card is tinted (`RowView`); a screen's own view for a row gets the tint around it.
+                    .listRowBackground(rowOverride != nil && row.id == openedRowID ? Theme.Color.primary100 : Color.clear)
                     .rowDestructiveSwipe(row.destructiveAction)
             }
             if let footer = section.footer {
@@ -707,9 +708,12 @@ private struct LoadedList: View {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 VStack(spacing: Spacing.s0) {
                     ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
-                        RowView(row: opening(row), cardContext: .grouped(isLast: index == section.rows.count - 1))
-                            .background(row.id == openedRowID ? Theme.Color.primary50 : Color.clear)
-                            .closesKeyboardFirst(isTyping)
+                        RowView(
+                            row: opening(row),
+                            cardContext: .grouped(isLast: index == section.rows.count - 1),
+                            isOpen: row.id == openedRowID
+                        )
+                        .closesKeyboardFirst(isTyping)
                         if index < section.rows.count - 1 {
                             Divider().background(Theme.Color.appBorder)
                         }
@@ -750,7 +754,7 @@ private struct LoadedList: View {
         if let custom = rowOverride?(row) {
             custom
         } else {
-            RowView(row: row)
+            RowView(row: row, isOpen: row.id == openedRowID)
         }
     }
 
@@ -1164,6 +1168,8 @@ public struct ListRowCard: View {
 struct RowView: View {
     let row: RowModel
     var cardContext: RowCardContext = .standalone
+    /// The row's item is open beside the list: tinted like the open chat's row, and read as selected.
+    var isOpen = false
 
     var body: some View {
         let card = cardBody
@@ -1173,6 +1179,7 @@ struct RowView: View {
             .clipShape(RoundedRectangle(cornerRadius: cardCornerRadius, style: .continuous))
             .contentShape(Rectangle())
             .opacity(row.highlight == .archived || row.highlight == .muted ? 0.78 : 1.0)
+            .pointerRowHover(cornerRadius: cardCornerRadius)
 
         if row.footer == nil && row.bodyText == nil && !trailingHasOwnActions {
             // Whole-row tap is the canonical interaction when no inline
@@ -1181,7 +1188,7 @@ struct RowView: View {
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(a11yLabel)
-                .accessibilityAddTraits(.isButton)
+                .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
                 .rowDestructiveMenu(row.destructiveAction)
         } else if row.footer == nil {
             // Inline trailing buttons (a request's Invite / Decline, a copy
@@ -1213,6 +1220,8 @@ struct RowView: View {
 
     @ViewBuilder private var rowBackground: some View {
         switch (cardContext, row.highlight) {
+        case _ where isOpen:
+            Theme.Color.primary100
         case (.grouped, _):
             Color.clear
         case (.standalone, .unread):
@@ -1282,7 +1291,7 @@ struct RowView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(a11yLabel)
-            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { row.onTap() }
         } else {
             Group {
