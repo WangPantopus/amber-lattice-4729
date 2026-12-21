@@ -21,6 +21,7 @@ const logger = require('../utils/logger');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { listingCardWithMeta, showableRow } = require('../services/businessMap/listing');
 const { createSubmission } = require('../services/businessMap/submissions');
+const { getOwnerPromptState } = require('../services/businessMap/ownerPrompt');
 
 const router = express.Router();
 const mapOn = requireFeatureFlag('business_map');
@@ -33,6 +34,7 @@ const perPerson = (windowMs, limit, message) => rateLimit({
 const cardLimiter = perPerson(60_000, 120, 'Too many requests. Wait a moment and try again.');
 const reportLimiter = perPerson(60 * 60_000, 30, 'Too many reports. Try again later.');
 const submissionLimiter = perPerson(24 * 60 * 60_000, 10, 'You\u2019ve suggested 10 businesses today. Try again tomorrow.');
+const ownerPromptLimiter = perPerson(60_000, 60, 'Too many requests. Wait a moment and try again.');
 
 const REPORT_KINDS = ['closed', 'wrong_place', 'not_a_business', 'duplicate', 'remove_my_listing', 'other'];
 const REPORT_COLUMNS = 'id, pantopus_id, kind, status, created_at';
@@ -46,6 +48,18 @@ router.post('/listings/submissions', verifyToken, mapOn, submissionLimiter, asyn
   } catch (err) {
     logger.error('business_map.submission_failed', { error: err.message });
     return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  }
+});
+
+// Wave 4 sole-proprietor owner prompts (Step 6b): available to all signed-in users regardless of business_map flag.
+router.get('/owner-prompt', verifyToken, ownerPromptLimiter, async (req, res) => {
+  try {
+    const prompt = await getOwnerPromptState(req.user.id);
+    res.set('Cache-Control', 'private, max-age=60');
+    return res.json(prompt);
+  } catch (err) {
+    logger.warn('business_owner_prompt.failed', { error: err.message });
+    return res.status(503).json({ error: 'Could not check eligibility right now.' });
   }
 });
 

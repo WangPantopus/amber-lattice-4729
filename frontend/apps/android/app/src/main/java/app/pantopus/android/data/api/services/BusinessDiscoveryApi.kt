@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSub
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessOwnerPromptResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestResponse
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchResponse
 import app.pantopus.android.data.api.models.businesses.BusinessFeatureFlagResponse
@@ -87,6 +88,10 @@ interface BusinessDiscoveryApi {
     suspend fun submitMissingBusiness(
         @Body body: BusinessListingSubmissionRequest,
     ): BusinessListingSubmissionResponse
+
+    /** `GET /api/businesses/owner-prompt`: Wave 4 sole-proprietor prompt eligibility (Step 6b). */
+    @GET("api/businesses/owner-prompt")
+    suspend fun ownerPrompt(): BusinessOwnerPromptResponse
 
     /** `GET /api/feature-flags/business_map` (`backend/routes/featureFlags.js`): anything but a clear true is off. */
     @Headers("Cache-Control: no-cache, no-store")

@@ -1151,6 +1151,19 @@ export async function submitMissingBusiness(body: BusinessListingSubmissionBody)
   return post('/api/businesses/listings/submissions', body);
 }
 
+export interface BusinessOwnerPromptResponse {
+  has_business: boolean;
+  received_person_payments: number;
+  completed_gigs_as_worker: number;
+  show_gig_prompt: boolean;
+  show_wallet_prompt: boolean;
+}
+
+/** Wave 4 sole-proprietor prompt eligibility (post-Gig 60-second card & 2+ Pay-a-person upgrade card). */
+export async function getBusinessOwnerPrompt(): Promise<BusinessOwnerPromptResponse> {
+  return get('/api/businesses/owner-prompt');
+}
+
 /** The business map's list: the search answer with `listings=1` (CONTRACT §7). */
 export interface BusinessMapSearchResponse extends DiscoverySearchResponse {
   listings?: SearchListing[];

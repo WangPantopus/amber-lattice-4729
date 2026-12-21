@@ -144,8 +144,30 @@ public enum BusinessMapEndpoints {
         Endpoint(method: .get, path: "/api/businesses/find", query: ["candidate": candidateId])
     }
 
+    /// `GET /api/businesses/owner-prompt` — Wave 4 sole-proprietor prompt eligibility (Step 6b).
+    public static func ownerPrompt() -> Endpoint {
+        Endpoint(method: .get, path: "/api/businesses/owner-prompt")
+    }
+
     private static func pathSafe(_ id: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.:"))
         return id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+    }
+}
+
+/// `GET /api/businesses/owner-prompt` response (Wave 4 sole-proprietor prompts, Step 6b).
+public struct BusinessOwnerPromptResponse: Decodable, Sendable, Hashable {
+    public let hasBusiness: Bool
+    public let receivedPersonPayments: Int
+    public let completedGigsAsWorker: Int
+    public let showGigPrompt: Bool
+    public let showWalletPrompt: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case hasBusiness = "has_business"
+        case receivedPersonPayments = "received_person_payments"
+        case completedGigsAsWorker = "completed_gigs_as_worker"
+        case showGigPrompt = "show_gig_prompt"
+        case showWalletPrompt = "show_wallet_prompt"
     }
 }
