@@ -39,7 +39,7 @@ private struct OpenedRowPlace {
     /// The rows after it.
     private let next: Set<String>
     /// The tab, chip and search the rows were read for.
-    private let filter: [String?]
+    let filter: [String?]
 
     init?(of id: String, in ids: [String], filter: [String?]) {
         guard let index = ids.firstIndex(of: id) else { return nil }
@@ -48,8 +48,8 @@ private struct OpenedRowPlace {
     }
 
     /// Whether `ids`, the same rows started over from the first page, stop before this place.
-    func isBeyond(_ ids: [String], filter: [String?]) -> Bool {
-        self.filter == filter && next.isDisjoint(with: ids)
+    func isBeyond(_ ids: [String]) -> Bool {
+        next.isDisjoint(with: ids)
     }
 }
 
@@ -268,9 +268,13 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         guard let id = openedRow?.id else { return }
         if let place = OpenedRowPlace(of: id, in: ids, filter: rowFilter) {
             openedPlace = place
+        } else if openedPlace?.filter != rowFilter {
+            // Another tab, chip or search, which doesn't have it.
+            openedChange = nil
+            openedRow = nil
         } else if openedChange?.rowID == id {
             openedChange = nil
-        } else if case .loaded(_, hasMore: true) = dataSource.state, openedPlace?.isBeyond(ids, filter: rowFilter) == true {
+        } else if case .loaded(_, hasMore: true) = dataSource.state, openedPlace?.isBeyond(ids) == true {
             return
         } else {
             openedRow = nil
