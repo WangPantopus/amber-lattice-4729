@@ -112,24 +112,47 @@ public struct WizardShell<Content: View>: View {
         (model as? any WizardStepNaming)?.stepNames
     }
 
+    /// The steps' names where this step is one of them: a step outside the count (a success screen, a recovery
+    /// screen, a mode with fewer steps) shows the step alone, so the list never shows every step as not started.
+    private var listedStepNames: [String]? {
+        guard let stepNames, stepNames.count == model.chrome.progressLabel.steps?.total else { return nil }
+        return stepNames
+    }
+
+    /// What shows beside the step in the wide area now (the steps' list on the left, the preview on the right): none
+    /// off a big screen and at the accessibility text sizes.
+    private var wideLayout: WizardWideLayout {
+        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+        return WizardWideLayout(
+            width: allowed ? areaWidth : 0,
+            hinge: hinge,
+            hasRail: listedStepNames != nil,
+            hasPreview: preview != nil
+        )
+    }
+
     /// The step with the steps' list on its left and the preview on its right, each where the room allows. The step
     /// keeps its place among them, so what is typed stays when they come and go.
     private var wideArea: some View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-        let layout = WizardWideLayout(width: areaWidth, hinge: hinge, hasRail: stepNames != nil, hasPreview: preview != nil)
-        let showsRail = allowed && layout.rail > 0
-        let showsPreview = allowed && layout.preview > 0
+        let layout = wideLayout
+        let showsRail = layout.rail > 0
+        let showsPreview = layout.preview > 0
         return HStack(spacing: Spacing.s0) {
-            if showsRail, let stepNames {
-                WizardShellStepRail(names: stepNames, current: model.chrome.progressLabel.steps?.current, accent: identity.accent)
-                    .frame(width: layout.rail)
+            if showsRail, let listedStepNames {
+                WizardShellStepRail(
+                    names: listedStepNames,
+                    current: model.chrome.progressLabel.steps?.current,
+                    accent: identity.accent
+                )
+                .frame(width: layout.rail)
                 Divider().background(Theme.Color.appBorderSubtle)
             }
             // Beside a preview the step takes its share; beside the steps' list alone it keeps a reading width,
-            // centered in the room left.
+            // centered in the room left. Elsewhere it takes the column, as every wizard's step does.
             stepScroll
                 .frame(width: showsPreview ? layout.step : nil)
-                .frame(maxWidth: showsPreview ? nil : WizardWideLayout.stepReadingWidth)
+                .frame(maxWidth: showsRail && !showsPreview ? WizardWideLayout.stepReadingWidth : nil)
                 .frame(maxWidth: .infinity)
             if showsPreview, let preview {
                 if layout.foldGap > 0 {
@@ -161,7 +184,17 @@ public struct WizardShell<Content: View>: View {
     private func widensFrom(allowed: Bool) -> CGFloat {
         guard allowed else { return .infinity }
         if preview != nil { return WizardWideLayout.minimumScreenWidth }
-        return stepNames == nil ? .infinity : WizardWideLayout.railScreenWidth
+        return listedStepNames == nil ? .infinity : WizardWideLayout.railScreenWidth
+    }
+
+    /// The room beside the step in the wide area (the steps' list on the left, the preview on the right), so the
+    /// buttons and the hint at the bottom sit under the step. Zero on phones and wherever the step is alone.
+    private var besideStep: (leading: CGFloat, trailing: CGFloat) {
+        let layout = wideLayout
+        return (
+            layout.rail > 0 ? layout.rail + 1 : 0,
+            layout.preview > 0 ? layout.foldGap + 1 + layout.preview : 0
+        )
     }
 
     @ViewBuilder
@@ -197,6 +230,8 @@ public struct WizardShell<Content: View>: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
+                .padding(.leading, besideStep.leading)
+                .padding(.trailing, besideStep.trailing)
                 .background(Theme.Color.appSurface)
                 .accessibilityIdentifier("wizardFooterHint")
             }
@@ -235,6 +270,9 @@ public struct WizardShell<Content: View>: View {
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
             .besideFold()
             .padding(Spacing.s4)
+            // Under the step, beside its steps' list or its preview.
+            .padding(.leading, besideStep.leading)
+            .padding(.trailing, besideStep.trailing)
             .background(Theme.Color.appSurface)
             if let secondary = chrome.secondaryCTA, chrome.secondaryCTAPlacement == .belowAsLink {
                 Button {
@@ -255,6 +293,8 @@ public struct WizardShell<Content: View>: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, -Spacing.s2)
                 .padding(.bottom, Spacing.s2)
+                .padding(.leading, besideStep.leading)
+                .padding(.trailing, besideStep.trailing)
                 .frame(maxWidth: .infinity)
                 .background(Theme.Color.appSurface)
             }

@@ -94,7 +94,10 @@ struct WizardShellStepRail: View {
                     .padding(.horizontal, Spacing.s3)
                     .background(isCurrent ? Theme.Color.appSurfaceMuted : Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                    .accessibilityElement(children: .combine)
+                    // "Step 2, Details": a finished row's tick has no number to read.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Step \(number), \(name)")
+                    .accessibilityValue(isDone ? "Completed" : "")
                     .accessibilityAddTraits(isCurrent ? .isSelected : [])
                 }
             }
