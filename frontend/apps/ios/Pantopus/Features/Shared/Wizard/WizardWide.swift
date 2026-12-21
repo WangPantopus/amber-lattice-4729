@@ -27,8 +27,13 @@ struct WizardWideLayout {
     /// The step's widest beside the steps' list with no preview: the reading width, as in the column.
     static let stepReadingWidth: CGFloat = 680
 
+    /// The widest a preview's content gets, centred in its column: a card or a post at its own width.
+    static let previewContentWidth: CGFloat = 480
+
     private(set) var rail: CGFloat = 0
     private(set) var step: CGFloat = 0
+    /// Room kept clear between the step and the preview: the Duo's fold, so nothing sits on the crease.
+    private(set) var foldGap: CGFloat = 0
     private(set) var preview: CGFloat = 0
 
     init(width: CGFloat, hinge: PlaceHinge?, hasRail: Bool, hasPreview: Bool) {
@@ -39,7 +44,8 @@ struct WizardWideLayout {
         // On the open Duo held sideways the step ends at the fold and the preview takes the other side.
         if let hinge, rail == 0, hinge.minX >= 343, width - hinge.maxX >= 300 {
             step = hinge.minX
-            preview = width - hinge.minX - 1
+            foldGap = hinge.maxX - hinge.minX
+            preview = width - hinge.maxX - 1
         } else {
             step = min(max(360, room * 0.55), 600)
             preview = max(0, room - step - 1)
@@ -47,6 +53,7 @@ struct WizardWideLayout {
         if preview < 300 {
             preview = 0
             step = 0
+            foldGap = 0
         }
     }
 }
@@ -70,11 +77,11 @@ struct WizardShellStepRail: View {
                                 .fill(isCurrent || isDone ? accent : Theme.Color.appSurfaceMuted)
                                 .frame(width: 24, height: 24)
                             if isDone {
-                                Icon(.check, size: 13, color: .white)
+                                Icon(.check, size: 13, color: Theme.Color.appTextInverse)
                             } else {
                                 Text("\(number)")
                                     .scaledFont(PantopusTextStyle.caption.size)
-                                    .foregroundStyle(isCurrent ? .white : Theme.Color.appTextSecondary)
+                                    .foregroundStyle(isCurrent ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary)
                             }
                         }
                         Text(name)

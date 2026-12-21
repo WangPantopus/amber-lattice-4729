@@ -132,10 +132,16 @@ public struct WizardShell<Content: View>: View {
                 .frame(maxWidth: showsPreview ? nil : WizardWideLayout.stepReadingWidth)
                 .frame(maxWidth: .infinity)
             if showsPreview, let preview {
+                if layout.foldGap > 0 {
+                    // Over the Duo's fold: the preview starts past it.
+                    Color.clear.frame(width: layout.foldGap)
+                }
                 Divider().background(Theme.Color.appBorderSubtle)
                 ScrollView {
+                    // At its own width, centred, as it will look; not stretched across a wide column.
                     preview()
                         .padding(Spacing.s4)
+                        .frame(maxWidth: WizardWideLayout.previewContentWidth)
                         .frame(maxWidth: .infinity, alignment: .top)
                 }
                 .frame(width: layout.preview)
