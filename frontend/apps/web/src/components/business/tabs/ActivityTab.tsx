@@ -197,9 +197,9 @@ function EntryRow({ entry }: { entry: BusinessAuditEntry }) {
         <div className="flex items-center gap-1.5 mb-0.5">
           {actor?.profile_picture_url ? (
             /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={actor.profile_picture_url} alt="" className="w-4.5 h-4.5 rounded-full" />
+            <img src={actor.profile_picture_url} alt="" className="w-[18px] h-[18px] flex-shrink-0 rounded-full" />
           ) : (
-            <div className="w-4.5 h-4.5 rounded-full bg-blue-100 flex items-center justify-center">
+            <div className="w-[18px] h-[18px] flex-shrink-0 rounded-full bg-blue-100 flex items-center justify-center">
               <span className="text-[9px] font-bold text-blue-600">{(actor?.name || '?').charAt(0).toUpperCase()}</span>
             </div>
           )}
