@@ -61,6 +61,18 @@ function registryLabel(source) {
   return publicRecordSources.SOURCES[source]?.label || 'Public record';
 }
 
+function clampInt(value, fallback, min, max) {
+  const parsed = Number.parseInt(String(value ?? ''), 10);
+  return Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : fallback;
+}
+
+/** Read-only SQLite tuning pragmas shared by main handles and workers (env-overridable). */
+function sqliteReadPragmas({ defaultCacheKb = 65536, defaultMmapBytes = 1073741824 } = {}) {
+  const cacheKb = clampInt(process.env.BUSINESS_CATALOG_CACHE_KB, defaultCacheKb, 4096, 524288);
+  const mmapBytes = clampInt(process.env.BUSINESS_CATALOG_MMAP_BYTES, defaultMmapBytes, 0, 4294967296);
+  return `PRAGMA cache_size = -${cacheKb}; PRAGMA mmap_size = ${mmapBytes}; PRAGMA temp_store = MEMORY; PRAGMA query_only = 1;`;
+}
+
 /**
  * Opens a search file read-only and checks it is one this code reads (schema v1 or v2).
  * Throws when incompatible so the watcher keeps the file it has.
@@ -74,7 +86,7 @@ function openFile(file, { sha256 = null } = {}) {
     if (schema !== 1 && schema !== SCHEMA_VERSION && schema !== MAX_SCHEMA_VERSION) {
       throw new Error(`search file schema ${meta.schema}, this server reads 1 or ${MAX_SCHEMA_VERSION}`);
     }
-    db.exec('PRAGMA cache_size = -16000; PRAGMA mmap_size = 268435456; PRAGMA query_only = 1;');
+    db.exec(sqliteReadPragmas());
     return {
       db,
       file,
@@ -1222,13 +1234,39 @@ function rawById(id) {
   }
 }
 
+// Geohash prefixes spread across US regions to pre-fault interior B-tree pages of places_geohash6 before swap.
+const WARMUP_CELLS = ['9q', '9v', '9z', 'c2', 'dn', 'dp', 'dr', 'f2'];
+
+/**
+ * Pre-warms OS page cache for `cell_counts` and top B-tree index pages before swapping in a newly downloaded file,
+ * eliminating post-swap p99 latency spikes. Never throws so a swap is never blocked.
+ * @returns {{ ms: number, cells: number }}
+ */
+function warmupHandle(handle) {
+  const started = performance.now();
+  let cells = 0;
+  try {
+    const extras = extrasOf(handle);
+    if (extras.cellCounts) {
+      const row = handle.db.prepare('SELECT count(*) AS cells, coalesce(sum(n), 0) AS total FROM cell_counts').get();
+      cells = Number(row?.cells) || 0;
+    }
+    const probeCell = handle.db.prepare('SELECT pantopus_id FROM places WHERE geohash6 >= ? AND geohash6 < ? LIMIT 1');
+    for (const prefix of WARMUP_CELLS) probeCell.get(prefix, `${prefix}~`);
+    handle.db.prepare('SELECT pantopus_id FROM places ORDER BY pantopus_id LIMIT 1').get();
+  } catch (err) {
+    logger.warn('business_catalog.warmup_failed', { error: err.message });
+  }
+  return { ms: Math.round((performance.now() - started) * 10) / 10, cells };
+}
+
 module.exports = {
   status, search, byPhone, byNumber, byDomain, byId,
   // The business map (services/businessMap).
   mapHandle, withReader, rowsInView, rowsInViewAsync, listRows, listRowsAsync, countsInView, countsByRows, countsByRowsAsync, roughCount, resolveIds, rawById, viewOf, groupOfRow,
   cellsCovering, coveringPrecision, pinnable,
-  // For the watcher (./watcher.js).
-  openFile, openSiblingRegistries, swap, close,
+  // For the watcher (./watcher.js) and worker tuning.
+  openFile, openSiblingRegistries, swap, close, warmupHandle, sqliteReadPragmas,
   // For the measurements in scripts/business-catalog/measure.cjs.
   _internal: { nineCells, domainOf, fold },
 };

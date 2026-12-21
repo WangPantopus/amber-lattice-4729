@@ -151,6 +151,90 @@ function watchPgbossQueues(read) {
   queueSource = read;
 }
 
+// ── Business catalog & map ───────────────────────────────────────────────
+// Strictly bounded labels so series count stays minimal under Grafana Cloud Free's 10k series cap.
+const businessMapDuration = new client.Histogram({
+  name: 'pantopus_business_map_duration_seconds',
+  help: 'Business map, search and card read time, by endpoint, mode and outcome',
+  labelNames: ['endpoint', 'mode', 'outcome'],
+  buckets: [0.005, 0.015, 0.04, 0.08, 0.15, 0.3, 1, 2.5],
+  registers: [registry],
+});
+const businessCatalogPoolWait = new client.Histogram({
+  name: 'pantopus_business_catalog_pool_wait_seconds',
+  help: 'Time a catalog read spent waiting for an idle worker thread, by pool',
+  labelNames: ['pool'],
+  buckets: [0.001, 0.005, 0.02, 0.05, 0.15, 0.5, 1.5],
+  registers: [registry],
+});
+const businessCatalogPoolQueue = new client.Gauge({
+  name: 'pantopus_business_catalog_pool_queue_depth',
+  help: 'Catalog reads currently waiting in the worker pool queue, by pool',
+  labelNames: ['pool'],
+  registers: [registry],
+});
+const businessCatalogRows = new client.Gauge({
+  name: 'pantopus_business_catalog_rows',
+  help: 'Rows in the currently loaded business catalog search files',
+  registers: [registry],
+});
+const businessCatalogDiskFreeBytes = new client.Gauge({
+  name: 'pantopus_business_catalog_disk_free_bytes',
+  help: 'Free bytes on the business catalog volume',
+  registers: [registry],
+});
+const businessCatalogSwapWarmupSeconds = new client.Gauge({
+  name: 'pantopus_business_catalog_swap_warmup_seconds',
+  help: 'Pre-swap SQLite page-cache warmup time for the live catalog file',
+  registers: [registry],
+});
+
+let catalogBuiltAtMs = null;
+new client.Gauge({
+  name: 'pantopus_business_catalog_release_age_seconds',
+  help: 'Age in seconds of the currently loaded business catalog build',
+  registers: [registry],
+  collect() {
+    if (catalogBuiltAtMs != null) {
+      this.set(Math.max(0, (Date.now() - catalogBuiltAtMs) / 1000));
+    }
+  },
+});
+
+const BIZ_ENDPOINTS = new Set(['map', 'search', 'card']);
+const BIZ_MODES = new Set(['pins', 'cells', 'zoom_in', 'search', 'card', 'other']);
+const BIZ_OUTCOMES = new Set(['ok', 'timeout', 'rejected', 'error']);
+const BIZ_POOLS = new Set(['map', 'word_search']);
+
+function observeBusinessMap(endpoint, mode, outcome, seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return;
+  businessMapDuration.observe({
+    endpoint: BIZ_ENDPOINTS.has(endpoint) ? endpoint : 'map',
+    mode: BIZ_MODES.has(mode) ? mode : 'other',
+    outcome: BIZ_OUTCOMES.has(outcome) ? outcome : 'error',
+  }, seconds);
+}
+
+function observeBusinessCatalogPoolWait(pool, seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return;
+  businessCatalogPoolWait.observe({ pool: BIZ_POOLS.has(pool) ? pool : 'map' }, seconds);
+}
+
+function setBusinessCatalogPoolQueue(pool, depth) {
+  if (!Number.isFinite(depth) || depth < 0) return;
+  businessCatalogPoolQueue.set({ pool: BIZ_POOLS.has(pool) ? pool : 'map' }, depth);
+}
+
+function recordBusinessCatalogStatus({ rows = null, diskFreeBytes = null, builtAt = null, warmupSeconds = null } = {}) {
+  if (Number.isFinite(rows)) businessCatalogRows.set(rows);
+  if (Number.isFinite(diskFreeBytes)) businessCatalogDiskFreeBytes.set(diskFreeBytes);
+  if (Number.isFinite(warmupSeconds)) businessCatalogSwapWarmupSeconds.set(warmupSeconds);
+  if (builtAt) {
+    const parsed = Date.parse(builtAt);
+    if (Number.isFinite(parsed)) catalogBuiltAtMs = parsed;
+  }
+}
+
 // ── Socket.IO ────────────────────────────────────────────────────────────
 let socketServer = null;
 new client.Gauge({
@@ -225,5 +309,9 @@ module.exports = {
   countCronRun,
   watchPgbossQueues,
   watchSocketServer,
+  observeBusinessMap,
+  observeBusinessCatalogPoolWait,
+  setBusinessCatalogPoolQueue,
+  recordBusinessCatalogStatus,
   startServer,
 };
