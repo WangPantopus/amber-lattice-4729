@@ -69,6 +69,7 @@ struct CardTableReplySheet: View {
     @State private var takingBack = false
     @State private var sounds = CardTableSounds()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var lineSize: CGFloat = 15
     @ScaledMetric(relativeTo: .title3) private var wordsSize: CGFloat = 18
 
@@ -80,8 +81,54 @@ struct CardTableReplySheet: View {
     }
 
     var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .top) {
+                HolidayCardTableCloth(table: content.table)
+                // Half folded like a book (the open Duo held sideways): the card on the left page, the reply on the right,
+                // as Pass it on lays them; nothing crosses the fold.
+                if case let .sideways(hingeX, true) = CardTableFoldReader.fold(geo, insets: EdgeInsets()) {
+                    HStack(spacing: 0) {
+                        card(width: Self.cardWidth(page: hingeX, height: geo.size.height))
+                            .frame(width: hingeX, height: geo.size.height)
+                        desk
+                            .frame(width: max(0, geo.size.width - hingeX))
+                    }
+                } else if WideLayout.splits(width: geo.size.width, dynamicTypeSize: dynamicTypeSize) {
+                    // A window wide enough for two columns: the card they sent beside the reply being written.
+                    // Level with the sheet's top and sized by the window, so the keyboard coming up leaves it where it is.
+                    HStack(alignment: .top, spacing: Spacing.s10) {
+                        card(width: Self.cardWidth(page: (geo.size.width - Spacing.s10) / 2, height: AppWindow.height ?? geo.size.height))
+                            .padding(.top, 64)
+                        desk
+                            .frame(width: Self.deskWidth + 2 * Spacing.s4)
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                } else {
+                    desk
+                }
+                HStack {
+                    CardTableRoundButton(
+                        icon: .x,
+                        label: sent == nil ? "Back to the card" : "Done",
+                        identifier: "cardReplyClose"
+                    ) { onClose(sent != nil) }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .task { await readSignature() }
+        .onAppear { sounds.preload() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("cardReplySheet")
+    }
+
+    /// The reply's own column: the sheet and what goes under it, then, once it's gone, the words and Done on the empty
+    /// table.
+    private var desk: some View {
         ZStack(alignment: .top) {
-            HolidayCardTableCloth(table: content.table)
             ScrollView {
                 VStack(spacing: Spacing.s3) {
                     sheet
@@ -92,7 +139,7 @@ struct CardTableReplySheet: View {
                         writing
                     }
                 }
-                .frame(maxWidth: 460)
+                .frame(maxWidth: Self.deskWidth)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, 64)
                 .padding(.bottom, Spacing.s8)
@@ -108,28 +155,32 @@ struct CardTableReplySheet: View {
                     Spacer(minLength: Spacing.s4)
                     goneButtons
                 }
-                .frame(maxWidth: 460)
+                .frame(maxWidth: Self.deskWidth)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, 64)
                 .padding(.bottom, Spacing.s4)
                 .transition(.opacity)
             }
-            HStack {
-                CardTableRoundButton(
-                    icon: .x,
-                    label: sent == nil ? "Back to the card" : "Done",
-                    identifier: "cardReplyClose"
-                ) { onClose(sent != nil) }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
         }
-        .environment(\.colorScheme, .dark)
-        .task { await readSignature() }
-        .onAppear { sounds.preload() }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("cardReplySheet")
+    }
+
+    /// The reply's column at most.
+    private static let deskWidth: CGFloat = 460
+
+    /// The card on a page this wide: under the Close strip and inside the page's margins, 360 at most.
+    private static func cardWidth(page: CGFloat, height: CGFloat) -> CGFloat {
+        max(140, min(page - 48, (height - 80) / 1.2, 360))
+    }
+
+    /// The card they sent, picture side up, beside the reply.
+    private func card(width: CGFloat) -> some View {
+        content.frontPage(mailedOn: nil)
+            .frame(width: width, height: width * 1.2)
+            .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
+            .rotationEffect(.degrees(-1))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("The card you're answering: \(HolidayCardWords.captionSentence(content.caption))")
+            .accessibilityIdentifier("cardReplyCard")
     }
 
     /// The back's drawing: ruled lines, the pen, FROM and the signature, with "Dear {first name}," faint on the first
