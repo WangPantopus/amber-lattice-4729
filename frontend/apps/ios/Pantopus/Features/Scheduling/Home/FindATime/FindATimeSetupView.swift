@@ -256,7 +256,9 @@ struct FindATimeSetupView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
             Spacer(minLength: Spacing.s2)
+            // In a column on a big screen a long name wraps, not the toggle's words.
             requirementToggle(row)
+                .fixedSize(horizontal: WideLayout.isBigScreen, vertical: false)
         }
         .padding(.vertical, Spacing.s1)
     }
