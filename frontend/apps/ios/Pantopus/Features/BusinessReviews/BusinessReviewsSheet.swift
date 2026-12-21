@@ -163,18 +163,21 @@ struct BusinessReviewsSheet: View {
                     PrimaryButton(title: "Write a review") { onWrite() }
                         .accessibilityIdentifier("businessReviews.write")
                 }
-                // One review a row in a phone-wide sheet; side by side in a wide one.
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
-                    alignment: .leading,
-                    spacing: Spacing.s3
-                ) {
-                    ForEach(model.cards) { card in
-                        BizReviewCard(card: card, businessName: businessName, onReport: onReport)
-                            .onAppear {
-                                guard card.id == model.cards.last?.id, !model.moreFailed else { return }
-                                Task { await model.loadMore() }
-                            }
+                // One review a row in a phone-wide sheet; side by side in a wide one. No grid without reviews: an
+                // empty grid still adds the stack's spacing.
+                if !model.cards.isEmpty {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
+                        alignment: .leading,
+                        spacing: Spacing.s3
+                    ) {
+                        ForEach(model.cards) { card in
+                            BizReviewCard(card: card, businessName: businessName, onReport: onReport)
+                                .onAppear {
+                                    guard card.id == model.cards.last?.id, !model.moreFailed else { return }
+                                    Task { await model.loadMore() }
+                                }
+                        }
                     }
                 }
                 if model.moreFailed {

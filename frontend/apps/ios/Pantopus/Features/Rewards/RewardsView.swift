@@ -120,12 +120,15 @@ struct RewardsView: View {
     @ViewBuilder
     private func giftCards(_ gifts: [GiftCardDTO]) -> some View {
         header("Gift cards")
-        LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
-            ForEach(gifts) { gift in
-                Button { onOpenBusiness(gift.business.id) } label: { row(gift) }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens \(gift.business.name)")
-                    .accessibilityIdentifier("rewards.giftCard.\(gift.last4)")
+        // No grid without cards: an empty grid is still a child of the stack and adds its spacing.
+        if !gifts.isEmpty {
+            LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
+                ForEach(gifts) { gift in
+                    Button { onOpenBusiness(gift.business.id) } label: { row(gift) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens \(gift.business.name)")
+                        .accessibilityIdentifier("rewards.giftCard.\(gift.last4)")
+                }
             }
         }
         VStack(alignment: .leading, spacing: Spacing.s3) {

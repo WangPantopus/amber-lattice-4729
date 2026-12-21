@@ -84,8 +84,8 @@ struct DispatchQuotesSection: View {
                     ForEach(quotes) { card($0).frame(maxWidth: .infinity) }
                 }
             } else {
-                // Side by side where they all fit at a readable width (an iPad, the open Duo); else a row to scroll, as
-                // on a phone.
+                // Side by side where they all fit at a readable width (three need 676 pt: the iPad's 840 pt column);
+                // else a row to scroll, as on a phone and in the open Duo's 672 pt column.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: Spacing.s2) {
                         ForEach(quotes) { card($0).frame(minWidth: 220, idealWidth: 220, maxWidth: .infinity) }
