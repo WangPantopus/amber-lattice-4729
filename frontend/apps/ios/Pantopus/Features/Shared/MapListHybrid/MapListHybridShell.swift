@@ -84,20 +84,6 @@ public struct MapListHybridShell<
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The narrowest screen that keeps the list in a panel beside the map instead of a sheet over it.
-    private static var panelScreenWidth: CGFloat {
-        720
-    }
-
-    /// The list panel's width, and its margin from the screen's edges.
-    private static var panelWidth: CGFloat {
-        380
-    }
-
-    private static var panelMargin: CGFloat {
-        12
-    }
-
     /// Vertical room below the safe-area top for the Post-task FAB when
     /// the sheet is at the expanded (90%) stop.
     private static var fabTopReserve: CGFloat {
@@ -182,7 +168,7 @@ public struct MapListHybridShell<
         GeometryReader { geo in
             // On a big screen wide enough the list is a panel down the leading side and the map fills the rest, as
             // Maps does on an iPad; the same views either way (only their frames change), so the map keeps its camera.
-            let panel: CGFloat? = allowsPanel && geo.size.width >= Self.panelScreenWidth ? Self.panelWidth : nil
+            let panel: CGFloat? = allowsPanel && geo.size.width >= MapListPanel.screenWidth ? MapListPanel.width : nil
             let sheetHeight = max(120, detent.height(in: geo.size.height) + dragTranslation)
             let mapStripTop = geo.safeAreaInsets.top
             let maxControlsBottom = max(
@@ -199,7 +185,7 @@ public struct MapListHybridShell<
                 ? min(sheetHeight + fabLiftAboveSheet, maxFabBottom)
                 : bottomClearance + controlsStackHeight + Self.sheetToControlsGap
             // Over the map beside the panel, not over the panel.
-            let besidePanel = panel.map { $0 + 2 * Self.panelMargin } ?? 0
+            let besidePanel = panel.map { $0 + 2 * MapListPanel.margin } ?? 0
             ZStack(alignment: .top) {
                 mapLayer
                     .mapFillsPadWindow()
@@ -212,7 +198,7 @@ public struct MapListHybridShell<
                 mapControlsLayer(bottomInset: controlsInset)
                 floatingActionLayer(bottomInset: fabInset)
                 bottomSheet(
-                    height: panel == nil ? sheetHeight : geo.size.height - geo.safeAreaInsets.bottom - 2 * Self.panelMargin,
+                    height: panel == nil ? sheetHeight : geo.size.height - geo.safeAreaInsets.bottom - 2 * MapListPanel.margin,
                     containerHeight: geo.size.height,
                     panel: panel
                 )
@@ -220,7 +206,12 @@ public struct MapListHybridShell<
             .ignoresSafeArea(edges: .bottom)
         }
         // The panel and the map take the screen's whole width, not the reading column's.
-        .readableColumnWidens(from: allowsPanel ? Self.panelScreenWidth : .infinity)
+        .readableColumnWidens(from: allowsPanel ? MapListPanel.screenWidth : .infinity)
+        .modifier(PanelShowsWholeList(
+            allowsPanel: allowsPanel,
+            panelScreenWidth: MapListPanel.screenWidth,
+            detent: $detent
+        ))
         .accessibilityIdentifier("mapListHybridShell")
         .onAppear {
             recenterCamera()
@@ -362,8 +353,8 @@ public struct MapListHybridShell<
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: panel == nil ? -10 : 4)
-            .padding(.leading, panel == nil ? 0 : Self.panelMargin)
-            .padding(.bottom, panel == nil ? 0 : Self.panelMargin)
+            .padding(.leading, panel == nil ? 0 : MapListPanel.margin)
+            .padding(.bottom, panel == nil ? 0 : MapListPanel.margin)
             .frame(maxWidth: .infinity, alignment: .leading)
             .gesture(
                 DragGesture()
@@ -405,6 +396,45 @@ public struct MapListHybridShell<
             return .linear(duration: 0.001)
         }
         return .interpolatingSpring(stiffness: 320, damping: 30)
+    }
+}
+
+/// The list panel beside the map on a big screen.
+private enum MapListPanel {
+    /// The narrowest screen that keeps the list in a panel beside the map instead of a sheet over it.
+    static let screenWidth: CGFloat = 720
+    /// The panel's width, and its margin from the screen's edges.
+    static let width: CGFloat = 380
+    static let margin: CGFloat = 12
+}
+
+/// In the panel the whole list shows: the consumer draws its body from the stop, so while the list is a panel the
+/// shell reports the expanded stop (also after a pin tap snaps it back), and the sheet gets its earlier stop back when
+/// the screen narrows again.
+private struct PanelShowsWholeList: ViewModifier {
+    let allowsPanel: Bool
+    let panelScreenWidth: CGFloat
+    @Binding var detent: MapListHybridDetent
+    @State private var showsPanel = false
+    @State private var detentBeforePanel: MapListHybridDetent?
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: Bool.self) { proxy in
+                allowsPanel && proxy.size.width >= panelScreenWidth
+            } action: { showsPanel = $0 }
+            .onChange(of: showsPanel) { _, panel in
+                if panel {
+                    detentBeforePanel = detent
+                    detent = .expanded
+                } else if let earlier = detentBeforePanel {
+                    detent = earlier
+                    detentBeforePanel = nil
+                }
+            }
+            .onChange(of: detent) { _, now in
+                if showsPanel, now != .expanded { detent = .expanded }
+            }
     }
 }
 
