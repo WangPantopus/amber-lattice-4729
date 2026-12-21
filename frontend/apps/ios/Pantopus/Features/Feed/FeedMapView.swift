@@ -493,7 +493,10 @@ struct FeedMapView: View {
                 .padding(.bottom, showsStatusCard ? Spacing.s0 : bottomClearance)
             }
             .padding(.trailing, 14)
+            // A card, not a banner across an iPad window; beside the half-folded Duo's crease, not on it.
             statusLayer
+                .padBottomActionWidth()
+                .besideFold()
         }
     }
 

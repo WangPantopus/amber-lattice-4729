@@ -62,6 +62,8 @@ public struct FeedView: View {
     /// List / Map held by the caller, when the mode must outlive this screen (the Nearby tab's feed moving between
     /// one stack and two columns as the iPhone Duo folds); nil keeps it here.
     private let heldViewMode: Binding<FeedViewMode>?
+    /// In the Pulse split the map goes in the column beside the feed (`FeedMapBeside`): Map keeps the list here.
+    @Environment(\.pulseMapBeside) private var mapBeside
     @State private var isSearchVisible = false
     @State private var showsIntentPicker = false
     /// Sports starter tapped in the empty state — presents the compose
@@ -180,7 +182,7 @@ public struct FeedView: View {
             // its top and slides away as it scrolls (founder request 2026-10-22),
             // coming back over the list only at its top (founder request 2026-11-06).
             ZStack(alignment: .top) {
-                if viewMode == .map {
+                if showsMap {
                     FeedMapView(
                         viewModel: mapViewModel,
                         query: FeedMapQuery(
@@ -207,7 +209,7 @@ public struct FeedView: View {
                     .allowsHitTesting(!isHeaderHidden)
                     .accessibilityHidden(isHeaderHidden)
                 statusBarScrim
-                if viewMode == .map, isHeaderHidden {
+                if showsMap, isHeaderHidden {
                     revealCapsule
                 }
             }
@@ -235,7 +237,7 @@ public struct FeedView: View {
             isVisible = true
             // Back on the list from a post or another tab, the reader's place
             // decides: down the feed the header stays away.
-            if viewMode == .map { showHeader() }
+            if showsMap { showHeader() }
             viewModel.screens.screenDidAppear()
         }
         // Back from a post or another tab, the search box isn't still typing:
@@ -323,6 +325,11 @@ public struct FeedView: View {
         nonmutating set {
             if let heldViewMode { heldViewMode.wrappedValue = newValue } else { ownViewMode = newValue }
         }
+    }
+
+    /// The map fills this screen: Map is picked and no column beside the feed shows it.
+    private var showsMap: Bool {
+        viewMode == .map && !mapBeside
     }
 
     /// The Nearby feed (the one with Ask) shows its current posts or its empty
@@ -430,7 +437,7 @@ public struct FeedView: View {
         }
         .background(Theme.Color.appBg)
         // Over the map, a soft edge lifts the header off it.
-        .shadow(color: .black.opacity(viewMode == .map ? 0.10 : 0), radius: 6, x: 0, y: 3)
+        .shadow(color: .black.opacity(showsMap ? 0.10 : 0), radius: 6, x: 0, y: 3)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pulseHeader")
@@ -440,7 +447,7 @@ public struct FeedView: View {
     /// for VoiceOver, while searching, or on the Beacons surface.
     private var isHeaderHidden: Bool {
         guard headerHidden, !voiceOverEnabled, !searchFieldFocused, viewModel.surface != .beacons else { return false }
-        if viewMode == .map { return true }
+        if showsMap { return true }
         if case .loaded = viewModel.state { return true }
         return false
     }
@@ -449,7 +456,7 @@ public struct FeedView: View {
     /// request 2026-10-22). Not over the list, where it would leave a blank
     /// band above the posts, and never where it may not hide.
     private var canFlickHeader: Bool {
-        viewMode == .map && !voiceOverEnabled && !searchFieldFocused && viewModel.surface != .beacons
+        showsMap && !voiceOverEnabled && !searchFieldFocused && viewModel.surface != .beacons
     }
 
     /// A mostly vertical drag on the header tucks it away once it has gone
@@ -481,7 +488,7 @@ public struct FeedView: View {
     /// background over the list, frosted glass over the map.
     private var statusBarScrim: some View {
         Rectangle()
-            .fill(viewMode == .map ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Theme.Color.appBg))
+            .fill(showsMap ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Theme.Color.appBg))
             .frame(height: topSafeInset)
             .frame(maxHeight: .infinity, alignment: .top)
             .ignoresSafeArea(edges: .top)
@@ -1194,7 +1201,7 @@ public struct FeedView: View {
 
     /// The "new posts" pill shows over the list, below the header.
     private var showsNewPostsPill: Bool {
-        guard viewMode == .list, viewModel.newPostsCount > 0, case .loaded = viewModel.state else { return false }
+        guard !showsMap, viewModel.newPostsCount > 0, case .loaded = viewModel.state else { return false }
         return true
     }
 
