@@ -223,6 +223,8 @@ private struct ListingComposePhotoGridEditor: View {
                 AddPhotoTile { showsPhotosPicker = true }
             }
         }
+        // Half folded like a book, the tiles keep to the larger side of the fold instead of one on the crease.
+        .besideFold()
         .photosPicker(
             isPresented: $showsPhotosPicker,
             selection: $photosPickerSelection,

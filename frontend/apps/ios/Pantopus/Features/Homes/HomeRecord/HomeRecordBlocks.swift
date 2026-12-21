@@ -691,13 +691,16 @@ struct HomeRecordPhotoYearsBlock: View {
                     .accessibilityLabel("Photo from above of the lot, \(photo.label ?? photo.year)")
                     .accessibilityAddTraits(.isImage)
                 if photos.photos.count > 1 {
-                    LazyVGrid(columns: WideLayout.gridColumns(phone: 4, minimum: 72, spacing: Spacing.s2), spacing: Spacing.s2) {
+                    // Four across on a phone, as many as fit on a big screen (never fewer than a phone in the narrowest
+                    // window); half folded like a book, kept to the larger side of the fold.
+                    LazyVGrid(columns: WideLayout.gridColumns(phone: 4, minimum: 70, spacing: Spacing.s2), spacing: Spacing.s2) {
                         ForEach(Array(photos.photos.enumerated()), id: \.offset) { index, item in
                             YearButton(photo: item, isOn: index == shown) {
                                 withAnimation(.easeInOut(duration: 0.2)) { selected = index }
                             }
                         }
                     }
+                    .besideFold()
                     .padding(.top, 10)
                 }
             }
@@ -925,7 +928,7 @@ struct HomeRecordTilesBlock: View {
                 HomeRecordCardTitle(text: title)
                     .padding(.bottom, 10)
             }
-            LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2), spacing: Spacing.s2) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible())], spacing: Spacing.s2) {
                 ForEach(Array(tiles.tiles.enumerated()), id: \.offset) { _, tile in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(tile.label, style: .overline)

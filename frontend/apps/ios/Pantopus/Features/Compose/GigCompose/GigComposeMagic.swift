@@ -771,10 +771,14 @@ private struct EngagementModeControl: View {
 
 struct ManualPickerStep: View {
     @Bindable var viewModel: GigComposeViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns).
+    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns), and the phone's two again at
+    /// the accessibility text sizes, where the tiles' words need the width.
     private var columns: [GridItem] {
-        WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2)
+        dynamicTypeSize.isAccessibilitySize
+            ? Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 2)
+            : WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2)
     }
 
     var body: some View {
@@ -790,6 +794,8 @@ struct ManualPickerStep: View {
                 ) { viewModel.selectCategory(category) }
             }
         }
+        // Half folded like a book, the tiles keep to the larger side of the fold instead of one on the crease.
+        .besideFold()
     }
 }
 

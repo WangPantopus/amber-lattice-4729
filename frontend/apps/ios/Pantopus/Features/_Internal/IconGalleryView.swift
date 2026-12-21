@@ -14,7 +14,7 @@ import SwiftUI
 public struct IconGalleryView: View {
     /// The phone's four across; as many as fit on a big screen (WideLayout.gridColumns).
     private var columns: [GridItem] {
-        WideLayout.gridColumns(phone: 4, minimum: 72, spacing: Spacing.s3)
+        WideLayout.gridColumns(phone: 4, minimum: 70, spacing: Spacing.s3)
     }
 
     public init() {}

@@ -11,6 +11,7 @@ import SwiftUI
 
 public struct MarketplaceView: View {
     @State private var viewModel: MarketplaceViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var searchFocused: Bool
     private let onOpenListing: @MainActor (String) -> Void
     private let onCompose: @MainActor () -> Void
@@ -269,9 +270,12 @@ public struct MarketplaceView: View {
         .accessibilityIdentifier("marketplaceGrid")
     }
 
-    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns).
+    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns), and the phone's two again at
+    /// the accessibility text sizes, where the cards' words need the width.
     private var gridColumns: [GridItem] {
-        WideLayout.gridColumns(phone: 2, minimum: 160, spacing: 10)
+        dynamicTypeSize.isAccessibilitySize
+            ? [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
+            : WideLayout.gridColumns(phone: 2, minimum: 160, spacing: 10)
     }
 
     private func errorFrame(message: String) -> some View {

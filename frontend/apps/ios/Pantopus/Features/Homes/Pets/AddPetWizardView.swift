@@ -76,13 +76,17 @@ public struct AddPetWizardView: View {
 
 private struct SpeciesStep: View {
     @Bindable var viewModel: AddPetWizardViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HeadlineBlock(AddPetStep.species.title)
         SubcopyBlock(AddPetStep.species.subcopy)
         // Two-column grid feels right at phone widths and lets every
-        // canonical species be tappable without scrolling; as many as fit on a big screen.
-        let columns = WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2)
+        // canonical species be tappable without scrolling; as many as fit on a big screen, and two again at the
+        // accessibility text sizes.
+        let columns = dynamicTypeSize.isAccessibilitySize
+            ? Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 2)
+            : WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2)
         LazyVGrid(columns: columns, spacing: Spacing.s2) {
             ForEach(PetSpecies.allCases, id: \.self) { species in
                 SpeciesTile(

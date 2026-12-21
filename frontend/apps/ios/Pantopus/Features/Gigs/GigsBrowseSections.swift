@@ -18,6 +18,7 @@ struct GigsBrowseSectionsView: View {
     let onSeeAllQuickJobs: @MainActor () -> Void
     let onSelectCategory: @MainActor (GigsCategory) -> Void
     let onRefresh: @MainActor () async -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ScrollView {
@@ -147,14 +148,19 @@ struct GigsBrowseSectionsView: View {
                 .kerning(1.2)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .padding(.horizontal, Spacing.s1)
+            // As many across as fit on a big screen; the phone's two at the accessibility text sizes.
             LazyVGrid(
-                columns: WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2),
+                columns: dynamicTypeSize.isAccessibilitySize
+                    ? Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 2)
+                    : WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2),
                 spacing: Spacing.s2
             ) {
                 ForEach(content.clusters) { cluster in
                     GigClusterChip(content: cluster) { onSelectCategory(cluster.category) }
                 }
             }
+            // Half folded like a book, the chips keep to the larger side of the fold instead of one on the crease.
+            .besideFold()
         }
         .accessibilityIdentifier("gigsBrowse.clusters")
     }

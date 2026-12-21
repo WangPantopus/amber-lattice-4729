@@ -194,10 +194,10 @@ struct WaitingRoomInlineActionGrid: View {
     let actions: [WaitingRoomInlineAction]
     let onTap: @MainActor (WaitingRoomInlineAction) -> Void
 
-    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns).
-    private var columns: [GridItem] {
-        WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2)
-    }
+    private let columns = [
+        GridItem(.flexible(), spacing: Spacing.s2),
+        GridItem(.flexible(), spacing: Spacing.s2)
+    ]
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: Spacing.s2) {
