@@ -33,7 +33,9 @@ struct SuggestedTimesSplit<ListContent: View, Panel: View>: View {
                 .frame(width: split.trailingWidth)
             }
         }
-        .frame(maxWidth: .infinity)
+        // Zero, not the two fixed widths, is the least it can be: `width` is the room given, so the two follow a window
+        // that gets narrower.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
         // As `WideColumns`: an iPad's reading column holds the two already; the open Duo's is asked to widen.

@@ -89,6 +89,8 @@ private struct WhosFreeDayColumns<Content: View>: View {
 
     var body: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s3) { content() }
+            // The room given, also when it gets narrower than two fixed columns.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .readsPlaceHinge($hinge)
     }
