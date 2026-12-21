@@ -188,6 +188,7 @@ struct ProfilePromptPicker: View {
                     onSave(ProfilePrompt(key: key, answer: answer))
                     dismiss()
                 }
+                .readableColumn()
             }
         }
         .accessibilityIdentifier("profilePromptPicker")
