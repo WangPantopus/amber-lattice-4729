@@ -438,7 +438,9 @@ public struct ShareLinkSheet: View {
                     .padding(.top, fold.height)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Zero, not the halves' fixed widths, is the least it can be: `qrScreen` is the room given, so the page follows
+        // a window that gets narrower (an iPad turned upright).
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { qrScreen = $0 }
         .readsPlaceHinge($qrHinge)
         .readsActiveFold($qrFold)
@@ -474,19 +476,24 @@ public struct ShareLinkSheet: View {
     private var qrEdge: CGFloat {
         let phone: CGFloat = 184
         guard WideLayout.isBigScreen else { return phone }
-        // Above the code, Done's row; around it, the tile's padding and the screen's margins.
+        // Above the code, Done's row; around it, the screen's margins and the tile's border, a tenth of the code a side.
         let doneRow: CGFloat = 40
-        let around = 2 * (18 + Spacing.s6)
+        let margins = 2 * Spacing.s6
         let room: CGFloat = switch qrPlacing {
         case .stacked:
-            // Done, the title, the link, the hint and Save take about 270 pt of a short window.
-            min(min(qrScreen.width, qrScreen.height) * 0.55, qrScreen.height - 270)
+            // Done, the title, the link, the hint and Save take about 234 pt of a short window.
+            min(min(qrScreen.width, qrScreen.height) * 0.55, (qrScreen.height - 234) / 1.2)
         case let .sideBySide(sides):
-            min(sides.leadingWidth, qrScreen.height - doneRow) - around
+            (min(sides.leadingWidth, qrScreen.height - doneRow) - margins) / 1.2
         case let .standing(fold):
-            min(qrScreen.width, fold.minY - doneRow) - around
+            (min(qrScreen.width, fold.minY - doneRow) - margins) / 1.2
         }
         return min(max(phone, room), 600)
+    }
+
+    /// The white around the code, which a scanner needs to find it: it grows with a large code.
+    private var qrBorder: CGFloat {
+        WideLayout.isBigScreen ? max(18, qrEdge / 10) : 18
     }
 
     private var qrDoneRow: some View {
@@ -503,7 +510,7 @@ public struct ShareLinkSheet: View {
     private var qrTile: some View {
         qrImage
             .frame(width: qrEdge, height: qrEdge)
-            .padding(18)
+            .padding(qrBorder)
             .background(Color.white)
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous)
