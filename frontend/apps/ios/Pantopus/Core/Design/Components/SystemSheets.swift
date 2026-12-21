@@ -128,7 +128,8 @@ public extension View {
         modifier(ShareFromButton(isPresented: isPresented, items: items, detents: detents, onCompleted: onCompleted))
     }
 
-    /// The same, opened while `item` is set (`.sheet(item:)`), with the items it gives.
+    /// The same, opened while `item` is set, with the items it gives. Unlike `.sheet(item:)`, setting another item while
+    /// the share is up doesn't present it again: the share shows the items it opened with.
     func systemShareSheet<Item: Identifiable>(
         item: Binding<Item?>,
         detents: Set<PresentationDetent>? = nil,
@@ -205,13 +206,25 @@ private struct SharePopoverAnchor: UIViewRepresentable {
     @MainActor
     private func present(from view: UIView, coordinator: Coordinator) {
         guard coordinator.shown == nil, coordinator.binding?.wrappedValue == true else { return }
-        guard view.window != nil, let host = AppWindow.topViewController else {
+        // From the anchor's own window (with more than one window open, the one the person is using).
+        guard let window = view.window, let root = window.rootViewController else {
             coordinator.binding?.wrappedValue = false
             return
         }
+        let host = AppWindow.topMost(of: root)
         let controller = UIActivityViewController(activityItems: items(), applicationActivities: nil)
-        controller.popoverPresentationController?.sourceView = view
-        controller.popoverPresentationController?.sourceRect = view.bounds
+        if let popover = controller.popoverPresentationController {
+            popover.sourceView = view
+            // A button-sized anchor gets the arrow; one that is a whole screen (put on a screen, not its button) gets
+            // the popover centred on it with no arrow, which has nowhere to point.
+            let buttonSized = view.bounds.width <= window.bounds.width / 3 && view.bounds.height <= window.bounds.height / 3
+            if buttonSized {
+                popover.sourceRect = view.bounds
+            } else {
+                popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+                popover.permittedArrowDirections = []
+            }
+        }
         controller.completionWithItemsHandler = { [weak coordinator] _, completed, _, error in
             Task { @MainActor in
                 coordinator?.shown = nil

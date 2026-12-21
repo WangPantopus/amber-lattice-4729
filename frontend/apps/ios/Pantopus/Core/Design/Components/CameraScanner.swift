@@ -370,8 +370,13 @@ private final class CameraScannerController: UIViewController, AVCapturePhotoCap
     func captureIfNeeded(token: Int) {
         guard token != lastToken, token != 0 else { return }
         lastToken = token
+        // The still turns as the preview does (`turnsWithScreen`), so it comes out the way it was framed.
+        let angle = previewLayer.connection?.videoRotationAngle
         sessionQueue.async { [weak self] in
             guard let self, session.isRunning else { return }
+            if let angle, let connection = photoOutput.connection(with: .video), connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
             photoOutput.capturePhoto(with: AVCapturePhotoSettings(), delegate: self)
         }
     }
