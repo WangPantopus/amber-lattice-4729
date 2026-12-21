@@ -24,6 +24,7 @@ public struct InboxTabRoot: View {
     /// when something changed.
     @State private var chatListModel = ChatListViewModel()
     @State private var router = DeepLinkRouter.shared
+    @Environment(\.appSceneID) private var appSceneID
     /// P6.6 — "Invite to Pantopus" opens the system share sheet with the
     /// store link prefilled.
     @State private var systemSheet: SystemSheetRequest?
@@ -129,10 +130,12 @@ public struct InboxTabRoot: View {
     }
 
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
+        guard AppScenes.shared.takesLinks(in: appSceneID) else { return }
         guard let pending else { return }
         switch pending {
         case let .conversation(id):
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
             let viewerId = currentUserId
             Task { @MainActor in
                 let destination = await Self.linkedConversation(roomId: id, viewerId: viewerId)
@@ -140,6 +143,7 @@ public struct InboxTabRoot: View {
             }
         case let .assistant(nudgeId, conversationId, launch):
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
             let nudge = nudgeId.map { AIAssistantNudge(notificationId: $0, conversationId: conversationId) }
             // A link's fixed keys, or Siri's words handed over in memory.
             openAssistant(nudge: nudge, launch: launch ?? AIAssistantLaunchInbox.shared.take(userId: currentUserId))

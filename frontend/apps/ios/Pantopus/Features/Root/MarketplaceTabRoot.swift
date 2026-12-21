@@ -30,6 +30,7 @@ public struct MarketplaceTabRoot: View {
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     @State private var path = RouteStack<MarketplaceRoute>()
     @State private var router = DeepLinkRouter.shared
+    @Environment(\.appSceneID) private var appSceneID
     @State private var systemSheet: SystemSheetRequest?
 
     /// Closes the sheet this surface is presented in (from the Pulse tab).
@@ -83,12 +84,14 @@ public struct MarketplaceTabRoot: View {
     }
 
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
+        guard AppScenes.shared.takesLinks(in: appSceneID) else { return }
         guard let pending else { return }
         switch pending {
         case let .listing(id):
             path.replaceNavigationPath(NavigationPath())
             path.append(.listingDetail(listingId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         default:
             break
         }

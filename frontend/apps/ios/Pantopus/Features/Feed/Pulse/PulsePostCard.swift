@@ -342,6 +342,7 @@ public struct PulsePostCard: View {
     public var body: some View {
         cardBody
             .penNameCardSheet($penNameCard)
+            .opensInOwnWindow(content.actions.isSeeded ? nil : .post(id: content.id, title: "Post by \(content.authorName)"))
     }
 
     @ViewBuilder private var cardBody: some View {

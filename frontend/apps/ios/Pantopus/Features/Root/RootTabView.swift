@@ -370,6 +370,7 @@ public struct RootTabView: View {
     @State private var model = RootTabModel.forSignedInAccount()
     private let chatBadgeStore = ChatBadgeStore.shared
     @State private var router = DeepLinkRouter.shared
+    @Environment(\.appSceneID) private var appSceneID
     @State private var pendingInviteToken: InviteSheetToken?
     @State private var showProfile = false
     /// Set by the `monthly_receipt` push deep link so the profile opens with
@@ -561,6 +562,7 @@ public struct RootTabView: View {
     // clearer than a lookup table for the reader chasing a mis-routed link.
     // swiftlint:disable:next cyclomatic_complexity
     private func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
+        guard AppScenes.shared.takesLinks(in: appSceneID) else { return }
         guard let pending, pending == router.pending else { return }
         guard isInThisBuild(pending), !opensInBusinessMode(pending) else { return }
         // The profile cover sits above every tab: close it for a link that
@@ -574,11 +576,13 @@ public struct RootTabView: View {
         case let .invite(token, leaseInvitation):
             pendingInviteToken = InviteSheetToken(token: token, leaseInvitation: leaseInvitation)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .joinInvite:
             // A friend's invite link (pantopus.com/join/…) is for someone new to
             // Pantopus. Signed in, there is nothing to accept: the link just opens
             // the app. It is never a Home invitation, so no invitation sheet.
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         // The Pulse tab consumes feed, post and Pulse links itself (back to
         // its root, or the post pushed on it). Tasks and Marketplace present
         // as sheets from the Pulse tab, whose surface root consumes the
@@ -635,6 +639,7 @@ public struct RootTabView: View {
             expandMonthlyReceipt = true
             showProfile = true
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .creatorInbox:
             openProfile(at: .creatorInbox)
         case let .fanInbox(personaId):
@@ -647,6 +652,7 @@ public struct RootTabView: View {
         case .home:
             model.selected = .place
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         // The Plans tab: a plan, the requests or the composer open on its
         // stack. While the `plans` switch is off the link is dropped.
         case .plans:
@@ -667,9 +673,11 @@ public struct RootTabView: View {
         // Paying a business or booking with one opens over whatever is on screen.
         case .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking, .claimReceipt:
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
             CheckoutLinks.present(pending)
         case .resetPassword, .verifyEmail, .unknown:
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         }
     }
 
@@ -678,6 +686,7 @@ public struct RootTabView: View {
     /// than dropping the plan someone was sent.
     private func openPlans(_ route: PlansRoute?) {
         _ = router.consume()
+            AppScenes.shared.didTakeLink()
         Task { @MainActor in
             await plansFlags.ready(account: signedInUserID)
             guard plansFlags.plans else { return }
@@ -694,6 +703,7 @@ public struct RootTabView: View {
     /// first (a tap on a push can be the app's first moment after a cold start).
     private func openMoments(_ id: String?) {
         _ = router.consume()
+            AppScenes.shared.didTakeLink()
         Task { @MainActor in
             await momentsFlags.refresh(account: signedInUserID)
             guard momentsFlags.moments else { return }
@@ -705,6 +715,7 @@ public struct RootTabView: View {
     /// `/plans`: the Plans tab itself, while the switch is on.
     private func openPlansTab() {
         _ = router.consume()
+            AppScenes.shared.didTakeLink()
         Task { @MainActor in
             await plansFlags.ready(account: signedInUserID)
             guard plansFlags.plans else { return }
@@ -763,6 +774,7 @@ public struct RootTabView: View {
     private func openProfile(at route: YouRoute) {
         presentProfile(at: route)
         _ = router.consume()
+            AppScenes.shared.didTakeLink()
     }
 
     /// Opens the profile cover on one of its own screens.
@@ -798,6 +810,7 @@ private extension RootTabView {
             return true
         }
         _ = router.consume()
+            AppScenes.shared.didTakeLink()
         CheckoutLinks.openOnWeb(pending)
         return false
     }
@@ -955,6 +968,7 @@ extension RootTabView {
         guard let request = Self.businessLink(pending),
               let target = drawerModel.businesses.first(where: { $0.id == request.businessId }) else { return false }
         _ = router.consume()
+            AppScenes.shared.didTakeLink()
         // The profile cover sits above every tab: it closes, or Business Mode would open hidden under it.
         showProfile = false
         enterBusiness(target, tab: request.tab, subTab: request.subTab, routes: request.routes, orderId: request.orderId)
@@ -1112,6 +1126,9 @@ extension RootTabView {
     /// SwiftUI's TabView can't do: it shows every tab it hosts.
     private var tabs: some View {
         drawnTabs
+            .appTabCommands(model.barTabs(plans: plansFlags.plans, moments: momentsOnBar).map { tab in
+                AppTabCommand(title: tab.label) { select(tab) }
+            })
             // "Create or ask" and what its tiles open, above every tab (spec 2.1).
             .modifier(createOrAskHost)
             // What is going on now (Today's Needs you rows, the menu's Active now), for this account.
@@ -1280,6 +1297,7 @@ extension RootTabView {
 public struct TodayTabRoot: View {
     @Environment(RootTabModel.self) private var rootTabs
     @State private var router = DeepLinkRouter.shared
+    @Environment(\.appSceneID) private var appSceneID
     /// Bumped to remount the view with a new delivery id.
     @State private var generation = 0
     @State private var isShowingBriefing = false
@@ -1353,6 +1371,7 @@ public struct TodayTabRoot: View {
     }
 
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
+        guard AppScenes.shared.takesLinks(in: appSceneID) else { return }
         guard let pending, rootTabs.selected == .today else { return }
         switch pending {
         case .todayTab:
@@ -1363,12 +1382,14 @@ public struct TodayTabRoot: View {
             systemSheet = nil
             generation += 1
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .hubToday(deliveryId, kind):
             isShowingBriefing = true
             briefingDeliveryId = deliveryId
             briefingKind = kind
             generation += 1
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .todayStory(key):
             // Today's own day, with the story opened in Around you's reader.
             isShowingBriefing = false
@@ -1378,6 +1399,7 @@ public struct TodayTabRoot: View {
             systemSheet = nil
             TodayStoryLinks.shared.open(key)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         default:
             break
         }

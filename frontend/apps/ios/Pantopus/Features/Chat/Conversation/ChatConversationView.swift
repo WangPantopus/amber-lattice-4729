@@ -802,6 +802,17 @@ public struct ChatConversationView: View {
                 }
             }
         }
+        .acceptsDroppedPhotos(limit: 5, enabled: mode != .aiAssistant) { photos in
+            for data in photos {
+                let sniffed = ChatImageSniffer.type(of: data)
+                viewModel.queueAttachment(
+                    kind: .image,
+                    filename: "chat-\(UUID().uuidString).\(sniffed?.fileExtension ?? "jpg")",
+                    mimeType: sniffed?.mimeType ?? "image/jpeg",
+                    data: data
+                )
+            }
+        }
         .background(Theme.Color.appSurface)
         // Send, attach and the suggestion chips keep typing: the app-wide tap
         // that closes the keyboard (`KeyboardDismissal`) leaves this bar alone.
@@ -5120,6 +5131,8 @@ private struct ChatComposer<AttachActions: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: nil)
+        .sendsOnCommandReturn()
         .disabled(!canSend)
         .accessibilityLabel("Send")
         .accessibilityIdentifier("chatComposerSend")

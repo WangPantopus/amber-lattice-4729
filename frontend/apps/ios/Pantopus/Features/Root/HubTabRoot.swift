@@ -614,6 +614,7 @@ public struct HubTabRoot: View {
     @State private var navigationReady = false
     @Binding private var addHomeRequest: UUID?
     @State private var router = DeepLinkRouter.shared
+    @Environment(\.appSceneID) private var appSceneID
     /// What the Place tab shows at its root (hub mode). See `PlaceRoot`.
     @State private var placeRoot: PlaceRoot = .resolving
     /// The Home chosen in this session (the homes sheet, Add Home, a link).
@@ -1691,6 +1692,7 @@ public struct HubTabRoot: View {
     /// Place- and Mail-tab instances consume only while their own tab is
     /// selected, so two mounted instances never race for one destination.
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
+        guard AppScenes.shared.takesLinks(in: appSceneID) else { return }
         guard navigationReady, rootTabs.selected == owningTab else { return }
         // An onChange callback can still carry a value consumed by the
         // mount task in the same frame. Never push that stale value twice.
@@ -1701,6 +1703,7 @@ public struct HubTabRoot: View {
         if pending.opensMailbox, !LaunchFeatures.mailbox {
             path.append(.mailboxRoot)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
             return
         }
         switch pending {
@@ -1709,6 +1712,7 @@ public struct HubTabRoot: View {
             // detail (the lifecycle of a task you are part of) opens here.
             path.append(.gigDetail(gigId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .feed, .post, .gig, .listing:
             // The Pulse tab owns these links. The Place stack can observe a
             // link before RootTabView switches tabs, and must leave it pending.
@@ -1717,27 +1721,34 @@ public struct HubTabRoot: View {
             // `/nearby` (the neighborhood milestone push among them).
             path.append(.verifiedHomesNearby)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeDetail(id), let .homeDashboard(id):
             path.append(.homeDashboard(homeId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeTask(homeId, taskId, openDueDateEdit):
             path.append(.householdTaskDetail(homeId: homeId, taskId: taskId))
             if openDueDateEdit {
                 path.append(.editHouseholdTask(homeId: homeId, taskId: taskId, focusDueDate: true))
             }
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeMemberRequests(id):
             path.append(.homeMemberRequests(homeId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeMembers(id):
             path.append(.homeMembers(homeId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeOwners(id):
             path.append(.homeOwners(homeId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeClaimReview(id, residency):
             path.append(.homeClaimReview(homeId: id, initialTab: residency ? .residency : .ownership))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeOwnersTransfer(id):
             // Push the home's dashboard underneath so a back-tap from the
             // transfer form lands somewhere useful rather than at the
@@ -1745,72 +1756,93 @@ public struct HubTabRoot: View {
             path.append(.homeDashboard(homeId: id))
             path.append(.transferOwnership(homeId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .verifyLandlord(id):
             path.append(.verifyLandlord(homeId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeRecord(id):
             path.append(.homeRecord(homeId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeClaimOwnership(id):
             path.append(.claimOwnership(homeId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeVerifyResidency(id):
             path.append(.verifyResidency(homeId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .homeResidency(id):
             path.append(.residencyStatus(homeId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .postcardVerification(id, code):
             // A scanned card's code waits for the postcard screen, outside the navigation path.
             PostcardLinkCode.hand(code, homeId: id)
             // The screen already showing takes the code itself; a second copy of it would lose the code.
             if path.last != .postcardVerification(homeId: id) { path.append(.postcardVerification(homeId: id)) }
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .notifications:
             path.append(.notifications)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .user(id, tab):
             ProfileOpenTab.request(tab, for: id)
             path.append(.publicProfile(userId: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .beaconProfile(handle):
             path.append(.beaconProfile(handle: handle))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .connections(tab):
             path.append(.connections(initialTab: tab))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .beacons:
             path.append(.beaconsFeed)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .discoverHub:
             path.append(.discoverHub)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .hubToday(briefingDeliveryId, kind):
             // Morning/Evening Briefing push → the stored delivery, not just
             // the live `/api/hub/today` snapshot.
             path.append(.todayDetail(briefingDeliveryId: briefingDeliveryId, briefingKind: kind))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .wallet:
             path.append(.wallet)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .paymentsSettings:
             path.append(.paymentsSettings)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .securityDevices:
             path.append(.securityDevices)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .notificationSettings:
             path.append(.notificationSettings)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .assistantMemory:
             path.append(.assistantMemory)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .assistantRules:
             path.append(.assistantRules)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .createBusiness:
             path.append(.createBusiness)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .supportTrain(id):
             // A10.9 (P3.1) — pantopus://support-trains/:id deep links
             // now land on the participant detail. Organizers reach the
@@ -1824,6 +1856,7 @@ public struct HubTabRoot: View {
                 path.append(.supportTrainDetail(supportTrainId: id))
             }
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .supportTrainManage(id):
             // P4.3 / A13.13 — `pantopus://support-trains/:id/manage`
             // lands on the organizer Manage Train surface. Drop the
@@ -1834,17 +1867,20 @@ public struct HubTabRoot: View {
                 path.append(.manageTrain(trainId: id))
             }
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .vacationHold:
             // A14.8 — `pantopus://mailbox/vacation` lands users on the
             // Vacation hold screen over the Mailbox, so Back goes to the
             // mailbox, matching the in-app entry point.
             openMailboxScreen(.vacationHold)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .place(homeId, slug):
             // `pantopus://place` — the destination every Place-derived push
             // carries. Server-sent links carry the home id: that Home becomes
             // the root when the person can open it. A bare link opens the root.
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
             if let homeId, !homeId.isEmpty {
                 openPlace(homeId: homeId, slug: slug)
             } else {
@@ -1855,17 +1891,21 @@ public struct HubTabRoot: View {
             // Mailbox, so Back walks back through the drawer view.
             openMailboxScreen(.mailDay(variant: .populated))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .businessProfile(businessId):
             path.append(.businessProfile(businessId: businessId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .businessPage(businessId, pageSlug):
             // C4 — `pantopus://b/:username/:slug` keeps the slug so the named
             // custom page opens, matching RN's `?pageSlug=` redirect.
             path.append(.businessProfilePage(businessId: businessId, pageSlug: pageSlug))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .editBusinessPage(businessId):
             path.append(.editBusinessPage(businessId: businessId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
 
         // MARK: - B1.6 batch-2 routing seam
         // The mailbox sub-screens open over the Mailbox so Back walks back
@@ -1873,27 +1913,34 @@ public struct HubTabRoot: View {
         case .stamps:
             openMailboxScreen(.stamps)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .mailTask(taskId):
             openMailboxScreen(.mailTask(taskId: taskId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .mailTranslation(mailId):
             openMailboxScreen(.mailTranslation(mailId: mailId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .unboxing(mailId):
             openMailboxScreen(.unboxing(mailId: mailId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .packageGig(mailId, isPreDelivery):
             // While package tasks aren't available, the link opens the package's mail instead.
             openMailboxScreen(PackageGigAvailability.isAvailable
                 ? .packageGig(mailId: mailId, isPreDelivery: isPreDelivery)
                 : .mailItemDetail(mailId: mailId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .earn:
             openMailboxScreen(.earn)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .businessOwner(businessId):
             path.append(.businessOwner(businessId: businessId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .businessOwnerSection(businessId, section):
             // A payment, invoice or verification notice: the owner view underneath, so Back lands on the
             // business, then the section the notice is about (the web opens that dashboard tab). Mail & Offers and
@@ -1902,10 +1949,12 @@ public struct HubTabRoot: View {
                 path.append(route)
             }
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .businessConversation(businessId, roomId):
             // A business inbox notice: the owner view underneath, so Back
             // lands on the business, then the thread acting as the business.
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
             path.append(.businessOwner(businessId: businessId))
             Task { @MainActor in
                 let thread = await Self.businessThread(businessId: businessId, roomId: roomId)
@@ -1914,6 +1963,7 @@ public struct HubTabRoot: View {
         case .viewAs:
             path.append(.viewAs)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .waitingRoom(homeId):
             // Drop the home dashboard underneath so a back-tap from the
             // waiting room lands on the home, mirroring `.homeOwnersTransfer`.
@@ -1924,64 +1974,79 @@ public struct HubTabRoot: View {
             }
             path.append(.waitingRoom(homeId: homeId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .mailbox:
             // `/mailbox` (the Mail Day summary notification) — the Mail tab's
             // own root.
             path.removeAll { _ in true }
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .mailItem(mailId):
             // A mail notification's letter, in the item detail the mailbox
             // list opens, over the Mailbox like the other mailbox links so
             // Back returns to the mailbox.
             openMailboxScreen(.mailItemDetail(mailId: mailId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .mailSentCard(id):
             // A card notice (they joined and have it, or its 90 days ended):
             // the card's page, over the Mailbox showing Sent.
             openSentCard(id)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .mailCards(design):
             // A public card page's link: the card flow with its picture chosen, over the Mailbox.
             openMailboxScreen(.christmasCards(design: design))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .neighborMessage(messageId):
             path.append(.neighborMessage(messageId: messageId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .bookingDetail(bookingId, owner):
             path.append(.scheduling(.bookingDetail(owner: owner, bookingId: bookingId)))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .myBookings:
             // `/app/scheduling/my-bookings`: "Orders, bookings & rewards" on Bookings (NAV-6).
             path.append(.activityHub(segment: .bookings))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .invoiceDetail(invoiceId):
             path.append(.invoiceDetail(invoiceId: invoiceId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .order(id):
             path.append(.order(id: id))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .dispatch(id):
             path.append(.dispatchDetail(id: id, businessId: nil))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .businessDispatch(businessId, dispatchId):
             // A business's quote request or job: the owner view underneath, so Back lands on the business.
             path.append(.businessOwner(businessId: businessId))
             path.append(.dispatchDetail(id: dispatchId, businessId: businessId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case .myOrders:
             path.append(.myOrders)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .activityHub(segment):
             // "everything": the whole list as the old "Orders & receipts" showed it (Receipts on "All").
             let hubSegment: ActivityHubSegment? = segment.flatMap(ActivityHubSegment.init(rawValue:))
             let route: HubRoute = segment == "everything" ? HubRoute.customerHub : HubRoute.activityHub(segment: hubSegment)
             path.append(route)
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .businessOrders(businessId, orderId):
             // An order notice: the owner view underneath, so Back lands on the business.
             path.append(.businessOwner(businessId: businessId))
             path.append(.businessOrders(businessId: businessId, orderId: orderId))
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         default:
             break
         }

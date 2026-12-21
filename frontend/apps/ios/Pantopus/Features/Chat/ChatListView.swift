@@ -162,6 +162,7 @@ public struct ChatListView: View {
                             onMute: { viewModel.toggleMute(storageKey: row.storageKey) },
                             onHide: { viewModel.hideConversation(storageKey: row.storageKey) }
                         )
+                        .opensInOwnWindow(row.variant == .group ? .chat(roomID: row.id, title: row.displayName) : nil)
                     }
                 }
                 if let filter = viewModel.emptyFilter {

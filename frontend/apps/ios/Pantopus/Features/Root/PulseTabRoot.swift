@@ -46,6 +46,7 @@ public struct PulseTabRoot: View {
     @State private var path = RouteStack<PulseRoute>()
     @State private var navigationReady = false
     @State private var router = DeepLinkRouter.shared
+    @Environment(\.appSceneID) private var appSceneID
     @State private var door = NeighborhoodDoorStore.shared
     @State private var presentedSurface: NeighborhoodDoorStore.Surface?
     /// The quiet-state card's meter, held here so a pull to refresh re-reads
@@ -283,6 +284,7 @@ public struct PulseTabRoot: View {
     }
 
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
+        guard AppScenes.shared.takesLinks(in: appSceneID) else { return }
         // The bar's Pulse tab, whichever root hosts it (launch cut #11 on or off).
         guard navigationReady, rootTabs.selected == RootTab.pulseHome, let pending, pending == router.pending else { return }
         // With the redesign off, /nearby opens "Verified homes nearby" in the
@@ -292,8 +294,10 @@ public struct PulseTabRoot: View {
         case .feed, .pulse:
             path.replaceNavigationPath(NavigationPath())
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
         case let .post(id):
             _ = router.consume()
+            AppScenes.shared.didTakeLink()
             openLinkedPost(id)
         default:
             break
