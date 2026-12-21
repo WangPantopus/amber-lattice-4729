@@ -1019,8 +1019,7 @@ public struct HubTabRoot: View {
                     path.append(.waitingRoom(homeId: home.homeId))
                 }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         }
         .findPeopleSheet(isPresented: $showFindPeople)
         // The side menu is `RootTabView`'s, over every tab: its choices
