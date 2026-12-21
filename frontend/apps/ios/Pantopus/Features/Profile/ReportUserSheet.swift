@@ -195,7 +195,8 @@ public struct ReportedCard: Sendable, Equatable {
 }
 
 /// Sheet content presented from `PublicProfileView` when the overflow's
-/// Report row is tapped.
+/// Report row is tapped (and from business profiles, reviews and mail).
+/// It sizes its own sheet: callers present it with no size.
 @MainActor
 public struct ReportUserSheet: View {
     @State private var viewModel: ReportUserSheetViewModel
@@ -245,7 +246,7 @@ public struct ReportUserSheet: View {
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
-                .padding(.bottom, Spacing.s10)
+                .modifier(ReportFormBottomPadding())
             }
             .background(Theme.Color.appBg.ignoresSafeArea())
             .navigationTitle(titleText)
@@ -378,6 +379,15 @@ public struct ReportUserSheet: View {
             .accessibilityIdentifier("reportUser_cancelGhost")
         }
         .padding(.top, Spacing.s2)
+    }
+}
+
+/// The phone sheet's room under the buttons; a card in the middle of an iPad window ends closer to them.
+private struct ReportFormBottomPadding: ViewModifier {
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+
+    func body(content: Content) -> some View {
+        content.padding(.bottom, isFittedCard ? Spacing.s5 : Spacing.s10)
     }
 }
 
