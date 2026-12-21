@@ -95,16 +95,20 @@ struct MomentsDuoScreen: Equatable {
         let fold = fold ?? CGRect(x: size.width / 2, y: 0, width: 0, height: size.height)
         let minX = fold.maxX + 7.5
         let maxX = size.width - insets.trailing - 8
-        // A big window with no fold (an iPad) has its status bar across the top, where the open Duo has nothing: the
-        // card starts under it.
-        let bigWindow = self.fold == nil && pose.isWide
-        let top = bigWindow ? max(12, insets.top + Spacing.s1) : 12
-        let card = CGRect(x: minX, y: top, width: max(maxX - minX, 0), height: max(size.height - top - 12, 0))
-        // Held upright, the half beside the middle is narrower than a Moment's 9:16 shape: the card keeps that shape,
-        // centered top to bottom, instead of a strip the window's whole height.
-        guard bigWindow, card.width > 0, card.height * 9 / 16 > card.width else { return card }
-        let height = (card.width * 16 / 9).rounded()
-        return CGRect(x: card.minX, y: max(top, ((size.height - height) / 2).rounded()), width: card.width, height: height)
+        guard self.fold == nil, pose.isWide else {
+            return CGRect(x: minX, y: 12, width: max(maxX - minX, 0), height: max(size.height - 24, 0))
+        }
+        // A big window with no fold (an iPad): its status bar runs across the top and, in a tab, the floating tab bar
+        // (or the keyboard) across the bottom, where the open Duo has neither, so the card stays between them. And its
+        // half is a different shape from the Duo's (wider held sideways, narrower upright), so the card keeps the
+        // Moment's 9:16, as big as fits and centred in the half: the camera's frame, the Post picture and the marks
+        // editor take its size, and match the Moment people see.
+        let top = max(12, insets.top + Spacing.s1)
+        let bottom = size.height - max(12, insets.bottom + Spacing.s2)
+        let room = CGRect(x: minX, y: top, width: max(maxX - minX, 0), height: max(bottom - top, 0))
+        let width = min(room.width, (room.height * 9 / 16).rounded())
+        let height = min(room.height, (width * 16 / 9).rounded())
+        return CGRect(x: (room.midX - width / 2).rounded(), y: (room.midY - height / 2).rounded(), width: width, height: height)
     }
 
     /// The left half: the screen up to the fold.
