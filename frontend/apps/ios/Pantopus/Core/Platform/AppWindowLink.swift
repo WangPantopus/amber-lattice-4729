@@ -280,7 +280,9 @@ private struct OpensWindowLink: ViewModifier {
                 if signedOut { forget(closingOthers: true) }
             }
             .onChange(of: Naming(account: account, isLockOn: appLock.preferenceEnabled)) { old, new in
-                AppWindowLinks.rename(refreshing: old.account == new.account)
+                // Signing in with the lock on starts locked, and the names were plain already.
+                let switched = new.account != nil && old.account == new.account && !appLock.isLocked
+                AppWindowLinks.rename(refreshing: switched)
             }
             .task(id: Try(sceneID: sceneID, account: account, stored: stored, opened: opened)) { openIfReady() }
     }

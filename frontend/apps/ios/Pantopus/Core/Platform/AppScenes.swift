@@ -29,7 +29,11 @@ final class AppScenes {
     /// A window was told that a waiting link isn't its to take.
     @ObservationIgnored private var linkWaits = false
     /// The window that is opening a link of its own (`AppWindowLink`): its tabs take that link, wherever the person is.
-    @ObservationIgnored private var opening: String?
+    @ObservationIgnored private var opening: (sceneID: String, link: DeepLinkRouter.Destination)?
+    /// `openNext` is at work.
+    @ObservationIgnored private var isOpeningLinks = false
+    /// Links taken from the router that a tab will be handed once something is known (`handsOver`).
+    @ObservationIgnored private var handingOver = 0
     /// The windows that open theirs next: the router holds one link at a time, and after a relaunch several windows
     /// come back at once.
     @ObservationIgnored private var openings: [(path: String, sceneID: String)] = []
@@ -44,8 +48,13 @@ final class AppScenes {
                 if let scene = note.object as? UIWindowScene { AppScenes.shared.cameForward(scene) }
             }
         })
-        observers.append(center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { AppScenes.shared.lookAgain() }
+        observers.append(center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                if let closed = (note.object as? UIScene)?.session.persistentIdentifier {
+                    AppScenes.shared.presenters = AppScenes.shared.presenters.filter { $0.value != closed }
+                }
+                AppScenes.shared.lookAgain()
+            }
         })
     }
 
@@ -118,16 +127,27 @@ final class AppScenes {
     /// using. While none is on screen (a push tapped with the app in the background) no window takes it, so it isn't
     /// opened where nobody is looking. A view that asks in its body asks again when another window may take it.
     func takesLinks(in sceneID: String?) -> Bool {
+        takes(in: sceneID, openingsToo: true)
+    }
+
+    /// `takesLinks(in:)` for the router's link: one that came in while a window opens its own isn't that window's.
+    fileprivate func takes(_ link: DeepLinkRouter.Destination, in sceneID: String?) -> Bool {
+        takes(in: sceneID, openingsToo: opening?.link == link)
+    }
+
+    private func takes(in sceneID: String?, openingsToo: Bool) -> Bool {
         _ = linkTurn
         let scenes = Self.windowScenes
         guard scenes.count > 1 else { return true }
-        let takes = sceneID != nil && window(forLinks: scenes)?.session.persistentIdentifier == sceneID
+        let window = window(forLinks: scenes, openingsToo: openingsToo)
+        let takes = sceneID != nil && window?.session.persistentIdentifier == sceneID
         if !takes { linkWaits = true }
         return takes
     }
 
-    private func window(forLinks scenes: [UIWindowScene]) -> UIWindowScene? {
-        if let opening, let target = scenes.first(where: { $0.session.persistentIdentifier == opening }) { return target }
+    private func window(forLinks scenes: [UIWindowScene], openingsToo: Bool) -> UIWindowScene? {
+        if openingsToo, let opening,
+           let target = scenes.first(where: { $0.session.persistentIdentifier == opening.sceneID }) { return target }
         let onScreen = scenes.filter(\.isOnScreen)
         if let inUse, onScreen.contains(inUse) { return inUse }
         // The same one whichever window asks.
@@ -137,30 +157,55 @@ final class AppScenes {
     /// Open `path` in the window `sceneID`, whichever window the person is using.
     func open(path: String, in sceneID: String) {
         openings.append((path, sceneID))
-        if opening == nil { openNext() }
-    }
-
-    private func openNext() {
-        opening = nil
-        guard !openings.isEmpty else {
+        guard !isOpeningLinks else { return }
+        isOpeningLinks = true
+        Task {
+            while !openings.isEmpty {
+                await openNext()
+            }
+            isOpeningLinks = false
             // Whatever came in meanwhile is for the window in use.
             lookAgain()
-            return
         }
+    }
+
+    private func openNext() async {
+        let router = DeepLinkRouter.shared
+        // A link that is there already (the push that started the app) goes first: the router holds one.
+        await wait { router.pending != nil }
         let next = openings.removeFirst()
-        opening = next.sceneID
-        DeepLinkRouter.shared.handle(path: next.path)
-        Task {
-            // Until its tabs have taken it (they may still be loading), 10 seconds at most.
-            for _ in 0..<100 where DeepLinkRouter.shared.pending != nil {
-                guard Self.scene(withID: next.sceneID) != nil else {
-                    // Closed before it got there: its link goes with it, not into another window.
-                    _ = DeepLinkRouter.shared.consume()
-                    break
-                }
-                try? await Task.sleep(for: .milliseconds(100))
+        // Closed meanwhile: its link goes with it.
+        guard Self.scene(withID: next.sceneID) != nil else { return }
+        router.handle(path: next.path)
+        guard let link = router.pending else { return }
+        opening = (next.sceneID, link)
+        // Until its tabs have taken it (they may still be loading), a plan's tab what it is handed included.
+        await wait {
+            if Self.scene(withID: next.sceneID) == nil {
+                // Closed before it got there.
+                if router.pending == link { _ = router.consume() }
+                if link.isPlan { PlansNavigator.shared.pending = nil }
             }
-            openNext()
+            return router.pending == link || (link.isPlan && (self.handingOver > 0 || PlansNavigator.shared.pending != nil))
+        }
+        opening = nil
+    }
+
+    /// While `isBusy`, 10 seconds at most.
+    private func wait(while isBusy: () -> Bool) async {
+        for _ in 0..<100 {
+            guard isBusy() else { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// For a link a window's root has taken but can hand to a tab only once `work` has found something out (whether
+    /// Plans is on): until then a window that is opening it stays the one that takes it.
+    func handsOver(_ work: @escaping @MainActor () async -> Void) {
+        handingOver += 1
+        Task {
+            await work()
+            handingOver -= 1
         }
     }
 
@@ -191,6 +236,9 @@ final class AppScenes {
     /// Whether the window `sceneID` is the one showing `name`: the window in use when it was first asked, until it is
     /// put away or that window closes.
     private func presents(_ name: String, in sceneID: String?) -> Bool {
+        // Asked again when that window closes.
+        _ = linkTurn
+        if Self.windowScenes.count > 1 { linkWaits = true }
         if let presenter = presenters[name], Self.scene(withID: presenter) != nil { return presenter == sceneID }
         let current = Self.current?.session.persistentIdentifier
         presenters[name] = current
@@ -209,7 +257,14 @@ extension DeepLinkRouter {
     /// The waiting link as the window `sceneID` sees it: nil while another window is the one to open it
     /// (`AppScenes.takesLinks(in:)`). With one window this is `pending`.
     func pending(in sceneID: String?) -> Destination? {
-        AppScenes.shared.waiting(pending, in: sceneID)
+        guard let pending, AppScenes.shared.takes(pending, in: sceneID) else { return nil }
+        return pending
+    }
+}
+
+private extension DeepLinkRouter.Destination {
+    var isPlan: Bool {
+        if case .plan = self { true } else { false }
     }
 }
 

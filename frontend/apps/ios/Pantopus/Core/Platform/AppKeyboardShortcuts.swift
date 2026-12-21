@@ -181,7 +181,7 @@ extension View {
     /// before dropping a draft asks here too).
     func closesOnEscape(_ title: String = "Close", enabled: Bool = true, perform: @escaping @MainActor () -> Void) -> some View {
         unseenShortcut(title, KeyboardShortcut(.escape, modifiers: []), enabled: enabled, action: perform)
-            .modifier(AnswersEscape())
+            .modifier(AnswersEscape(enabled: enabled))
     }
 
     /// Esc closes this sheet or cover, for one whose close is a swipe or a drawn ✕ without an action to hand
@@ -246,7 +246,7 @@ private struct DismissesOnEscape: ViewModifier {
             ) { place in
                 if place.sheetCanBeSwipedAway { dismiss() }
             })
-            .modifier(AnswersEscape())
+            .modifier(AnswersEscape(enabled: enabled))
     }
 }
 
@@ -263,13 +263,21 @@ private extension EnvironmentValues {
 }
 
 private struct AnswersEscape: ViewModifier {
+    let enabled: Bool
     @Environment(\.sheetEscape) private var sheet
     @State private var id = UUID()
+    @State private var isShowing = false
 
     func body(content: Content) -> some View {
         content
-            .onAppear { sheet?.answering.insert(id) }
-            .onDisappear { sheet?.answering.remove(id) }
+            .onAppear { isShowing = true }
+            .onDisappear {
+                isShowing = false
+                sheet?.answering.remove(id)
+            }
+            .onChange(of: isShowing && enabled) { _, answers in
+                if answers { sheet?.answering.insert(id) } else { sheet?.answering.remove(id) }
+            }
     }
 }
 
