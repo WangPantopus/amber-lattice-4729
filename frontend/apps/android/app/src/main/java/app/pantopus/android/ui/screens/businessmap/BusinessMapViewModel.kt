@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryItem
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingDetail
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionRequest
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessLiveMomentDto
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapCell
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapListing
@@ -943,6 +944,16 @@ class BusinessMapViewModel
                 }
             }
         }
+
+        /** Submit a neighbor suggestion for a missing commercial storefront (Step 6a). */
+        suspend fun submitMissingBusiness(request: BusinessListingSubmissionRequest): Result<Unit> =
+            when (val result = repository.submitMissingBusiness(request)) {
+                is NetworkResult.Success -> {
+                    _notes.tryEmit("Thanks! We'll review it before adding it to the map.")
+                    Result.success(Unit)
+                }
+                is NetworkResult.Failure -> Result.failure(IllegalStateException(result.error.message))
+            }
 
         private suspend fun listingCard(pin: BusinessPin.Listing): BusinessCard =
             when (val answer = repository.listing(pin.id)) {

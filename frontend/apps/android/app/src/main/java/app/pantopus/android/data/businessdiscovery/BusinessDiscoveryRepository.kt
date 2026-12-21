@@ -3,6 +3,8 @@ package app.pantopus.android.data.businessdiscovery
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoverySearchResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingReportRequest
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionRequest
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestResponse
@@ -169,6 +171,10 @@ class BusinessDiscoveryRepository
                     BusinessListingReportRequest(kind, note?.trim()?.takeIf { it.isNotEmpty() }),
                 )
             }
+
+        /** Suggest a missing physical storefront for admin review (business-catalog-v2 Step 6a). */
+        suspend fun submitMissingBusiness(request: BusinessListingSubmissionRequest): NetworkResult<BusinessListingSubmissionResponse> =
+            safeApiCall { api.submitMissingBusiness(request) }
 
         private fun MutableMap<String, String>.putBox(box: ReinventedBox) {
             put("south", box.south.toString())

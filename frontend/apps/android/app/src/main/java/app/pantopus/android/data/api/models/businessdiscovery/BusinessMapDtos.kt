@@ -221,3 +221,29 @@ data class BusinessListingReportRequest(
     @Json(name = "kind") val kind: String,
     @Json(name = "note") val note: String? = null,
 )
+
+/** `POST /api/businesses/listings/submissions` (business-catalog-v2 Step 6a). */
+@JsonClass(generateAdapter = true)
+data class BusinessListingSubmissionRequest(
+    @Json(name = "name") val name: String,
+    @Json(name = "category_group") val categoryGroup: String,
+    @Json(name = "street") val street: String,
+    @Json(name = "city") val city: String,
+    @Json(name = "state") val state: String,
+    @Json(name = "zipcode") val zipcode: String,
+    @Json(name = "phone") val phone: String? = null,
+    @Json(name = "website") val website: String? = null,
+    @Json(name = "note") val note: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessListingSubmissionDto(
+    @Json(name = "id") val id: String,
+    @Json(name = "pantopus_id") val pantopusId: String,
+    @Json(name = "status") val status: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessListingSubmissionResponse(
+    @Json(name = "submission") val submission: BusinessListingSubmissionDto,
+)

@@ -87,6 +87,7 @@ struct BusinessMapListContent: View {
     let onPick: (BusinessMapCardTarget) -> Void
     let onClearFilters: () -> Void
     @State private var inviting = false
+    @State private var suggesting = false
 
     var body: some View {
         ScrollView {
@@ -110,6 +111,10 @@ struct BusinessMapListContent: View {
             if let text = BusinessMapOpen.inviteText(name: "") {
                 SystemShareSheet(items: [text]).presentationDetents([.medium, .large])
             }
+        }
+        .sheet(isPresented: $suggesting) {
+            BusinessMapSuggestSheet(initialName: list.searched)
+                .presentationDetents([.large])
         }
         .accessibilityIdentifier("businessMap.list")
     }
@@ -204,6 +209,7 @@ struct BusinessMapListContent: View {
             .padding(.top, Spacing.s6)
         } else if isEmpty {
             empty.padding(.top, Spacing.s6)
+            suggestRow
         } else {
             if list.isSearching {
                 ForEach(list.results) { result in
@@ -226,12 +232,28 @@ struct BusinessMapListContent: View {
                 // A new row for each page, so reaching it again asks for the next one.
                 BusinessMapRowSkeleton().id("more-\(list.listings.count)-\(list.results.count)").onAppear { list.loadMore() }
             }
+            suggestRow
             if let sources = map.attribution {
                 BusinessMapSmallLine(text: sources)
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, Spacing.s4)
             }
         }
+    }
+
+    /// Subtle footer CTA to suggest a missing storefront (business-catalog-v2 Step 6a).
+    private var suggestRow: some View {
+        Button { suggesting = true } label: {
+            Text("Missing a local business? Suggest it")
+                .pulseFont(sized: 13, weight: .semibold)
+                .foregroundStyle(Theme.Color.primaryTint)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Spacing.s4)
+        .padding(.top, Spacing.s2)
+        .accessibilityIdentifier("businessMap.list.suggest")
     }
 
     /// Under the rows the list has: the rest didn't come.

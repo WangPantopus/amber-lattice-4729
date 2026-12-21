@@ -1097,3 +1097,138 @@
   background: #dc2626;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
+
+/* Suggest a missing business (Step 6a) */
+.bm-missing-footer {
+  padding: 12px 16px 8px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  text-align: center;
+}
+.bm-missing-link {
+  background: none;
+  border: 0;
+  padding: 6px 8px;
+  color: #0369a1;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bm-missing-link:hover {
+  text-decoration: underline;
+}
+.bm-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+}
+.bm-modal {
+  width: min(100%, 460px);
+  max-height: min(90vh, 720px);
+  overflow-y: auto;
+  border-radius: 16px;
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+  padding: 20px;
+}
+.bm-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.bm-modal-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+.bm-modal-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(15, 23, 42, 0.06);
+  color: #334155;
+  cursor: pointer;
+}
+.bm-missing-sub {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.45;
+}
+.bm-missing-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.bm-field > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+.bm-field input,
+.bm-field select,
+.bm-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 14px;
+  color: #0f172a;
+  background: #fff;
+}
+.bm-field-row {
+  display: flex;
+  gap: 8px;
+}
+.bm-field-city { flex: 2; }
+.bm-field-state { flex: 0.7; }
+.bm-field-zip { flex: 1; }
+.bm-missing-error {
+  margin: 2px 0 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.bm-missing-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+.bm-modal-done {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 0;
+}
+.bm-modal-done-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.bm-modal-done-body {
+  margin: 0;
+  font-size: 14px;
+  color: #475569;
+  line-height: 1.45;
+}

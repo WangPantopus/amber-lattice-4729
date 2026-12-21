@@ -27,6 +27,7 @@ import { openSideMenu } from '@/components/reinvented/pulse/sideMenu';
 import type { Box, Point } from '@/components/reinvented/pulse/listApi';
 import type { MapEngine } from '@/components/reinvented/pulse/pulseMapEngine';
 import { ListingCard, PantopusCard } from './BusinessCard';
+import SuggestBusinessModal from './SuggestBusinessModal';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 import ItemResults, { offerWord, ResultKinds } from '@/components/storefront/ItemResults';
 import { FILTER_CHIPS, GROUP_CHIPS, groupOf, type FilterChip } from './groups';
@@ -174,6 +175,7 @@ function BusinessMap({ account }: { account: string }) {
   /** A listing chosen from the list, kept so its pin is drawn even where the map's last read didn't hold it. */
   const [chosenPin, setChosenPin] = useState<MapListing | null>(null);
   const [chatWith, setChatWith] = useState<{ id: string; name: string } | null>(null);
+  const [missingModalOpen, setMissingModalOpen] = useState(false);
   const [map, setMap] = useState<MapState | null>(null);
   const [fly, setFly] = useState<FlyTarget | null>(null);
   const engine = useRef<MapEngine | null>(null);
@@ -620,6 +622,9 @@ function BusinessMap({ account }: { account: string }) {
             <button type="button" className="bm-action" onClick={clearSearch}>
               Clear the search
             </button>
+            <button type="button" className="bm-missing-link" onClick={() => setMissingModalOpen(true)}>
+              Suggest a missing business
+            </button>
           </Empty>
         );
       return (
@@ -629,6 +634,9 @@ function BusinessMap({ account }: { account: string }) {
               Clear the chips
             </button>
           )}
+          <button type="button" className="bm-missing-link" onClick={() => setMissingModalOpen(true)}>
+            Suggest a missing business
+          </button>
         </Empty>
       );
     }
@@ -663,6 +671,11 @@ function BusinessMap({ account }: { account: string }) {
           ))}
         </ul>
         {list.isFetchingNextPage && <p className="bm-hint">Loading more…</p>}
+        <div className="bm-missing-footer">
+          <button type="button" className="bm-missing-link" onClick={() => setMissingModalOpen(true)}>
+            Missing a local business? Suggest it
+          </button>
+        </div>
       </>
     );
   };
@@ -889,6 +902,10 @@ function BusinessMap({ account }: { account: string }) {
         <div data-covers-shell="">
           <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} source="business_map" onClose={() => setChatWith(null)} />
         </div>
+      )}
+
+      {missingModalOpen && (
+        <SuggestBusinessModal initialName={words} onClose={() => setMissingModalOpen(false)} />
       )}
     </div>
   );

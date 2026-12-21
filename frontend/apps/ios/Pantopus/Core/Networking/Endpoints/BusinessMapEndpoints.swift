@@ -133,6 +133,11 @@ public enum BusinessMapEndpoints {
         )
     }
 
+    /// `POST /api/businesses/listings/submissions` — neighbor suggestion for a missing commercial storefront (Step 6a).
+    public static func submitMissingBusiness(_ body: BusinessListingSubmissionBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/listings/submissions", body: body)
+    }
+
     /// `GET /api/businesses/find?candidate=cat:<id>` — Find's own answer holding exactly that candidate (or none), for
     /// a claim opened from the map's card. Route `backend/routes/businessClaim.js` (`/find`).
     public static func findCandidate(_ candidateId: String) -> Endpoint {

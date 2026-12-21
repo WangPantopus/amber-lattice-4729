@@ -20,6 +20,7 @@ const { recordFromCatalog } = require('../businessClaim/proofs');
 const { osmHoursNear, rememberVenuePoint } = require('../businessClaim/osmHours');
 const exclusions = require('./exclusions');
 const osmFallback = require('./osmFallback');
+const submissions = require('./submissions');
 const cache = require('./cache');
 const { openState } = require('./hours');
 const { ATTRIBUTION } = require('./map');
@@ -55,6 +56,13 @@ async function showableRow(id) {
     const ex = await exclusions.current();
     if (ex.suppressed.has(osm.id)) return null;
     return { osm, row: { pantopus_id: osm.id }, group: osm.group, ex };
+  }
+  if (submissions.isSubmissionId(id)) {
+    const ex = await exclusions.current();
+    if (ex.suppressed.has(id)) return null;
+    const sub = ex.submissions?.get(id) || await submissions.getApprovedSubmission(id);
+    if (!sub) return null;
+    return { submission: sub, row: submissions.submissionToRow(sub), group: sub.category_group || 'other', ex };
   }
   const found = catalog.rawById(id);
   if (!found) return null;
@@ -205,6 +213,72 @@ async function listingCardWithMeta(id) {
           overrideUpdatedAt,
           claimedBusinessId,
           etag: buildEtag('osm', liveId, overrideUpdatedAt, claimedBusinessId),
+        };
+        cache.cards.set(key, built);
+        return built;
+      }, { onCoalesced: () => cache.cards.noteCoalesced() });
+
+      const result = materializeCard(entry);
+      metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
+      tracing.endSpan(span, false);
+      return result;
+    }
+
+    if (found.submission) {
+      const sub = found.submission;
+      const { ex } = found;
+      const liveId = sub.pantopus_id;
+      const ov = ex.overrides?.get(liveId) || null;
+      const overrideUpdatedAt = ov?.updated_at || sub.reviewed_at || sub.created_at || null;
+      const claimedBusinessId = ex.claimed.get(liveId) || null;
+      const key = cache.cardKey('sub', liveId);
+
+      const hit = cache.cards.get(key);
+      if (hit && hit.overrideUpdatedAt === overrideUpdatedAt && hit.claimedBusinessId === claimedBusinessId) {
+        const result = materializeCard(hit);
+        metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
+        tracing.endSpan(span, false);
+        return result;
+      }
+
+      const flightKey = `${key}:${overrideUpdatedAt || '0'}:${claimedBusinessId || '0'}`;
+      const entry = await cache.flights.card.run(flightKey, async () => {
+        const place = submissions.submissionToCatalogPlace(sub);
+        const effective = exclusions.applyOverrideToPlace(place, ov);
+        const { claimedBy, addressPrivate } = await claimedByOf(ex, liveId);
+        const servesArea = Boolean(effective.home_like) || addressPrivate;
+        const baseListing = {
+          id: liveId,
+          name: effective.name,
+          brand: null,
+          group: sub.category_group || 'other',
+          category: effective.category,
+          street: servesArea ? null : effective.street,
+          city: effective.city,
+          state: effective.state,
+          zipcode: effective.zipcode,
+          lat: servesArea ? null : effective.lat,
+          lng: servesArea ? null : effective.lng,
+          serves_area: servesArea,
+          phone_e164: effective.phone_e164,
+          website: effective.website,
+          socials: {},
+          hours: null,
+          hours_source: null,
+          official_lines: [],
+          source_label: 'Neighbor submission',
+          source_date: effective.source_date,
+          claim_candidate_id: ex.claimed.has(liveId) ? null : `cat:${liveId}`,
+          claimed_by: claimedBy,
+        };
+        const built = {
+          baseListing,
+          hours: null,
+          openLat: effective.lat,
+          openLng: effective.lng,
+          overrideUpdatedAt,
+          claimedBusinessId,
+          etag: buildEtag('sub', liveId, overrideUpdatedAt, claimedBusinessId),
         };
         cache.cards.set(key, built);
         return built;
