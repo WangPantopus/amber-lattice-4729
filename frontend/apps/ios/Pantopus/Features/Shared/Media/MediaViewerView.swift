@@ -27,6 +27,16 @@ public struct MediaViewerView: View {
     @State private var pullAxis: PullAxis = .undecided
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The viewer's width, for the filmstrip on a big screen.
+    @State private var width: CGFloat = 0
+
+    /// On a big screen wide enough, a post with several items shows them all as a filmstrip down the trailing side, to
+    /// jump between; the pages keep the rest of the screen. Phones page as before.
+    private var showsFilmstrip: Bool {
+        items.count > 1 && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+            && width >= MediaViewerFilmstrip.screenWidth
+    }
 
     private enum PullAxis {
         case undecided
@@ -59,13 +69,23 @@ public struct MediaViewerView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(edges: .bottom)
+            // Beside the filmstrip, not under it.
+            .padding(.trailing, showsFilmstrip ? MediaViewerFilmstrip.width : 0)
             .offset(y: pullDown)
             .scaleEffect(reduceMotion ? 1 : 1 - pullProgress * 0.15)
             .simultaneousGesture(pullToClose)
 
             topBar
                 .opacity(Double(1 - pullProgress))
+
+            if showsFilmstrip {
+                MediaViewerFilmstrip(items: items, selection: $selection)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .padding(.top, 56)
+                    .opacity(Double(1 - pullProgress))
+            }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .presentationBackground(.clear)
         .statusBarHidden()
         .accessibilityAction(.escape) { dismiss() }
@@ -334,5 +354,68 @@ private struct PostPDFView: UIViewRepresentable {
 
     func updateUIView(_ view: PDFView, context _: Context) {
         if view.document !== document { view.document = document }
+    }
+}
+
+/// Every item of the post as a thumbnail down the trailing side of the viewer, on a big screen: tap one to show it.
+struct MediaViewerFilmstrip: View {
+    let items: [PostMediaItem]
+    @Binding var selection: Int
+
+    /// The narrowest viewer that keeps the strip beside the pages.
+    static let screenWidth: CGFloat = 720
+    /// The strip's width, its margins included.
+    static let width: CGFloat = 104
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: Spacing.s2) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        Button {
+                            selection = index
+                        } label: {
+                            thumbnail(item)
+                                .frame(width: 72, height: 72)
+                                .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
+                                        .stroke(Color.white.opacity(index == selection ? 1 : 0), lineWidth: 2)
+                                )
+                                .opacity(index == selection ? 1 : 0.6)
+                        }
+                        .buttonStyle(.plain)
+                        .id(index)
+                        .accessibilityLabel("Item \(index + 1) of \(items.count)")
+                        .accessibilityAddTraits(index == selection ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, Spacing.s3)
+                .frame(width: Self.width)
+            }
+            .onChange(of: selection) { _, now in
+                withAnimation { proxy.scrollTo(now, anchor: .center) }
+            }
+        }
+        .accessibilityIdentifier("mediaViewerFilmstrip")
+    }
+
+    @ViewBuilder
+    private func thumbnail(_ item: PostMediaItem) -> some View {
+        let still: URL? = switch item.kind {
+        case .image, .livePhoto: item.thumbnailURL ?? item.url
+        case .video, .document: item.thumbnailURL
+        }
+        // Memory only, as the slides: chat photos must not stay on disk.
+        CachedAsyncImage(url: still, keepsOnDisk: false, maxPixelSize: 216) { phase in
+            if case let .success(image) = phase {
+                image.resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Color.white.opacity(0.12)
+                    Icon(item.kind == .document ? .fileText : item.kind == .video ? .play : .image, size: 22, color: .white)
+                }
+            }
+        }
     }
 }
