@@ -72,57 +72,65 @@ struct SchedulingNotificationPrefsScreen: View {
 
                 sectionOverline("Scheduling & bookings")
 
-                NotifCategoryCard(
-                    label: "Notify me",
-                    accent: accent,
-                    accentBg: accentBg,
-                    opacity: model.paused ? 0.55 : 1,
-                    disabled: model.paused,
-                    helper: "Only you see these. Pick the channel for each event.",
-                    smsHint: model.showSmsHint,
-                    onSmsTap: { model.showSmsHint.toggle() },
-                    content: {
-                        ForEach(Array(model.notifyMe.enumerated()), id: \.element.id) { idx, row in
-                            NotifMatrixRow(
-                                row: row,
-                                kind: .notifyMe,
-                                accent: accent,
-                                disabled: model.paused,
-                                pushOff: model.pushOff
-                            ) { model.toggleNotifyMe(row.key) }
-                            if idx < model.notifyMe.count - 1 { notifDivider }
-                        }
-                        reminderLeadTime
-                    }
-                )
-
-                Color.clear.frame(height: 14)
-
-                NotifCategoryCard(
-                    label: "Notify attendees",
-                    accent: accent,
-                    accentBg: accentBg,
-                    opacity: model.paused ? 0.55 : 1,
-                    disabled: model.paused,
-                    helper: "Attendees always get a confirmation — you choose the rest."
-                ) {
-                    ForEach(Array(model.notifyAttendees.enumerated()), id: \.element.id) { idx, row in
-                        NotifMatrixRow(
-                            row: row,
-                            kind: .notifyAttendees,
-                            accent: accent,
-                            disabled: model.paused,
-                            pushOff: model.pushOff
-                        ) { model.toggleNotifyAttendees(row.key) }
-                        if idx < model.notifyAttendees.count - 1 { notifDivider }
-                    }
+                // Where the screen holds two phone-wide columns: what you're told beside what attendees are told,
+                // each with its own channel columns; elsewhere one card under the other, as before.
+                WideColumns {
+                    notifyMeCard.schedulingSection(.leading, order: 0, spacing: Spacing.s0, alignment: .center)
+                    notifyAttendeesCard.schedulingSection(.trailing, order: 1, spacing: 14, alignment: .center)
+                    legend.schedulingSection(.leading, order: 2, spacing: Spacing.s0, alignment: .center)
                 }
-
-                legend
                 Color.clear.frame(height: Spacing.s6)
             }
         }
         .background(Theme.Color.appBg)
+    }
+
+    private var notifyMeCard: some View {
+        NotifCategoryCard(
+            label: "Notify me",
+            accent: accent,
+            accentBg: accentBg,
+            opacity: model.paused ? 0.55 : 1,
+            disabled: model.paused,
+            helper: "Only you see these. Pick the channel for each event.",
+            smsHint: model.showSmsHint,
+            onSmsTap: { model.showSmsHint.toggle() },
+            content: {
+                ForEach(Array(model.notifyMe.enumerated()), id: \.element.id) { idx, row in
+                    NotifMatrixRow(
+                        row: row,
+                        kind: .notifyMe,
+                        accent: accent,
+                        disabled: model.paused,
+                        pushOff: model.pushOff
+                    ) { model.toggleNotifyMe(row.key) }
+                    if idx < model.notifyMe.count - 1 { notifDivider }
+                }
+                reminderLeadTime
+            }
+        )
+    }
+
+    private var notifyAttendeesCard: some View {
+        NotifCategoryCard(
+            label: "Notify attendees",
+            accent: accent,
+            accentBg: accentBg,
+            opacity: model.paused ? 0.55 : 1,
+            disabled: model.paused,
+            helper: "Attendees always get a confirmation — you choose the rest."
+        ) {
+            ForEach(Array(model.notifyAttendees.enumerated()), id: \.element.id) { idx, row in
+                NotifMatrixRow(
+                    row: row,
+                    kind: .notifyAttendees,
+                    accent: accent,
+                    disabled: model.paused,
+                    pushOff: model.pushOff
+                ) { model.toggleNotifyAttendees(row.key) }
+                if idx < model.notifyAttendees.count - 1 { notifDivider }
+            }
+        }
     }
 
     private func sectionOverline(_ text: String) -> some View {
