@@ -81,6 +81,8 @@ public struct MapListHybridShell<
 
     @State private var dragTranslation: CGFloat = 0
     @State private var cameraPosition: MapCameraPosition = .automatic
+    /// The list is a panel beside the map (`PanelShowsWholeList`).
+    @State private var listIsPanel = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -189,28 +191,36 @@ public struct MapListHybridShell<
             ZStack(alignment: .top) {
                 mapLayer
                     .mapFillsPadWindow()
+                // Half folded like a book, the pill beside the panel keeps to the larger side of the Duo's fold.
                 topPill()
+                    .besideFold()
                     .padding(.leading, besidePanel)
                     .accessibilityIdentifier("mapListHybridTopPill")
                 categoryChips()
+                    .besideFold()
                     .padding(.leading, besidePanel)
                     .accessibilityIdentifier("mapListHybridChips")
                 mapControlsLayer(bottomInset: controlsInset)
                 floatingActionLayer(bottomInset: fabInset)
+                // The panel runs from a margin under the top to a margin above the bottom safe area (the tab bar);
+                // the ZStack itself runs under it.
                 bottomSheet(
-                    height: panel == nil ? sheetHeight : geo.size.height - geo.safeAreaInsets.bottom - 2 * MapListPanel.margin,
+                    height: panel == nil ? sheetHeight : geo.size.height - 2 * MapListPanel.margin,
                     containerHeight: geo.size.height,
-                    panel: panel
+                    panel: panel,
+                    bottomSafeArea: geo.safeAreaInsets.bottom
                 )
             }
             .ignoresSafeArea(edges: .bottom)
+            .environment(\.mapListShowsPanel, panel != nil)
         }
         // The panel and the map take the screen's whole width, not the reading column's.
         .readableColumnWidens(from: allowsPanel ? MapListPanel.screenWidth : .infinity)
         .modifier(PanelShowsWholeList(
             allowsPanel: allowsPanel,
             panelScreenWidth: MapListPanel.screenWidth,
-            detent: $detent
+            detent: $detent,
+            showsPanel: $listIsPanel
         ))
         .accessibilityIdentifier("mapListHybridShell")
         .onAppear {
@@ -238,6 +248,9 @@ public struct MapListHybridShell<
                 Annotation("", coordinate: pin.coordinate, anchor: .center) {
                     Button {
                         onPinTap(pin.id)
+                        // In the panel the whole list stays: a snap to the card rail is undone in the same tap, so the
+                        // list isn't rebuilt (the consumer shows the task in it, `mapListShowsPanel`).
+                        if listIsPanel { detent = .expanded }
                     } label: {
                         MapListHybridPinDot(
                             pin: pin,
@@ -334,8 +347,8 @@ public struct MapListHybridShell<
     // MARK: - Bottom sheet
 
     /// The list: a sheet over the bottom of the map that drags between its stops, or with `panel` set, a panel that
-    /// wide down the leading side, the map's full height, that doesn't drag.
-    private func bottomSheet(height: CGFloat, containerHeight: CGFloat, panel: CGFloat?) -> some View {
+    /// wide down the leading side, the map's full height above the bottom safe area, that doesn't drag.
+    private func bottomSheet(height: CGFloat, containerHeight: CGFloat, panel: CGFloat?, bottomSafeArea: CGFloat) -> some View {
         VStack(spacing: Spacing.s0) {
             Spacer(minLength: Spacing.s0)
             VStack(spacing: Spacing.s0) {
@@ -354,7 +367,7 @@ public struct MapListHybridShell<
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: panel == nil ? -10 : 4)
             .padding(.leading, panel == nil ? 0 : MapListPanel.margin)
-            .padding(.bottom, panel == nil ? 0 : MapListPanel.margin)
+            .padding(.bottom, panel == nil ? 0 : bottomSafeArea + MapListPanel.margin)
             .frame(maxWidth: .infinity, alignment: .leading)
             .gesture(
                 DragGesture()
@@ -408,6 +421,13 @@ private enum MapListPanel {
     static let margin: CGFloat = 12
 }
 
+public extension EnvironmentValues {
+    /// The map-and-list screen shows its list as a panel down the side of the map (a big screen wide enough), not as
+    /// a sheet over it. Set on the shell's slots: the panel shows the whole list, so a consumer marks the selected
+    /// item in it (a tapped pin) instead of showing its card rail.
+    @Entry var mapListShowsPanel = false
+}
+
 /// In the panel the whole list shows: the consumer draws its body from the stop, so while the list is a panel the
 /// shell reports the expanded stop (also after a pin tap snaps it back), and the sheet gets its earlier stop back when
 /// the screen narrows again.
@@ -415,7 +435,7 @@ private struct PanelShowsWholeList: ViewModifier {
     let allowsPanel: Bool
     let panelScreenWidth: CGFloat
     @Binding var detent: MapListHybridDetent
-    @State private var showsPanel = false
+    @Binding var showsPanel: Bool
     @State private var detentBeforePanel: MapListHybridDetent?
 
     func body(content: Content) -> some View {
