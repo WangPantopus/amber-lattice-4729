@@ -201,6 +201,7 @@ public struct CommunityMailView: View {
             .padding(.bottom, Spacing.s10)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
         .accessibilityIdentifier("communityMail_feed")
     }
 

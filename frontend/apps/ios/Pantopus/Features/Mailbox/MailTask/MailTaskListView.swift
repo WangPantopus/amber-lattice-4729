@@ -192,6 +192,7 @@ public struct MailTaskListView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
     }
 
     /// The tasks one under another; on an iPad, as many across as fit at a phone card's width.

@@ -93,6 +93,7 @@ struct EarnOffersTab: View {
             .padding(.bottom, Spacing.s10)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
         .accessibilityIdentifier("earnOffersWall")
     }
 
