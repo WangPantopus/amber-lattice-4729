@@ -185,10 +185,7 @@ public struct FeedView: View {
                 if showsMap {
                     FeedMapView(
                         viewModel: mapViewModel,
-                        query: FeedMapQuery(
-                            surface: viewModel.surface,
-                            postType: viewModel.activeIntent.postType
-                        ),
+                        query: viewModel.mapQuery,
                         searchText: viewModel.searchText,
                         topInset: isHeaderHidden ? Self.revealCapsuleHeight : headerHeight,
                         // The compose button: 52 pt, 40 pt off the bottom.
@@ -225,7 +222,7 @@ public struct FeedView: View {
             }
         }
         // Anything that changes what's shown brings the header back.
-        .onChange(of: viewMode) { _, _ in showHeader() }
+        .onChange(of: showsMap) { _, _ in showHeader() }
         .onChange(of: viewModel.surface) { _, _ in showHeader() }
         .onChange(of: viewModel.activeIntent) { _, _ in showHeader() }
         .onChange(of: viewModel.activeTopic) { _, _ in showHeader() }
@@ -1435,8 +1432,9 @@ public struct FeedView: View {
     private func selectSurface(_ next: FeedSurface) {
         guard next != viewModel.surface else { return }
         // Land on the list while the new surface loads; the map picks the
-        // new surface up through its `FeedMapQuery`.
-        viewMode = .list
+        // new surface up through its `FeedMapQuery`. A map beside the feed
+        // stays: the list already shows here.
+        if !mapBeside { viewMode = .list }
         let _: Task<Void, Never> = Task(priority: nil) { @MainActor in
             await viewModel.selectSurface(next)
         }
