@@ -45,7 +45,8 @@ struct OrderTrackerView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toast }
         .task { await model.follow() }
-        .fullScreenCover(item: $model.chat) { BookingChatScreen(chat: $0) }
+        // A cover has no tab stack around it, so the chat takes the reading column here (its own bar still spans the window).
+        .fullScreenCover(item: $model.chat) { BookingChatScreen(chat: $0).readableColumn() }
         .sheet(item: $model.review) { review in
             BusinessReviewSheet(
                 model: review,
