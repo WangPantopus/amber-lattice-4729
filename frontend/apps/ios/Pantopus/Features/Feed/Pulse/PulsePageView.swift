@@ -169,8 +169,7 @@ public struct PulsePageView: View {
                 onClose: { showsPreferences = false },
                 onPrefsChanged: { Task { await viewModel.refresh() } }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .sheet(isPresented: presenting($whyCardId)) {
             if let id = whyCardId {

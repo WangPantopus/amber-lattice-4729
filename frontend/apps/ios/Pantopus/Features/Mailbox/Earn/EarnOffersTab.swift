@@ -17,6 +17,8 @@ struct EarnOffersTab: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             content
+                // Earn gives the offers a big iPad window's width (`readableColumnWidens`): up to three cards across.
+                .mailPadFormWidth(MailPadLayout.cardScreenWidth)
             if let toast = viewModel.toast {
                 ToastView(message: toast)
                     .padding(.bottom, Spacing.s10)

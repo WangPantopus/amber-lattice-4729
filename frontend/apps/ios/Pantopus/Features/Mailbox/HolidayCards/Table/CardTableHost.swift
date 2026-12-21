@@ -201,8 +201,7 @@ private struct MailCardTablePage: View {
             .sheet(isPresented: Binding(get: { viewModel.showsSenderSheet }, set: { viewModel.showsSenderSheet = $0 })) {
                 if let letter, let content = senderContent {
                     MailSenderSheet(letter: letter, senderLink: leavingLink(content))
-                        .presentationDetents([.medium, .large])
-                        .presentationDragIndicator(.visible)
+                        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
                 }
             }
             .modifier(MailVaultFolderPickers(viewModel: viewModel))

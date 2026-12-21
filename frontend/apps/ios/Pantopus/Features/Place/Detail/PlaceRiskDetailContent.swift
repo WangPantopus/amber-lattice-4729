@@ -29,78 +29,106 @@ struct PlaceRiskDetailContent: View {
             .flatMap(\.sections)
     }
 
+    /// One column on a phone; on a big screen the topics side by side (`PlaceColumns(balanced:)`), each section whole.
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        PlaceColumns(balanced: true) {
             // What each result is and how far it reaches, before the details: a
             // county radon zone isn't a home test, and nearby sites aren't contamination.
             if !topics.isEmpty {
-                PlaceDetailSectionLabel(text: "At a glance")
-                PlaceGroupSurface {
-                    ForEach(Array(topics.enumerated()), id: \.element.id) { index, env in
-                        if index > 0 { PlaceRowDivider() }
-                        PlaceEvidenceRow(env: env, verifiesFirst: vm.verifiesFirst, onUnlock: vm.verifyAction)
-                    }
-                }
-                Text("No overall score: each topic stands on its own evidence. The details below keep every source and limit.")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(Theme.Color.appTextMuted)
-                    .padding(.top, 8)
+                VStack(alignment: .leading, spacing: 0) { atAGlance }
+                    .placeColumn(.leading, order: 0)
             }
 
             // Heat & cold leads: it is the only thing here with a forecast
             // horizon short enough to act on today. The rest are standing facts.
             if let heat = vm.section(.heatCold, in: intel) {
-                PlaceDetailSectionLabel(text: "Heat & cold")
-                if let data = heat.heatCold, heat.status == .ready || heat.status == .stale {
-                    HeatColdCard(data: data)
-                    PlaceSourceNote(name: heat.source ?? "", asOf: "7-day forecast")
-                } else {
-                    vm.fallbackCard(heat)
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Heat & cold")
+                    if let data = heat.heatCold, heat.status == .ready || heat.status == .stale {
+                        HeatColdCard(data: data)
+                        PlaceSourceNote(name: heat.source ?? "", asOf: "7-day forecast")
+                    } else {
+                        vm.fallbackCard(heat)
+                    }
                 }
+                .placeColumn(.leading, order: 1)
             }
 
-            PlaceDetailSectionLabel(text: "Flood & hazards")
-            VStack(spacing: 8) {
-                if let flood = vm.section(.flood, in: intel) { riskCard(flood) }
-                if let seismic = vm.section(.seismic, in: intel) { riskCard(seismic) }
-                if let wildfire = vm.section(.wildfire, in: intel) { riskCard(wildfire) }
-            }
-            if let flood = vm.section(.flood, in: intel) {
-                PlaceSourceNote(name: "FEMA · USGS · USFS", asOf: PlacePresentation.fmtMonthYear(flood.asOf))
-            }
+            VStack(alignment: .leading, spacing: 0) { floodAndHazards }
+                .placeColumn(.leading, order: 2)
 
             let health = [PlaceSectionID.leadRadon, .drinkingWater, .environmentalHazards]
                 .compactMap { vm.section($0, in: intel) }
             if !health.isEmpty {
-                PlaceDetailSectionLabel(text: "Health & environment")
-                VStack(spacing: 8) {
-                    ForEach(health, id: \.id) { env in healthCard(env) }
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Health & environment")
+                    VStack(spacing: 8) {
+                        ForEach(health, id: \.id) { env in healthCard(env) }
+                    }
+                    PlaceSourceNote(name: "EPA radon zones · SDWIS · ECHO", asOf: nil)
                 }
-                PlaceSourceNote(name: "EPA radon zones · SDWIS · ECHO", asOf: nil)
+                .placeColumn(.leading, order: 3)
             }
 
             if vm.savedPlaceId == nil {
-                PlaceDetailSectionLabel(text: "Emergency plan")
-                EmergencyChecklist(homeId: vm.homeId)
-                    .id(vm.homeId)
-                PlaceSourceNote(name: "Ready.gov · American Red Cross", asOf: nil)
-
-                PlaceDetailSectionLabel(text: "Fridge card")
-                if intel.tier == .t4, let fridge {
-                    PlaceFridgeCardSection(vm: fridge)
-                        .task { await fridge.load() }
-                } else {
-                    PlaceLockedCard(
-                        icon: .heartPulse,
-                        title: "The 911-ready household card",
-                        reason: vm.nonResidentViewer
-                            ? "Issued by this home's verified residents — its headline is the verified address a caller reads to 911."
-                            : "Verify your address to issue a fridge card — its headline is the verified address a caller reads to 911.",
-                        cta: "Verify address",
-                        onTap: vm.verifyAction
-                    )
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceDetailSectionLabel(text: "Emergency plan")
+                    EmergencyChecklist(homeId: vm.homeId)
+                        .id(vm.homeId)
+                    PlaceSourceNote(name: "Ready.gov · American Red Cross", asOf: nil)
                 }
+                .placeColumn(.leading, order: 4)
+
+                VStack(alignment: .leading, spacing: 0) { fridgeCard }
+                    .placeColumn(.leading, order: 5)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var atAGlance: some View {
+        PlaceDetailSectionLabel(text: "At a glance")
+        PlaceGroupSurface {
+            ForEach(Array(topics.enumerated()), id: \.element.id) { index, env in
+                if index > 0 { PlaceRowDivider() }
+                PlaceEvidenceRow(env: env, verifiesFirst: vm.verifiesFirst, onUnlock: vm.verifyAction)
+            }
+        }
+        Text("No overall score: each topic stands on its own evidence. The details below keep every source and limit.")
+            .font(Theme.Font.caption)
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .padding(.top, 8)
+    }
+
+    @ViewBuilder
+    private var floodAndHazards: some View {
+        PlaceDetailSectionLabel(text: "Flood & hazards")
+        VStack(spacing: 8) {
+            if let flood = vm.section(.flood, in: intel) { riskCard(flood) }
+            if let seismic = vm.section(.seismic, in: intel) { riskCard(seismic) }
+            if let wildfire = vm.section(.wildfire, in: intel) { riskCard(wildfire) }
+        }
+        if let flood = vm.section(.flood, in: intel) {
+            PlaceSourceNote(name: "FEMA · USGS · USFS", asOf: PlacePresentation.fmtMonthYear(flood.asOf))
+        }
+    }
+
+    @ViewBuilder
+    private var fridgeCard: some View {
+        PlaceDetailSectionLabel(text: "Fridge card")
+        if intel.tier == .t4, let fridge {
+            PlaceFridgeCardSection(vm: fridge)
+                .task { await fridge.load() }
+        } else {
+            PlaceLockedCard(
+                icon: .heartPulse,
+                title: "The 911-ready household card",
+                reason: vm.nonResidentViewer
+                    ? "Issued by this home's verified residents — its headline is the verified address a caller reads to 911."
+                    : "Verify your address to issue a fridge card — its headline is the verified address a caller reads to 911.",
+                cta: "Verify address",
+                onTap: vm.verifyAction
+            )
         }
     }
 

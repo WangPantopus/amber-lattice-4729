@@ -82,8 +82,9 @@ struct PulseWhySheet: View {
             .task { await viewModel.load() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        // On an iPad a card; a navigation stack gives it no height of its own, so it is given one.
+        .frame(idealHeight: 420)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("pulseWhySheet")
     }
 

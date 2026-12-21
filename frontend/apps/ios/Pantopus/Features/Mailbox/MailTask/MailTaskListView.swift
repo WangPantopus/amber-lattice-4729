@@ -33,9 +33,13 @@ public struct MailTaskListView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             topBar
+            // Out of the reading column on a big iPad window (`wideColumnsScreen`), up to three tasks across.
             content
+                .mailPadFormWidth(MailPadLayout.cardScreenWidth)
         }
         .background(Theme.Color.appBg)
+        // An iPad window wide enough gives the tasks its width; the cap and the grid are an iPad's too.
+        .readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
         .accessibilityIdentifier("mailTaskList")
         .task { await viewModel.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -120,6 +124,8 @@ public struct MailTaskListView: View {
     private var content: some View {
         if viewModel.mode == .create {
             createFrame
+                // A form: half folded like a book, the iPhone Duo keeps it on the page beside the fold.
+                .readableColumnBesideFold()
         } else {
             switch viewModel.state {
             case .loading:

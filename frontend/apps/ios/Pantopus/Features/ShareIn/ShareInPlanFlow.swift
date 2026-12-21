@@ -53,6 +53,8 @@ struct ShareInPlanFlow: View {
             }
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 52)
+            // Cancel in the window's top-left corner on an iPad, not mid-screen at the reading column's edge.
+            .topBarSpansWindow()
             Divider()
             if let plans, !plans.isEmpty {
                 ScrollView {
@@ -138,7 +140,8 @@ struct ShareInPlanFlow: View {
                 .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Half folded like a book, Try again keeps beside the fold instead of on the crease.
+        .centeredClearOfFold()
     }
 
     /// The plans the person hosts or is going to, and ones that just ended: the ones with a chat they're in.

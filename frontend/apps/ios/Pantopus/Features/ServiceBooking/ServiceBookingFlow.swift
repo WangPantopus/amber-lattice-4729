@@ -120,6 +120,8 @@ struct ServiceBookingFlow: View {
         .accessibilityIdentifier("serviceBooking")
     }
 
+    /// Each screen keeps the reading column on a big screen, as a tab's pushed screens do: this cover has its own stack,
+    /// and padding from outside a stack doesn't reach the screens in it. Phones are unchanged.
     private func screen(_ route: SchedulingRoute) -> some View {
         SchedulingRouter.destination(for: route, owner: .personal) { next in
             if case .inviteeConfirmed = next {
@@ -128,5 +130,6 @@ struct ServiceBookingFlow: View {
                 path.append(next)
             }
         }
+        .readableColumn()
     }
 }

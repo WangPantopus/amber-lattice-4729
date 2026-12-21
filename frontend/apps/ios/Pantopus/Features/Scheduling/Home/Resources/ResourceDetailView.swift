@@ -55,15 +55,17 @@ struct ResourceDetailView: View {
     private var loadedBody: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    headerCard
+                // Where the screen holds two phone-wide columns: the resource and its rules on the left, requests
+                // and bookings on the right; elsewhere one column in this order.
+                WideColumns {
+                    headerCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
                     if viewModel.isFullyBooked {
-                        fullyBookedBanner
+                        fullyBookedBanner.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                     }
                     if !viewModel.approvals.isEmpty {
-                        approvalQueueCard
+                        approvalQueueCard.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
                     }
-                    bookingsSection
+                    Group { bookingsSection }.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
                 .padding(Spacing.s3)
                 .padding(.bottom, Spacing.s10)

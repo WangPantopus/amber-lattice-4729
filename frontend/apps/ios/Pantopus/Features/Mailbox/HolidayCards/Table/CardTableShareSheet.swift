@@ -107,7 +107,8 @@ struct CardTableShareSheet: View {
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
         .background(MailPaper.tableSheet.ignoresSafeArea())
-        .presentationDetents(contentHeight > 0 ? [.height(contentHeight + 8), .large] : [.large])
+        // A card sized to what it shows on an iPad; the phone's sheet fits its content too.
+        .presentationDetentsFittingContentOnIPad(contentHeight > 0 ? [.height(contentHeight + 8), .large] : [.large])
         .presentationCornerRadius(22)
         .presentationBackground(MailPaper.tableSheet)
         .preferredColorScheme(.dark)

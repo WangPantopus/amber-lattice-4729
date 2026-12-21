@@ -102,34 +102,42 @@ struct TeamBookingAvailabilityView: View {
     private var loadedBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                BizNote(
-                    tone: .info,
-                    icon: .info,
-                    text: "Customers can book while you're open. Someone with hours of their own is booked only when those are free too."
-                )
+                // Where the screen holds two phone-wide columns: the team on the left, how booking works and the
+                // hours' coverage on the right; elsewhere one column in this order.
+                WideColumns {
+                    BizNote(
+                        tone: .info,
+                        icon: .info,
+                        text: "Customers can book while you're open. "
+                            + "Someone with hours of their own is booked only when those are free too."
+                    )
+                    .schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
 
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    BizOverline(text: "Team")
-                    BizCard {
-                        VStack(spacing: Spacing.s0) {
-                            ForEach(Array(model.rows.enumerated()), id: \.element.id) { idx, row in
-                                rosterRow(row)
-                                if idx < model.rows.count - 1 { BizRowDivider() }
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        BizOverline(text: "Team")
+                        BizCard {
+                            VStack(spacing: Spacing.s0) {
+                                ForEach(Array(model.rows.enumerated()), id: \.element.id) { idx, row in
+                                    rosterRow(row)
+                                    if idx < model.rows.count - 1 { BizRowDivider() }
+                                }
                             }
                         }
                     }
-                }
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
 
-                coverageView
+                    Group { coverageView }.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
 
-                if model.isGated {
-                    HStack(spacing: 7) {
-                        Icon(.lock, size: 13, color: Theme.Color.appTextMuted)
-                        Text("Only admins can change booking hours (team.manage).")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Theme.Color.appTextMuted)
+                    if model.isGated {
+                        HStack(spacing: 7) {
+                            Icon(.lock, size: 13, color: Theme.Color.appTextMuted)
+                            Text("Only admins can change booking hours (team.manage).")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Theme.Color.appTextMuted)
+                        }
+                        .padding(.horizontal, Spacing.s1)
+                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                     }
-                    .padding(.horizontal, Spacing.s1)
                 }
 
                 Color.clear.frame(height: Spacing.s6)

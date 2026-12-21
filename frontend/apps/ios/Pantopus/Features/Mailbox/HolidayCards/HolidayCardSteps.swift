@@ -956,7 +956,7 @@ struct HolidayCardWriteStep: View {
                     ? CardTableSignPad.Keeping(saved: viewModel.savedSignature) { await viewModel.forgetSavedSignature() }
                     : nil
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetentsFittingContentOnIPad([.medium, .large])
             .presentationBackground(MailPaper.cardPaper(nil))
         }
     }
@@ -1175,7 +1175,7 @@ struct HolidayCardWriteStep: View {
                 showBack = true
                 viewModel.message = help.use(text, message: viewModel.message)
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetentsFittingContentOnIPad([.medium, .large])
             .presentationBackground(MailPaper.cardPaper(nil))
         }
     }

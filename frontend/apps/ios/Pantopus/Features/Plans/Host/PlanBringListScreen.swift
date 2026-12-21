@@ -178,8 +178,10 @@ struct PlanBringItemEditor: View {
         ScrollView {
             fields
         }
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(
+            typeSize.isAccessibilitySize ? [.large] : [.medium, .large],
+            dragIndicator: .visible
+        )
         .presentationBackground(Theme.Color.appSurface)
     }
 

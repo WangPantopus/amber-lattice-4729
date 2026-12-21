@@ -131,8 +131,10 @@ public struct SavePlaceSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(420), .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(
+            dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(420), .large],
+            dragIndicator: .visible
+        )
         .interactiveDismissDisabled(isSaving)
         .accessibilityIdentifier("savePlace.sheet")
     }

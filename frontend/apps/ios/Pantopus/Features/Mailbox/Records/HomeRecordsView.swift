@@ -437,6 +437,8 @@ public struct HomeRecordsView: View {
                 }
             }
         }
+        // A card sized to its suggestions on an iPad; the phone's full sheet as before.
+        .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("homeRecords_suggestions")
     }
 
@@ -502,6 +504,8 @@ public struct HomeRecordsView: View {
                 .environment(\.colorScheme, .light)
                 // Not stretched across an iPad window.
                 .mailPadBarWidth()
+                // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .accessibilityIdentifier("homeRecords_undoBar")
             }

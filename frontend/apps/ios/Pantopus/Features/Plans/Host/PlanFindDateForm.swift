@@ -155,7 +155,7 @@ private struct PlanAddTimeSheet: View {
                 .accessibilityIdentifier("planFindDateAddThis")
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
         .onChange(of: start) { old, new in end = end.addingTimeInterval(new.timeIntervalSince(old)) }
     }
 }

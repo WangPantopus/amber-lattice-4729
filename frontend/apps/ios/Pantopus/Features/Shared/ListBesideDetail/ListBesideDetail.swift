@@ -10,9 +10,10 @@
 //  ends at the fold and the item takes the other side. Where the two don't fit
 //  (phones, the closed Duo, the open Duo upright, a narrow iPad window, the
 //  accessibility text sizes) it is the list alone, and a tap pushes the item as
-//  it always did. Turning or folding to a narrow screen hands the opened item
-//  back to the caller to push, so the item stays open; it is made anew there,
-//  so its own scroll and typing start over.
+//  it always did. Turning or folding to a narrow screen with an item open keeps
+//  that item, full width with a Back above it (the list waits behind it), so
+//  its scroll and anything typed in it stay; widening again puts the list back
+//  beside it.
 //
 //  For any list screen pushed in a tab's stack (`ListOfRowsView` uses it
 //  through `opensBeside(_:)`). The opened item is a plain view, not a pushed
@@ -24,7 +25,6 @@ import SwiftUI
 /// A list with the opened item beside it where both fit, else the list alone.
 struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeholder: View>: View {
     @Binding private var opened: Item?
-    private let pushWhenNarrow: ((Item) -> Void)?
     private let list: (_ beside: Bool) -> ListContent
     private let detail: (Item) -> Detail
     private let placeholder: () -> Placeholder
@@ -35,20 +35,16 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
 
     /// - Parameters:
     ///   - opened: the item open beside the list; set it from a row's tap where `list` is told `beside`.
-    ///   - pushWhenNarrow: called with the opened item when the screen narrows to the list alone (a turn, a fold, a
-    ///     narrower window), to push it as a tap there would; the item is closed beside the list first.
     ///   - list: the list; `beside` says whether a tap opens beside it (set `opened`) or pushes as before.
     ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back.
     ///   - placeholder: beside the list while nothing is open (a short "Pick a …" note).
     init(
         opened: Binding<Item?>,
-        pushWhenNarrow: ((Item) -> Void)? = nil,
         @ViewBuilder list: @escaping (_ beside: Bool) -> ListContent,
         @ViewBuilder detail: @escaping (Item) -> Detail,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
         _opened = opened
-        self.pushWhenNarrow = pushWhenNarrow
         self.list = list
         self.detail = detail
         self.placeholder = placeholder
@@ -57,40 +53,78 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     var body: some View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         let beside = allowed && width >= ListBesideDetailWidth.minimumScreenWidth
+        // Narrowed with an item open: the item keeps the whole width, the list waits behind it.
+        let collapsed = !beside && opened != nil
+        let listWidth = ListBesideDetailWidth.list(in: width, hinge: hinge)
+        let foldGap = beside ? ListBesideDetailWidth.foldGap(in: width, hinge: hinge) : 0
+        let detailWidth = beside ? max(0, width - listWidth - foldGap - 1) : width
         HStack(spacing: Spacing.s0) {
             list(beside)
-                .frame(width: beside ? ListBesideDetailWidth.list(in: width, hinge: hinge) : nil)
+                .frame(width: beside ? listWidth : nil)
                 .frame(maxWidth: beside ? nil : .infinity)
+                .opacity(collapsed ? 0 : 1)
+                .allowsHitTesting(!collapsed)
+                .accessibilityHidden(collapsed)
             if beside {
-                let foldGap = ListBesideDetailWidth.foldGap(in: width, hinge: hinge)
                 if foldGap > 0 {
                     // Over the Duo's fold: the opened item starts past it.
                     Color.clear.frame(width: foldGap)
                 }
                 Divider().background(Theme.Color.appBorderSubtle)
-                Group {
-                    if let opened {
-                        detail(opened)
-                            .id(opened)
-                            .environment(\.isOpenedBesideList, true)
-                    } else {
-                        placeholder()
-                            .centeredClearOfFold()
+                Color.clear.frame(maxWidth: .infinity)
+            }
+        }
+        // The opened item, in the same place in every layout (beside the list, or over it after narrowing), so it is
+        // never made anew by a turn, a fold or a resize.
+        .overlay(alignment: .trailing) {
+            if let opened {
+                VStack(spacing: Spacing.s0) {
+                    if collapsed {
+                        collapsedBackBar
                     }
+                    detail(opened)
+                        .id(opened)
+                        .environment(\.isOpenedBesideList, true)
+                        .frame(maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: detailWidth)
+                .frame(maxHeight: .infinity)
                 .background(Theme.Color.appBg)
+            } else if beside {
+                placeholder()
+                    .centeredClearOfFold()
+                    .frame(width: detailWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(Theme.Color.appBg)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
         // The two take the screen's whole width, not the reading column's.
         .readableColumnWidens(from: allowed ? ListBesideDetailWidth.minimumScreenWidth : .infinity)
-        .onChange(of: beside) { wasBeside, isBeside in
-            guard wasBeside, !isBeside, let item = opened else { return }
-            opened = nil
-            pushWhenNarrow?(item)
+    }
+
+    /// Above the item kept open after narrowing: back to the list.
+    private var collapsedBackBar: some View {
+        VStack(spacing: Spacing.s0) {
+            Button {
+                opened = nil
+            } label: {
+                HStack(spacing: Spacing.s1) {
+                    Icon(.chevronLeft, size: 20, color: Theme.Color.primaryInk)
+                    Text("Back to the list")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                }
+                .padding(.horizontal, Spacing.s4)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("listBesideDetailBack")
+            Divider().background(Theme.Color.appBorderSubtle)
         }
+        .background(Theme.Color.appSurface)
     }
 }
 

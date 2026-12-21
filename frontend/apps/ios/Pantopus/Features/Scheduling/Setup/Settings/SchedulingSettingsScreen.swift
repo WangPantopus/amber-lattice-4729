@@ -61,11 +61,16 @@ struct SchedulingSettingsScreen: View {
     private var loadedBody: some View {
         ScrollView {
             VStack(spacing: Spacing.s0) {
-                if model.isBusiness { teamGroup }
-                automationGroup
-                defaultsGroup
-                if model.paidEnabled { paymentsGroup }
-                dangerZone
+                // Where the screen holds two phone-wide columns, the groups sit in two; elsewhere one column.
+                WideColumns {
+                    if model.isBusiness { teamGroup.schedulingSection(.leading, order: 0, spacing: Spacing.s0, alignment: .center) }
+                    automationGroup.schedulingSection(.leading, order: 1, spacing: Spacing.s0, alignment: .center)
+                    defaultsGroup.schedulingSection(.trailing, order: 2, spacing: Spacing.s0, alignment: .center)
+                    if model.paidEnabled {
+                        paymentsGroup.schedulingSection(.trailing, order: 3, spacing: Spacing.s0, alignment: .center)
+                    }
+                    dangerZone.schedulingSection(.leading, order: 4, spacing: Spacing.s0, alignment: .center)
+                }
                 Color.clear.frame(height: Spacing.s8)
             }
         }

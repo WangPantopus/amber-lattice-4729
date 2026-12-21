@@ -79,25 +79,31 @@ struct TeamPerformanceView: View {
 
     private var loadedBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            // Two columns on a window wide enough: the period and team balance left, the members right.
+            WideColumns {
                 HStack {
                     InsightsPeriodChip(label: model.filter.chipLabel(), accent: model.accent, badge: model.filter.activeFilterCount) {
                         model.openFilter()
                     }
                     Spacer()
                 }
-                if model.isSingleMember {
-                    singleMemberNote
-                } else {
-                    balanceCard
+                .schedulingSection(.leading, order: 0)
+                Group {
+                    if model.isSingleMember {
+                        singleMemberNote
+                    } else {
+                        balanceCard
+                    }
                 }
-                memberList
-                Color.clear.frame(height: Spacing.s6)
+                .schedulingSection(.leading, order: 1)
+                memberList.schedulingSection(.trailing, order: 2)
             }
-            .padding(.horizontal, Spacing.s3)
+            .padding(.bottom, Spacing.s4 + Spacing.s6)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
+        .wideColumnsScreen()
     }
 
     // MARK: Balance
