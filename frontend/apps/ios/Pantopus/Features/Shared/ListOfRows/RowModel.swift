@@ -559,8 +559,9 @@ public struct RowModel: Identifiable, Sendable {
     public let template: RowTemplate
     public let leading: RowLeading
     public let trailing: RowTrailing
-    /// Invoked when the row is tapped.
-    public let onTap: @Sendable () -> Void
+    /// Invoked when the row is tapped. Settable inside the module, so a list can open the row beside it instead
+    /// (`ListOfRowsView.opensBeside(_:)`).
+    public internal(set) var onTap: @Sendable () -> Void
     /// Invoked when the kebab menu is tapped (if any).
     public let onSecondary: (@Sendable () -> Void)?
 

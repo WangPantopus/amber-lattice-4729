@@ -345,16 +345,41 @@ struct FormBottomCTA: View {
 }
 
 extension View {
-    /// A bottom action row (Continue, Save, Send) on an iPad: no wider than 560 pt and centered, so it stays a button
-    /// rather than a banner across a wide window, with the screen around it as before. Phones and the iPhone Duo keep
-    /// the full-width row.
-    @MainActor @ViewBuilder
+    /// A bottom action row (Continue, Save, Send) on a big screen (an iPad, the open iPhone Duo): no wider than 560 pt
+    /// and centered, so it stays a button rather than a banner across a wide window, with the screen around it as
+    /// before. Phones and the closed Duo keep the full-width row.
+    /// One layout either way, so folding the Duo keeps the buttons (and a running action's state) as they are.
+    @MainActor
     func padBottomActionWidth() -> some View {
-        if WideLayout.isPad {
-            frame(maxWidth: 560).frame(maxWidth: .infinity)
-        } else {
-            self
+        PadBottomActionLayout(caps: WideLayout.isBigScreen) { self }
+    }
+}
+
+/// Caps its one subview at a button row's width, centered in the width offered; uncapped, it lays the subview out
+/// exactly as without it. Being a layout, it hides a `.layoutPriority` set on the wrapped view from the parent: put a
+/// priority after `padBottomActionWidth()`, not before (no caller sets one today).
+private struct PadBottomActionLayout: Layout {
+    let caps: Bool
+    static let maximumWidth: CGFloat = 560
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        guard caps else { return subview.sizeThatFits(proposal) }
+        let size = subview.sizeThatFits(capped(proposal))
+        return CGSize(width: proposal.width ?? size.width, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        guard let subview = subviews.first else { return }
+        guard caps else {
+            subview.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+            return
         }
+        subview.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: capped(proposal))
+    }
+
+    private func capped(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width.map { min($0, Self.maximumWidth) }, height: proposal.height)
     }
 }
 
