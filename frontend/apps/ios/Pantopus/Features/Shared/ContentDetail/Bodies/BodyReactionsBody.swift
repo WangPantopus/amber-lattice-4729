@@ -201,6 +201,9 @@ public struct BodyReactionsBody: View {
     private let onCommentLike: (@MainActor (String) -> Void)?
     private let onCommentDelete: (@MainActor (String) -> Void)?
     private let onCommentReport: (@MainActor (String) -> Void)?
+    /// The dialogs a reply's Report opens (by its id), on a clear view drawn behind that button for a big screen's bubble to
+    /// point at. Nil draws nothing.
+    private let reportDialogs: (@MainActor (String) -> AnyView)?
     /// Place label for the media grid's map-pin badge (A10.4).
     private let mediaLocationBadge: String?
     /// One line of details under the text, such as a Lost & Found post's
@@ -265,6 +268,7 @@ public struct BodyReactionsBody: View {
         onCommentLike: (@MainActor (String) -> Void)? = nil,
         onCommentDelete: (@MainActor (String) -> Void)? = nil,
         onCommentReport: (@MainActor (String) -> Void)? = nil,
+        reportDialogs: (@MainActor (String) -> AnyView)? = nil,
         aboveReactions: AnyView? = nil,
         belowReactions: AnyView? = nil,
         repliesClosedNote: String? = nil,
@@ -312,6 +316,7 @@ public struct BodyReactionsBody: View {
         self.onCommentLike = onCommentLike
         self.onCommentDelete = onCommentDelete
         self.onCommentReport = onCommentReport
+        self.reportDialogs = reportDialogs
         self.onCommentAvatarTap = onCommentAvatarTap
     }
 
@@ -580,6 +585,7 @@ private extension BodyReactionsBody {
             onToggleLike: onCommentLike.map { handler in { handler(comment.id) } },
             onDelete: onCommentDelete.map { handler in { handler(comment.id) } },
             onReport: onCommentReport.map { handler in { handler(comment.id) } },
+            reportDialogs: reportDialogs.map { dialogs in { dialogs(comment.id) } },
             onBusinessAction: onCommentActionTap.map { handler in
                 { attachment in handler(comment, attachment) }
             }
