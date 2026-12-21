@@ -122,7 +122,8 @@ public struct MailItemDetailShell<
     }
 
     public var body: some View {
-        if WideLayout.isBigScreen {
+        // The Duo keeps the GeometryReader folded too, so folding to a page without the panel keeps the same tree.
+        if WideLayout.mayBeBigScreen {
             // Read in layout, so the first pass already picks one column or the panel.
             GeometryReader { proxy in
                 if showsSidePanel(width: proxy.size.width) {
@@ -209,7 +210,7 @@ public struct MailItemDetailShell<
     /// Whether the page lays the piece beside the panel: an iPad page wide enough, short of the largest text sizes,
     /// with something for the panel.
     private func showsSidePanel(width: CGFloat) -> Bool {
-        hasSidePanel && width >= Self.sidePanelMinimumWidth
+        WideLayout.isBigScreen && hasSidePanel && width >= Self.sidePanelMinimumWidth
     }
 
     /// Whether the page lays the piece beside the panel where it is wide enough: short of the largest text sizes, with

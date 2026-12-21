@@ -39,6 +39,15 @@ enum WideLayout {
         isPad || BigScreenWatch.shared.duoIsOpen
     }
 
+    /// The big-screen layouts may be needed on this device at some point: an iPad, or an iPhone Duo (folded or open).
+    /// A screen that draws a different view tree for big screens picks the tree by this, which doesn't change when the
+    /// Duo folds, so folding keeps what is scrolled to, typed and open; the tree itself then lays out by
+    /// `isBigScreen` and the room it is given (one column on the closed Duo, as in a narrow iPad window). Other iPhones
+    /// keep their phone tree untouched.
+    static var mayBeBigScreen: Bool {
+        isPad || BigScreenWatch.shared.isFoldable
+    }
+
     /// The narrowest column of two: an iPhone's content width, where every section already fits.
     static let minimumColumn: CGFloat = 360
     /// Between the two columns.
@@ -184,6 +193,8 @@ final class BigScreenWatch {
     static let shared = BigScreenWatch()
 
     private(set) var duoIsOpen = false
+    /// This iPhone is a Duo (seen open, or closed with its side strip), whether it is open now or not.
+    private(set) var isFoldable = false
 
     @ObservationIgnored private var watched: [ObjectIdentifier: NSKeyValueObservation] = [:]
     @ObservationIgnored private var tokens: [NSObjectProtocol] = []
@@ -229,18 +240,24 @@ final class BigScreenWatch {
     }
 
     private func update() {
-        let open = Self.windowHasFold()
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState != .unattached }
+            .flatMap(\.windows)
+        let open = windows.contains { Self.hasFold($0) }
         if open != duoIsOpen { duoIsOpen = open }
+        // Closed, the Duo's side strip is the window's trailing safe area while it stands upright (it never turns
+        // closed); no other iPhone has one. Once seen, folded or open, the device is a Duo for the rest of the run.
+        if !isFoldable, open || windows.contains(where: { $0.safeAreaInsets.trailing >= 60 && $0.safeAreaInsets.leading < 20 }) {
+            isFoldable = true
+        }
     }
 
-    private static func windowHasFold() -> Bool {
+    /// The window has a fold: the open Duo's inner screen, flat or half folded, either way up.
+    private static func hasFold(_ window: UIWindow) -> Bool {
         #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
-            let windows = UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .filter { $0.activationState != .unattached }
-                .flatMap(\.windows)
-            return windows.contains { !$0.reservedRegions(kind: .division, options: .includeInactive).isEmpty }
+            return !window.reservedRegions(kind: .division, options: .includeInactive).isEmpty
         }
         #endif
         return false
