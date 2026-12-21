@@ -131,12 +131,12 @@ struct ReinventedPulseView: View {
         .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $atlasItem) { moment in
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 // A Moment deleted for good leaves the map too.
                 .onDisappear { if inAtlas { map.reread() } }
         }

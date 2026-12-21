@@ -165,7 +165,7 @@ struct MomentPlayOverlay: View {
         )) {
             if let item = store.answersOf?.item {
                 MomentPlayAnswersList(momentId: moment.id, item: item) { store.answersOf = nil }
-                    .presentationDetents([.medium, .large])
+                    .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
         }
     }
@@ -483,8 +483,7 @@ struct MomentPlayWriteSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(white: 0.11).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         .onAppear { typing = true }
     }
 

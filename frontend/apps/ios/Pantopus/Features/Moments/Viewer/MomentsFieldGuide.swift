@@ -162,7 +162,6 @@ extension MomentsFieldGuide {
 extension View {
     /// The field guide's sheet over the viewer (`MomentsFieldGuide.overViewerDetents`).
     func overViewerSheet() -> some View {
-        presentationDetents(MomentsFieldGuide.overViewerDetents)
-            .presentationDragIndicator(.visible)
+        presentationDetentsFittingContentOnIPad(MomentsFieldGuide.overViewerDetents, dragIndicator: .visible)
     }
 }

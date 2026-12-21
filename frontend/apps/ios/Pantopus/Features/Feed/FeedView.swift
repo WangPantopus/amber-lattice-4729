@@ -1572,8 +1572,7 @@ private struct FeedPostActionSurfaces: ViewModifier {
                     onClose: { viewModel.showsPreferences = false },
                     onPrefsChanged: { run { await viewModel.refresh() } }
                 )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
     }
 

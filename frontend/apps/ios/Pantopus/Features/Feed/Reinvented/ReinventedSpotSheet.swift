@@ -39,8 +39,7 @@ struct ReinventedSpotSheetModifier: ViewModifier {
                     spotGroup = nil
                 }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 
@@ -152,6 +151,7 @@ struct ReinventedSpotSheet: View {
                     .accessibilityLabel("Close")
                 }
             }
+            .readableColumn()
         }
     }
 }

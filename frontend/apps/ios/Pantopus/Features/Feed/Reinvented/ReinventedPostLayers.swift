@@ -391,8 +391,7 @@ struct ReinventedPostLayersEditor: View {
                     MomentsStudioTray(model: model, stamps: layers.stamps) { sheet = nil }
                 }
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
             .environment(\.colorScheme, .dark)
         }

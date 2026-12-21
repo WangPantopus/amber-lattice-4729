@@ -167,7 +167,7 @@ struct MomentRetakeListSheet: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(item: $prompt.fromList) { open in
             MomentRetakeView(id: open.id) { prompt.addFrame(to: $0) }
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
     }
@@ -355,7 +355,7 @@ struct MomentRetakeChip: View {
                     if rootTabs?.selected != RootTab.pulseHome { rootTabs?.selected = RootTab.pulseHome }
                     prompt.addFrame(to: retake)
                 }
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
             }
         }

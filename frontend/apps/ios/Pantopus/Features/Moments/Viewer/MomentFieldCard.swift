@@ -170,8 +170,7 @@ struct MomentFieldCardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(white: 0.11).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .onAppear { typing = true }
     }
 

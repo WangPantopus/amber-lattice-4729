@@ -164,8 +164,7 @@ struct MomentsViewer: View {
                 set: { if $0 || showsSeenBySheet { session.showsSeenBy = $0 } }
             )) {
                 MomentsSeenBySheet(model: model)
-                    .presentationDetents([.fraction(0.56), .large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.fraction(0.56), .large], dragIndicator: .visible)
                     .presentationBackground(Theme.Color.appSurface)
                     .environment(\.colorScheme, systemScheme)
                     .preferredColorScheme(systemScheme)
