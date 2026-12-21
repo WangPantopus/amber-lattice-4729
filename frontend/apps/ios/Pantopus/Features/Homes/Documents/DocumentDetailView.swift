@@ -409,20 +409,30 @@ private struct LoadingShell: View {
             header: {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     Shimmer(height: 60, cornerRadius: Radii.lg)
-                    Shimmer(height: 260, cornerRadius: Radii.lg)
+                    HomeDetailPart(.page) { Shimmer(height: 260, cornerRadius: Radii.lg) }
+                    HomeDetailPart(.panel) { facts }
                 }
                 .padding(.horizontal, Spacing.s4)
             },
             body: {
                 VStack(spacing: Spacing.s3) {
-                    Shimmer(height: 56, cornerRadius: Radii.md)
-                    Shimmer(height: 56, cornerRadius: Radii.md)
-                    Shimmer(height: 56, cornerRadius: Radii.md)
+                    HomeDetailPart(.page) { facts }
+                    HomeDetailPart(.panel) {
+                        GeometryReader { Shimmer(height: $0.size.height, cornerRadius: Radii.lg) }
+                            .modifier(PreviewHeight(fillsPage: true))
+                    }
                 }
                 .padding(.horizontal, Spacing.s4)
             }
         )
         .headerBeside()
+    }
+
+    /// The details' rows: in the panel beside the preview on a big screen, as the loaded page has them.
+    @ViewBuilder private var facts: some View {
+        Shimmer(height: 56, cornerRadius: Radii.md)
+        Shimmer(height: 56, cornerRadius: Radii.md)
+        Shimmer(height: 56, cornerRadius: Radii.md)
     }
 }
 
@@ -606,13 +616,23 @@ private struct PreviewPane: View {
                 Theme.Color.appSurfaceSunken
                 content
             }
-            .modifier(PreviewHeight())
+            .modifier(PreviewHeight(fillsPage: hasPreview))
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .accessibilityIdentifier("documentDetailPreview")
+        }
+    }
+
+    /// There is something to read: a note in its place keeps the phone's height.
+    private var hasPreview: Bool {
+        guard let bytes else { return false }
+        switch fileType {
+        case .pdf, .scan: return true
+        case .image: return UIImage(data: bytes) != nil
+        case .doc, .sheet, .archive: return false
         }
     }
 
@@ -636,18 +656,19 @@ private struct PreviewPane: View {
 }
 
 /// The preview's height: a phone's 260 pt, and beside the document's details on a big screen, down to the foot of the
-/// page.
+/// page when there is something to read (`fillsPage`).
 private struct PreviewHeight: ViewModifier {
     private static let phoneHeight: CGFloat = 260
     /// The page's own room above and below its body.
     private static let pageRoom: CGFloat = 2 * Spacing.s4 + Spacing.s4 + Spacing.s10
 
+    let fillsPage: Bool
     @Environment(\.contentDetailIsBeside) private var isBeside
 
     func body(content: Content) -> some View {
         if WideLayout.mayBeBigScreen {
             content.containerRelativeFrame(.vertical) { height, _ in
-                isBeside ? max(Self.phoneHeight, height - Self.pageRoom) : Self.phoneHeight
+                isBeside && fillsPage ? max(Self.phoneHeight, height - Self.pageRoom) : Self.phoneHeight
             }
         } else {
             content.frame(height: Self.phoneHeight)
@@ -657,6 +678,15 @@ private struct PreviewHeight: ViewModifier {
 
 private struct PDFPreview: UIViewRepresentable {
     let data: Data
+
+    /// The file the view shows, so an update that isn't about the file (a turn, a fold) keeps the page being read.
+    final class Coordinator {
+        var shown: Data?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
 
     func makeUIView(context _: Context) -> PDFView {
         let view = PDFView()
@@ -668,7 +698,9 @@ private struct PDFPreview: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: PDFView, context _: Context) {
+    func updateUIView(_ uiView: PDFView, context: Context) {
+        guard context.coordinator.shown != data else { return }
+        context.coordinator.shown = data
         uiView.document = PDFDocument(data: data)
     }
 }

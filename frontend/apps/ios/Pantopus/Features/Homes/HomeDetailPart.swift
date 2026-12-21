@@ -4,8 +4,8 @@
 //
 //  A Home item's page on a big screen: its summary and button in a side panel, the rest beside it
 //  (`ContentDetailShell.headerBeside()`). A part that reads better in the panel is written in both places, the header
-//  (`.panel`) and the body (`.page`), and shows in one of them. Phones, the closed Duo and narrow windows show the
-//  `.page` ones, so their page is as before.
+//  (`.panel`: shown while the page has its side panel) and the body (`.page`: shown while it doesn't), and shows in one
+//  of them. Phones, the closed Duo and narrow windows show the `.page` ones, so their page is as before.
 //
 
 import SwiftUI

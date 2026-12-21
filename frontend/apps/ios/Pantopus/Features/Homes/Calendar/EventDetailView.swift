@@ -242,15 +242,18 @@ private struct LoadingShell: View {
             title: "Event",
             onBack: onBack,
             header: {
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    Shimmer(width: 180, height: 22, cornerRadius: Radii.sm)
-                    Shimmer(width: 130, height: 12, cornerRadius: Radii.sm)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        Shimmer(width: 180, height: 22, cornerRadius: Radii.sm)
+                        Shimmer(width: 130, height: 12, cornerRadius: Radii.sm)
+                    }
+                    HomeDetailPart(.panel) { skeletonCard(rows: 4) { iconRow } }
                 }
                 .padding(.horizontal, Spacing.s4)
             },
             body: {
                 VStack(spacing: Spacing.s3) {
-                    skeletonCard(rows: 4) { iconRow }
+                    HomeDetailPart(.page) { skeletonCard(rows: 4) { iconRow } }
                     skeletonCard(rows: 3) { avatarRow }
                 }
                 .padding(.horizontal, Spacing.s4)

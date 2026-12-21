@@ -76,7 +76,7 @@ struct HomeRecordView: View {
                         showsClaim: !record.drawnBlocks.contains { if case .promise = $0 { true } else { false } },
                         onOpen: open
                     )
-                    .frame(maxWidth: WideLayout.isBigScreen ? 480 : .infinity)
+                    .modifier(HomeRecordActionsWidth())
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -232,6 +232,26 @@ struct HomeRecordActionsRow: View {
         if raw.hasPrefix("https://") { return URL(string: raw) }
         guard raw.hasPrefix("/"), !raw.hasPrefix("//") else { return nil }
         return URL(string: InviteLinks.publicPageURLString(path: raw))
+    }
+}
+
+/// The actions keep a button row's width at the leading side of a big screen, and end before the half-folded Duo's
+/// crease; phones keep them across the page.
+private struct HomeRecordActionsWidth: ViewModifier {
+    private static let widest: CGFloat = 480
+    @State private var fold: CGRect?
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: WideLayout.isBigScreen ? width : .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .readsActiveFold($fold)
+    }
+
+    /// Up to a fold that runs down through the row's room; one that runs across the page doesn't narrow it.
+    private var width: CGFloat {
+        guard let fold, fold.height > fold.width, fold.minX > 0 else { return Self.widest }
+        return min(Self.widest, fold.minX)
     }
 }
 
