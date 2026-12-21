@@ -162,6 +162,13 @@ extension MomentsFieldGuide {
 extension View {
     /// The field guide's sheet over the viewer (`MomentsFieldGuide.overViewerDetents`).
     func overViewerSheet() -> some View {
-        presentationDetentsFittingContentOnIPad(MomentsFieldGuide.overViewerDetents, dragIndicator: .visible)
+        frame(idealHeight: MomentsSheetHeight.list)
+            .presentationDetentsFittingContentOnIPad(MomentsFieldGuide.overViewerDetents, dragIndicator: .visible)
     }
+}
+
+/// How tall a sheet that is a list opens as a card on an iPad (`presentationDetentsFittingContentOnIPad` sizes a card
+/// to its content, and a list has no height of its own). Phones size the sheet by its detents and never read it.
+enum MomentsSheetHeight {
+    static let list: CGFloat = 560
 }

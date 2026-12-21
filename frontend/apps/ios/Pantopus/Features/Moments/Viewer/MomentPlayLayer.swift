@@ -165,6 +165,7 @@ struct MomentPlayOverlay: View {
         )) {
             if let item = store.answersOf?.item {
                 MomentPlayAnswersList(momentId: moment.id, item: item) { store.answersOf = nil }
+                    .frame(idealHeight: MomentsSheetHeight.list)
                     .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
         }
