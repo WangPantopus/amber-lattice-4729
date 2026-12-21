@@ -39,8 +39,9 @@ struct HolidayCardPhotoStudio: View {
     @GestureState private var drag: CGSize = .zero
     @State private var cutting = false
     @State private var failed: String?
-    @State private var width: CGFloat = 0
+    @State private var size: CGSize = .zero
     @FocusState private var typing: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let maxZoom: CGFloat = 4
 
@@ -56,34 +57,53 @@ struct HolidayCardPhotoStudio: View {
     }
 
     var body: some View {
+        // Wide enough for two columns (an iPad window): the crop canvas large in one, everything done to it beside it
+        // in the other; elsewhere the phone's one column, 560 wide at most, in the same written order.
+        let split = isSplit
         ScrollView {
             VStack(spacing: Spacing.s5) {
+                // Across the screen, not the column: Close stays in the top-left corner of a big window.
                 top
-                card(width: max(0, min(width - Spacing.s8 * 2, 340)))
-                    .padding(.top, Spacing.s2)
-                if let style, CardPhotoStyles.group(of: style).count > 1 {
-                    HolidayCardPhotoWordChoice(chosen: style, offered: viewModel.photoCardStyles) { styleId = $0.id }
+                    .padding(.horizontal, Spacing.s4)
+                WideColumns {
+                    card(width: shownCardWidth)
+                        .padding(.top, Spacing.s2)
+                        .frame(maxWidth: .infinity)
+                        .placeColumn(.leading, order: 0)
+                    VStack(spacing: Spacing.s5) {
+                        if let style, CardPhotoStyles.group(of: style).count > 1 {
+                            HolidayCardPhotoWordChoice(chosen: style, offered: viewModel.photoCardStyles) { styleId = $0.id }
+                        }
+                        if image != nil { photoControls }
+                        styles
+                        captionField
+                        if let failed {
+                            Text(verbatim: failed)
+                                .font(.system(size: 13))
+                                .foregroundStyle(HolidayCardDesk.muted(.dark))
+                                .accessibilityIdentifier("photoStudioFailed")
+                        }
+                        let useTitle = "Use this \(viewModel.photoCardName)"
+                        HolidayCardWaxButton(title: useTitle, isLoading: cutting, isEnabled: image != nil && !cutting) { use() }
+                            .accessibilityIdentifier("photoStudioUse")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s5)
                 }
-                if image != nil { photoControls }
-                styles
-                captionField
-                if let failed {
-                    Text(verbatim: failed)
-                        .font(.system(size: 13))
-                        .foregroundStyle(HolidayCardDesk.muted(.dark))
-                        .accessibilityIdentifier("photoStudioFailed")
-                }
-                let useTitle = "Use this \(viewModel.photoCardName)"
-                HolidayCardWaxButton(title: useTitle, isLoading: cutting, isEnabled: image != nil && !cutting) { use() }
-                    .accessibilityIdentifier("photoStudioUse")
+                .frame(maxWidth: split ? HolidayCardPad.twoColumnsWidth : 560)
+                .padding(.horizontal, split ? WideLayout.margin : Spacing.s4)
+                .padding(.bottom, Spacing.s8)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 560)
-            .padding(.horizontal, Spacing.s4)
-            .padding(.bottom, Spacing.s8)
-            .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        // Turned or resized into a card of another size: the crop keeps showing the same part of the photo.
+        .onChange(of: shownCardWidth) { old, new in
+            guard old > 0, new > 0 else { return }
+            offset = CGSize(width: offset.width * new / old, height: offset.height * new / old)
+        }
         .background { HolidayCardTableCloth(table: viewModel.photoCardDesign(id: spec.design).table) }
         .environment(\.colorScheme, .dark)
         .photosPicker(isPresented: $picking, selection: $picked, matching: .images, preferredItemEncoding: .current)
@@ -99,6 +119,20 @@ struct HolidayCardPhotoStudio: View {
     }
 
     // MARK: Parts
+
+    private var isSplit: Bool {
+        WideLayout.splits(width: size.width, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    /// The card's width: up to 340 in the phone's column; in two columns as wide as its column (up to 520), and short
+    /// enough to show whole under the title.
+    private var shownCardWidth: CGFloat {
+        guard isSplit else { return max(0, min(size.width - Spacing.s8 * 2, 340)) }
+        let column = (min(HolidayCardPad.twoColumnsWidth, size.width - 2 * WideLayout.margin) - WideLayout.gap) / 2
+        // The window's height, not the screen's: the keyboard coming up for the caption leaves the card as it is.
+        let byHeight = ((AppWindow.height ?? size.height) - 150) * CardTableShape.aspect
+        return max(340, min(column, 520, byHeight)).rounded(.down)
+    }
 
     private var top: some View {
         ZStack {
@@ -402,9 +436,9 @@ struct HolidayCardPhotoStudio: View {
     }
 
     private func use() {
-        guard let image, width > 0 else { return }
-        let cardWidth = max(0, min(width - Spacing.s8 * 2, 340))
-        let u = cardWidth / 100
+        guard let image, size.width > 0 else { return }
+        // The card as it shows: the crop's offset is in its points.
+        let u = shownCardWidth / 100
         let box = CardPhotoFrontLayout.cutBox(frame: frame, style: style, aspect: aspect)
         let place = CGSize(width: box.width * u, height: box.height * u)
         let zoom = zoom
