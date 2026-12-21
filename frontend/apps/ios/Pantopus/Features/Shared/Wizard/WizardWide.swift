@@ -36,6 +36,11 @@ struct WizardWideLayout {
     private(set) var foldGap: CGFloat = 0
     private(set) var preview: CGFloat = 0
 
+    /// The room the preview takes from the trailing edge, its line and the fold with it; zero for none.
+    var previewRoom: CGFloat {
+        preview > 0 ? foldGap + 1 + preview : 0
+    }
+
     init(width: CGFloat, hinge: PlaceHinge?, hasRail: Bool, hasPreview: Bool) {
         guard width >= Self.minimumScreenWidth else { return }
         rail = hasRail && width >= Self.railScreenWidth ? 220 : 0
@@ -55,6 +60,34 @@ struct WizardWideLayout {
             preview = 0
             step = 0
             foldGap = 0
+        }
+    }
+}
+
+/// What is being made, beside a wizard's step or a form (`livePreview(_:)`): past the Duo's fold where there is one,
+/// at its own width, centred in the column, as it will look.
+struct LivePreviewColumn: View {
+    let layout: WizardWideLayout
+    let identifier: String
+    let preview: @MainActor () -> AnyView
+
+    var body: some View {
+        HStack(spacing: Spacing.s0) {
+            if layout.foldGap > 0 {
+                // Over the Duo's fold: the preview starts past it.
+                Color.clear.frame(width: layout.foldGap)
+            }
+            Divider().background(Theme.Color.appBorderSubtle)
+            ScrollView {
+                preview()
+                    .padding(Spacing.s4)
+                    .frame(maxWidth: WizardWideLayout.previewContentWidth)
+                    .frame(maxWidth: .infinity, alignment: .top)
+            }
+            .frame(width: layout.preview)
+            .background(Theme.Color.appSurfaceSunken)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(identifier)
         }
     }
 }
