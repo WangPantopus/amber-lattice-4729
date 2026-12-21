@@ -815,7 +815,8 @@ private struct StampsErrorBody: View {
             .accessibilityIdentifier("stampsRetry")
         }
         .padding(.horizontal, Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Centered, and beside the half-folded Duo's fold rather than on it.
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("stampsError")
     }
