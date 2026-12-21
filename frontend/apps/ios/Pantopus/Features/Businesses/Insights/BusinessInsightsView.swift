@@ -84,8 +84,10 @@ public struct BusinessInsightsView: View {
         }
         // No `.offlineBanner` here: this frame always renders inside `BusinessOwnerView`, which carries it.
         .background(Theme.Color.appBg)
-        // On a window that holds two columns the tiles and cards take the window's whole width (`WideColumns`).
-        .wideColumnsScreen()
+        // On a window that holds two columns the tiles and cards take the window's whole width (`WideColumns`). Not as
+        // Business Mode's Customers · Insights: the tab keeps sub-tabs it opened alive behind the one shown, and a
+        // hidden Insights would take the column from the others too. There its two columns sit in the column.
+        .modifier(InsightsWidensScreen(isOn: !embedded))
         .accessibilityIdentifier("insights.screen")
         .task { await viewModel.load() }
         .sheet(item: $sharing) { SystemShareSheet(items: [$0.text]) }
@@ -299,6 +301,19 @@ public struct BusinessInsightsView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("insights.empty")
+    }
+}
+
+/// `wideColumnsScreen()` where Insights is its own screen.
+private struct InsightsWidensScreen: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.wideColumnsScreen()
+        } else {
+            content
+        }
     }
 }
 
