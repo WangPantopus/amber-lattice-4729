@@ -23,6 +23,12 @@ extension View {
         modifier(MailPadBarWidth(width: width))
     }
 
+    /// A page of phone-wide cards in a grid (Community mail, Earn's offers, Mail tasks, Home Records): the reading column
+    /// leaves it a big screen's width where two cards fit, the open Duo's too, whose column holds only one.
+    func mailCardGridWidens() -> some View {
+        readableColumnWidens(from: WideLayout.isBigScreen ? WideLayout.minimumScreenWidth : .infinity)
+    }
+
     /// A form or a short column of cards on a big screen: no wider than `width`, centered in the room it has (`alignment`
     /// places what is narrower than that inside it).
     func mailPadFormWidth(_ width: CGFloat = MailPadLayout.formWidth, alignment: Alignment = .center) -> some View {

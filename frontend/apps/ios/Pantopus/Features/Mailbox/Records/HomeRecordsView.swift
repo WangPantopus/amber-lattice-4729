@@ -179,6 +179,7 @@ public struct HomeRecordsView: View {
             .padding(.bottom, Spacing.s10)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
         .accessibilityIdentifier("homeRecords_list")
     }
 

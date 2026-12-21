@@ -29,6 +29,9 @@ public struct MailDayView: View {
     @State private var otherChoicesItemId: String?
     /// Christmas cards' paper sounds (plan 8.3), kept on this phone.
     @State private var cardSounds = CardTableSounds.isOn
+    /// The settings' width, for keeping one column at a form's width where two don't fit.
+    @State private var settingsWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let onClose: @MainActor () -> Void
     /// Nil while there is no history screen or setup flow to open: the
     /// "See full history" link and the setup nudges are then hidden instead
@@ -396,7 +399,13 @@ public struct MailDayView: View {
                             .padding(.top, Spacing.s3)
                             .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                     }
+                    // One column (an iPad mini upright, the largest text sizes) keeps a form's width.
+                    .mailPadFormWidth(
+                        WideLayout.splits(width: settingsWidth, dynamicTypeSize: dynamicTypeSize)
+                            ? .infinity : MailPadLayout.formWidth
+                    )
                     .wideColumnsMargins(Spacing.s4)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { settingsWidth = $0 }
                 } else {
                     VStack(alignment: .leading, spacing: Spacing.s3) {
                         deliveryTimeCard(form)
