@@ -17,6 +17,8 @@ struct OrderTrackerView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The screen's width, for the pass and the receipt side by side on a wide screen.
     @State private var width: CGFloat = 0
+    /// Open beside My orders on a big screen: the list is right there, so no Back.
+    @Environment(\.isOpenedBesideList) private var isBesideList
     private let justPlaced: Bool
     private let onBack: @MainActor () -> Void
     /// What "Order again" does where a checkout is already open; nil opens the business's page with the bag.
@@ -37,10 +39,19 @@ struct OrderTrackerView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: model.order.map { "Order \($0.orderNumber)" } ?? "Order", onBack: onBack, action: nil)
-                // In the checkout's sheet the grabber sits above it.
-                .padding(.top, justPlaced ? Spacing.s3 : Spacing.s0)
-                .background(Theme.Color.appSurface)
+            if isBesideList {
+                Text(title)
+                    .scaledFont(17, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(Theme.Color.appSurface)
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                ContentDetailTopBar(title: title, onBack: onBack, action: nil)
+                    // In the checkout's sheet the grabber sits above it.
+                    .padding(.top, justPlaced ? Spacing.s3 : Spacing.s0)
+                    .background(Theme.Color.appSurface)
+            }
             content
         }
         .background(Theme.Color.appBg)
@@ -83,6 +94,10 @@ struct OrderTrackerView: View {
         case let .failed(text):
             message(icon: .alertCircle, headline: "Couldn't load this order", text: text)
         }
+    }
+
+    private var title: String {
+        model.order.map { "Order \($0.orderNumber)" } ?? "Order"
     }
 
     private func message(icon: PantopusIcon, headline: String, text: String) -> some View {

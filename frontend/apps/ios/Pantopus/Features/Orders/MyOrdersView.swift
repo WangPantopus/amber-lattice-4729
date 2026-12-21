@@ -87,6 +87,8 @@ final class MyOrdersViewModel {
 @MainActor
 struct MyOrdersView: View {
     @State private var viewModel = MyOrdersViewModel()
+    /// The order open beside the list on a big screen.
+    @State private var opened: String?
     let onBack: @MainActor () -> Void
     let onOpen: @MainActor (String) -> Void
     /// Drawn as the Orders segment of "Orders, bookings & rewards" (`ActivityHubView`): its bar and title are the hub's.
@@ -140,20 +142,41 @@ struct MyOrdersView: View {
             .refreshable { await viewModel.load() }
             .accessibilityIdentifier("myOrders.empty")
         case .loaded:
-            list
+            // On a big screen an order opens beside the list (its pass, steps and receipt); elsewhere a tap pushes it.
+            ListBesideDetail(opened: $opened, pushWhenNarrow: pushOrder) { beside in
+                list(beside: beside)
+            } detail: { id in
+                OrderTrackerView(orderId: id, onBack: closeOpened)
+            } placeholder: {
+                Text("Pick an order to follow it here.")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(Spacing.s6)
+                    .accessibilityIdentifier("myOrders.besidePlaceholder")
+            }
         }
     }
 
-    private var list: some View {
+    /// Turned or resized to a narrow screen with an order open beside the list: it is pushed, as a tap there would.
+    private func pushOrder(_ id: String) {
+        onOpen(id)
+    }
+
+    private func closeOpened() {
+        opened = nil
+    }
+
+    private func list(beside: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 if !viewModel.active.isEmpty {
                     header("On their way")
-                    ForEach(viewModel.active) { row($0) }
+                    ForEach(viewModel.active) { row($0, beside: beside) }
                 }
                 if !viewModel.past.isEmpty {
                     header("Past orders")
-                    ForEach(viewModel.past) { row($0) }
+                    ForEach(viewModel.past) { row($0, beside: beside) }
                 }
                 if viewModel.hasMore {
                     Shimmer(height: 92, cornerRadius: Radii.lg)
@@ -177,9 +200,11 @@ struct MyOrdersView: View {
             .padding(.top, Spacing.s1)
     }
 
-    private func row(_ order: StorefrontOrderDTO) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Button { onOpen(order.id) } label: {
+    private func row(_ order: StorefrontOrderDTO, beside: Bool) -> some View {
+        // Open beside the list: outlined in the business's color.
+        let isOpened = beside && opened == order.id
+        return VStack(alignment: .leading, spacing: Spacing.s2) {
+            Button { if beside { opened = order.id } else { onOpen(order.id) } } label: {
                 HStack(alignment: .top, spacing: Spacing.s3) {
                     StorefrontItemPicture(url: order.business.logoURL.flatMap(URL.init(string:)), size: 44)
                     VStack(alignment: .leading, spacing: 3) {
@@ -226,7 +251,11 @@ struct MyOrdersView: View {
         }
         .padding(14)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(isOpened ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpened ? 2 : 1)
+        )
+        .accessibilityAddTraits(isOpened ? .isSelected : [])
     }
 
     /// "2× Iced Latte, 1× Sourdough loaf · Dec 18".

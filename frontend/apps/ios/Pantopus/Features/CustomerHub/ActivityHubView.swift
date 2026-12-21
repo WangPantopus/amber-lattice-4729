@@ -122,6 +122,10 @@ struct ActivityHubView: View {
             ZStack {
                 ForEach(Array(opened), id: \.self) { segment in
                     segmentView(segment)
+                        // Each segment keeps its own reading column, and one that lays out wider (a list with the
+                        // opened item beside it) widens only its own: segments stay alive behind the shown one, and
+                        // a hidden one mustn't change the others.
+                        .readableColumn()
                         .opacity(segment == selected ? 1 : 0)
                         .allowsHitTesting(segment == selected)
                         .accessibilityHidden(segment != selected)
@@ -130,6 +134,9 @@ struct ActivityHubView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.Color.appBg)
+        // The hub takes the screen's width (the segment strip across the top); each segment sets its own column above.
+        // Phones are unchanged: the reading column is wider than a phone.
+        .readableColumnWidens(from: 0)
         .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("activityHub")
