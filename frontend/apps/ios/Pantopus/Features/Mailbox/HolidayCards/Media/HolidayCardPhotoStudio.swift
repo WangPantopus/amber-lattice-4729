@@ -40,6 +40,8 @@ struct HolidayCardPhotoStudio: View {
     @State private var cutting = false
     @State private var failed: String?
     @State private var size: CGSize = .zero
+    /// The card's column where there are two: on the open Duo the fold makes it narrower than half the width.
+    @State private var cardColumn: CGFloat = 0
     @FocusState private var typing: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -69,6 +71,7 @@ struct HolidayCardPhotoStudio: View {
                     card(width: shownCardWidth)
                         .padding(.top, Spacing.s2)
                         .frame(maxWidth: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardColumn = $0 }
                         .placeColumn(.leading, order: 0)
                     VStack(spacing: Spacing.s5) {
                         if let style, CardPhotoStyles.group(of: style).count > 1 {
@@ -128,10 +131,12 @@ struct HolidayCardPhotoStudio: View {
     /// enough to show whole under the title.
     private var shownCardWidth: CGFloat {
         guard isSplit else { return max(0, min(size.width - Spacing.s8 * 2, 340)) }
-        let column = (min(HolidayCardPad.twoColumnsWidth, size.width - 2 * WideLayout.margin) - WideLayout.gap) / 2
+        // The column as laid out (each side of the Duo's fold there), else half the room before it is measured.
+        let half = (min(HolidayCardPad.twoColumnsWidth, size.width - 2 * WideLayout.margin) - WideLayout.gap) / 2
+        let column = cardColumn > 0 ? min(cardColumn, half) : half
         // The window's height, not the screen's: the keyboard coming up for the caption leaves the card as it is.
         let byHeight = ((AppWindow.height ?? size.height) - 150) * CardTableShape.aspect
-        return max(340, min(column, 520, byHeight)).rounded(.down)
+        return max(min(340, column), min(column, 520, byHeight)).rounded(.down)
     }
 
     private var top: some View {
