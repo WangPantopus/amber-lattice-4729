@@ -55,6 +55,9 @@ public struct ExploreMapView: View {
             let beside = SideBySideColumnWidth.nearby.fitsBeside(in: geo.size.width)
             ZStack(alignment: .top) {
                 mapLayer
+                    // Beside the list panel the map frames its pins (Fit all, its first look) in the part the panel
+                    // leaves, so none sits under it.
+                    .safeAreaPadding(.leading, beside ? SideBySideColumnWidth.nearby.ideal + 14 : 0)
                     .mapFillsPadWindow()
                 // The stack already starts below the status bar; adding the inset again put these
                 // controls a status bar's height lower than designed, over more of the map.
