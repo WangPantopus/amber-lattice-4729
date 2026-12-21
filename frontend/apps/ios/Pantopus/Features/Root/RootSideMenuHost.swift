@@ -205,11 +205,16 @@ private struct RootDiscardQuestion: ViewModifier {
     let model: RootTabModel
 
     func body(content: Content) -> some View {
-        content.alert("Discard changes?", isPresented: asks, presenting: model.heldSidebarPick) { held in
-            Button("Discard", role: .destructive) { held.run() }
-            Button("Keep editing", role: .cancel) { model.showsNavigationMenu = false }
-        } message: { _ in
-            Text("You'll lose any unsaved edits.")
+        content.background {
+            Color.clear
+                .alert("Discard changes?", isPresented: asks, presenting: model.heldSidebarPick) { held in
+                    Button("Discard", role: .destructive) { held.run() }
+                    Button("Keep editing", role: .cancel) { model.showsNavigationMenu = false }
+                } message: { _ in
+                    Text("You'll lose any unsaved edits.")
+                }
+                // The menu sits outside the tabs' tint, and so would the question's buttons.
+                .tint(Theme.Color.primaryTint)
         }
     }
 

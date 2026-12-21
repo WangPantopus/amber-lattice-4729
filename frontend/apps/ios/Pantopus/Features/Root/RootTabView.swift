@@ -279,7 +279,13 @@ public final class RootTabModel {
     /// it above every tab (spec 2.1, 2026-12-20).
     public var showsCreateSheet = false
     /// Business Mode (spec 3.1, R6): the business the bar's five tabs act for; nil in Personal.
-    public var businessMode: BusinessModeState?
+    public var businessMode: BusinessModeState? {
+        didSet {
+            // The sidebar's sub-tabs go with it, and the tab screen they hold on to.
+            if businessMode == nil, businessSidebar != nil { businessSidebar = nil }
+        }
+    }
+
     /// A sub-tab or screens asked for in a Business Mode tab, taken by that tab's stack.
     var businessRequest: BusinessTabRequest?
     /// The person's businesses are read, or the wait for them is over (about 4 s). Until then a business's link (a push
@@ -897,10 +903,10 @@ extension RootTabView {
             model.showsNavigationMenu = false
             startAddingHome()
         default:
-            // Business Mode's setup rows open in the tab on screen (spec 3.3).
+            // Business Mode's setup rows open in the tab on screen (spec 3.3), or the one Messages is open over.
             if model.businessMode != nil, case .business = drawerModel.context,
                let route = HubTabRoot.route(forDrawer: destination, context: drawerModel.context) {
-                let tab = model.selected.isBusinessTab ? model.selected : .businessHome
+                let tab = model.barSelection.isBusinessTab ? model.barSelection : .businessHome
                 model.openBusinessTab(tab, routes: [route])
                 return
             }
