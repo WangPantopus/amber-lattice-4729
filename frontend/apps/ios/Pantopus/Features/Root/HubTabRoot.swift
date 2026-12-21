@@ -610,7 +610,18 @@ public struct HubTabRoot: View {
     /// the hinge runs down the screen (`MailSideBySideLayout`).
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var path = RouteStack<HubRoute>()
+    /// The stack's routes; everything here reads and changes them through `path`.
+    @State private var stack = RouteStack<HubRoute>()
+    /// On the copy of this root that wires a screen open beside a list (`openBeside(from:)`): where that screen stands.
+    private var besidePlace: BesidePlace<HubRoute>?
+    /// The screens open beside a list now: their Mail models are kept with the stack's (`mailScreenModels`).
+    @State private var besidePlaces = BesidePlaces<HubRoute>()
+    /// The stack as this root's screens see it: a screen open beside a list finds itself on it, as if it were pushed.
+    private var path: RouteStack<HubRoute> {
+        get { stack.seen(from: besidePlace) }
+        nonmutating set { stack.take(newValue, from: besidePlace) }
+    }
+
     @State private var navigationReady = false
     @Binding private var addHomeRequest: UUID?
     @State private var router = DeepLinkRouter.shared
@@ -948,7 +959,7 @@ public struct HubTabRoot: View {
                 .cardTableCoverSlot(cardTableSlot)
         }
         .onChange(of: path.routes) { old, routes in
-            mailScreenModels.retain(routes)
+            mailScreenModels.retain(routes + besidePlaces.routes)
             cardTableSlot.keep { mailScreenModels.holds($0) }
             // Laid open, a booklet stays so while it's the piece open beside the Mailbox.
             if laidOpenBookletId != nil, laidOpenBookletId != path.openMailPieceId { laidOpenBookletId = nil }
@@ -1063,10 +1074,12 @@ public struct HubTabRoot: View {
         NavigationStack(path: navigationPathBinding) {
             stackRoot
                 .readableColumn()
+                .environment(\.openBeside, openBeside(from: nil))
                 .swipesBackFromEdge()
                 .navigationDestination(for: HubRoute.self) { route in
                     launchScopedDestination(for: route) { path.append($0) }
                         .readableColumn()
+                        .environment(\.openBeside, openBeside(from: route))
                         .modifier(OwnHeaderBar(drawsOwnHeader: route.isAvailableAtLaunch && Self.drawsOwnHeader(route)))
                 }
             #if DEBUG
@@ -1077,12 +1090,36 @@ public struct HubTabRoot: View {
         }
     }
 
+    /// The screens a list on this stack shows beside itself (`\.openBeside`): each wired as when it is pushed, on a copy
+    /// of this root whose `path` has it right after its list.
+    private func openBeside(from list: HubRoute?) -> OpenBeside {
+        OpenBeside { key in
+            guard let route = key.base as? HubRoute else { return nil }
+            return AnyView(
+                OpenedBesideScreen(route: route, from: list) { place in
+                    let root = wired(at: place)
+                    root.launchScopedDestination(for: place.route) { root.path.append($0) }
+                }
+                .id(route)
+            )
+        }
+    }
+
+    private func wired(at place: BesidePlace<HubRoute>) -> Self {
+        let othersBeside = besidePlaces.routes
+        // Opened just now: a Mail screen starts anew, as when it's pushed, not where an earlier look at it was left.
+        if besidePlaces.add(place) { mailScreenModels.retain(stack.routes + othersBeside) }
+        var root = self
+        root.besidePlace = place
+        return root
+    }
+
     /// The Mail tab: the Mailbox and the piece it opens side by side, a booklet laid open across both halves, or
     /// one stack.
     @ViewBuilder
     private func mailTab(_ layout: MailSideBySideLayout?) -> some View {
         if let layout, !cardFlowFillsTab, laidOpenBookletId == nil || laidOpenBookletId != path.openMailPieceId {
-            MailSplitView(path: $path, layout: layout) {
+            MailSplitView(path: $stack, layout: layout) {
                 stackRoot
             } placeholder: {
                 MailPiecePlaceholder(mailbox: mailTabMailboxModel)
@@ -1112,7 +1149,7 @@ public struct HubTabRoot: View {
     /// The booklet beside the Mailbox laid open: across both halves, its spine on the hinge, as the reader lays a
     /// booklet on the open Duo. Its Back puts the Mailbox back beside it, on the same page.
     private var laidOpenBooklet: some View {
-        RouteColumn(path: $path, skipping: path.searchingMail ? 1 : 0) { first in
+        RouteColumn(path: $stack, skipping: path.searchingMail ? 1 : 0) { first in
             if let first {
                 launchScopedDestination(for: first) { path.append($0) }
                     .readableColumn()
