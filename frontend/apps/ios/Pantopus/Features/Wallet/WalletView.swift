@@ -212,8 +212,8 @@ public struct WalletView: View {
                         "You\u{2019}ve been paid \(paidCount) times for services here. "
                             + "Make a free business page for branded invoices, a public profile, and verification."
                     )
-                        .pulseFont(sized: 12)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    .pulseFont(sized: 12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
                 }
                 Spacer(minLength: 0)
                 Button {
