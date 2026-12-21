@@ -26,7 +26,8 @@ struct RescheduleReassignSheet: View {
     var body: some View {
         @Bindable var viewModel = viewModel
         return pickerView
-            .presentationDetentsFittingContentOnIPad([.large])
+            .presentationDetents([.large])
+            // Page-sized on an iPad: the calendar and times need the room.
             .presentationSizingPageOnIPad()
             .presentationDragIndicator(.visible)
             .background(Theme.Color.appSurface)
