@@ -5,7 +5,8 @@
 //  Plans for the holidays, photos afterwards on the page of a plan that is over (08-extras section 5, board 29):
 //  "Photos" with "23 from 5 people", a grid four across, "Add yours" (the photo picker, several at once) and "Only the
 //  people who came can see these. They stay with the plan." Tapping a picture opens it full screen, with "Remove" for
-//  whoever added it and the host. Pictures load only by their signed links and stay in memory, never on disk; the
+//  whoever added it and the host; on a big screen wide enough the plan's other pictures are a strip beside it, to swipe
+//  or tap through. Pictures load only by their signed links and stay in memory, never on disk; the
 //  grid is read again once the links run out.
 //
 
@@ -72,7 +73,12 @@ struct PlanPhotosCard: View {
         .task { await loadIfNeeded() }
         .onChange(of: picked) { _, items in add(items) }
         .fullScreenCover(item: $open) { photo in
-            PlanPhotoViewer(photo: photo, onRemove: photo.canRemove ? { remove(photo) } : nil) { open = nil }
+            PlanPhotoViewer(
+                photos: grid?.photos ?? [photo],
+                opened: photo,
+                freshLinks: readFresh,
+                onRemove: remove
+            ) { open = nil }
         }
     }
 
@@ -113,6 +119,11 @@ struct PlanPhotosCard: View {
         } catch {
             line = PlanErrors.sentence(for: error)
         }
+    }
+
+    /// The same from the viewer, on its own task: a picture swiped past mid-read must not end the read for the others.
+    private func readFresh() async {
+        await Task { await loadIfNeeded() }.value
     }
 
     /// Opens a picture by a link that still works: past the links' time, the grid is read again first.
@@ -193,14 +204,47 @@ private struct PlanPhotoTile: View {
     }
 }
 
-/// A picture full screen, with "Remove" for whoever added it and the host.
+/// A picture full screen, with "Remove" for whoever added it and the host. On a big screen wide enough, the plan's other
+/// pictures too: swiped through, and in a strip down the trailing side.
 private struct PlanPhotoViewer: View {
-    let photo: PlanPhotoDTO
-    let onRemove: (() -> Void)?
+    let photos: [PlanPhotoDTO]
+    let opened: PlanPhotoDTO
+    /// Reads the pictures' links again once they have run out.
+    let freshLinks: () async -> Void
+    let onRemove: (PlanPhotoDTO) -> Void
     let onClose: () -> Void
 
-    @State private var image: UIImage?
+    @State private var shownId: String
     @State private var asksRemove = false
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// The narrowest viewer that keeps the strip beside the picture, as the post viewer's.
+    private static let stripScreenWidth: CGFloat = 720
+
+    init(
+        photos: [PlanPhotoDTO],
+        opened: PlanPhotoDTO,
+        freshLinks: @escaping () async -> Void,
+        onRemove: @escaping (PlanPhotoDTO) -> Void,
+        onClose: @escaping () -> Void
+    ) {
+        self.photos = photos
+        self.opened = opened
+        self.freshLinks = freshLinks
+        self.onRemove = onRemove
+        self.onClose = onClose
+        _shownId = State(initialValue: opened.id)
+    }
+
+    private var shown: PlanPhotoDTO {
+        photos.first { $0.id == shownId } ?? opened
+    }
+
+    private var showsStrip: Bool {
+        photos.count > 1 && photos.contains { $0.id == shownId } && WideLayout.isBigScreen
+            && !typeSize.isAccessibilitySize && width >= Self.stripScreenWidth
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -211,7 +255,7 @@ private struct PlanPhotoViewer: View {
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("planPhotoClose")
                 Spacer()
-                if onRemove != nil {
+                if shown.canRemove {
                     Button("Remove") { asksRemove = true }
                         .planButton(.textDanger, size: .small)
                         .fixedSize()
@@ -220,6 +264,40 @@ private struct PlanPhotoViewer: View {
                 }
             }
             .padding(.horizontal, Spacing.s3)
+            if showsStrip {
+                HStack(spacing: 0) {
+                    TabView(selection: $shownId) {
+                        ForEach(photos) { photo in
+                            PlanPhotoPage(photo: photo, freshLinks: freshLinks).tag(photo.id)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    PlanPhotoStrip(photos: photos, shownId: $shownId)
+                }
+            } else {
+                PlanPhotoPage(photo: shown, freshLinks: freshLinks)
+                    .id(shown.id)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .background(Theme.Color.appBg)
+        .confirmationDialog("Remove this photo?", isPresented: $asksRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { onRemove(shown) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("planPhotoViewer")
+    }
+}
+
+/// One picture, as large as fits, over the name of who added it.
+private struct PlanPhotoPage: View {
+    let photo: PlanPhotoDTO
+    let freshLinks: () async -> Void
+    @State private var image: UIImage?
+
+    var body: some View {
+        VStack(spacing: 0) {
             Spacer(minLength: 0)
             Group {
                 if let image {
@@ -237,17 +315,49 @@ private struct PlanPhotoViewer: View {
                     .padding(.bottom, Spacing.s4)
             }
         }
-        .background(Theme.Color.appBg)
-        .task {
-            guard let url = URL(string: photo.url) else { return }
+        // A new link (the old ones ran out while the viewer was open) loads the picture again if it isn't here yet.
+        .task(id: photo.url) {
+            guard image == nil else { return }
+            await freshLinks()
+            guard !Task.isCancelled, let url = URL(string: photo.url) else { return }
             image = await PantopusImagePipeline.shared.image(for: url, keepsOnDisk: false, maxPixelSize: 2048)
         }
-        .confirmationDialog("Remove this photo?", isPresented: $asksRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { onRemove?() }
-            Button("Cancel", role: .cancel) {}
+    }
+}
+
+/// The plan's pictures down the viewer's trailing side: tap one to show it.
+private struct PlanPhotoStrip: View {
+    let photos: [PlanPhotoDTO]
+    @Binding var shownId: String
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                LazyVStack(spacing: Spacing.s2) {
+                    ForEach(photos) { photo in
+                        let isShown = photo.id == shownId
+                        Button { withAnimation(.easeOut(duration: 0.2)) { shownId = photo.id } } label: {
+                            PlanPhotoTile(photo: photo)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                                        .strokeBorder(isShown ? Theme.Color.primary600 : Color.clear, lineWidth: 2.5)
+                                )
+                                .opacity(isShown ? 1 : 0.7)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(photo.byName.map { "Photo from \($0)" } ?? "Photo")
+                        .accessibilityAddTraits(isShown ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, Spacing.s2)
+            }
+            .onAppear { proxy.scrollTo(shownId, anchor: .center) }
+            .onChange(of: shownId) { _, id in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) } }
         }
+        .frame(width: 104)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("planPhotoViewer")
+        .accessibilityIdentifier("planPhotoStrip")
     }
 }
 
