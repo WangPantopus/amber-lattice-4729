@@ -3,71 +3,85 @@
 //  Pantopus
 //
 //  The iPad pointer (a trackpad or mouse): what it does over the app's
-//  controls. Buttons, chips and icons take the pointer's highlight (the
-//  pointer becomes the control's shape), cards and tiles lift a little under
-//  it, list rows tint while it is over them, and a secondary click (two-finger
-//  click, right click) opens a row's menu, which SwiftUI's `.contextMenu`
-//  already does. There is no pointer on a phone, so phones are unchanged.
+//  controls. Icons, text buttons and light chips take the pointer's highlight
+//  (the pointer becomes a platter in the control's shape), small filled
+//  controls and tiles lift a little under it, and list rows and cards tint
+//  while it is over them, with the pointer still showing. A secondary click
+//  (two-finger click, right click) opens a row's menu, which SwiftUI's
+//  `.contextMenu` already does. There is no pointer on a phone, so phones are
+//  unchanged.
 //
-//  The shared button and row styles (`Core/Design`) carry these, so most
-//  screens get them for free; the rest put one of these on their own
-//  controls.
+//  Nothing has these yet: each screen puts one on its own controls (bs-core
+//  decides whether the shared button and row styles in `Core/Design` carry
+//  them). A disabled control gets none.
 //
 
 import SwiftUI
 
 extension View {
-    /// The pointer's highlight under a button, a chip, a toggle, an icon: the pointer takes the control's shape (a
-    /// rounded rectangle with `cornerRadius`, or a capsule for `cornerRadius: nil`). Put it after the control's
-    /// padding and background, so the shape is the whole control.
-    func pointerHighlight(cornerRadius: CGFloat? = Radii.md) -> some View {
+    /// The pointer's highlight under a control drawn without a filled background: an icon, a text button, an outline
+    /// or lightly tinted chip. The pointer becomes a platter behind the control in its shape (`Radii.pill` for a
+    /// capsule). Put it after the control's padding, so the shape is the whole control. A solid-filled button would
+    /// hide the platter: give it `pointerLift` instead.
+    func pointerHighlight(cornerRadius: CGFloat = Radii.lg) -> some View {
         modifier(PointerEffect(effect: .highlight, cornerRadius: cornerRadius))
     }
 
-    /// A card or tile lifts a little under the pointer, with a soft shadow: put it after the card's background and
-    /// clip shape, with the card's own corner radius.
+    /// A small filled control or tile (a solid button, a photo tile, an icon tile) lifts a little under the pointer,
+    /// with a soft shadow, the pointer sliding under it. Put it after the control's background and clip shape, with its
+    /// own corner radius. A large card with text and buttons of its own takes `pointerCardHover` instead, so the
+    /// pointer stays visible over it.
     func pointerLift(cornerRadius: CGFloat = Radii.lg) -> some View {
         modifier(PointerEffect(effect: .lift, cornerRadius: cornerRadius))
     }
 
     /// A list row tints while the pointer is over it (the whole row, edge to edge of the row's frame), the way rows
-    /// do in iPad apps; the pointer itself stays a dot. Put it after the row's padding and frame.
+    /// do in iPad apps; the pointer stays a dot. The tint is laid over the row, so a row with its own background shows
+    /// it too. Put it after the row's padding, frame and background.
     func pointerRowHover(cornerRadius: CGFloat = 0) -> some View {
-        modifier(PointerRowHover(cornerRadius: cornerRadius))
+        modifier(PointerTint(cornerRadius: cornerRadius))
+    }
+
+    /// A card (a post, a listing, a plan) tints while the pointer is over it, the pointer still showing so the card's
+    /// own buttons and text stay easy to aim at. Put it after the card's background and clip shape, with its corner
+    /// radius.
+    func pointerCardHover(cornerRadius: CGFloat = Radii.lg) -> some View {
+        modifier(PointerTint(cornerRadius: cornerRadius))
     }
 }
 
 private struct PointerEffect: ViewModifier {
     let effect: HoverEffect
-    let cornerRadius: CGFloat?
+    let cornerRadius: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
-        if let cornerRadius {
-            content
-                .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                .hoverEffect(effect)
-        } else {
-            content
-                .contentShape(.hoverEffect, Capsule())
-                .hoverEffect(effect)
-        }
+        content
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .hoverEffect(effect, isEnabled: isEnabled)
     }
 }
 
-private struct PointerRowHover: ViewModifier {
+private struct PointerTint: ViewModifier {
     let cornerRadius: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
     func body(content: Content) -> some View {
         content
-            .background {
-                if hovering {
+            .overlay {
+                if hovering, isEnabled {
+                    // A see-through tint of the text colour (darker in light mode, lighter in dark mode), not the
+                    // opaque `appHover` fill, since it is laid over the row's content.
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(Theme.Color.appText.opacity(0.05))
+                        .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            // Only a pointer hovers: a finger never sets this.
+            // A pointer, or an Apple Pencil held just above the screen, hovers; a finger never does. A row that leaves
+            // the window under the pointer (pushed away, scrolled off) may get no exit, so it forgets the hover then.
             .onHover { hovering = $0 }
+            .onDisappear { hovering = false }
     }
 }
