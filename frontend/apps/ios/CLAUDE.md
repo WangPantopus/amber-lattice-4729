@@ -71,24 +71,37 @@ size. **No device checks in `Features/`:** no `userInterfaceIdiom`, `UIDevice`
 model checks, `UIScreen.main` or size class used as "is this an iPad". Need a
 rule the helpers don't give? Add it to the helpers.
 
+**The two gates.** `WideLayout.isBigScreen` is true in every iPad window and on
+the open Duo (and flips when the Duo folds); `WideLayout.mayBeBigScreen` is true
+on an iPad or a Duo, folded or open (it never flips). `WideLayout.isPad` only
+means "an iPad" (column width, wording): don't lay out by it. Pick a different
+view *tree* by `mayBeBigScreen` and decide the split inside it by
+`isBigScreen` and the room it has, or switch by value (`AnyLayout`, a modifier's
+argument). `if isBigScreen { A } else { B }` rebuilds A or B on every fold, so
+scroll, focus and typed text are lost.
+
 | You are drawing | Use |
 |---|---|
 | Any screen in a stack | `.readableColumn()` on the stack's first screen and on every `navigationDestination` (inside the stack: outside it has no effect). A cover or sheet with its own `NavigationStack` puts it on the stack's root. |
 | A screen of sections | `WideColumns { … }` in the scroll view, `placeColumn(.leading/.trailing, order:)` on each section, `wideColumnsScreen()` + `wideColumnsMargins()` on the screen: two columns where they fit (one each side of the Duo's fold), one column in the written order elsewhere. |
-| A list that opens items | `ListOfRowsView`, or `SideBySideSplit` for a tab: the list and the opened item side by side on a wide screen. |
-| A form or wizard | `FormShell` / `WizardShell` (they lay out wide themselves). A hand-made one-column form adds `readableColumnBesideFold()`. |
-| A short sheet | `presentationDetentsFittingContentOnIPad([...])` in place of `.presentationDetents` + `.presentationDragIndicator`: a card sized to its content on big screens, the same detents on phones. **No raw `.presentationDetents(`** in `Features/`. |
+| A list that opens items | `ListOfRowsView.opensBeside(placeholder:_:)`, or `ListBesideDetail` for a hand-made list: the list and the opened item side by side from 720 pt, a push elsewhere. The opened view hides its own Back under `\.isOpenedBesideList`. `SideBySideSplit` is for a whole tab. |
+| A form | `FormShell`: its `FormFieldGroup`s flow into two columns on big screens by themselves. A hand-made one-column form adds `readableColumnBesideFold()`. |
+| A wizard | `WizardShell`; `livePreview(_:)` puts what is being made beside the step, `WizardStepNaming` lists the steps on the left. |
+| A detail page | `ContentDetailShell` (`headerBeside()` puts the header and button in a side panel) or `TransactionalDetailShell` (facts and buttons in a side panel by itself). |
+| A short sheet | `presentationDetentsFittingContentOnIPad([...])` (with `selection:` if the screen follows the detent) in place of `.presentationDetents` + `.presentationDragIndicator`: a card sized to its content on an iPad, the same detents on phones. A `.large`-only sheet with short content is `presentationDetentsFittingContentOnIPad([.large])`. **No raw `.presentationDetents(`** in `Features/`. |
 | A long editor or a whole section in a sheet | `presentationSizingPageOnIPad()` (a page-sized sheet). |
 | Your own top bar (Back, Close, ☰) | `topBarSpansWindow()` on the bar, so its buttons sit in the window's corners. |
 | A bottom button or dock | `padBottomActionWidth()` (capped width) and `besideFold()` (off the half-folded Duo's crease). |
 | A placeholder, empty state or short centered note | `centeredClearOfFold()` (or `centeredClearOfFold(minHeight:)` in a scroll view) in place of `.frame(maxWidth: .infinity, maxHeight: .infinity)`. |
-| A grid or carousel | `GridItem(.adaptive(minimum:))`, not a fixed column count; cards and loading frames follow the width, not fixed 200–400 pt. |
-| Share, web page, camera | `ShareLink` or `SystemShareSheet` (a popover from its button on iPad); `SFSafariViewController` page-sized; the shared scanners turn with the iPad. |
+| A grid or carousel | `WideLayout.gridColumns(phone:minimum:spacing:)` (a phone's fixed count, adaptive on big screens) or `GridItem(.adaptive(minimum:))`; cards and loading frames follow the width, not fixed 200–400 pt. |
+| A sidebar | `WideLayout.showsSidebar(width:dynamicTypeSize:)` (1,024 pt and up): one rule for every sidebar. |
+| Share, web page, camera | `ShareLink`, or `systemShareSheet(isPresented:/item:)` on the Share button itself (a popover from it on iPad); `presentationSizingPageOnIPad()` on an in-app Safari page; `AVCaptureVideoPreviewLayer.turnsWithScreen(of:)` in a camera preview. |
 | The fold itself | `readsPlaceHinge` / `readsActiveFold` (Core) or `MomentsDuoScreen` (Moments); never a width guess. |
 
-The shells' wide modes and the share sheet's popover land during the big
-screens build (December 2026): build on the shell anyway and the screen gets
-them when they land.
+Switch points measured on the devices (December 2026): the open Duo is 867 pt
+wide sideways (beside its 84 pt strip, fold at x ≈ 475) and 669 pt upright;
+the iPad mini is 744 upright, iPad halves run 375–683, the narrowest window is
+375.
 
 Check every changed screen on the iPad (13" sideways at least) and the open
 Duo (sideways, upright, half folded like a book), and on an iPhone to confirm it
