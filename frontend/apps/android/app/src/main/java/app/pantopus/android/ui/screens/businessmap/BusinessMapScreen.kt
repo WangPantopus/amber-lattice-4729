@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -279,8 +280,16 @@ fun BusinessMapScreen(
     var height by rememberSaveable { mutableStateOf(ReinventedHeight.Map) }
     // A pin opens its card in the sheet: up from peek to half, so the card is seen.
     LaunchedEffect(state.card?.pin?.key) { if (state.card != null && height == ReinventedHeight.Map) height = ReinventedHeight.Middle }
-    BackHandler(enabled = state.card != null || height == ReinventedHeight.List) {
-        if (state.card != null) viewModel.closeCard() else height = ReinventedHeight.Middle
+    val focusManager = LocalFocusManager.current
+    BackHandler(enabled = state.suggestOpen || state.card != null || height == ReinventedHeight.List) {
+        when {
+            state.suggestOpen -> {
+                viewModel.setSuggestOpen(false)
+                focusManager.clearFocus()
+            }
+            state.card != null -> viewModel.closeCard()
+            else -> height = ReinventedHeight.Middle
+        }
     }
 
     BoxWithConstraints(
@@ -320,6 +329,34 @@ fun BusinessMapScreen(
         }
         if (state.searchHere && (height != ReinventedHeight.List || wide)) {
             SearchThisArea(viewModel::searchHere, Modifier.align(Alignment.TopCenter).padding(top = header + EDGE))
+        }
+        if (state.suggestOpen) {
+            BusinessMapSuggestOverlay(
+                query = state.typed,
+                suggestions = state.suggestions,
+                loading = state.suggestLoading,
+                recents = state.recents,
+                actions =
+                    BusinessMapSuggestActions(
+                        onPick = { item ->
+                            focusManager.clearFocus()
+                            viewModel.pickSuggestion(item)
+                        },
+                        onPickRecent = { recent ->
+                            focusManager.clearFocus()
+                            viewModel.pickRecent(recent)
+                        },
+                        onClearRecents = viewModel::clearRecents,
+                        onSubmit = {
+                            focusManager.clearFocus()
+                            viewModel.search()
+                        },
+                    ),
+                modifier =
+                    Modifier
+                        .then(if (wide) Modifier.width(REINVENTED_PANEL) else Modifier.fillMaxWidth())
+                        .padding(top = EDGE + LINE + 6.dp, start = EDGE, end = EDGE),
+            )
         }
         note?.let { Toast(it, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).padding(bottom = REINVENTED_SHEET_PEEK)) }
     }
@@ -381,7 +418,7 @@ private fun BoxScope.PhoneLayout(
     if (atPeek && state.card == null) {
         BusinessPeekDeck(
             pins = state.deck,
-            origin = state.origin,
+            origin = state.distanceOrigin,
             onFocus = viewModel::focus,
             onOpen = { viewModel.open(it, glide = true) },
             modifier =
@@ -611,7 +648,7 @@ private fun TopLine(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (state.typed.isEmpty()) {
                         Text(
-                            if (state.showsItems) "Sourdough, haircut, dog food…" else "Coffee, plumber, a name…",
+                            if (state.showsItems) "Sourdough, haircut, dog food…" else "Search businesses, services, or addresses…",
                             fontSize = 15.sp,
                             color = PantopusColors.appTextMuted,
                             maxLines = 1,
@@ -633,6 +670,7 @@ private fun TopLine(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .onFocusChanged { viewModel.setSuggestOpen(it.isFocused) }
                                 .semantics { contentDescription = "Search businesses" }
                                 .testTag("businessMap.search"),
                     )
@@ -661,6 +699,13 @@ private fun TopLine(
             }
         }
         BusinessChips(state.filters, viewModel, showsItems = state.showsItems)
+        state.searchedAddress?.let { located ->
+            BusinessMapAddressPill(
+                address = located,
+                onClear = viewModel::clearSearchedAddress,
+                modifier = Modifier.padding(horizontal = EDGE),
+            )
+        }
     }
 }
 

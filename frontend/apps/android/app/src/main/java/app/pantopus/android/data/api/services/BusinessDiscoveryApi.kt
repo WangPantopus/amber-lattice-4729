@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingRep
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestResponse
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchResponse
 import app.pantopus.android.data.api.models.businesses.BusinessFeatureFlagResponse
 import retrofit2.http.Body
@@ -42,6 +43,13 @@ interface BusinessDiscoveryApi {
     suspend fun searchMap(
         @QueryMap query: Map<String, String>,
     ): BusinessMapSearchResponse
+
+    /** Instant mixed typeahead for the business map search bar (`GET /api/businesses/suggest`). */
+    @Headers("Cache-Control: no-cache, no-store")
+    @GET("api/businesses/suggest")
+    suspend fun suggest(
+        @QueryMap query: Map<String, String>,
+    ): BusinessSuggestResponse
 
     /**
      * The business map (CONTRACT 5): `GET /api/businesses/map` (`backend/routes/businessDiscovery.js`) with the box,

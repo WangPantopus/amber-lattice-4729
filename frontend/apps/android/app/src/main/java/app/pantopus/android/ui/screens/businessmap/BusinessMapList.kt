@@ -161,7 +161,7 @@ internal fun BusinessSheetBody(
     val card = state.card
     if (card != null) {
         Column(modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-            BusinessCardView(card, state.origin, actions)
+            BusinessCardView(card, state.distanceOrigin, actions)
         }
         return
     }
@@ -249,7 +249,7 @@ private fun Rows(
     LaunchedEffect(lazy) { snapshotFlow { atEnd }.distinctUntilChanged().collect { if (it) more() } }
     LazyColumn(state = lazy, modifier = modifier.testTag("businessMap.list"), contentPadding = PaddingValues(bottom = 24.dp)) {
         items(list.rows, key = { it.key }) { pin ->
-            BusinessRow(pin, state.origin) { viewModel.open(pin, glide = true) }
+            BusinessRow(pin, state.distanceOrigin) { viewModel.open(pin, glide = true) }
             (pin as? BusinessPin.OnPantopus)?.business?.matchedItems?.takeIf { state.searched != null }?.let { items ->
                 MatchedItemRows(pin.business, items, actions)
             }

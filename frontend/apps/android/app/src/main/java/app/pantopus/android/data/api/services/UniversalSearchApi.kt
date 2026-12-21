@@ -94,6 +94,7 @@ interface UniversalSearchApi {
     suspend fun businesses(
         @Query("q") query: String,
         @Query("limit") limit: Int,
+        @Query("include_listings") includeListings: Int? = null,
     ): UniversalSearchBusinessesResponse
 
     /**

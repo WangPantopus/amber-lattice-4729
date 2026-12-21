@@ -127,7 +127,10 @@ async function searchRowsInCells({ cells, stems = [], groups = null, ex: given =
 }
 
 function stemsOf(q) {
-  return fold(q).split(' ').filter(Boolean).slice(0, 6).map(stemOf);
+  const folded = fold(q)
+    .replace(/([a-z])(\d)/g, '$1 $2')
+    .replace(/(\d)([a-z])/g, '$1 $2');
+  return folded.split(' ').filter(Boolean).slice(0, 6).map(stemOf);
 }
 
 /**
@@ -188,7 +191,7 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
   now = new Date(), ex: given = null }) {
   const size = Math.max(1, Math.min(Number(pageSize) || 20, MAX_PAGE_SIZE));
   const pageNo = Math.max(1, Number(page) || 1);
-  const stems = fold(q).split(' ').filter(Boolean).slice(0, 6).map(stemOf);
+  const stems = stemsOf(q);
   const ex = given || await exclusions.current();
   const want = pageNo * size;
 

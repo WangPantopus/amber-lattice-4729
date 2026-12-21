@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.universal_search
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.identity.MadeUpUsername
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchBusinessDto
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchGigDto
 import app.pantopus.android.data.api.models.universalsearch.UniversalSearchHomeDto
@@ -13,6 +14,7 @@ import app.pantopus.android.data.api.models.universalsearch.UniversalSearchProfi
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
+import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.universalsearch.SearchItemsRepository
 import app.pantopus.android.data.universalsearch.UniversalSearchRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -89,6 +91,7 @@ class UniversalSearchViewModel
     constructor(
         private val repo: UniversalSearchRepository,
         private val things: SearchItemsRepository,
+        private val businessMapFeature: BusinessMapFeature? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<UniversalSearchUiState>(UniversalSearchUiState.Idle)
         val state: StateFlow<UniversalSearchUiState> = _state.asStateFlow()
@@ -370,8 +373,9 @@ class UniversalSearchViewModel
                             .map { row -> projectBeacon(row) }
                     }
                 UniversalSearchKind.Business ->
-                    repo.businesses(trimmed, limit).fold { body ->
-                        body.businesses.map { row -> projectBusiness(row) }
+                    repo.businesses(trimmed, limit, includeListings = businessMapFeature?.on?.value == true).fold { body ->
+                        body.businesses.map { row -> projectBusiness(row) } +
+                            body.listings.map { row -> projectBusinessListing(row) }
                     }
                 UniversalSearchKind.Home ->
                     repo.homes(trimmed, limit).fold { body -> body.homes.map { row -> projectHome(row) } }
@@ -517,6 +521,18 @@ class UniversalSearchViewModel
                     meta = locality(business.city, business.state),
                     imageUrl = business.profilePictureUrl?.nonBlank(),
                     destination = UniversalSearchDestination.Business(business.id),
+                )
+
+            /** Catalog business listing projection: opens on the Business Map. */
+            fun projectBusinessListing(listing: BusinessSearchListing): UniversalSearchResult =
+                UniversalSearchResult(
+                    id = "listing:${listing.id}",
+                    kind = UniversalSearchKind.Business,
+                    title = listing.name.nonBlank() ?: "Business",
+                    subtitle = listing.category?.nonBlank() ?: "Nearby business",
+                    meta = listing.city?.nonBlank(),
+                    imageUrl = null,
+                    destination = UniversalSearchDestination.BusinessListing(listing.id),
                 )
 
             /** Home row projection — RN `src/app/discover.tsx:173`. */

@@ -5078,7 +5078,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         // B3.2 — an owned business opens its owner dashboard (A10.7).
                         onOpenBusiness = { businessId -> navController.navigate(ChildRoutes.businessOwner(businessId)) },
                         onRegister = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
-                        onClaim = { navController.navigate(ChildRoutes.DISCOVER_BUSINESSES) },
+                        onClaim = {
+                            navController.navigate(if (businessMapOn) ChildRoutes.BUSINESS_MAP else ChildRoutes.DISCOVER_BUSINESSES)
+                        },
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -7990,7 +7992,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     UniversalSearchScreen(
                         initialTab = app.pantopus.android.ui.screens.universal_search.UniversalSearchTab.Beacons,
                         onOpen = { destination -> navController.navigate(routeForUniversalSearch(destination)) },
-                        onBrowseNearbyBusinesses = { navController.navigate(ChildRoutes.DISCOVER_BUSINESSES) },
+                        onBrowseNearbyBusinesses = {
+                            navController.navigate(if (businessMapOn) ChildRoutes.BUSINESS_MAP else ChildRoutes.DISCOVER_BUSINESSES)
+                        },
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -8000,7 +8004,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(routeForUniversalSearch(destination))
                         },
                         onBrowseNearbyBusinesses = {
-                            navController.navigate(ChildRoutes.DISCOVER_BUSINESSES)
+                            navController.navigate(if (businessMapOn) ChildRoutes.BUSINESS_MAP else ChildRoutes.DISCOVER_BUSINESSES)
                         },
                         onBack = { navController.popBackStack() },
                     )
@@ -8245,7 +8249,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 DiscoverHubTarget.SeeAllPeople ->
                                     navController.navigate(ChildRoutes.CONNECTIONS)
                                 DiscoverHubTarget.SeeAllBusinesses ->
-                                    navController.navigate(ChildRoutes.DISCOVER_BUSINESSES)
+                                    navController.navigate(
+                                        if (businessMapOn) ChildRoutes.BUSINESS_MAP else ChildRoutes.DISCOVER_BUSINESSES,
+                                    )
                                 DiscoverHubTarget.SeeAllGigs ->
                                     navController.navigate(ChildRoutes.GIGS_FEED)
                                 DiscoverHubTarget.SeeAllListings ->
@@ -8277,6 +8283,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                             navController.navigate(
                                                 ChildRoutes.businessProfile(target.businessId, source = BusinessBeaconSource.Search.key),
                                             )
+                                        is DiscoverBusinessesTarget.Listing ->
+                                            navController.navigate(ChildRoutes.BUSINESS_MAP)
                                         DiscoverBusinessesTarget.SetHomeAddress -> navController.navigate(ChildRoutes.ADD_HOME)
                                         DiscoverBusinessesTarget.InviteBusiness ->
                                             inviteShare.withLink { link ->
@@ -8309,6 +8317,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     )
                 }
                 composable(ChildRoutes.DISCOVER_BUSINESSES) {
+                    if (businessMapOn) {
+                        LaunchedEffect(Unit) {
+                            navController.navigate(ChildRoutes.BUSINESS_MAP) {
+                                popUpTo(ChildRoutes.DISCOVER_BUSINESSES) { inclusive = true }
+                            }
+                        }
+                        return@composable
+                    }
                     // Launch cut #6 (Business directory): hidden for the first launch.
                     if (!LaunchFeatures.businessDirectory) return@composable LaunchCutPlaceholder("Business directory", navController)
                     DiscoverBusinessesScreen(
@@ -8319,6 +8335,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     navController.navigate(
                                         ChildRoutes.businessProfile(target.businessId, source = BusinessBeaconSource.Search.key),
                                     )
+                                is DiscoverBusinessesTarget.Listing ->
+                                    navController.navigate(ChildRoutes.BUSINESS_MAP)
                                 DiscoverBusinessesTarget.SetHomeAddress ->
                                     navController.navigate(ChildRoutes.ADD_HOME)
                                 DiscoverBusinessesTarget.InviteBusiness ->
@@ -11063,6 +11081,7 @@ private fun routeForUniversalSearch(destination: UniversalSearchDestination): St
         is UniversalSearchDestination.Beacon -> ChildRoutes.beaconProfile(destination.handle)
         is UniversalSearchDestination.Business ->
             ChildRoutes.businessProfile(destination.businessId, source = BusinessBeaconSource.Search.key)
+        is UniversalSearchDestination.BusinessListing -> ChildRoutes.BUSINESS_MAP
         is UniversalSearchDestination.Home -> ChildRoutes.homeDashboard(destination.homeId)
         is UniversalSearchDestination.Item ->
             ChildRoutes.businessProfile(

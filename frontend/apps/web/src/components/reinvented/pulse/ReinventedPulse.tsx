@@ -1294,7 +1294,8 @@ export default function ReinventedPulse() {
     moved.current += 1;
     setLit(null);
     setLensOpen(false);
-    const there: MapView = { center: { latitude: p.latitude, longitude: p.longitude }, zoom: 12, open: true, glide: true };
+    const zoom = p.kind === 'address' ? 16 : 12;
+    const there: MapView = { center: { latitude: p.latitude, longitude: p.longitude }, zoom, open: true, glide: true };
     if (reach !== 'around') {
       changeReach('around');
       setCircle(null);

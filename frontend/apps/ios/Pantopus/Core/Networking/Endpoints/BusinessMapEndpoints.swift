@@ -61,6 +61,40 @@ public enum BusinessMapEndpoints {
         Endpoint(method: .get, path: "/api/businesses/listings/\(pathSafe(id))")
     }
 
+    /// `GET /api/businesses/suggest?q=&lat=&lng=` — fast instant typeahead across Pantopus businesses,
+    /// catalog listings, OSM fallback, categories, and optional addresses.
+    /// Route `backend/routes/businessDiscovery.js` (`/suggest`).
+    public static func suggest(
+        q: String,
+        lat: Double? = nil,
+        lng: Double? = nil,
+        south: Double? = nil,
+        west: Double? = nil,
+        north: Double? = nil,
+        east: Double? = nil,
+        filters: Filters = Filters(),
+        includeAddresses: Bool = false,
+        limit: Int = 10
+    ) -> Endpoint {
+        var query: [String: String] = [
+            "q": q,
+            "limit": String(limit)
+        ]
+        if let lat, let lng {
+            query["lat"] = String(format: "%.5f", lat)
+            query["lng"] = String(format: "%.5f", lng)
+        }
+        if let south, let west, let north, let east {
+            query["south"] = String(format: "%.5f", south)
+            query["west"] = String(format: "%.5f", west)
+            query["north"] = String(format: "%.5f", north)
+            query["east"] = String(format: "%.5f", east)
+        }
+        if includeAddresses { query["include_addresses"] = "1" }
+        filters.apply(to: &query)
+        return Endpoint(method: .get, path: "/api/businesses/suggest", query: query)
+    }
+
     /// `GET /api/businesses/search?listings=1&south=&west=&north=&east=` — the list: Pantopus businesses in `results`,
     /// then the listings the box holds, nearest first, or those matching `q` (a name or a kind). Route
     /// `backend/routes/businessDiscovery.js` (`/search`).
