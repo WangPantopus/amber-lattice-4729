@@ -68,15 +68,10 @@ public struct ToastView: View {
     }
 
     public var body: some View {
-        if WideLayout.mayBeBigScreen {
-            // Half folded like a book, on one side of the iPhone Duo's fold rather than across it. Picked by device
-            // (which a fold doesn't change), since the fold rule takes the width offered: other iPhones keep the
-            // banner as it was.
-            banner
-                .besideFold()
-        } else {
-            banner
-        }
+        // Half folded like a book, on one side of the iPhone Duo's fold rather than across it; everywhere else the
+        // banner lays out as it always has.
+        banner
+            .besideFoldKeepingSize()
     }
 
     @ViewBuilder private var banner: some View {
