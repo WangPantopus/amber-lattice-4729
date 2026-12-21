@@ -30,7 +30,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
     }
 
-    /// Upright on an iPhone, sideways too while the card table is up (`CardTableOrientation`); every way on an iPad.
+    /// Upright on an iPhone, sideways too while the card table is up (`CardTableOrientation`); every way on an iPad and
+    /// the open iPhone Duo.
     func application(_: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         CardTableOrientation.supported(in: window)
     }
@@ -53,6 +54,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         ChatLocalStore.shared.clearTemporaryUploads()
         APIClient.removeLegacyDiskCache()
         MainActor.assumeIsolated {
+            // The open iPhone Duo turns every way; opening or closing it changes which ways the app may turn.
+            _ = BigScreenWatch.shared
+            NotificationCenter.default.addObserver(forName: .duoOpenedOrClosed, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { CardTableOrientation.duoOpenedOrClosed() }
+            }
             Observability.shared.start(environment: AppEnvironment.current)
             // Product analytics (PostHog). No-ops until POSTHOG_API_KEY is set,
             // so dev / CI builds send nothing. Matches Android's vendor + names.

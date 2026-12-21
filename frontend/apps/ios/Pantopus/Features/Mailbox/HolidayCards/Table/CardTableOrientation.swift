@@ -6,7 +6,9 @@
 //  option B): the app stays upright, and turns sideways only while the card
 //  table, a card with its reply, or a card's larger view is up, with the
 //  card round's switch on. Closing them turns the phone's screen back
-//  upright. An iPad turns everywhere, as before. Each screen tells its own
+//  upright. An iPad turns everywhere, as before, and so does the open iPhone
+//  Duo (founder, 2026-12-20: "Yes, open Duo turns"); closing the Duo turns
+//  its outer screen back upright, as on any iPhone. Each screen tells its own
 //  window scene, which it finds from inside its window.
 //
 
@@ -18,12 +20,22 @@ enum CardTableOrientation {
     /// How many of those screens are up now (one can open over another: a card's reply over its table).
     private static var holders = 0
 
-    /// What the app allows in this window (the app delegate's answer): every way on an iPad; upright on an iPhone, and
-    /// sideways too while one of those screens is up. Before a window exists the device decides.
+    /// What the app allows in this window (the app delegate's answer): every way on an iPad and on the open Duo's inner
+    /// screen; upright on an iPhone (the closed Duo included), and sideways too while one of those screens is up.
+    /// Before a window exists the device decides.
     static func supported(in window: UIWindow?) -> UIInterfaceOrientationMask {
         let pad = window.map { $0.traitCollection.userInterfaceIdiom == .pad } ?? WideLayout.isPad
         if pad { return .all }
+        if let window, BigScreenWatch.hasFold(window) { return .all }
         return holders > 0 ? .allButUpsideDown : .portrait
+    }
+
+    /// The Duo opened or closed: every window asks again which ways it may turn, and a closed Duo's screen turns back
+    /// upright unless one of those screens is up.
+    static func duoOpenedOrClosed() {
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            refresh(scene, upright: holders == 0)
+        }
     }
 
     static func hold(in scene: UIWindowScene) {
@@ -36,13 +48,14 @@ enum CardTableOrientation {
         if holders == 0 { refresh(scene, upright: true) }
     }
 
-    /// Tells the scene's windows the allowed ways changed, and turns its screen back upright when they close.
+    /// Tells the scene's windows the allowed ways changed, and turns its screen back upright when they close (not on
+    /// the open Duo, which turns every way anyway).
     private static func refresh(_ scene: UIWindowScene, upright: Bool) {
         guard scene.traitCollection.userInterfaceIdiom != .pad else { return }
         for window in scene.windows {
             window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
         }
-        if upright {
+        if upright, !scene.windows.contains(where: BigScreenWatch.hasFold) {
             scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
         }
     }

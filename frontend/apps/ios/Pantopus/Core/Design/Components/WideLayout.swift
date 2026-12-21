@@ -175,6 +175,11 @@ private struct WideColumnsMargins: ViewModifier {
     }
 }
 
+extension Notification.Name {
+    /// The iPhone Duo opened or closed (`BigScreenWatch.duoIsOpen` changed): which ways the app may turn changes too.
+    static let duoOpenedOrClosed = Notification.Name("BigScreenWatch.duoOpenedOrClosed")
+}
+
 /// Whether the iPhone Duo is open, for `WideLayout.isBigScreen`. Open, the Duo's window has a fold (a division region,
 /// reported flat and half folded alike); closed, and on every other iPhone, it has none. Folding and unfolding moves
 /// the window to the other screen, which changes its scene's geometry, so the answer is read again then. Observable,
@@ -229,18 +234,21 @@ final class BigScreenWatch {
     }
 
     private func update() {
-        let open = Self.windowHasFold()
-        if open != duoIsOpen { duoIsOpen = open }
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState != .unattached }
+            .flatMap(\.windows)
+        let open = windows.contains(where: Self.hasFold)
+        guard open != duoIsOpen else { return }
+        duoIsOpen = open
+        NotificationCenter.default.post(name: .duoOpenedOrClosed, object: nil)
     }
 
-    private static func windowHasFold() -> Bool {
+    /// The window is on the open Duo's inner screen: it has a fold, flat or half folded, either way up.
+    static func hasFold(_ window: UIWindow) -> Bool {
         #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
-            let windows = UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .filter { $0.activationState != .unattached }
-                .flatMap(\.windows)
-            return windows.contains { !$0.reservedRegions(kind: .division, options: .includeInactive).isEmpty }
+            return !window.reservedRegions(kind: .division, options: .includeInactive).isEmpty
         }
         #endif
         return false
