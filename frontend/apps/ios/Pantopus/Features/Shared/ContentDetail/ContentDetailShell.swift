@@ -135,7 +135,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
             if CTAView.self == EmptyView.self || CTAView.self == NoCTA.self {
                 ctaContent
             } else {
-                ContentDetailDock { ctaContent }
+                ContentDetailCTADock { ctaContent }
                     .padding(Spacing.s4)
             }
         }
@@ -236,17 +236,17 @@ enum ContentDetailBeside {
 /// A detail page's bottom button: a bar (one that takes the width offered) is no wider than 560 pt on a big screen and
 /// keeps to one side of the half-folded Duo's fold; a round button keeps its own size, in its corner. On phones a
 /// bar keeps the whole width, as before.
-struct ContentDetailDock<Content: View>: View {
+struct ContentDetailCTADock<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @State private var fold: CGRect?
 
     var body: some View {
-        ContentDetailDockLayout(capsBar: WideLayout.isBigScreen, fold: fold) { content() }
+        ContentDetailCTADockLayout(capsBar: WideLayout.isBigScreen, fold: fold) { content() }
             .readsActiveFold($fold)
     }
 }
 
-private struct ContentDetailDockLayout: Layout {
+private struct ContentDetailCTADockLayout: Layout {
     let capsBar: Bool
     let fold: CGRect?
 
