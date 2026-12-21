@@ -15,6 +15,8 @@ import SwiftUI
 struct BookingDetailView: View {
     @State var viewModel: BookingDetailViewModel
     @Environment(\.dismiss) private var dismiss
+    /// Open beside the bookings list on a big screen (`ListBesideDetail`): no Back, the list is right there.
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
 
     init(viewModel: BookingDetailViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -58,12 +60,14 @@ struct BookingDetailView: View {
 
     private var topBar: some View {
         HStack(spacing: Spacing.s2) {
-            Button { dismiss() } label: {
-                Icon(.chevronLeft, size: 21, color: Theme.Color.appText)
-                    .frame(width: 34, height: 34)
+            if !isOpenedBesideList {
+                Button { dismiss() } label: {
+                    Icon(.chevronLeft, size: 21, color: Theme.Color.appText)
+                        .frame(width: 34, height: 34)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Back")
             Spacer()
             if viewModel.booking != nil {
                 SchedulingStatusPill(viewModel.status)

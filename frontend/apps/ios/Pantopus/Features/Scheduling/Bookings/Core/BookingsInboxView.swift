@@ -27,7 +27,44 @@ struct BookingsInboxView: View {
         self.embedded = embedded
     }
 
+    /// The booking open beside the list on a big screen (`ListBesideDetail`); nil shows "Pick a booking".
+    @State private var openedBookingId: String?
+
     var body: some View {
+        // On a big screen the list keeps a column and the booking opens beside it, as Messages does; elsewhere the
+        // list alone, and a tap pushes the booking as before.
+        ListBesideDetail(
+            opened: $openedBookingId,
+            pushWhenNarrow: { viewModel.openDetail(bookingId: $0) },
+            list: { beside in
+                inbox
+                    .onChange(of: beside, initial: true) { _, isBeside in
+                        viewModel.openBeside = isBeside ? { openedBookingId = $0.id } : nil
+                    }
+            },
+            detail: { bookingId in
+                SchedulingRouter.destination(
+                    for: .bookingDetail(owner: viewModel.owner, bookingId: bookingId),
+                    owner: viewModel.owner
+                ) { viewModel.open($0) }
+            },
+            placeholder: { pickABooking }
+        )
+        .accessibilityIdentifier("scheduling.bookingsInbox")
+    }
+
+    /// Beside the list while no booking is open.
+    private var pickABooking: some View {
+        VStack(spacing: Spacing.s2) {
+            Icon(.calendarCheck, size: 28, color: Theme.Color.appTextMuted)
+            Text("Pick a booking")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var inbox: some View {
         @Bindable var viewModel = viewModel
         return VStack(spacing: Spacing.s0) {
             topBar
@@ -56,7 +93,6 @@ struct BookingsInboxView: View {
                 onSwitchToReschedule: { booking in viewModel.activeSheet = .reschedule(booking) }
             )
         }
-        .accessibilityIdentifier("scheduling.bookingsInbox")
     }
 
     // MARK: - Top bar
