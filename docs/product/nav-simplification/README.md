@@ -72,6 +72,10 @@ The Personal bottom bar is unchanged (AGENTS.md rules from October 13 to Decembe
     business file, Team & permissions, Activity & legal, Business settings (and Post a task where gigs are on).
   - The app remembers Personal or the business on the device and reopens it on a cold launch only if the person still has
     access. The business header is tinted violet.
+  - A personal link or notification opened in Business Mode switches back to Personal first, then opens it; business
+    links stay in Business Mode.
+  - A business link or notification (a new order) tapped while the app is closed opens Business Mode on that tab; a
+    personal one opens in Personal.
 - **Web:** the business sidebar pins **Home · Orders & Work · Catalog & Hours · Money · Customers & Growth** with their
   sub-tabs in the page, a collapsible Business setup group, and the same five tabs as a bottom bar at phone width. Every
   old `?tab=` value opens its pillar and sub-tab.
@@ -79,6 +83,6 @@ The Personal bottom bar is unchanged (AGENTS.md rules from October 13 to Decembe
 ## Pull requests
 
 Web [6269](https://github.com/WangPantopus/amber-lattice-4729/pull/6269), [6271](https://github.com/WangPantopus/amber-lattice-4729/pull/6271), [6273](https://github.com/WangPantopus/amber-lattice-4729/pull/6273), [6274](https://github.com/WangPantopus/amber-lattice-4729/pull/6274), [6275](https://github.com/WangPantopus/amber-lattice-4729/pull/6275);
-iPhone [6272](https://github.com/WangPantopus/amber-lattice-4729/pull/6272), [6276](https://github.com/WangPantopus/amber-lattice-4729/pull/6276), [6278](https://github.com/WangPantopus/amber-lattice-4729/pull/6278), [6280](https://github.com/WangPantopus/amber-lattice-4729/pull/6280), [6283](https://github.com/WangPantopus/amber-lattice-4729/pull/6283);
-Android [6270](https://github.com/WangPantopus/amber-lattice-4729/pull/6270), [6277](https://github.com/WangPantopus/amber-lattice-4729/pull/6277), [6279](https://github.com/WangPantopus/amber-lattice-4729/pull/6279), [6281](https://github.com/WangPantopus/amber-lattice-4729/pull/6281);
+iPhone [6272](https://github.com/WangPantopus/amber-lattice-4729/pull/6272), [6276](https://github.com/WangPantopus/amber-lattice-4729/pull/6276), [6278](https://github.com/WangPantopus/amber-lattice-4729/pull/6278), [6280](https://github.com/WangPantopus/amber-lattice-4729/pull/6280), [6283](https://github.com/WangPantopus/amber-lattice-4729/pull/6283), [6403](https://github.com/WangPantopus/amber-lattice-4729/pull/6403);
+Android [6270](https://github.com/WangPantopus/amber-lattice-4729/pull/6270), [6277](https://github.com/WangPantopus/amber-lattice-4729/pull/6277), [6279](https://github.com/WangPantopus/amber-lattice-4729/pull/6279), [6281](https://github.com/WangPantopus/amber-lattice-4729/pull/6281), [6294](https://github.com/WangPantopus/amber-lattice-4729/pull/6294);
 polish from the final walk [6282](https://github.com/WangPantopus/amber-lattice-4729/pull/6282). Each body has its old → new table: where every moved row, tab or button lives now.
