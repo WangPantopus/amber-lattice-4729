@@ -65,7 +65,7 @@ public struct MediaViewerView: View {
     }
 
     private func viewer(width: CGFloat) -> some View {
-        let showsFilmstrip = showsFilmstrip(width: width)
+        let filmstrip = showsFilmstrip(width: width)
         return ZStack(alignment: .top) {
             // Fades as the media is pulled down, so the screen behind shows.
             Color.black
@@ -81,7 +81,7 @@ public struct MediaViewerView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea(edges: .bottom)
             // Beside the filmstrip, not under it.
-            .padding(.trailing, showsFilmstrip ? MediaViewerFilmstrip.width : 0)
+            .padding(.trailing, filmstrip ? MediaViewerFilmstrip.width : 0)
             .offset(y: pullDown)
             .scaleEffect(reduceMotion ? 1 : 1 - pullProgress * 0.15)
             .simultaneousGesture(pullToClose)
@@ -89,7 +89,7 @@ public struct MediaViewerView: View {
             topBar
                 .opacity(Double(1 - pullProgress))
 
-            if showsFilmstrip {
+            if filmstrip {
                 MediaViewerFilmstrip(items: items, selection: $selection)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                     .padding(.top, 56)
@@ -403,8 +403,10 @@ struct MediaViewerFilmstrip: View {
                 .padding(.vertical, Spacing.s3)
                 .frame(width: Self.width)
             }
-            // The item open shows in the strip: from the start, and as the pages move.
-            .onAppear { proxy.scrollTo(selection, anchor: .center) }
+            // The item open shows in the strip: from the start (once the strip is laid out), and as the pages move.
+            .onAppear {
+                Task { @MainActor in proxy.scrollTo(selection, anchor: .center) }
+            }
             .onChange(of: selection) { _, now in
                 withAnimation { proxy.scrollTo(now, anchor: .center) }
             }
