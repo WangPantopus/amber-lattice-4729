@@ -149,11 +149,11 @@ struct TodayWidgetBig: View {
                 weatherFacts
                 airFact(wordOnly: true)
             }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .top, spacing: 18) { weatherFacts }
                 airFact()
             }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 5) {
                 weatherFacts
                 airFact()
             }
@@ -260,7 +260,7 @@ private struct TodayWidgetDateRow: View {
 
     /// After a date not confirmed for the address. It wraps whole, the dot with its word.
     private static let unconfirmed = " ·\u{00A0}Unconfirmed"
-    /// Room for the longest there are ("Christmas: recycling and yard debris move one day later" on an iPad mini).
+    /// Room for the longest there are ("Property tax due — in full, or the first of four installments" on an iPad mini).
     private static let titleLines = 3
 
     /// The title's lines: a long one takes two or three.
@@ -291,7 +291,13 @@ private struct TodayWidgetDateRow: View {
 
     private var title: Text {
         guard row.unconfirmed else { return Text(row.title) }
-        return Text(row.title) + Text(Self.unconfirmed).fontWeight(.medium).foregroundStyle(.secondary)
+        // A title that shortens would cut the mark off its end, so there it comes first.
+        guard isWhole else { return mark("Unconfirmed\u{00A0}· ") + Text(row.title) }
+        return Text(row.title) + mark(Self.unconfirmed)
+    }
+
+    private func mark(_ words: String) -> Text {
+        Text(words).fontWeight(.medium).foregroundStyle(.secondary)
     }
 }
 

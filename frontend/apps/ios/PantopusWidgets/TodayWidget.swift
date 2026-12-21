@@ -176,8 +176,8 @@ struct TodayWidgetLine: Equatable {
         dates.allSatisfy { $0.scope == "home" } ? caption : "\(caption) · Unconfirmed"
     }
 
-    /// "Tomorrow", "In 4 days · Fri, Oct 23". An unconfirmed one says so in the date's place ("In 4 days · Unconfirmed"),
-    /// which fits one line; its date is in the big sizes' list.
+    /// "Tomorrow · Tue, Oct 20", "In 4 days · Fri, Oct 23". An unconfirmed one says so in the count's place
+    /// ("Fri, Oct 23 · Unconfirmed"): the three don't fit one line, and the big sizes' list may end before its date.
     private static func dayWords(_ key: String, today: String, calendar: Calendar, unconfirmed: Bool = false) -> String {
         let parser = DateFormatter()
         parser.calendar = calendar
@@ -185,11 +185,11 @@ struct TodayWidgetLine: Equatable {
         parser.dateFormat = "yyyy-MM-dd"
         guard let date = parser.date(from: String(key.prefix(10))), let start = parser.date(from: today) else { return key }
         let days = calendar.dateComponents([.day], from: start, to: date).day ?? 0
-        let when = unconfirmed ? "Unconfirmed" : date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        let day = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         switch days {
-        case 0: return unconfirmed ? "Today · \(when)" : "Today"
-        case 1: return "Tomorrow · \(when)"
-        default: return "In \(days) days · \(when)"
+        case 0: return unconfirmed ? "Today · Unconfirmed" : "Today"
+        case 1: return unconfirmed ? "Tomorrow · Unconfirmed" : "Tomorrow · \(day)"
+        default: return unconfirmed ? "\(day) · Unconfirmed" : "In \(days) days · \(day)"
         }
     }
 }

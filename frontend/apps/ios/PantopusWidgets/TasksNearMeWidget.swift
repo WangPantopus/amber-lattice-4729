@@ -127,7 +127,7 @@ struct TasksNearMeView: View {
     }
 }
 
-/// "N tasks nearby" header shared by the list sizes.
+/// "N tasks nearby" header, the same at every size.
 private struct TasksHeader: View {
     let count: Int
 
