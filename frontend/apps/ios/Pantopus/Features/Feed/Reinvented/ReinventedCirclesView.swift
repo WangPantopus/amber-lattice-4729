@@ -88,6 +88,8 @@ struct ReinventedCirclesView: View {
                         .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index, trimsTop: gap)
                 }
             }
+            // VoiceOver reads every invite, in order, before the circles under them.
+            .accessibilityElement(children: .contain)
         }
     }
 

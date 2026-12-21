@@ -265,7 +265,8 @@ struct ReinventedMagazineView: View {
         Button { onOpen(item.type == "moment" ? "/moments/\(item.itemId)" : "/posts/\(item.itemId)") } label: {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 picture(item)
-                    .frame(maxWidth: .infinity)
+                    // On a big screen a landscape photo is cut to its place too, instead of widening it. Phones as before.
+                    .frame(minWidth: WideLayout.isBigScreen ? 0 : nil, maxWidth: .infinity)
                     .frame(height: height)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 HStack(alignment: .top, spacing: Spacing.s2) {
