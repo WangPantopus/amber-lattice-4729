@@ -187,9 +187,7 @@ private struct PhotoDropOutline: View {
                 .strokeBorder(Theme.Color.primary600, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
             ViewThatFits(in: .horizontal) {
                 PhotoDropNote(title: title)
-                Image(systemName: "photo.badge.plus")
-                    .scaledFont(20, weight: .semibold)
-                    .foregroundStyle(Theme.Color.primary600)
+                Icon(.imagePlus, size: 20, color: Theme.Color.primary600)
             }
             .padding(Spacing.s2)
         }
