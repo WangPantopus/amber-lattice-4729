@@ -120,5 +120,10 @@ private struct PanelBesideOrSheet<Panel: View>: ViewModifier {
             .onChange(of: widthClass) { _, _ in
                 if !isPresented { asPanel = fits }
             }
+            // Closed where it was frozen (the window went narrow while the panel was open): decide again for the next
+            // open, so it is the sheet that fits now, not the one from before.
+            .onChange(of: isPresented) { _, shown in
+                if !shown { asPanel = fits }
+            }
     }
 }
