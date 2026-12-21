@@ -22,6 +22,10 @@ import SwiftUI
 
 public struct DevicesView: View {
     @State private var viewModel: DevicesViewModel
+    /// The width the reading column leaves the screen: where it holds two columns (an iPad window), the devices and
+    /// sign-out on the left, the security settings and recent events beside them.
+    @State private var listWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let onBack: @MainActor () -> Void
 
     init(viewModel: DevicesViewModel = DevicesViewModel(), onBack: @escaping @MainActor () -> Void) {
@@ -158,78 +162,111 @@ public struct DevicesView: View {
 
     // MARK: - Loaded / empty
 
+    /// One list on a phone and the iPhone Duo, as before; on an iPad window that holds two columns, two lists side by
+    /// side: the devices, web sessions and sign-out, and beside them the security settings and recent events.
     private func list(content: DevicesViewModel.Content, isEmpty: Bool) -> some View {
-        List {
-            if isEmpty {
-                Section {
-                    EmptyState(
-                        icon: .smartphone,
-                        headline: "No devices registered yet",
-                        subcopy: "Devices appear here after they sign in with this version of Pantopus. "
-                            + "Sign out and back in on this device to register it."
-                    )
-                    .padding(.vertical, Spacing.s4)
-                    .listRowBackground(Theme.Color.appBg)
-                    .listRowSeparator(.hidden)
-                    .accessibilityIdentifier("settings.devices.empty")
+        Group {
+            if WideLayout.splits(width: listWidth, dynamicTypeSize: typeSize) {
+                HStack(alignment: .top, spacing: Spacing.s0) {
+                    styledList {
+                        deviceSections(content: content, isEmpty: isEmpty)
+                        actionsSection(content: content)
+                    }
+                    .accessibilityIdentifier(isEmpty ? "settings.devices.emptyList" : "settings.devices.list")
+                    styledList {
+                        prefsSection(content: content)
+                        eventsSection(content: content)
+                    }
+                    .accessibilityIdentifier("settings.devices.settingsList")
                 }
             } else {
-                if let current = content.currentDevice {
-                    Section {
-                        DeviceRow(device: current, isRevoking: false, onRemove: nil)
-                            .accessibilityIdentifier("settings.devices.device.\(current.id)")
-                    } header: {
-                        sectionHeader("This device")
-                    }
+                styledList {
+                    deviceSections(content: content, isEmpty: isEmpty)
+                    actionsSection(content: content)
+                    prefsSection(content: content)
+                    eventsSection(content: content)
                 }
-                if !content.otherDevices.isEmpty {
-                    Section {
-                        ForEach(content.otherDevices) { device in
-                            DeviceRow(
-                                device: device,
-                                isRevoking: viewModel.revokingDeviceId == device.id
-                            ) {
-                                viewModel.requestRemove(device)
-                            }
-                            .accessibilityIdentifier("settings.devices.device.\(device.id)")
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    viewModel.requestRemove(device)
-                                } label: {
-                                    Label("Remove", systemImage: "trash")
-                                }
-                                .accessibilityIdentifier("settings.devices.device.\(device.id).swipeRemove")
-                            }
-                        }
-                    } header: {
-                        sectionHeader("Other devices")
-                    }
-                }
-                if !content.sessions.isEmpty {
-                    Section {
-                        ForEach(content.sessions) { session in
-                            SessionRow(session: session)
-                                .accessibilityIdentifier("settings.devices.session.\(session.id)")
-                        }
-                    } header: {
-                        sectionHeader("Web sessions")
-                    } footer: {
-                        Text("Browser sessions are signed out with \"Sign out of all other devices\".")
-                            .pantopusTextStyle(.caption)
-                            .foregroundStyle(Theme.Color.appTextMuted)
-                    }
+                .accessibilityIdentifier(isEmpty ? "settings.devices.emptyList" : "settings.devices.list")
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing } action: {
+            listWidth = $0
+        }
+        // On an iPad window that holds two columns the screen takes the window's whole width.
+        .wideColumnsScreen()
+    }
+
+    /// The screen's inset-grouped list, as it always was.
+    private func styledList(@ViewBuilder _ sections: () -> some View) -> some View {
+        List { sections() }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Theme.Color.appBg)
+            .refreshable { await viewModel.refresh() }
+    }
+
+    @ViewBuilder
+    private func deviceSections(content: DevicesViewModel.Content, isEmpty: Bool) -> some View {
+        if isEmpty {
+            Section {
+                EmptyState(
+                    icon: .smartphone,
+                    headline: "No devices registered yet",
+                    subcopy: "Devices appear here after they sign in with this version of Pantopus. "
+                        + "Sign out and back in on this device to register it."
+                )
+                .padding(.vertical, Spacing.s4)
+                .listRowBackground(Theme.Color.appBg)
+                .listRowSeparator(.hidden)
+                .accessibilityIdentifier("settings.devices.empty")
+            }
+        } else {
+            if let current = content.currentDevice {
+                Section {
+                    DeviceRow(device: current, isRevoking: false, onRemove: nil)
+                        .accessibilityIdentifier("settings.devices.device.\(current.id)")
+                } header: {
+                    sectionHeader("This device")
                 }
             }
-
-            actionsSection(content: content)
-            prefsSection(content: content)
-            eventsSection(content: content)
+            if !content.otherDevices.isEmpty {
+                Section {
+                    ForEach(content.otherDevices) { device in
+                        DeviceRow(
+                            device: device,
+                            isRevoking: viewModel.revokingDeviceId == device.id
+                        ) {
+                            viewModel.requestRemove(device)
+                        }
+                        .accessibilityIdentifier("settings.devices.device.\(device.id)")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                viewModel.requestRemove(device)
+                            } label: {
+                                Label("Remove", systemImage: "trash")
+                            }
+                            .accessibilityIdentifier("settings.devices.device.\(device.id).swipeRemove")
+                        }
+                    }
+                } header: {
+                    sectionHeader("Other devices")
+                }
+            }
+            if !content.sessions.isEmpty {
+                Section {
+                    ForEach(content.sessions) { session in
+                        SessionRow(session: session)
+                            .accessibilityIdentifier("settings.devices.session.\(session.id)")
+                    }
+                } header: {
+                    sectionHeader("Web sessions")
+                } footer: {
+                    Text("Browser sessions are signed out with \"Sign out of all other devices\".")
+                        .pantopusTextStyle(.caption)
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                }
+            }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.Color.appBg)
-        .refreshable { await viewModel.refresh() }
-        .accessibilityIdentifier(isEmpty ? "settings.devices.emptyList" : "settings.devices.list")
     }
 
     private func sectionHeader(_ title: String) -> some View {
