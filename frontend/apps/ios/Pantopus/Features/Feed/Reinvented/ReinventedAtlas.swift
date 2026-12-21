@@ -276,13 +276,45 @@ struct ReinventedAtlasItem: View {
     @State private var asking = false
     @State private var busy = false
     @State private var error: String?
+    /// The sheet's own width, read only where a big screen is possible.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The picture's width beside the details: what a phone-wide column for them leaves of the sheet (the open Duo's, a page
+    /// sheet on an iPad). nil on phones, in a narrower sheet, and at accessibility text sizes: the picture is on top.
+    private var besideWidth: CGFloat? {
+        guard WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize else { return nil }
+        let room = width - 2 * Spacing.s4 - WideLayout.gap - WideLayout.minimumColumn
+        // A text card holds its words in so many lines: beside the details only where it is as wide as on a phone.
+        let narrowest = moment.kind == .text ? Self.narrowestCard : Self.narrowestPicture
+        return room >= narrowest ? min(room, (width - 2 * Spacing.s4 - WideLayout.gap) / 2) : nil
+    }
+
+    private static let narrowestPicture: CGFloat = 220
+    private static let narrowestCard: CGFloat = 340
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
+        let beside = besideWidth
+        // One tree either way, so a fold keeps "Delete for good" where it was.
+        let layout = beside == nil
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s3))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: WideLayout.gap))
+        layout {
             ReinventedAtlasPicture(moment: moment, large: true)
-                .frame(maxWidth: .infinity)
-                .frame(height: 300)
+                .frame(minWidth: beside, maxWidth: beside ?? .infinity)
+                .frame(height: beside == nil ? 300 : 420)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            details
+        }
+        .padding(Spacing.s4)
+        .frame(maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
+        .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { width = $0 } }
+        .accessibilityIdentifier("reinventedAtlas.item")
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
             Text(ReinventedAtlasModel.dayWords(moment.createdAtDate))
                 .pulseFont(17, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
@@ -304,9 +336,6 @@ struct ReinventedAtlasItem: View {
             Spacer(minLength: 0)
             actions
         }
-        .padding(Spacing.s4)
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("reinventedAtlas.item")
     }
 
     @ViewBuilder private var actions: some View {

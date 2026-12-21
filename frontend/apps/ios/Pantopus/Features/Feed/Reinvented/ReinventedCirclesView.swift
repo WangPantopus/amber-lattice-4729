@@ -78,19 +78,35 @@ struct ReinventedCirclesView: View {
     private var invites: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ReinventedCircleHeading("Invites")
-            ForEach(model.invites) { circle in
-                ReinventedCircleInviteRow(circle: circle)
+            // Not a lazy grid: a row keeps its keep choice and its problem line while it is scrolled away. Two across where
+            // the sheet holds two phone-wide columns, in reading order.
+            WideColumns {
+                ForEach(Array(model.invites.enumerated()), id: \.element.id) { index, circle in
+                    let gap = index == 0 ? 0 : Spacing.s2
+                    ReinventedCircleInviteRow(circle: circle)
+                        .padding(.top, gap)
+                        .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index, trimsTop: gap)
+                }
             }
         }
+    }
+
+    /// One circle to a row on phones; two across where a big screen's sheet has the room.
+    private static var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 1, minimum: 300, spacing: Spacing.s2, alignment: .top)
     }
 
     private var circles: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if !model.invites.isEmpty { ReinventedCircleHeading("Your circles") }
-            ForEach(model.circles) { circle in
-                Button { path.append(.circle(circle.id)) } label: { circleRow(circle) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("reinventedCircles.circle")
+            if !model.circles.isEmpty {
+                LazyVGrid(columns: Self.columns, spacing: Spacing.s2) {
+                    ForEach(model.circles) { circle in
+                        Button { path.append(.circle(circle.id)) } label: { circleRow(circle) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("reinventedCircles.circle")
+                    }
+                }
             }
             if model.circles.isEmpty, model.reading == .read { ReinventedCircleNote("No circles yet.") }
             Button { path.append(.new) } label: {
@@ -199,31 +215,22 @@ struct ReinventedNewCircleView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Text("Its name (only its people see it)")
-                    .pulseFont(13.5, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                TextField("Sunday walkers", text: $name)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: name) { _, new in if new.count > 40 { name = String(new.prefix(40)) } }
-                    .accessibilityIdentifier("reinventedCircles.new.name")
-                Text(
-                    "Who's in it (\(people.count) of up to \(ReinventedCircleWords.maxOthers)). "
-                        + "They're invited, and in only when they say yes."
-                )
-                .pulseFont(13.5, weight: .semibold)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                ReinventedCirclePeoplePicker(picked: $people, max: ReinventedCircleWords.maxOthers)
-                if let problem = model.problem { ReinventedCircleProblem(problem) }
-                HStack(spacing: Spacing.s2) {
-                    Spacer(minLength: 0)
-                    ReinventedCircleButton(model.busy ? "Making…" : "Make the circle", strong: true, busy: model.busy) {
-                        Task { await make() }
-                    }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || people.isEmpty)
-                    .accessibilityIdentifier("reinventedCircles.new.make")
+            // Where the sheet holds two phone-wide columns: the name, who's picked and Make on the left, the connections
+            // on the right. Elsewhere one column, in the order below.
+            WideColumns {
+                named
+                    .placeColumn(.leading, order: 0)
+                if !people.isEmpty {
+                    ReinventedCirclePicked(picked: $people)
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.leading, order: 1)
                 }
+                ReinventedCirclePeoplePicker(picked: $people, max: ReinventedCircleWords.maxOthers, showsPicked: false)
+                    .padding(.top, underPicked)
+                    .placeColumn(.trailing, order: 2, trimsTop: underPicked)
+                making
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.leading, order: 3)
             }
             .padding(Spacing.s4)
         }
@@ -231,6 +238,44 @@ struct ReinventedNewCircleView: View {
         .navigationTitle("New circle")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.problem = nil }
+    }
+
+    /// The search is a little closer under the people picked than under the words above them.
+    private var underPicked: CGFloat {
+        people.isEmpty ? Spacing.s3 : Spacing.s2
+    }
+
+    private var named: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Text("Its name (only its people see it)")
+                .pulseFont(13.5, weight: .semibold)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            TextField("Sunday walkers", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .onChange(of: name) { _, new in if new.count > 40 { name = String(new.prefix(40)) } }
+                .accessibilityIdentifier("reinventedCircles.new.name")
+            Text(
+                "Who's in it (\(people.count) of up to \(ReinventedCircleWords.maxOthers)). "
+                    + "They're invited, and in only when they say yes."
+            )
+            .pulseFont(13.5, weight: .semibold)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var making: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let problem = model.problem { ReinventedCircleProblem(problem) }
+            HStack(spacing: Spacing.s2) {
+                Spacer(minLength: 0)
+                ReinventedCircleButton(model.busy ? "Making…" : "Make the circle", strong: true, busy: model.busy) {
+                    Task { await make() }
+                }
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || people.isEmpty)
+                .accessibilityIdentifier("reinventedCircles.new.make")
+            }
+        }
     }
 
     private func make() async {
@@ -245,6 +290,8 @@ struct ReinventedCirclePeoplePicker: View {
     @Binding var picked: [String]
     var leaveOut: [String] = []
     let max: Int
+    /// The people picked show over the search; false where the screen shows them itself (`ReinventedCirclePicked`).
+    var showsPicked = true
     @State private var query = ""
     private let connections = MomentsStudioConnections.shared
 
@@ -253,7 +300,7 @@ struct ReinventedCirclePeoplePicker: View {
         let words = query.trimmingCharacters(in: .whitespaces).lowercased()
         let shown = all.filter { words.isEmpty || $0.name.lowercased().contains(words) }.prefix(30)
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            if !picked.isEmpty { chips(all) }
+            if showsPicked, !picked.isEmpty { ReinventedCirclePicked(picked: $picked) }
             TextField("Search your connections", text: $query)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("reinventedCircles.picker.search")
@@ -272,26 +319,6 @@ struct ReinventedCirclePeoplePicker: View {
             }
         }
         .task { await connections.readIfNeeded() }
-    }
-
-    private func chips(_ all: [MomentsStudioMention]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                ForEach(picked, id: \.self) { id in
-                    let name = all.first { $0.id == id }?.name ?? "Someone"
-                    Button { picked.removeAll { $0 == id } } label: {
-                        Text("\(name) ×")
-                            .pulseFont(13.5, weight: .semibold)
-                            .foregroundStyle(Theme.Color.primaryTint)
-                            .padding(.horizontal, Spacing.s3)
-                            .frame(height: 32)
-                            .background(Capsule().fill(Theme.Color.primary50))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Take \(name) off")
-                }
-            }
-        }
     }
 
     private func row(_ person: MomentsStudioMention) -> some View {
@@ -319,6 +346,40 @@ struct ReinventedCirclePeoplePicker: View {
         .disabled(full)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("reinventedCircles.picker.person")
+    }
+}
+
+/// The people picked, each a chip that takes them off: a line that scrolls across on phones; one under another where the
+/// screen's sections are in two columns, so all of them show.
+struct ReinventedCirclePicked: View {
+    @Binding var picked: [String]
+    @Environment(\.wideColumnsSplit) private var split
+    private let connections = MomentsStudioConnections.shared
+
+    var body: some View {
+        if split {
+            VStack(alignment: .leading, spacing: Spacing.s2) { chips }
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.s2) { chips }
+            }
+        }
+    }
+
+    private var chips: some View {
+        ForEach(picked, id: \.self) { id in
+            let name = connections.people.first { $0.id == id }?.name ?? "Someone"
+            Button { picked.removeAll { $0 == id } } label: {
+                Text("\(name) ×")
+                    .pulseFont(13.5, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryTint)
+                    .padding(.horizontal, Spacing.s3)
+                    .frame(height: 32)
+                    .background(Capsule().fill(Theme.Color.primary50))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Take \(name) off")
+        }
     }
 }
 
