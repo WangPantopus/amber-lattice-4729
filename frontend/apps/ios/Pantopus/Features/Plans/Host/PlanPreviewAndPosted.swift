@@ -215,6 +215,10 @@ struct PlanPostedScreen: View {
                 }
                 sheet
                     .frame(height: max(geo.size.height * 0.53, 420))
+                    // In the reading column on a big screen, over the whole map; a phone's screen is narrower. Half
+                    // folded like a book, the iPhone Duo's larger side beside the fold, so its buttons keep off it.
+                    .readableWidth()
+                    .besideFold()
             }
             .ignoresSafeArea(edges: .bottom)
         }
