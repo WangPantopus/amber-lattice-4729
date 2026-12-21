@@ -268,6 +268,7 @@ private struct FormTopBar: View {
                 }
                 .accessibilityLabel(leading == .back ? "Back" : "Close")
                 .accessibilityIdentifier(leading == .back ? "formBackButton" : "formCloseButton")
+                .backHiddenBesideList(when: leading == .back)
                 Spacer()
                 if let rightActionLabel {
                     Button(action: onCommit) {

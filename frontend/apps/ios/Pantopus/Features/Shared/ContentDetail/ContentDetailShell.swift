@@ -162,6 +162,7 @@ public struct ContentDetailTopBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
+                .backHiddenBesideList()
             } else {
                 Spacer().frame(width: 44, height: 44)
             }
@@ -255,6 +256,7 @@ public struct ContentDetailTopBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Back")
         .disabled(onBack == nil)
+        .backHiddenBesideList()
     }
 
     private func scalableAction(_ action: ContentDetailTopBarAction) -> some View {

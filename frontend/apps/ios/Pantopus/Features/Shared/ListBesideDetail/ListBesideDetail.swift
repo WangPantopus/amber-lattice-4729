@@ -161,3 +161,26 @@ extension EnvironmentValues {
     /// list is right there.
     @Entry var isOpenedBesideList = false
 }
+
+extension View {
+    /// A screen's own Back (the shells' top bars use it): hidden, its room kept so the bar's title stays put, while
+    /// the screen is open beside the list it came from (`\.isOpenedBesideList`), where the list is right there and
+    /// the Back would close nothing. Everywhere else, and on phones always, it shows as before. `when` false leaves it
+    /// (a Close that dismisses).
+    func backHiddenBesideList(when applies: Bool = true) -> some View {
+        modifier(BackHiddenBesideList(applies: applies))
+    }
+}
+
+private struct BackHiddenBesideList: ViewModifier {
+    let applies: Bool
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+
+    func body(content: Content) -> some View {
+        let hidden = applies && isOpenedBesideList
+        content
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .accessibilityHidden(hidden)
+    }
+}
