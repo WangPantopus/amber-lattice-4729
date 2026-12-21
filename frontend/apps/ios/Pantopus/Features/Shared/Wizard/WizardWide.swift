@@ -40,7 +40,8 @@ struct WizardWideLayout {
         guard width >= Self.minimumScreenWidth else { return }
         rail = hasRail && width >= Self.railScreenWidth ? 220 : 0
         guard hasPreview else { return }
-        let room = width - rail
+        // The room right of the steps' list and its divider.
+        let room = width - (rail > 0 ? rail + 1 : 0)
         // On the open Duo held sideways the step ends at the fold and the preview takes the other side.
         if let hinge, rail == 0, hinge.minX >= 343, width - hinge.maxX >= 300 {
             step = hinge.minX

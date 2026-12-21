@@ -119,12 +119,16 @@ public struct WizardShell<Content: View>: View {
         return stepNames
     }
 
+    /// Something may show beside the step: on a big screen, below the accessibility text sizes.
+    private var wideAllowed: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+    }
+
     /// What shows beside the step in the wide area now (the steps' list on the left, the preview on the right): none
     /// off a big screen and at the accessibility text sizes.
     private var wideLayout: WizardWideLayout {
-        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-        return WizardWideLayout(
-            width: allowed ? areaWidth : 0,
+        WizardWideLayout(
+            width: wideAllowed ? areaWidth : 0,
             hinge: hinge,
             hasRail: listedStepNames != nil,
             hasPreview: preview != nil
@@ -134,7 +138,6 @@ public struct WizardShell<Content: View>: View {
     /// The step with the steps' list on its left and the preview on its right, each where the room allows. The step
     /// keeps its place among them, so what is typed stays when they come and go.
     private var wideArea: some View {
-        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         let layout = wideLayout
         let showsRail = layout.rail > 0
         let showsPreview = layout.preview > 0
@@ -177,7 +180,7 @@ public struct WizardShell<Content: View>: View {
         .readsPlaceHinge($hinge)
         // The step and what is beside it take the screen's whole width, not the reading column's: from the width that
         // shows the preview, or for a wizard with only its steps' list, from the width that shows the list.
-        .readableColumnWidens(from: widensFrom(allowed: allowed))
+        .readableColumnWidens(from: widensFrom(allowed: wideAllowed))
     }
 
     /// The screen width from which the wizard takes the whole screen: where something will show beside the step.
@@ -216,7 +219,8 @@ public struct WizardShell<Content: View>: View {
     }
 
     private func stickyCTA(chrome: WizardChrome) -> some View {
-        VStack(spacing: Spacing.s0) {
+        let besideStep = besideStep
+        return VStack(spacing: Spacing.s0) {
             // On an iPad the bar's line runs the window's width, as its band does; the buttons keep a button's width,
             // centered.
             Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).topBarSpansWindow()
