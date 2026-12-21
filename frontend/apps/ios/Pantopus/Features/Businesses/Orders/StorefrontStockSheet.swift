@@ -93,6 +93,9 @@ struct StorefrontStockSheet: View {
     @State private var model: StorefrontStockModel
     @State private var words = ""
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width: on a wide sheet the items sit side by side.
+    @State private var width: CGFloat = 0
 
     init(businessId: String) {
         _model = State(initialValue: StorefrontStockModel(businessId: businessId))
@@ -117,6 +120,7 @@ struct StorefrontStockSheet: View {
                 }
         }
         .task { await model.load() }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.stockSheet")
         .presentationSizingPageOnIPad()
@@ -152,16 +156,33 @@ struct StorefrontStockSheet: View {
                     if model.items.count > 12 {
                         PantopusTextField("Find an item", text: $words, placeholder: "Sourdough", identifier: "businessOrders.stock.search")
                     }
-                    VStack(spacing: Spacing.s0) {
-                        ForEach(found) { item in
-                            row(item)
-                            if item.id != found.last?.id {
-                                Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, 14)
+                    if WideLayout.splits(width: width, dynamicTypeSize: typeSize) {
+                        // A wide sheet: each item its own card, side by side, so a long menu is seen at a glance.
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s2, alignment: .top)],
+                            spacing: Spacing.s2
+                        ) {
+                            ForEach(found) { item in
+                                row(item)
+                                    .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                                            .stroke(Theme.Color.appBorder, lineWidth: 1)
+                                    )
                             }
                         }
+                    } else {
+                        VStack(spacing: Spacing.s0) {
+                            ForEach(found) { item in
+                                row(item)
+                                if item.id != found.last?.id {
+                                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, 14)
+                                }
+                            }
+                        }
+                        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                     }
-                    .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                 }
                 .padding(Spacing.s4)
             }

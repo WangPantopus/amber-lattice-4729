@@ -180,6 +180,9 @@ struct ServiceBookingSheet: View {
     let onClose: @MainActor () -> Void
 
     @State private var model: ServiceBookingModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width, for the settings in two columns on a wide sheet.
+    @State private var width: CGFloat = 0
 
     init(businessId: String, itemId: String, serviceName: String, onClose: @escaping @MainActor () -> Void) {
         self.serviceName = serviceName
@@ -202,6 +205,7 @@ struct ServiceBookingSheet: View {
                 }
         }
         .interactiveDismissDisabled(model.isSaving)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .presentationDragIndicator(.visible)
         .presentationSizingPageOnIPad()
         .accessibilityIdentifier("serviceBookingSheet")
@@ -236,28 +240,38 @@ struct ServiceBookingSheet: View {
 
     private var form: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Text(serviceName)
-                    .scaledFont(17, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-                onSwitch
-                if let blocked = model.blocked {
-                    blockedNote(blocked)
-                }
-                if model.isOn {
-                    if let choices = model.saved?.placeChoices, !choices.isEmpty {
+            // On a wide sheet: the service, its switch and where it's done in one column, payment, cancelling and
+            // approval beside them. Elsewhere one column, in this order, as on a phone.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text(serviceName)
+                        .scaledFont(17, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                    onSwitch
+                    if let blocked = model.blocked {
+                        blockedNote(blocked)
+                    }
+                    if model.isOn, let choices = model.saved?.placeChoices, !choices.isEmpty {
                         list("Where it's done", choices, picked: $model.place, group: "where")
                     }
-                    payment
-                    if !model.cancelChoices.isEmpty {
-                        list("If they cancel", model.cancelChoices, picked: $model.cancel, group: "cancel")
+                }
+                .placeColumn(.leading, order: 0)
+                if model.isOn {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        payment
+                        if !model.cancelChoices.isEmpty {
+                            list("If they cancel", model.cancelChoices, picked: $model.cancel, group: "cancel")
+                        }
+                        approval
                     }
-                    approval
+                    // In one column the stack's gap; beside the other column it is left out.
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                 }
             }
             .disabled(!model.canChange)
             .padding(Spacing.s4)
-            .frame(maxWidth: 640)
+            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
