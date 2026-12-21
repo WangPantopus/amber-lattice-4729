@@ -15,6 +15,9 @@
 
 import SwiftUI
 
+// The discover page and the live session each keep an iPad layout beside the phone's (big screens, 2026-12-20).
+// swiftlint:disable file_length
+
 // swiftlint:disable type_body_length
 
 @MainActor
@@ -52,9 +55,10 @@ struct MailPartyView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        // On an iPad window wide enough the piece being opened sits beside the reactions and who to hand it to.
+        // On an iPad window wide enough the piece being opened sits beside the reactions and who to hand it to, and the
+        // parties happening now beside the mail to start one from.
         .readableColumnWidens(
-            from: WideLayout.isPad && viewModel.live != nil ? WideLayout.minimumScreenWidth : .infinity
+            from: WideLayout.isPad && (viewModel.live != nil || discoverIsLoaded) ? WideLayout.minimumScreenWidth : .infinity
         )
         .accessibilityIdentifier("mailParty")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -137,7 +141,57 @@ struct MailPartyView: View {
         }
     }
 
+    /// The parties and the mail to start one from are on screen.
+    private var discoverIsLoaded: Bool {
+        if case .loaded = viewModel.discover { return true }
+        return false
+    }
+
+    @ViewBuilder
     private func discoverBody(
+        sessions: [MailPartySessionCard],
+        startable: [MailPartyStartableItem]
+    ) -> some View {
+        if WideLayout.isPad {
+            // Where the window holds two columns: the parties happening now in one, the mail to start one from in the
+            // other (in the first when nothing is happening).
+            ScrollView {
+                WideColumns {
+                    if !sessions.isEmpty {
+                        VStack(alignment: .leading, spacing: Spacing.s4) {
+                            sectionHeader("HAPPENING NOW")
+                            VStack(spacing: Spacing.s2) {
+                                ForEach(sessions) { session in
+                                    sessionCard(session)
+                                }
+                            }
+                        }
+                        .placeColumn(.leading, order: 0)
+                    }
+                    if !startable.isEmpty {
+                        VStack(alignment: .leading, spacing: Spacing.s4) {
+                            sectionHeader("START A PARTY")
+                            VStack(spacing: Spacing.s2) {
+                                ForEach(startable) { item in
+                                    startableRow(item)
+                                }
+                            }
+                        }
+                        .padding(.top, sessions.isEmpty ? 0 : Spacing.s4)
+                        .placeColumn(sessions.isEmpty ? .leading : .trailing, order: 1, trimsTop: Spacing.s4)
+                    }
+                }
+                .wideColumnsMargins(Spacing.s4)
+                .padding(.bottom, Spacing.s10)
+            }
+            .refreshable { await viewModel.refresh() }
+            .accessibilityIdentifier("mailParty_discoverList")
+        } else {
+            phoneDiscoverBody(sessions: sessions, startable: startable)
+        }
+    }
+
+    private func phoneDiscoverBody(
         sessions: [MailPartySessionCard],
         startable: [MailPartyStartableItem]
     ) -> some View {
