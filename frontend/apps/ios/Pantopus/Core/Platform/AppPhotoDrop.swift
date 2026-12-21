@@ -19,7 +19,7 @@ import UniformTypeIdentifiers
 /// One photo dropped in: its bytes and their type. HEIC, JPEG, PNG and GIF arrive as they are; any other image (TIFF,
 /// WebP, RAW, …) is turned into a JPEG, so every caller gets a type it already handles. At most 30 MB each, as the
 /// composers' photo pickers allow.
-struct DroppedPhoto: Transferable, Sendable {
+struct DroppedPhoto: Transferable {
     let data: Data
     let contentType: UTType
 
@@ -53,7 +53,7 @@ struct DroppedPhoto: Transferable, Sendable {
     }
 
     private init(file: URL, contentType: UTType) throws {
-        self.init(data: try Self.boundedData(at: file), contentType: contentType)
+        try self.init(data: Self.boundedData(at: file), contentType: contentType)
     }
 
     private static func boundedData(at url: URL) throws -> Data {
@@ -188,7 +188,7 @@ private struct PhotoDropOutline: View {
             ViewThatFits(in: .horizontal) {
                 PhotoDropNote(title: title)
                 Image(systemName: "photo.badge.plus")
-                    .font(.system(size: 20, weight: .semibold))
+                    .scaledFont(20, weight: .semibold)
                     .foregroundStyle(Theme.Color.primary600)
             }
             .padding(Spacing.s2)
@@ -203,7 +203,7 @@ private struct PhotoDropNote: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 15, weight: .semibold))
+            .scaledFont(15, weight: .semibold)
             .foregroundStyle(Theme.Color.primary600)
             .lineLimit(1)
             .fixedSize()
