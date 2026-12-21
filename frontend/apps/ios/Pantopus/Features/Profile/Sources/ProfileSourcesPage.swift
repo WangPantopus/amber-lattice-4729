@@ -431,8 +431,12 @@ struct ProfileBlockColumns: Layout {
     /// Between blocks in a column, as the one-column stack has.
     let spacing: CGFloat
 
+    /// The width asked for when none is offered: two phone-wide columns (`WideLayout.minimumColumn` each, which a
+    /// layout can't read off the main actor).
+    private static let idealWidth: CGFloat = 720
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
-        let width = proposal.width ?? 2 * WideLayout.minimumColumn
+        let width = proposal.width ?? Self.idealWidth
         return CGSize(width: width, height: arrange(width: width, subviews: subviews).height)
     }
 
