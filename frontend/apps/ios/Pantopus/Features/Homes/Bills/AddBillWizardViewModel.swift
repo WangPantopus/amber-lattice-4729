@@ -415,6 +415,8 @@ final class AddBillWizardViewModel: WizardModel {
 extension AddBillWizardViewModel: WizardStepNaming {
     /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
     var stepNames: [String] {
-        ["Details", "Schedule", "Review"]
+        Self.stepNameList
     }
+
+    private static let stepNameList = ["Details", "Schedule", "Review"]
 }

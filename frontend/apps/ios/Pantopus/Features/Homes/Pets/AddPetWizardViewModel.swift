@@ -297,6 +297,8 @@ final class AddPetWizardViewModel: WizardModel {
 extension AddPetWizardViewModel: WizardStepNaming {
     /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
     var stepNames: [String] {
-        ["Species", "Basics", "Details"]
+        Self.stepNameList
     }
+
+    private static let stepNameList = ["Species", "Basics", "Details"]
 }
