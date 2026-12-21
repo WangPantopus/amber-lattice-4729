@@ -144,7 +144,8 @@ public struct FormShell<Content: View>: View {
     }
 
     /// On a big screen wide enough, `preview` shows beside the fields (what is being made, as it will look). Phones,
-    /// the closed Duo, narrow windows and the accessibility text sizes keep the form alone, as before.
+    /// the closed Duo, narrow windows and the accessibility text sizes keep the form alone, as before. Give a form one from
+    /// the start or never: added part-way, it builds the fields anew and what is typed is lost.
     public func livePreview(_ preview: @escaping @MainActor () -> some View) -> Self {
         var copy = self
         copy.preview = { AnyView(preview()) }

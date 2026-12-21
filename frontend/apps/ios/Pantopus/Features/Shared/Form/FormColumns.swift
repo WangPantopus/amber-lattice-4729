@@ -80,7 +80,7 @@ struct FormColumnsLayout: Layout {
         Cache()
     }
 
-    /// Kept as it is: `leftCount` decides when a run is split again.
+    /// Kept as it is: `keptRun` decides when a run is split again.
     func updateCache(_: inout Cache, subviews _: Subviews) {}
 
     private func split(width: CGFloat) -> PlaceColumnsSplit? {
