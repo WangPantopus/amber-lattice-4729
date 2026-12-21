@@ -113,6 +113,8 @@ struct WifiQRScannerSheet: View {
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity)
         .background(Color.black.opacity(0.55))
+        // A caption over the camera, not a strip across a wide iPad window.
+        .padBottomActionWidth()
         .accessibilityIdentifier("addHome_scannerHint")
     }
 

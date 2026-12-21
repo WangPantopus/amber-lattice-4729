@@ -254,7 +254,15 @@ struct HomeDashboardView: View {
 
     private func limitedEntry(_ content: HomeDashboardLimitedContent) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            if let onBack { Button("Back", action: onBack) }
+            if let onBack {
+                // Back in the window's top-left corner on an iPad, where the system's bar puts it, not mid-screen at
+                // the reading column's edge.
+                HStack {
+                    Button("Back", action: onBack)
+                    Spacer(minLength: 0)
+                }
+                .topBarSpansWindow()
+            }
             Text(content.title).font(.title2).bold()
             Text(content.message)
             if content.canOpenTasks {
