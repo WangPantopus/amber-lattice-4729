@@ -21,7 +21,6 @@ struct ChatConversationDetailsSheet: View {
     /// "Send a Christmas card" with this person chosen; nil leaves the row out.
     var onSendCard: (@MainActor () -> Void)?
 
-    @Environment(\.dismiss) private var dismiss
     @State private var blockConfirmPresented = false
     @State private var blockFailedPresented = false
 
@@ -77,7 +76,7 @@ struct ChatConversationDetailsSheet: View {
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
             Spacer(minLength: Spacing.s0)
-            Button { dismiss() } label: {
+            Button { close() } label: {
                 Icon(.x, size: 16, strokeWidth: 2.5, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -88,12 +87,17 @@ struct ChatConversationDetailsSheet: View {
         }
     }
 
+    /// Closes the details: the sheet on a phone, the panel beside the conversation on an iPad.
+    private func close() {
+        viewModel.isShowingDetails = false
+    }
+
     // MARK: - Christmas card
 
     /// The card flow, in the Mail tab, with this person already chosen.
     private func sendCardRow(_ action: @escaping @MainActor () -> Void) -> some View {
         Button {
-            dismiss()
+            close()
             action()
         } label: {
             HStack(spacing: Spacing.s3) {

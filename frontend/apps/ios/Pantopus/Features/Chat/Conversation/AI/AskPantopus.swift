@@ -129,11 +129,34 @@ extension EnvironmentValues {
 // MARK: - The thread over a screen
 
 extension View {
-    /// Presents the assistant thread about `topic` while it is set.
+    /// Presents the assistant thread about `topic` while it is set: on an iPad (a regular-width window) as a panel
+    /// beside the screen it is about, which stays in view and in use; in a compact window, as on every phone, as the
+    /// same full-height sheet as before.
     func askPantopus(_ topic: Binding<AIAskTopic?>) -> some View {
-        sheet(item: topic, onDismiss: AskPantopusThreads.forget) { topic in
-            AskPantopusThread(topic: topic)
-        }
+        modifier(AskPantopusPresenter(topic: topic))
+    }
+}
+
+private struct AskPantopusPresenter: ViewModifier {
+    @Binding var topic: AIAskTopic?
+    /// The last topic shown, so its thread stays drawn while the panel or sheet closes.
+    @State private var shown: AIAskTopic?
+
+    func body(content: Content) -> some View {
+        content
+            .inspector(isPresented: Binding(get: { topic != nil }, set: { if !$0 { topic = nil } })) {
+                if let thread = topic ?? shown {
+                    AskPantopusThread(topic: thread) { topic = nil }
+                        .id(thread.id)
+                        .inspectorColumnWidth(min: 340, ideal: 400, max: 480)
+                        .presentationDetents([.large])
+                }
+            }
+            .onChange(of: topic?.id) { _, id in
+                if let topic { shown = topic }
+                // Closed: the thread is let go, as the sheet's dismissal did. The last one stays drawn as it goes.
+                if id == nil { AskPantopusThreads.forget() }
+            }
     }
 }
 
@@ -174,11 +197,12 @@ private enum AskPantopusRoute: Hashable {
     case supportTrain(story: String)
 }
 
-/// The existing assistant thread in a sheet, with its own stack for the
+/// The existing assistant thread in a sheet (a panel beside the screen on an iPad), with its own stack for the
 /// composers a draft card opens.
 private struct AskPantopusThread: View {
     let topic: AIAskTopic
-    @Environment(\.dismiss) private var dismiss
+    /// Closes the sheet or the panel.
+    let dismiss: @MainActor () -> Void
     @State private var path: [AskPantopusRoute] = []
 
     var body: some View {

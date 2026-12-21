@@ -909,7 +909,9 @@ public struct ChatConversationView: View {
                     .presentationDetents([.medium])
             }
         }
-        .sheet(isPresented: $viewModel.isShowingDetails) {
+        // On an iPad (a regular-width window) the details open as a panel beside the conversation, which stays
+        // readable and in use; in a compact window, as on every phone, they are the same sheet as before.
+        .inspector(isPresented: $viewModel.isShowingDetails) {
             ChatConversationDetailsSheet(
                 viewModel: viewModel,
                 onBlocked: {
@@ -919,7 +921,9 @@ public struct ChatConversationView: View {
                 },
                 onSendCard: sendCardAction
             )
-            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+            .inspectorColumnWidth(min: 300, ideal: 360, max: 440)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         // A one-to-one chat with a person: may a Christmas card go to them (TABCARD)?
         .task(id: "\(cardRecipientId ?? "")|\(HolidayCardDoors.shared.isOpen)") {
