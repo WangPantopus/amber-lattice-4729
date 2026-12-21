@@ -96,8 +96,14 @@ struct PollResponseView: View {
                         conflictPrefillBanner
                     }
                     FindATimeOverline(text: "Mark which times work", color: Theme.Color.appTextSecondary)
-                    ForEach(viewModel.options) { option in
-                        pollSlot(option)
+                    if !viewModel.options.isEmpty {
+                        // Two across where the window holds two phone-wide columns; one under another elsewhere.
+                        WideColumns {
+                            ForEach(Array(viewModel.options.enumerated()), id: \.element.id) { index, option in
+                                pollSlot(option)
+                                    .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s3)
+                            }
+                        }
                     }
                 }
                 .padding(Spacing.s3)
