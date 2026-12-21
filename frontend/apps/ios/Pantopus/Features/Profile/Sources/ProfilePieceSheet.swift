@@ -97,18 +97,14 @@ struct ProfilePieceSheet: View {
         let summary = piece.summary
         let shown = piece.attachments.filter { $0.kind == "photo" || $0.kind == "video" }
         let others = piece.attachments.filter { $0.kind != "photo" }
-        // Side by side: the gallery a picture's 4:3 at its side's width (290 pt tall in one column), with rounded
-        // corners, and the words beside it. The same two views either way, so the chosen picture stays.
+        // Side by side: the gallery at its side's width and the words beside it. The same two views either way, so the
+        // chosen picture stays.
         let sideWidth = max(0, (width - 2 * WideLayout.margin - WideLayout.gap) / 2)
         let layout = sideBySide
             ? AnyLayout(HStackLayout(alignment: .top, spacing: WideLayout.gap))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s4))
         return layout {
-            ProfilePieceGallery(
-                summary: summary,
-                items: shown,
-                height: sideBySide ? min(max(290, sideWidth * 3 / 4), 600) : 290
-            ) { index in
+            ProfilePieceGallery(summary: summary, items: shown, besideWidth: sideBySide ? sideWidth : nil) { index in
                 viewing = ProfilePieceViewing(items: shown.compactMap(Self.mediaItem), start: index)
             }
             .frame(width: sideBySide ? sideWidth : nil)
@@ -317,8 +313,9 @@ struct ProfilePieceViewing: Identifiable {
 private struct ProfilePieceGallery: View {
     let summary: ProfilePieceDTO
     let items: [ProfilePieceReadDTO.Attachment]
-    /// The big picture's height: 290 pt edge to edge in one column; taller, with rounded corners, beside the words.
-    var height: CGFloat = 290
+    /// Its side's width beside the words, where the big picture is 4:3 with rounded corners; nil in one column, where
+    /// it is 290 pt tall, edge to edge.
+    var besideWidth: CGFloat?
     let onOpen: (Int) -> Void
 
     @State private var shown = 0
@@ -361,8 +358,8 @@ private struct ProfilePieceGallery: View {
                 .padding(10)
                 .accessibilityHidden(true)
             }
-            .frame(height: height)
-            .clipShape(RoundedRectangle(cornerRadius: height > 290 ? Radii.xl : 0, style: .continuous))
+            .frame(height: besideWidth.map { min(max(290, $0 * 3 / 4), 600) } ?? 290)
+            .clipShape(RoundedRectangle(cornerRadius: besideWidth == nil ? 0 : Radii.xl, style: .continuous))
             if items.count > 1 {
                 ScrollViewReader { reader in
                     ScrollView(.horizontal, showsIndicators: false) {
