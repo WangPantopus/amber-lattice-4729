@@ -46,6 +46,12 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     private let ctaContent: CTAView
     /// Opened out of a card: a drag down closes the screen, so it doesn't pull to refresh.
     @Environment(\.opensWithItemZoom) private var opensWithItemZoom
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.readableColumnWidth) private var columnWidth
+    /// On a big screen, the header and the main button in a panel beside the body (`headerBeside()`).
+    private var headerBesideOnBigScreens = false
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
 
     public init(
         title: String? = nil,
@@ -73,7 +79,36 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
         ctaContent = cta()
     }
 
+    /// On a big screen wide enough (an iPad's column, the open Duo held sideways), the header and the main button sit
+    /// in a panel on the leading side, ending at the Duo's fold, and the body scrolls beside it. For a page whose
+    /// header is its summary (a record, a bill, a post); not for one whose body lays out its own columns. Phones, the
+    /// closed Duo and narrow windows keep the one page.
+    public func headerBeside() -> Self {
+        var copy = self
+        copy.headerBesideOnBigScreens = true
+        return copy
+    }
+
     public var body: some View {
+        let beside = headerBesideOnBigScreens && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+        Group {
+            if beside, width >= ContentDetailBeside.minimumWidth {
+                besidePage
+            } else {
+                onePage
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+        // Where the reading column is too narrow for the panel and the body (the open Duo's), the page asks it for
+        // the screen's width from the width that holds both.
+        .readableColumnWidens(
+            from: beside && columnWidth < ContentDetailBeside.minimumWidth ? ContentDetailBeside.minimumWidth : .infinity
+        )
+    }
+
+    /// The header, body and button down one page, as on a phone.
+    private var onePage: some View {
         ZStack(alignment: .bottomTrailing) {
             scroll
                 .background(Theme.Color.appBg)
@@ -92,8 +127,57 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
                         scalesType: scalesType
                     )
                 }
-            ctaContent
-                .padding(Spacing.s4)
+            // A bar keeps a button's width on a big screen and stays off the half-folded Duo's crease; a round button
+            // stays in its corner.
+            if CTAView.self == EmptyView.self || CTAView.self == NoCTA.self {
+                ctaContent
+            } else {
+                ContentDetailDock { ctaContent }
+                    .padding(Spacing.s4)
+            }
+        }
+        .background(Theme.Color.appBg)
+    }
+
+    /// The header and the button in a panel on the leading side, the body beside it.
+    private var besidePage: some View {
+        VStack(spacing: Spacing.s0) {
+            ContentDetailTopBar(
+                title: title,
+                onBack: onBack,
+                action: topBarAction,
+                secondaryAction: topBarSecondaryAction,
+                scalesType: scalesType
+            )
+            HStack(spacing: Spacing.s0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        headerContent
+                            .closesKeyboardFirst()
+                        ctaContent
+                            .padding(.horizontal, Spacing.s4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, Spacing.s4)
+                }
+                .frame(width: ContentDetailBeside.panel(in: width, hinge: hinge))
+                .background(Theme.Color.appSurface)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("contentDetailSidePanel")
+                Divider().background(Theme.Color.appBorderSubtle)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        bodyContent
+                        Spacer(minLength: Spacing.s10)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, Spacing.s4)
+                    .keepsScrollPlace(scrollPlace)
+                }
+                .overlay(alignment: .top) {
+                    scrollOverlay?.padding(Spacing.s3)
+                }
+            }
         }
         .background(Theme.Color.appBg)
     }
@@ -119,6 +203,83 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
             .padding(.vertical, Spacing.s4)
             .keepsScrollPlace(scrollPlace)
         }
+    }
+}
+
+/// The widths of a detail page's panel beside its body.
+enum ContentDetailBeside {
+    /// The narrowest page that holds the panel beside a body a phone wide.
+    static let minimumWidth: CGFloat = 760
+
+    /// The panel: a phone's width, up to the Duo's fold where it runs down the page and leaves the body room.
+    static func panel(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
+        if let hinge, hinge.minX >= 320, width - hinge.maxX >= 360 {
+            return hinge.minX
+        }
+        return width >= 1100 ? 400 : 360
+    }
+}
+
+/// A detail page's bottom button: a bar (one that takes the width offered) is no wider than 560 pt on a big screen and
+/// keeps to one side of the half-folded Duo's fold; a round button keeps its own size, in its corner. On phones a
+/// bar keeps the whole width, as before.
+struct ContentDetailDock<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var fold: CGRect?
+
+    var body: some View {
+        ContentDetailDockLayout(capsBar: WideLayout.isBigScreen, fold: fold) { content() }
+            .readsActiveFold($fold)
+    }
+}
+
+private struct ContentDetailDockLayout: Layout {
+    let capsBar: Bool
+    let fold: CGRect?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let natural = content.sizeThatFits(proposal)
+        guard let width = proposal.width, isBar(natural, in: width) else { return natural }
+        let area = barArea(in: CGRect(x: 0, y: 0, width: width, height: natural.height))
+        return CGSize(width: width, height: content.sizeThatFits(ProposedViewSize(width: area.width, height: proposal.height)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        guard let content = subviews.first else { return }
+        let natural = content.sizeThatFits(proposal)
+        guard isBar(natural, in: bounds.width) else {
+            content.place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: proposal)
+            return
+        }
+        let area = barArea(in: bounds)
+        content.place(
+            at: CGPoint(x: area.midX, y: bounds.midY),
+            anchor: .center,
+            proposal: ProposedViewSize(width: area.width, height: bounds.height)
+        )
+    }
+
+    /// A bar takes the whole width it is offered.
+    private func isBar(_ natural: CGSize, in width: CGFloat) -> Bool {
+        natural.width >= width - 0.5
+    }
+
+    /// Where a bar goes: the larger side of a fold down through it, else the width, capped on a big screen.
+    private func barArea(in bounds: CGRect) -> CGRect {
+        var area = bounds
+        if let fold {
+            let crease = fold.offsetBy(dx: bounds.minX, dy: bounds.minY)
+            if crease.height > crease.width, crease.minX > bounds.minX, crease.maxX < bounds.maxX {
+                let leading = CGRect(x: bounds.minX, y: bounds.minY, width: crease.minX - bounds.minX, height: bounds.height)
+                let trailing = CGRect(x: crease.maxX, y: bounds.minY, width: bounds.maxX - crease.maxX, height: bounds.height)
+                area = leading.width >= trailing.width ? leading : trailing
+            }
+        }
+        if capsBar, area.width > 560 {
+            area = area.insetBy(dx: (area.width - 560) / 2, dy: 0)
+        }
+        return area
     }
 }
 
