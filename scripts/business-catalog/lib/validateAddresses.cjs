@@ -5,11 +5,15 @@
 // keeping DuckDB RAM well under 2 GB and runner disk overhead under ~250 MB.
 //
 // Rules:
-//   - Exact `(zip5, house_num, street_norm)` match (using backend/utils/businessTieRule.js#normalizeStreet):
+//   - A listing's street is read by the registry's own parser (exportCompact.cjs#compactKey) and matched the way the app's
+//     address lookup matches it: the same house number, street name and ZIP, with a direction or a street type only ever
+//     left out, never different. At the listing's own pin a wrong ZIP, or a wrong direction or type, still counts.
 //       - pin within 250 m            -> address_status = 'verified' (coordinates unchanged)
 //       - pin > 250 m and <= 50 km    -> snap (lat, lng) to registry rooftop/structure point, address_status = 'pin_corrected'
 //       - raw point missing           -> populate (lat, lng) from registry point, address_status = 'pin_corrected'
 //       - drift > 50 km               -> do NOT blindly teleport across cities/states; address_status = 'unverified_street'
+//       - the registry says it is a home -> never move or give a pin; address_status = 'unverified_street' beyond 250 m
+//       - several possible streets, none at the pin -> not for us to guess; address_status = 'unverified_street'
 //   - No match in a ZIP covered by `<STATE>.parquet`:
 //       - address_status = 'unverified_street'
 //       - NEVER auto-replace the street or snap to the nearest residential house!
@@ -22,24 +26,12 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { rowsOf, literal } = require('./duck.cjs');
 const { lines } = require('./lines.cjs');
-const { normalizeStreet } = require('../../../backend/utils/businessTieRule.js');
+const { compactKey } = require('../../property-index/lib/exportCompact.cjs');
 
 const DRIFT_SNAP_MIN_M = 250;
 const DRIFT_SNAP_MAX_M = 50000;
-
-function parseNormalized(street, zip5) {
-  const key = normalizeStreet(street, zip5);
-  if (!key) return null;
-  const bar = key.lastIndexOf('|');
-  if (bar < 0) return null;
-  const left = key.slice(0, bar);
-  const zip = key.slice(bar + 1);
-  const sp = left.indexOf(' ');
-  if (sp <= 0 || !zip) return null;
-  const house_num = left.slice(0, sp);
-  const street_norm = left.slice(sp + 1).trim();
-  return house_num && street_norm ? { zip5: zip, house_num, street_norm } : null;
-}
+// Close enough for the same house number on a street written almost alike to be the same building.
+const AT_PIN_M = 100;
 
 /**
  * Resolves `<STATE>.parquet` either from a local folder (`compactDir`) or by fetching one state at a time from S3
@@ -132,7 +124,7 @@ async function validateRowAddresses({ run, workDir, compactDir = null, log }) {
         ) TO ${literal(rawNdjson)} (FORMAT JSON);
       `, { threads: 2 });
 
-      // Normalize streets in Node using the exact shared normalizer (businessTieRule.js#normalizeStreet).
+      // Read each street in Node with the registry's own parser.
       const outFd = fs.openSync(normNdjson, 'w');
       let candCount = 0;
       try {
@@ -140,7 +132,7 @@ async function validateRowAddresses({ run, workDir, compactDir = null, log }) {
         for await (const line of lines(fs.createReadStream(rawNdjson))) {
           if (!line) continue;
           const row = JSON.parse(line);
-          const norm = parseNormalized(row.street, row.zip5);
+          const norm = compactKey(row.street, row.zip5, state);
           if (!norm) continue;
           candCount += 1;
           buf += `${JSON.stringify({
@@ -170,62 +162,80 @@ async function validateRowAddresses({ run, workDir, compactDir = null, log }) {
             + cos(radians(c.lat)) * cos(radians(n.lat)) * pow(sin(radians(n.lng - c.lng) / 2.0), 2)
           )))
         END`;
+        // Equal, or one side doesn't say: the rule propertyRecords/identity.js#onStreet matches by.
+        const agrees = (part) => `(split_part(n.street_norm, '|', ${part}) = split_part(c.street_norm, '|', ${part})
+              OR split_part(n.street_norm, '|', ${part}) = '' OR split_part(c.street_norm, '|', ${part}) = '')`;
+        const sameStreet = `n.house_num = c.house_num AND n.street_name = c.street_name
+              AND ${agrees(1)} AND ${agrees(3)} AND ${agrees(4)}`;
+        // The same street as people write it: OB RILEY and O B RILEY, HWY 99 and HWY 99N, LOWER BOONES FRY and BOONES FRY.
+        const bare = (row) => `coalesce(nullif(regexp_extract(${row}.street_name, '^(?:HWY )?(\\d+)[A-Z]?$', 1), ''), replace(${row}.street_name, ' ', ''))`;
+        const alike = `(${bare('n')} = ${bare('c')}
+              OR contains(' ' || n.street_name || ' ', ' ' || c.street_name || ' ')
+              OR contains(' ' || c.street_name || ' ', ' ' || n.street_name || ' '))`;
         await run(`
-          WITH nad AS (
-            SELECT zip5, house_num, street_norm, lat, lng, use
+          CREATE TEMP TABLE nad AS
+            SELECT zip5, house_num, street_norm, split_part(street_norm, '|', 2) AS street_name, lat, lng, use
             FROM read_parquet(${literal(resolved.file)})
             QUALIFY row_number() OVER (
               PARTITION BY zip5, house_num, street_norm
               ORDER BY CASE quality WHEN 'rooftop' THEN 0 WHEN 'entrance' THEN 1 WHEN 'structure' THEN 2 WHEN 'site' THEN 3 ELSE 9 END
-            ) = 1
-          ),
-          covered_zips AS (
+            ) = 1;
+          CREATE TEMP TABLE cand AS
+            SELECT *, split_part(street_norm, '|', 2) AS street_name
+            FROM read_json(${literal(normNdjson)}, format='newline_delimited', columns={
+              rid:'BIGINT', zip5:'VARCHAR', house_num:'VARCHAR', street_norm:'VARCHAR', lat:'DOUBLE', lng:'DOUBLE'
+            });
+          INSERT INTO row_addr_val
+          WITH covered_zips AS (
             SELECT DISTINCT zip5 FROM nad
           ),
-          cand AS (
-            SELECT * FROM read_json(${literal(normNdjson)}, format='newline_delimited', columns={
-              rid:'BIGINT', zip5:'VARCHAR', house_num:'VARCHAR', street_norm:'VARCHAR', lat:'DOUBLE', lng:'DOUBLE'
-            })
-          ),
-          joined AS (
-            SELECT c.rid, c.lat AS raw_lat, c.lng AS raw_lng,
-              n.lat AS nad_lat, n.lng AS nad_lng, n.use AS nad_use,
-              (cz.zip5 IS NOT NULL) AS zip_covered,
-              ${driftSql} AS drift_m
+          possible AS (
+            SELECT c.rid, n.lat AS nad_lat, n.lng AS nad_lng, n.use AS nad_use,
+              (n.street_norm = c.street_norm) AS written_alike, ${driftSql} AS drift_m
             FROM cand c
-            LEFT JOIN nad n
-              ON n.zip5 = c.zip5 AND n.house_num = c.house_num AND n.street_norm = c.street_norm
-            LEFT JOIN covered_zips cz
-              ON cz.zip5 = c.zip5
+            JOIN nad n ON n.zip5 = c.zip5 AND ${sameStreet}
+            UNION ALL
+            SELECT c.rid, n.lat, n.lng, n.use, (n.street_norm = c.street_norm), ${driftSql}
+            FROM cand c
+            JOIN nad n ON n.zip5 <> c.zip5 AND ${sameStreet}
+            WHERE ${driftSql} <= ${DRIFT_SNAP_MIN_M}
+            UNION ALL
+            SELECT c.rid, n.lat, n.lng, n.use, FALSE, ${driftSql}
+            FROM cand c
+            JOIN nad n ON n.zip5 = c.zip5 AND n.house_num = c.house_num AND NOT (${sameStreet}) AND ${alike}
+            WHERE ${driftSql} <= ${AT_PIN_M}
+          ),
+          -- The address at the pin first, then the one written alike. One that only leaves a part out has to be the only one.
+          picked AS (
+            SELECT *, count(*) OVER (PARTITION BY rid) AS choices
+            FROM possible
+            QUALIFY row_number() OVER (
+              PARTITION BY rid
+              ORDER BY coalesce(drift_m <= ${DRIFT_SNAP_MIN_M}, FALSE) DESC, written_alike DESC, drift_m NULLS LAST, nad_lat, nad_lng
+            ) = 1
+          ),
+          found AS (
+            SELECT * FROM picked
+            WHERE written_alike OR choices = 1 OR drift_m <= ${DRIFT_SNAP_MIN_M}
+          ),
+          judged AS (
+            SELECT c.rid, f.nad_lat, f.nad_lng, f.nad_use, f.drift_m,
+              coalesce(f.drift_m <= ${DRIFT_SNAP_MIN_M}, FALSE) AS at_pin,
+              f.nad_lat IS NOT NULL AND f.nad_use IS DISTINCT FROM 'residential'
+                AND (f.drift_m IS NULL OR (f.drift_m > ${DRIFT_SNAP_MIN_M} AND f.drift_m <= ${DRIFT_SNAP_MAX_M})) AS snaps
+            FROM cand c
+            LEFT JOIN found f USING (rid)
+            WHERE f.nad_lat IS NOT NULL OR c.zip5 IN (SELECT zip5 FROM covered_zips)
           )
-          INSERT INTO row_addr_val
           SELECT rid,
-            CASE
-              WHEN nad_lat IS NOT NULL AND (raw_lat IS NULL OR raw_lng IS NULL) THEN 'pin_corrected'
-              WHEN nad_lat IS NOT NULL AND drift_m <= ${DRIFT_SNAP_MIN_M} THEN 'verified'
-              WHEN nad_lat IS NOT NULL AND drift_m > ${DRIFT_SNAP_MIN_M} AND drift_m <= ${DRIFT_SNAP_MAX_M} THEN 'pin_corrected'
-              WHEN nad_lat IS NOT NULL AND drift_m > ${DRIFT_SNAP_MAX_M} THEN 'unverified_street'
-              WHEN zip_covered THEN 'unverified_street'
-              ELSE NULL
-            END AS address_status,
-            CASE
-              WHEN nad_lat IS NOT NULL AND (
-                raw_lat IS NULL OR raw_lng IS NULL
-                OR (drift_m > ${DRIFT_SNAP_MIN_M} AND drift_m <= ${DRIFT_SNAP_MAX_M})
-              ) THEN nad_lat
-              ELSE NULL
-            END AS snap_lat,
-            CASE
-              WHEN nad_lng IS NOT NULL AND (
-                raw_lat IS NULL OR raw_lng IS NULL
-                OR (drift_m > ${DRIFT_SNAP_MIN_M} AND drift_m <= ${DRIFT_SNAP_MAX_M})
-              ) THEN nad_lng
-              ELSE NULL
-            END AS snap_lng,
+            CASE WHEN at_pin THEN 'verified' WHEN snaps THEN 'pin_corrected' ELSE 'unverified_street' END AS address_status,
+            CASE WHEN snaps THEN nad_lat END AS snap_lat,
+            CASE WHEN snaps THEN nad_lng END AS snap_lng,
             round(drift_m, 1) AS pin_drift_m,
             nad_use
-          FROM joined
-          WHERE nad_lat IS NOT NULL OR zip_covered;
+          FROM judged;
+          DROP TABLE nad;
+          DROP TABLE cand;
         `, { threads: 2 });
         statesValidated += 1;
       }
@@ -265,4 +275,4 @@ async function validateRowAddresses({ run, workDir, compactDir = null, log }) {
   return { enabled: statesValidated > 0, states_validated: statesValidated, states_unavailable: statesMissing, ...stats };
 }
 
-module.exports = { validateRowAddresses, resolveStateParquet, parseNormalized, DRIFT_SNAP_MIN_M, DRIFT_SNAP_MAX_M };
+module.exports = { validateRowAddresses, resolveStateParquet, DRIFT_SNAP_MIN_M, DRIFT_SNAP_MAX_M };

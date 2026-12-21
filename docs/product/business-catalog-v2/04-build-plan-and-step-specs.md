@@ -101,6 +101,7 @@ flowchart LR
   2. In `build.cjs`, stream state-by-state DuckDB joins against `registry-compact/<STATE>.parquet` (<2 GB RAM):
      - Exact `(zip5, house_num, street_norm)` match + pin within 250 m → `address_status = 'verified'`.
      - Exact match + pin >250 m off → snap `(lat, lng)` to registry rooftop/structure point, set `address_status = 'pin_corrected'`, re-check ties so bad-pin duplicates collapse.
+     - The registry says the address is a home → never move the pin there; beyond 250 m it stays `unverified_street`.
      - No match → set `address_status = 'unverified_street'`, down-rank in `addr_prio` & `scoreOf()`, **never auto-replace street with nearest residential house**, emit to `flagged_addresses.parquet`.
 - **Done when:**
   - `WA,OR` build collapses bad-pin duplicates (e.g., Washougal Foursquare Safeway), snaps drifted pins (e.g., Penske Truck Rental), flags `Northside by Pulte Homes` as `unverified_street` without snapping to a neighbor's house, and passes a 50-row hand audit with 0 wrong snaps.
