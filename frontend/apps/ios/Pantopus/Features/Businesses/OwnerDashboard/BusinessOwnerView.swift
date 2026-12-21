@@ -668,36 +668,7 @@ struct OwnerEditFrame: View {
 
             // The page's first header starts level with the command center beside it (18 pt over its 14).
             part(.trailing, 1, trimsTop: 4) {
-                OwnerSectionHeader(title: "Categories", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                    .disabled(!content.allows("profile.edit"))
-                BizCategoryRow(categories: profile.categories)
-
-                OwnerSectionHeader(title: "About", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                    .disabled(!content.allows("profile.edit"))
-                aboutSection
-                    .disabled(!content.allows("profile.edit"))
-
-                OwnerSectionHeader(title: "Hours", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                    .disabled(!content.allows("profile.edit"))
-                hoursSection
-                    .disabled(!content.allows("profile.edit"))
-
-                locationsSection
-
-                OwnerSectionHeader(title: "Service area", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                    .disabled(!content.allows("profile.edit"))
-                serviceAreaSection
-                    .disabled(!content.allows("profile.edit"))
-
-                OwnerSectionHeader(
-                    title: "Services",
-                    actionLabel: "Manage",
-                    actionIcon: .slidersHorizontal,
-                    onAction: onManageCatalog
-                )
-                .disabled(!content.allows("catalog.edit"))
-                ManageServicesList(services: profile.services, onManage: onManageCatalog)
-                    .disabled(!content.allows("catalog.edit"))
+                profileSections(profile)
             }
 
             part(.leading, 2) {
@@ -759,6 +730,41 @@ struct OwnerEditFrame: View {
                 reviewsSection
             }
         }
+    }
+
+    /// What the page says (categories, about, hours, locations, service area, services), each with its Edit.
+    @ViewBuilder
+    private func profileSections(_ profile: BusinessProfileContent) -> some View {
+        OwnerSectionHeader(title: "Categories", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        BizCategoryRow(categories: profile.categories)
+
+        OwnerSectionHeader(title: "About", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        aboutSection
+            .disabled(!content.allows("profile.edit"))
+
+        OwnerSectionHeader(title: "Hours", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        hoursSection
+            .disabled(!content.allows("profile.edit"))
+
+        locationsSection
+
+        OwnerSectionHeader(title: "Service area", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        serviceAreaSection
+            .disabled(!content.allows("profile.edit"))
+
+        OwnerSectionHeader(
+            title: "Services",
+            actionLabel: "Manage",
+            actionIcon: .slidersHorizontal,
+            onAction: onManageCatalog
+        )
+        .disabled(!content.allows("catalog.edit"))
+        ManageServicesList(services: profile.services, onManage: onManageCatalog)
+            .disabled(!content.allows("catalog.edit"))
     }
 
     @ViewBuilder private var aboutSection: some View {
