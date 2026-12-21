@@ -61,7 +61,7 @@ struct TodayQuickStrip: View {
 
     /// The four pills from edge to edge, what is left over shared between them.
     private func spread(_ fit: Fit) -> some View {
-        HStack(spacing: 0) {
+        HStack(spacing: Spacing.s0) {
             ask(fit)
             Spacer(minLength: fit.gap)
             order(fit)

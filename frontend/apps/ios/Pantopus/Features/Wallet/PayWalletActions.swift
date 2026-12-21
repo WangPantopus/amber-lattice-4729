@@ -236,7 +236,7 @@ struct PayWalletPersonPicker: View {
             .searchable(text: $search, prompt: "Search your connections")
             .refreshable { await load() }
             // Under the list, so it is seen whichever person was tapped.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
                 if let problem {
                     Text(problem)
                         .scaledFont(13)

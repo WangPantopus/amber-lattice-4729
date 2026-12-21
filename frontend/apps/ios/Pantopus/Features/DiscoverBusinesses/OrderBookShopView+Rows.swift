@@ -133,9 +133,10 @@ extension OrderBookShopView {
         .accessibilityIdentifier("orderBookShop.business")
     }
 
-    /// A saved category as people read it: "home_services" is "Home services", never the code.
+    /// A saved category as people read it: the code "home_services" is "Home services"; the owner's own words
+    /// ("iPhone repair") stay as they wrote them.
     static func categoryName(_ saved: String) -> String {
-        BusinessCategory.label(forLegacySlug: saved) ?? BusinessMapWords.kindLabel(saved)
+        BusinessCategory.label(forLegacySlug: saved) ?? (saved.contains("_") ? BusinessMapWords.kindLabel(saved) : saved)
     }
 
     /// Results, but none for the intent picked: say so, and the way back to all of them.

@@ -221,7 +221,7 @@ struct TodayNeedsYouCard: View {
                 quietLine
             } else if model.isReading {
                 Shimmer(height: 45, cornerRadius: Radii.xl)
-                    .padding(.top, 12)
+                    .padding(.top, Spacing.s3)
                     .accessibilityHidden(true)
             }
         } else if !rows.isEmpty {
