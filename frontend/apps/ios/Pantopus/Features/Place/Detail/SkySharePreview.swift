@@ -89,6 +89,7 @@ struct SkySharePreview: View {
     @State private var makingInPantopus: SkySharePantopusKind?
     @State private var failed = false
     @State private var file: SharedFile?
+    @State private var width: CGFloat = 0
 
     private struct SharedFile: Identifiable {
         let url: URL
@@ -99,6 +100,12 @@ struct SkySharePreview: View {
     }
 
     var body: some View {
+        // The ways to send it beside the picture where there's room (a page sheet on an iPad, the open Duo held
+        // sideways), so the tall picture gets the sheet's whole height; under it elsewhere.
+        let beside = WideLayout.isBigScreen && width >= 620
+        let arrangement = beside
+            ? AnyLayout(HStackLayout(spacing: Spacing.s6))
+            : AnyLayout(VStackLayout(spacing: Spacing.s4))
         VStack(spacing: Spacing.s4) {
             HStack {
                 Text("Share today's sky")
@@ -115,7 +122,27 @@ struct SkySharePreview: View {
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("todaySkyShareClose")
             }
-            picture
+            arrangement {
+                picture
+                ways
+                    .frame(maxWidth: beside ? 320 : .infinity)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.top, Spacing.s2)
+        .padding(.bottom, Spacing.s4)
+        .background(Theme.Color.appBg)
+        // The sky's picture fills the room it is given: page-sized on an iPad, not a tall narrow form.
+        .presentationSizingPageOnIPad()
+        // What's being drawn finishes before the preview can be swiped away.
+        .interactiveDismissDisabled(busy)
+    }
+
+    /// The buttons, and what goes with the picture.
+    private var ways: some View {
+        VStack(spacing: Spacing.s3) {
+            // A stack, not a group: the share opens once, from the two buttons together.
             VStack(spacing: Spacing.s3) {
                 if card.falls {
                     PrimaryButton(title: "Share video", isLoading: making, isEnabled: !busy) { await shareClip() }
@@ -126,25 +153,14 @@ struct SkySharePreview: View {
                     PrimaryButton(title: "Share photo", isEnabled: !busy) { await sharePicture() }
                         .accessibilityIdentifier("todaySkySharePhoto")
                 }
-                SkyShareInPantopus(making: makingInPantopus, isEnabled: !making) { await shareInPantopus($0) }
-                    .padding(.top, Spacing.s1)
-                Text(failed ? "We couldn't make it this time. Try again." : "Your city shows, never your street.")
-                    .font(Theme.Font.caption)
-                    .foregroundStyle(failed ? Theme.Color.error : Theme.Color.appTextMuted)
-                    .multilineTextAlignment(.center)
             }
-        }
-        .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s2)
-        .padding(.bottom, Spacing.s4)
-        .background(Theme.Color.appBg)
-        .presentationDetents([.large])
-        // The sky's picture fills the room it is given: page-sized on an iPad, not a tall narrow form.
-        .presentationSizingPageOnIPad()
-        // What's being drawn finishes before the preview can be swiped away.
-        .interactiveDismissDisabled(busy)
-        .sheet(item: $file) { file in
-            SystemShareSheet(items: [file.url])
+            .systemShareSheet(item: $file) { [$0.url] }
+            SkyShareInPantopus(making: makingInPantopus, isEnabled: !making) { await shareInPantopus($0) }
+                .padding(.top, Spacing.s1)
+            Text(failed ? "We couldn't make it this time. Try again." : "Your city shows, never your street.")
+                .font(Theme.Font.caption)
+                .foregroundStyle(failed ? Theme.Color.error : Theme.Color.appTextMuted)
+                .multilineTextAlignment(.center)
         }
     }
 
