@@ -129,9 +129,9 @@ extension EnvironmentValues {
 // MARK: - The thread over a screen
 
 extension View {
-    /// Presents the assistant thread about `topic` while it is set: on an iPad (a regular-width window) as a panel
-    /// beside the screen it is about, which stays in view and in use; in a compact window, as on every phone, as the
-    /// same full-height sheet as before.
+    /// Presents the assistant thread about `topic` while it is set: where the screen has room (an iPad window, the
+    /// open Duo sideways) as a panel beside the screen it is about, which stays in view and in use; elsewhere, as on
+    /// every phone, as the same full-height sheet as before.
     func askPantopus(_ topic: Binding<AIAskTopic?>) -> some View {
         modifier(AskPantopusPresenter(topic: topic))
     }
@@ -144,12 +144,14 @@ private struct AskPantopusPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .inspector(isPresented: Binding(get: { topic != nil }, set: { if !$0 { topic = nil } })) {
+            .panelBesideOrSheet(
+                isPresented: Binding(get: { topic != nil }, set: { if !$0 { topic = nil } }),
+                idealWidth: 400
+            ) { _ in
                 if let thread = topic ?? shown {
                     AskPantopusThread(topic: thread) { topic = nil }
                         .id(thread.id)
                         .inspectorColumnWidth(min: 340, ideal: 400, max: 480)
-                        .presentationDetents([.large])
                 }
             }
             .onChange(of: topic?.id) { _, id in

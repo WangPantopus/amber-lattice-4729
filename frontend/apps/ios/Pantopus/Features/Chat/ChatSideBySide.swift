@@ -68,3 +68,51 @@ struct ChatConversationPlaceholder: View {
         .accessibilityIdentifier("chatConversationPlaceholder")
     }
 }
+
+// MARK: - A panel beside the screen, where there is room
+
+extension View {
+    /// Presents `panel` while `isPresented` is true: as a panel on the trailing side of this view (an inspector)
+    /// where this view is regular width and keeps at least a phone's width beside a panel `idealWidth` wide (an iPad
+    /// window, the open iPhone Duo held sideways), so the screen stays in view and in use; elsewhere as the sheet it
+    /// was (every phone, a narrow iPad window, a conversation beside the chat list). Which one is decided when it
+    /// opens and kept while it is open. `panel` is told which it is in.
+    func panelBesideOrSheet(
+        isPresented: Binding<Bool>,
+        idealWidth: CGFloat,
+        @ViewBuilder panel: @escaping (_ inPanel: Bool) -> some View
+    ) -> some View {
+        modifier(PanelBesideOrSheet(isPresented: isPresented, idealWidth: idealWidth, panel: panel))
+    }
+}
+
+private struct PanelBesideOrSheet<Panel: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    let idealWidth: CGFloat
+    let panel: (Bool) -> Panel
+
+    @Environment(\.horizontalSizeClass) private var widthClass
+    /// This view's width before the panel takes its share.
+    @State private var width: CGFloat = 0
+    @State private var asPanel = false
+
+    /// The narrowest iPhone's width: what the screen keeps beside the panel.
+    private static var phoneWidth: CGFloat {
+        375
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .inspector(isPresented: Binding(get: { isPresented && asPanel }, set: { if !$0 { isPresented = false } })) {
+                panel(true)
+            }
+            .sheet(isPresented: Binding(get: { isPresented && !asPanel }, set: { if !$0 { isPresented = false } })) {
+                panel(false)
+            }
+            .onChange(of: isPresented, initial: true) { _, shown in
+                guard shown else { return }
+                asPanel = widthClass == .regular && width >= idealWidth + Self.phoneWidth
+            }
+    }
+}
