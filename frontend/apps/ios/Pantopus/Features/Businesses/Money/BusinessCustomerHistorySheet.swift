@@ -81,6 +81,8 @@ struct BusinessCustomerHistorySheet: View {
                         }
                     }
                 )
+                // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
+                .presentationSizingPageOnIPad()
             }
             .sheet(item: $quoteModel) { model in
                 QuoteSendSheet(
