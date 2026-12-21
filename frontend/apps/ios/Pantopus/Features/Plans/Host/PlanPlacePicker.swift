@@ -47,6 +47,10 @@ struct PlanPlacePicker: View {
     @State private var pickingOnMap = false
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// On a big screen (a page-sized sheet) the map is beside the list, as tall as the sheet.
+    private var mapBeside: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -63,13 +67,11 @@ struct PlanPlacePicker: View {
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s1)
-            // On a big screen (a page-sized sheet) the map is beside the list, as tall as the sheet.
-            let beside = WideLayout.splits(width: width, dynamicTypeSize: typeSize)
             HStack(alignment: .top, spacing: Spacing.s4) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
                         searchField
-                        if !beside, chosen != nil || center != nil { miniMap }
+                        if !mapBeside, chosen != nil || center != nil { miniMap }
                         suggestions
                         list
                         if let attribution {
@@ -86,7 +88,7 @@ struct PlanPlacePicker: View {
                     .padding(.bottom, Spacing.s6)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                if beside, chosen != nil || center != nil { miniMap.padding([.top, .trailing, .bottom], Spacing.s4) }
+                if mapBeside, chosen != nil || center != nil { miniMap.padding([.top, .trailing, .bottom], Spacing.s4) }
             }
             footer
         }
@@ -149,7 +151,8 @@ struct PlanPlacePicker: View {
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        .frame(maxHeight: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 150)
+        .frame(height: mapBeside ? nil : 150)
+        .frame(maxHeight: mapBeside ? .infinity : nil)
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(alignment: .bottomTrailing) { if center != nil { PlanPlaceMapPickChip() } }
         .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { if center != nil { pickingOnMap = true } } }
