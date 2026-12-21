@@ -115,10 +115,12 @@ public struct SlotPicker: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            timeZoneChip
+        // Where the screen holds two phone-wide columns (an iPad), the month sits on the left and the day's times on
+        // the right, so picking a day shows its times without scrolling; elsewhere, one column in this order.
+        WideColumns {
+            timeZoneChip.schedulingSection(.leading, order: 0)
             if let dstHint {
-                infoCaption(dstHint)
+                infoCaption(dstHint).schedulingSection(.leading, order: 1)
             }
             SlotPickerCalendar(
                 monthAnchor: monthAnchor,
@@ -130,7 +132,8 @@ public struct SlotPicker: View {
                 onChangeMonth: onChangeMonth,
                 onJumpNextAvailable: onJumpNextAvailable
             )
-            Divider().background(Theme.Color.appBorderSubtle)
+            .schedulingSection(.leading, order: 2)
+            SlotPickerDivider().placeColumn(.leading, order: 3)
             // Frames 3 & 4 (no-times-in-range / anywhere) drop the day heading —
             // they speak to the whole month/everywhere, not a single day. The
             // composing / composed-empty frames keep it (a day IS selected).
@@ -139,8 +142,9 @@ public struct SlotPicker: View {
                     .pantopusTextStyle(.small)
                     .fontWeight(.bold)
                     .foregroundStyle(Theme.Color.appText)
+                    .schedulingSection(.trailing, order: 4)
             }
-            slotColumn
+            slotColumn.schedulingSection(.trailing, order: 5)
         }
     }
 
@@ -438,6 +442,18 @@ public struct SlotPicker: View {
 // swiftlint:enable type_body_length
 
 // MARK: - Month calendar strip
+
+/// The line between the month and the times in one column; none beside each other, where the times have a column.
+private struct SlotPickerDivider: View {
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        if !split {
+            Divider().background(Theme.Color.appBorderSubtle)
+                .padding(.top, Spacing.s4)
+        }
+    }
+}
 
 private struct SlotPickerCalendar: View {
     let monthAnchor: Date
