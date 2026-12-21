@@ -113,8 +113,7 @@ struct PickupTimeSheet: View {
                     }
                 }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .task { await onRead() }
         .accessibilityIdentifier("pickupTime")
     }

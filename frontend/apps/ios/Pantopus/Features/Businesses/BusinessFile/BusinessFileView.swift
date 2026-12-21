@@ -42,7 +42,7 @@ public struct BusinessFileView: View {
                 } onCancel: {
                     fixing = nil
                 }
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .sheet(item: $answering) { line in
                 BusinessFileAnswerSheet(
@@ -64,7 +64,7 @@ public struct BusinessFileView: View {
                     answering = nil
                     answerError = nil
                 }
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .overlay(alignment: .bottom) {
                 if let toast = viewModel.toast {
