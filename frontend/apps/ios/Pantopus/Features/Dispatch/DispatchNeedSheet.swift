@@ -69,6 +69,10 @@ struct DispatchNeedSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        // A long sheet: page-sized on an iPad; phones keep their sheet.
+        .presentationSizingPageOnIPad()
+        // A sheet isn't in the screen's reading column: Request detail's bar, pushed in here, stays inside the sheet.
+        .environment(\.readableColumnInsets, .zero)
         .interactiveDismissDisabled(model.step == .drafted || model.isSending)
         .accessibilityIdentifier("dispatch.need")
         .onChange(of: model.isOff) { _, off in if off { onClose() } }

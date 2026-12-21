@@ -68,7 +68,8 @@ struct QuoteDetailSheet: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet and its handle.
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteDetail")
         // Read again when the card changes (a deposit paid, accepted elsewhere): what is owed goes with it.
         .task(id: card) {

@@ -390,6 +390,8 @@ struct CatalogImportLineEditor: View {
         }
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("catalogImport.editor")
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet (the default).
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     private func label(_ text: String) -> some View {

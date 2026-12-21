@@ -98,6 +98,8 @@ struct BusinessCatalogCategoriesView: View {
         } message: { category in
             Text("Delete “\(category.name)”? Items keep their prices but lose this grouping.")
         }
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet (the default).
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     // MARK: - Pieces

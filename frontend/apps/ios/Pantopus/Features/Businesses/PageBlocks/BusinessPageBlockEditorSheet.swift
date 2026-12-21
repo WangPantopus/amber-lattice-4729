@@ -82,6 +82,8 @@ public struct BusinessPageBlockTypePicker: View {
             }
         }
         .accessibilityIdentifier("businessPageBlocks.picker")
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet (the default).
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 }
 
@@ -137,6 +139,8 @@ public struct BusinessPageBlockEditorSheet: View {
             }
         }
         .accessibilityIdentifier("businessPageBlocks.editor")
+        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet (the default).
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     private var typeBadge: some View {
