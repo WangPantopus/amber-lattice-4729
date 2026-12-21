@@ -68,8 +68,8 @@ struct ProfileCircleDiagram: View {
             .frame(width: Geo.width, height: Geo.height)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: Geo.width * scale, height: Geo.height * scale, alignment: .topLeading)
-            // As narrow as it is given on an iPad (a slim window); a phone's drawing stays as it was.
-            .frame(minWidth: WideLayout.isPad ? 0 : nil, maxWidth: .infinity)
+            // As narrow as it is given on a big screen (a slim window or column); a phone's drawing stays as it was.
+            .frame(minWidth: WideLayout.isBigScreen ? 0 : nil, maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
             // The words' boxes hold up to here; from the first accessibility size the screen shows lists instead.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
