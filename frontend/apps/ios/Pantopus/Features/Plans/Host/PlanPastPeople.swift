@@ -312,10 +312,10 @@ struct PlanPastPeopleScreen: View {
                 guard model.chosenPlan?.postId != plan.postId || model.done != nil else { return }
                 model.choose(plan)
             }
-                .planButton(.secondary, size: .small)
-                .fixedSize()
-                .accessibilityLabel("Invite all from \(plan.title)")
-                .accessibilityIdentifier("planPastInviteAll")
+            .planButton(.secondary, size: .small)
+            .fixedSize()
+            .accessibilityLabel("Invite all from \(plan.title)")
+            .accessibilityIdentifier("planPastInviteAll")
         }
         .padding(.vertical, 10)
         .background {
