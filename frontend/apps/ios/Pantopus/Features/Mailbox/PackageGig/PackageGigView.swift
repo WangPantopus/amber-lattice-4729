@@ -105,36 +105,10 @@ public struct PackageGigView: View {
 
     // MARK: - Form frame
 
-    @ViewBuilder private var formFrame: some View {
-        if WideLayout.isBigScreen {
-            padFormFrame
-        } else {
-            phoneFormFrame
-        }
-    }
-
-    private var phoneFormFrame: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                formTitle
-                contextCard
-                whatSection
-                detailsSection
-                safetyNote
-                submitButton
-            }
-            // A form's width on an iPad, centered.
-            .mailPadFormWidth()
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s4)
-            .padding(.bottom, Spacing.s10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    /// On an iPad window wide enough the form in one column, and the package it's about with the safety note beside it;
-    /// one column in the phone's order in a narrower window.
-    private var padFormFrame: some View {
+    /// On a big screen wide enough (an iPad window, the open Duo held sideways) the form in one column, and the package
+    /// it's about with the safety note beside it; one column in the phone's order and gaps everywhere else. One view
+    /// tree either way, so turning, folding or resizing keeps what's typed and where the page is scrolled.
+    private var formFrame: some View {
         ScrollView {
             WideColumns {
                 formTitle
