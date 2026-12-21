@@ -117,7 +117,8 @@ public struct CameraScanner: View {
                 topPills
             }
         }
-        .frame(height: 208)
+        // Taller on a big screen (an iPad, the open Duo), where a phone's 208 pt strip runs a wide window as a slot.
+        .frame(height: WideLayout.isBigScreen ? 320 : 208)
         .frame(maxWidth: .infinity)
         .background(Color(white: 0.07))
         .clipped()
