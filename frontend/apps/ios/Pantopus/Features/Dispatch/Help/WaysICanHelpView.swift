@@ -32,12 +32,18 @@ struct WaysICanHelpView: View {
         switch model.phase {
         case .loading:
             ScrollView {
-                VStack(spacing: Spacing.s3) {
+                // The loaded page's columns where it has two.
+                WideColumns {
                     Shimmer(height: 90, cornerRadius: Radii.lg)
+                        .placeColumn(.leading, order: 0)
                     Shimmer(height: 200, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                 }
-                .padding(Spacing.s4)
+                .padding(.vertical, Spacing.s4)
+                .wideColumnsMargins()
             }
+            .wideColumnsScreen()
         case .unavailable:
             EmptyState(icon: .info, headline: "Not available yet", subcopy: "Ways I Can Help isn't open for your account.")
                 .frame(maxHeight: .infinity)
@@ -57,7 +63,8 @@ struct WaysICanHelpView: View {
     private var loaded: some View {
         ScrollView {
             // On a wide window: the note, pause, quiet hours and what was asked of you in one column, the two kinds of
-            // help (what you'd do, how far, the rates) beside them. Elsewhere one column, in this order, as on a phone.
+            // help (what you'd do, how far, the rates) and why Save is off beside them. Elsewhere one column, in this
+            // order, as on a phone.
             WideColumns {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     DispatchNote(
@@ -88,13 +95,16 @@ struct WaysICanHelpView: View {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     quietPanel
                     if !model.invites.isEmpty { invitesPanel }
-                    if let problem = model.problem ?? model.blocker {
-                        DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
-                            .accessibilityIdentifier("waysICanHelp.problem")
-                    }
                 }
                 .padding(.top, Spacing.s4)
                 .placeColumn(.leading, order: 2)
+                // Why Save is off: under the kinds of help it is usually about.
+                if let problem = model.problem ?? model.blocker {
+                    DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
+                        .accessibilityIdentifier("waysICanHelp.problem")
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 3)
+                }
             }
             .padding(.vertical, Spacing.s4)
             .wideColumnsMargins()
@@ -105,6 +115,8 @@ struct WaysICanHelpView: View {
                 PrimaryButton(title: "Save", isLoading: model.isSaving, isEnabled: model.blocker == nil) { await model.save() }
                     .accessibilityIdentifier("waysICanHelp.save")
                     .padBottomActionWidth()
+                    // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
+                    .besideFold()
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, Spacing.s2)
                     .background(alignment: .top) {
@@ -114,7 +126,7 @@ struct WaysICanHelpView: View {
                     }
             }
         }
-        // Where two columns fit, the window's whole width (the loading placeholders keep the reading column).
+        // Where two columns fit, the window's whole width.
         .wideColumnsScreen()
     }
 
