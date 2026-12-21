@@ -45,7 +45,7 @@ struct InviteeManageBookingView: View {
             .sheet(isPresented: $viewModel.showCancelSheet) { cancelSheet }
             .invoiceSheet($bill)
             .bookingCalendar(isPresented: $showAddToCalendar, event: viewModel.calendarEvent)
-            .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0) }
+            .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0).readableColumn() }
     }
 
     @ViewBuilder
