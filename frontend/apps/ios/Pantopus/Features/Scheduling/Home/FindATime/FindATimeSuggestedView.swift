@@ -147,9 +147,17 @@ struct FindATimeSuggestedView: View {
         VStack(spacing: 0) {
             subHead
             ScrollView {
-                LazyVStack(spacing: Spacing.s2) {
-                    ForEach(viewModel.suggested) { slot in
+                // Two across where the window holds two phone-wide columns; one under another elsewhere (a short
+                // list of ranked times, so no lazy stack is needed).
+                WideColumns {
+                    ForEach(Array(viewModel.suggested.enumerated()), id: \.element.id) { index, slot in
                         slotRow(slot)
+                            .schedulingSection(
+                                index.isMultiple(of: 2) ? .leading : .trailing,
+                                order: index,
+                                spacing: Spacing.s2,
+                                alignment: .center
+                            )
                     }
                 }
                 .padding(Spacing.s3)
