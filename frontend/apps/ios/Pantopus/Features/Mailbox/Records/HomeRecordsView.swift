@@ -437,6 +437,8 @@ public struct HomeRecordsView: View {
                 }
             }
         }
+        // A card sized to its suggestions on an iPad; the phone's full sheet as before.
+        .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("homeRecords_suggestions")
     }
 
