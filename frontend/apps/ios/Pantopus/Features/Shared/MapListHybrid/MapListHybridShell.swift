@@ -193,11 +193,11 @@ public struct MapListHybridShell<
                     .mapFillsPadWindow()
                 // Half folded like a book, the pill beside the panel keeps to the larger side of the Duo's fold.
                 topPill()
-                    .besideFold()
+                    .besideFoldOnBigScreens()
                     .padding(.leading, besidePanel)
                     .accessibilityIdentifier("mapListHybridTopPill")
                 categoryChips()
-                    .besideFold()
+                    .besideFoldOnBigScreens()
                     .padding(.leading, besidePanel)
                     .accessibilityIdentifier("mapListHybridChips")
                 mapControlsLayer(bottomInset: controlsInset)
@@ -249,7 +249,7 @@ public struct MapListHybridShell<
                     Button {
                         onPinTap(pin.id)
                         // In the panel the whole list stays: a snap to the card rail is undone in the same tap, so the
-                        // list isn't rebuilt (the consumer shows the task in it, `mapListShowsPanel`).
+                        // list isn't rebuilt (a consumer marks the task in it by `mapListShowsPanel`).
                         if listIsPanel { detent = .expanded }
                     } label: {
                         MapListHybridPinDot(
@@ -419,6 +419,19 @@ private enum MapListPanel {
     /// The panel's width, and its margin from the screen's edges.
     static let width: CGFloat = 380
     static let margin: CGFloat = 12
+}
+
+private extension View {
+    /// `besideFold()` on an iPad or a Duo (picked by a device that can be big, which a fold doesn't change); other
+    /// iPhones keep the view as it was.
+    @ViewBuilder
+    func besideFoldOnBigScreens() -> some View {
+        if WideLayout.mayBeBigScreen {
+            besideFold()
+        } else {
+            self
+        }
+    }
 }
 
 public extension EnvironmentValues {
