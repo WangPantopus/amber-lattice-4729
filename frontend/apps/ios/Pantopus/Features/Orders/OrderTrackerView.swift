@@ -15,6 +15,8 @@ struct OrderTrackerView: View {
     @State private var asksToCancel = false
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The screen's width, for the pass and the receipt side by side on a wide screen.
+    @State private var width: CGFloat = 0
     private let justPlaced: Bool
     private let onBack: @MainActor () -> Void
     /// What "Order again" does where a checkout is already open; nil opens the business's page with the bag.
@@ -105,39 +107,58 @@ struct OrderTrackerView: View {
 
     private func loaded(_ order: StorefrontOrderDTO) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                pass(order)
-                OrderSteps(status: order.status)
-                standing(order)
-                finished(order)
-                buttons(order)
-                OrderReceiptCard(order: order.core)
-                if order.canCancel {
-                    Button { asksToCancel = true } label: {
-                        Text(model.isCancelling ? "Cancelling\u{2026}" : "Cancel order")
-                            .scaledFont(14, weight: .semibold)
-                            .foregroundStyle(Theme.Color.error)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .confirmationDialog("Cancel this order?", isPresented: $asksToCancel, titleVisibility: .visible) {
-                        Button("Cancel order", role: .destructive) { Task { await model.cancel() } }
-                        Button("Keep it", role: .cancel) {}
-                    } message: {
-                        Text(order.paymentMode == .prepaid ? OrderMoneyWords.ifCancelled(order) : "Nothing has been charged.")
-                    }
-                    .disabled(model.isCancelling)
-                    .accessibilityIdentifier("orderTracker.cancel")
+            // On a wide screen: the pass, where it stands and what to do in one column, the receipt beside it.
+            // Elsewhere one column, in this order, as on a phone.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    pass(order)
+                    OrderSteps(status: order.status)
+                    standing(order)
+                    finished(order)
+                    buttons(order)
                 }
+                .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    receipt(order)
+                }
+                // In one column the gap is the stack's own; beside the other column it is left out.
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: 640)
+            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .refreshable { await model.read() }
         .sensoryFeedback(.success, trigger: order.status) { _, new in new == .ready }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // On a window that holds two columns the order takes the window's whole width (`WideColumns`).
+        .wideColumnsScreen()
         .accessibilityIdentifier("orderTracker.loaded")
+    }
+
+    /// The receipt, and Cancel while the order can be cancelled.
+    @ViewBuilder
+    private func receipt(_ order: StorefrontOrderDTO) -> some View {
+        OrderReceiptCard(order: order.core)
+        if order.canCancel {
+            Button { asksToCancel = true } label: {
+                Text(model.isCancelling ? "Cancelling\u{2026}" : "Cancel order")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.error)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .confirmationDialog("Cancel this order?", isPresented: $asksToCancel, titleVisibility: .visible) {
+                Button("Cancel order", role: .destructive) { Task { await model.cancel() } }
+                Button("Keep it", role: .cancel) {}
+            } message: {
+                Text(order.paymentMode == .prepaid ? OrderMoneyWords.ifCancelled(order) : "Nothing has been charged.")
+            }
+            .disabled(model.isCancelling)
+            .accessibilityIdentifier("orderTracker.cancel")
+        }
     }
 
     // MARK: - The pass
