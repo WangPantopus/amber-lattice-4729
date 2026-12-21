@@ -59,6 +59,9 @@ public struct ToastView: View {
     public let message: ToastMessage
     private let action: ToastAction?
 
+    /// The widest a banner gets: wider than any phone's screen inside its margins.
+    static let maximumWidth: CGFloat = 480
+
     public init(message: ToastMessage, action: ToastAction? = nil) {
         self.message = message
         self.action = action
@@ -76,6 +79,9 @@ public struct ToastView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.xl))
             }
+            // A long message wraps at a banner's width on a big screen instead of running across the window; on a
+            // phone the screen is narrower than this.
+            .frame(maxWidth: ToastView.maximumWidth)
             .padding(.horizontal, Spacing.s4)
             .accessibilityLabel(message.text)
         }
@@ -91,6 +97,7 @@ public struct ToastView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.xl))
         }
+        .frame(maxWidth: ToastView.maximumWidth)
         .padding(.horizontal, Spacing.s4)
         // A container, so the words and the button keep their own names and identifiers.
         .accessibilityElement(children: .contain)

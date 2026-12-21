@@ -626,6 +626,9 @@ public struct AppLockOverlay: View {
                 .accessibilityIdentifier("appLockSignOut")
             }
             .padding(Spacing.s6)
+            // A reading width on a big screen; half folded, the iPhone Duo keeps Retry and Sign out off the crease.
+            .readableWidth()
+            .centeredClearOfFold()
         }
         // Swallow every touch that misses Retry / Sign out so the signed-in UI
         // underneath can never be operated while locked (Android mirrors this
