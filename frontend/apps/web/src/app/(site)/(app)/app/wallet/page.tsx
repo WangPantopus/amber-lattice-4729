@@ -13,7 +13,10 @@ import {
   Landmark,
   QrCode,
   Send,
+  Store,
+  X,
 } from "lucide-react";
+import * as api from "@pantopus/api";
 import { getAuthToken } from "@pantopus/api";
 import { useQueryClient } from "@tanstack/react-query";
 import WalletBalanceCard from "@/components/wallet/WalletBalanceCard";
@@ -138,6 +141,9 @@ function WalletContent() {
       {/* What the person owes: only while something is owed. */}
       <ToPayCard />
 
+      {/* Wave 4 sole-proprietor prompt: shown after 2+ received service payments when user has no business page */}
+      <WalletBusinessUpgradeCard />
+
       {/* Balance card */}
       <div className="mb-6">
         <WalletBalanceCard
@@ -254,5 +260,82 @@ export default function WalletPage() {
     <Suspense>
       <WalletContent />
     </Suspense>
+  );
+}
+
+const WALLET_PROMPT_DISMISS_KEY = "pantopus.wave4.walletPromptDismissed";
+
+function WalletBusinessUpgradeCard() {
+  const [paymentCount, setPaymentCount] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return typeof window !== "undefined" && window.localStorage.getItem(WALLET_PROMPT_DISMISS_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (dismissed) return;
+    let active = true;
+    api.businesses
+      .getBusinessOwnerPrompt()
+      .then((res) => {
+        if (active && res?.show_wallet_prompt) {
+          setPaymentCount(res.received_person_payments);
+        }
+      })
+      .catch(() => {
+        // Silent: never disturb Wallet if eligibility check fails.
+      });
+    return () => {
+      active = false;
+    };
+  }, [dismissed]);
+
+  if (dismissed || paymentCount === null) return null;
+
+  const dismiss = () => {
+    setDismissed(true);
+    try {
+      window.localStorage.setItem(WALLET_PROMPT_DISMISS_KEY, "1");
+    } catch {
+      // Ignore storage failures.
+    }
+  };
+
+  return (
+    <section
+      className="mb-6 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10"
+      data-testid="wave4-wallet-business-prompt"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+            <Store className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="text-sm font-bold text-app-text-strong">Upgrade to a Pantopus Business page</h2>
+            <p className="mt-0.5 text-xs text-app-text-secondary">
+              You&apos;ve been paid {paymentCount} times for services on Pantopus. Make a free business page for branded invoices, a public profile, and verification.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="Dismiss"
+          className="p-1 text-app-text-muted hover:text-app-text rounded-md"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <Link
+        href="/app/business/new?source=wallet_upgrade"
+        className="mt-3 inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
+      >
+        Create free business page
+      </Link>
+    </section>
   );
 }

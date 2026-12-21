@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSub
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessOwnerPromptResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestResponse
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchResponse
 import app.pantopus.android.data.api.net.NetworkResult
@@ -175,6 +176,9 @@ class BusinessDiscoveryRepository
         /** Suggest a missing physical storefront for admin review (business-catalog-v2 Step 6a). */
         suspend fun submitMissingBusiness(request: BusinessListingSubmissionRequest): NetworkResult<BusinessListingSubmissionResponse> =
             safeApiCall { api.submitMissingBusiness(request) }
+
+        /** Wave 4 sole-proprietor prompt eligibility (Step 6b). */
+        suspend fun ownerPrompt(): NetworkResult<BusinessOwnerPromptResponse> = safeApiCall { api.ownerPrompt() }
 
         private fun MutableMap<String, String>.putBox(box: ReinventedBox) {
             put("south", box.south.toString())

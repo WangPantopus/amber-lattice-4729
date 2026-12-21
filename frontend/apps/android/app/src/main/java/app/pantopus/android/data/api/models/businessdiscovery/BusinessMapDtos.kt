@@ -247,3 +247,13 @@ data class BusinessListingSubmissionDto(
 data class BusinessListingSubmissionResponse(
     @Json(name = "submission") val submission: BusinessListingSubmissionDto,
 )
+
+/** `GET /api/businesses/owner-prompt` (Wave 4 sole-proprietor prompts, Step 6b). */
+@JsonClass(generateAdapter = true)
+data class BusinessOwnerPromptResponse(
+    @Json(name = "has_business") val hasBusiness: Boolean = false,
+    @Json(name = "received_person_payments") val receivedPersonPayments: Int = 0,
+    @Json(name = "completed_gigs_as_worker") val completedGigsAsWorker: Int = 0,
+    @Json(name = "show_gig_prompt") val showGigPrompt: Boolean = false,
+    @Json(name = "show_wallet_prompt") val showWalletPrompt: Boolean = false,
+)

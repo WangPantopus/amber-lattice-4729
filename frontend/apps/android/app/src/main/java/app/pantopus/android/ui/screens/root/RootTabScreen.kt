@@ -8017,6 +8017,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onBack = { navController.popBackStack() },
                         onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
                         onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
+                        onCreateBusiness = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
                         onOpenChat = { roomId, displayName, initials, verified, asBusinessUserId ->
                             navController.navigate(
                                 ChildRoutes.chatConversationRoom(
@@ -9150,6 +9151,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                         onSeeAllActivity = { navController.navigate(ChildRoutes.WALLET_ACTIVITY) },
                         onOpenInvoices = { navController.navigate(ChildRoutes.RECEIVED_INVOICES) },
+                        onCreateBusiness = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
                         // Pay & Wallet (nav simplification spec 2.3): paying or asking a person is done in your chat with
                         // them, so both start by picking the person; To pay is the list of what you owe.
                         top = {
