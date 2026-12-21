@@ -190,7 +190,7 @@ private struct VacationSchedulingBody: View {
     let onTapEmergency: () -> Void
 
     var body: some View {
-        if WideLayout.isBigScreen {
+        if WideLayout.mayBeBigScreen {
             // Two columns on a big screen wide enough (one each side of the open Duo's fold): the dates, and what a hold does beside them.
             WideColumns {
                 whenSection
@@ -354,7 +354,7 @@ private struct VacationActiveBody: View {
     let onEndHold: () -> Void
 
     var body: some View {
-        if WideLayout.isBigScreen {
+        if WideLayout.mayBeBigScreen {
             // Two columns on a big screen wide enough: the hold, and ending it beside it.
             WideColumns {
                 VStack(alignment: .leading, spacing: Spacing.s0) {

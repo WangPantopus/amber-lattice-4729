@@ -197,13 +197,15 @@ public struct MailTaskListView: View {
     /// The tasks one under another; on an iPad, as many across as fit at a phone card's width.
     @ViewBuilder
     private func taskCards(_ rows: [MailTaskRow]) -> some View {
-        if WideLayout.isBigScreen {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
-                spacing: Spacing.s3
-            ) {
-                ForEach(rows) { row in
-                    taskCard(row)
+        if WideLayout.mayBeBigScreen {
+            if !rows.isEmpty {
+                LazyVGrid(
+                    columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
+                    spacing: Spacing.s3
+                ) {
+                    ForEach(rows) { row in
+                        taskCard(row)
+                    }
                 }
             }
         } else {

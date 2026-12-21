@@ -47,7 +47,7 @@ struct DisambiguateMailFormView: View {
                 onClose: onClose,
                 onCommit: {}
             ) {
-                if WideLayout.isBigScreen {
+                if WideLayout.mayBeBigScreen {
                     // The envelope beside who it could be for, where a big screen holds two columns.
                     WideColumns {
                         scannedEnvelopeSection

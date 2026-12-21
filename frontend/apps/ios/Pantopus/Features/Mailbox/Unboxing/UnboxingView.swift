@@ -182,7 +182,7 @@ public struct UnboxingView: View {
 
     @ViewBuilder
     private func captureBody(_ content: UnboxingContent) -> some View {
-        if WideLayout.isBigScreen {
+        if WideLayout.mayBeBigScreen {
             // The photos in one column, what Pantopus read from them in the other, where the window holds two.
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: false)
@@ -278,7 +278,7 @@ public struct UnboxingView: View {
 
     @ViewBuilder
     private func filedBody(_ content: UnboxingContent) -> some View {
-        if WideLayout.isBigScreen {
+        if WideLayout.mayBeBigScreen {
             // Where it was filed in one column, what was saved and what's next in the other, where the window holds two.
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: true)
