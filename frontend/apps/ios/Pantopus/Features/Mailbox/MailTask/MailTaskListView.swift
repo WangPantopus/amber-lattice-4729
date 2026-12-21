@@ -38,7 +38,8 @@ public struct MailTaskListView: View {
                 .mailPadFormWidth(MailPadLayout.cardScreenWidth)
         }
         .background(Theme.Color.appBg)
-        .wideColumnsScreen()
+        // An iPad window wide enough gives the tasks its width; the cap and the grid are an iPad's too.
+        .readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
         .accessibilityIdentifier("mailTaskList")
         .task { await viewModel.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)

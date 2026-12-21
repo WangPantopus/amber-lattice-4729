@@ -58,7 +58,7 @@ struct MailPartyView: View {
         // On an iPad window wide enough the piece being opened sits beside the reactions and who to hand it to, and the
         // parties happening now beside the mail to start one from.
         .readableColumnWidens(
-            from: WideLayout.isPad && (viewModel.live != nil || discoverIsLoaded) ? WideLayout.minimumScreenWidth : .infinity
+            from: WideLayout.isPad && (viewModel.live != nil || discoverHasBoth) ? WideLayout.minimumScreenWidth : .infinity
         )
         .accessibilityIdentifier("mailParty")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -141,9 +141,9 @@ struct MailPartyView: View {
         }
     }
 
-    /// The parties and the mail to start one from are on screen.
-    private var discoverIsLoaded: Bool {
-        if case .loaded = viewModel.discover { return true }
+    /// Parties are happening and there is mail to start one from: the two columns' worth.
+    private var discoverHasBoth: Bool {
+        if case let .loaded(sessions, startable) = viewModel.discover { return !sessions.isEmpty && !startable.isEmpty }
         return false
     }
 
@@ -152,34 +152,30 @@ struct MailPartyView: View {
         sessions: [MailPartySessionCard],
         startable: [MailPartyStartableItem]
     ) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.isPad, !sessions.isEmpty, !startable.isEmpty {
             // Where the window holds two columns: the parties happening now in one, the mail to start one from in the
-            // other (in the first when nothing is happening).
+            // other. With only one of them the page keeps its one column in the reading width.
             ScrollView {
                 WideColumns {
-                    if !sessions.isEmpty {
-                        VStack(alignment: .leading, spacing: Spacing.s4) {
-                            sectionHeader("HAPPENING NOW")
-                            VStack(spacing: Spacing.s2) {
-                                ForEach(sessions) { session in
-                                    sessionCard(session)
-                                }
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        sectionHeader("HAPPENING NOW")
+                        VStack(spacing: Spacing.s2) {
+                            ForEach(sessions) { session in
+                                sessionCard(session)
                             }
                         }
-                        .placeColumn(.leading, order: 0)
                     }
-                    if !startable.isEmpty {
-                        VStack(alignment: .leading, spacing: Spacing.s4) {
-                            sectionHeader("START A PARTY")
-                            VStack(spacing: Spacing.s2) {
-                                ForEach(startable) { item in
-                                    startableRow(item)
-                                }
+                    .placeColumn(.leading, order: 0)
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        sectionHeader("START A PARTY")
+                        VStack(spacing: Spacing.s2) {
+                            ForEach(startable) { item in
+                                startableRow(item)
                             }
                         }
-                        .padding(.top, sessions.isEmpty ? 0 : Spacing.s4)
-                        .placeColumn(sessions.isEmpty ? .leading : .trailing, order: 1, trimsTop: Spacing.s4)
                     }
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                 }
                 .wideColumnsMargins(Spacing.s4)
                 .padding(.bottom, Spacing.s10)
