@@ -229,8 +229,7 @@ struct PlanRepeatAddDaySheet: View {
             .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planRepeatAddDaySheet")
     }

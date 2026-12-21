@@ -56,6 +56,8 @@ struct PlanInviteSheet: View {
         .background(Theme.Color.appSurface)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        // People to pick and the open link: page-sized on an iPad, not a tall narrow form.
+        .presentationSizingPageOnIPad()
         .presentationCornerRadius(26)
         .presentationBackground(Theme.Color.appSurface)
         .task { await viewModel.load() }

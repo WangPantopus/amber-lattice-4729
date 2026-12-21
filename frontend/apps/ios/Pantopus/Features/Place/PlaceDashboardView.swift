@@ -240,6 +240,8 @@ struct PlaceDashboardView: View {
             ) { ballotGovernments = nil }
                 .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)
+                // The governments' story is long and animated: page-sized on an iPad, not a tall narrow form.
+                .presentationSizingPageOnIPad()
         }
         .sheet(isPresented: $showVerify) {
             PlaceVerifySheet(

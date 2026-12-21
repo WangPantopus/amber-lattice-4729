@@ -138,7 +138,7 @@ struct SkySharePreview: View {
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s4)
         .background(Theme.Color.appBg)
-        .presentationDetents([.large])
+        .presentationDetentsFittingContentOnIPad([.large])
         // What's being drawn finishes before the preview can be swiped away.
         .interactiveDismissDisabled(busy)
         .sheet(item: $file) { file in

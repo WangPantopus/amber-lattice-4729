@@ -137,6 +137,7 @@ struct PlaceTodayDetailContent: View {
                     BallotGovernmentsView(governments: sheet.governments, address: intel.place.line1) { governments = nil }
                         .presentationDetents([.large])
                         .presentationDragIndicator(.hidden)
+                        .presentationSizingPageOnIPad()
                 }
         }
     }
