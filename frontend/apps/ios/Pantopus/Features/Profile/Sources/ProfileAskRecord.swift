@@ -11,6 +11,8 @@
 import Observation
 import SwiftUI
 
+// swiftlint:disable file_length
+
 @Observable
 @MainActor
 final class ProfileAskModel {
