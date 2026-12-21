@@ -175,9 +175,10 @@ struct SavedPlaceRootView: View {
         .topBarSpansWindow()
     }
 
-    /// The one next step: make the saved address their Home.
+    /// The one next step: make the saved address their Home. On a wide screen the buttons sit beside the words, so they
+    /// don't run across the window.
     private var nextStep: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
+        PlaceColumns {
             HStack(alignment: .top, spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -197,17 +198,23 @@ struct SavedPlaceRootView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            PrimaryButton(title: "Set up this Home") { onSetUpHome() }
-                .accessibilityIdentifier("place.savedRoot.setUp")
-            Button(action: onLookUpAddress) {
-                Text("Look up a different address")
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .placeColumn(.leading, order: 0)
+            VStack(spacing: Spacing.s3) {
+                PrimaryButton(title: "Set up this Home") { onSetUpHome() }
+                    .accessibilityIdentifier("place.savedRoot.setUp")
+                Button(action: onLookUpAddress) {
+                    Text("Look up a different address")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("place.savedRoot.lookUp")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("place.savedRoot.lookUp")
+            .modifier(PlaceColumnGap(oneColumn: Spacing.s3, twoColumns: 0))
+            .placeColumn(.trailing, order: 1)
             HStack(spacing: 6) {
                 Icon(.shieldCheck, size: 14, strokeWidth: 2.25, color: Theme.Color.home)
                 Text("Saved privately. Only you can see it.")
@@ -215,6 +222,8 @@ struct SavedPlaceRootView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
             .accessibilityElement(children: .combine)
+            .padding(.top, Spacing.s3)
+            .placeColumn(.leading, order: 2)
         }
         .padding(Spacing.s4)
         .placeCard()

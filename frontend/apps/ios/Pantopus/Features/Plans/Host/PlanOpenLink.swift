@@ -214,6 +214,8 @@ struct PlanOpenLinkCard: View {
                 shareButton
             }
         }
+        // On the pair, not the Share button: a row that becomes a stack would take the button, and an open share, away.
+        .systemShareSheet(item: $model.share, detents: [.medium, .large]) { $0.items }
     }
 
     private var copyButton: some View {
@@ -231,7 +233,6 @@ struct PlanOpenLinkCard: View {
         }
         .planButton(.primary, size: .small)
         .disabled(model.isWorking)
-        .systemShareSheet(item: $model.share, detents: [.medium, .large]) { $0.items }
         .accessibilityLabel("Share the link")
         .accessibilityIdentifier("planOpenLinkShare")
     }
