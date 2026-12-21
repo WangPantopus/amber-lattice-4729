@@ -11,6 +11,8 @@ import SwiftUI
 
 struct ChallengeComposerSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// A card in the middle of an iPad window isn't dragged from an edge, so it shows no handle.
+    @Environment(\.sheetIsFittedCard) private var fittedCard
     @FocusState private var questionFocused: Bool
     @ScaledMetric(relativeTo: .body) private var editorHeight = 104.0
     let claimantFirstName: String
@@ -29,14 +31,18 @@ struct ChallengeComposerSheet: View {
         NavigationStack {
             content.toolbar(.hidden, for: .navigationBar)
         }
+        // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
+        .frame(idealHeight: 600)
     }
 
     private var content: some View {
         VStack(spacing: Spacing.s4) {
-            Capsule()
-                .fill(Theme.Color.appBorderStrong)
-                .frame(width: 38, height: 4)
-                .padding(.top, Spacing.s2)
+            if !fittedCard {
+                Capsule()
+                    .fill(Theme.Color.appBorderStrong)
+                    .frame(width: 38, height: 4)
+                    .padding(.top, Spacing.s2)
+            }
 
             if dynamicTypeSize.isAccessibilitySize {
                 ScrollView {
@@ -337,6 +343,8 @@ struct ReviewClaimNoteCaptureSheet: View {
         NavigationStack {
             content.toolbar(.hidden, for: .navigationBar)
         }
+        // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
+        .frame(idealHeight: 420)
     }
 
     private var content: some View {
