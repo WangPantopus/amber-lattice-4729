@@ -63,6 +63,8 @@ struct MemberWorkingHoursSheet: View {
                 onSelect: { model.changeTimezone($0) },
                 onDone: { model.showTimezoneSheet = false }
             )
+            // A steady card on iPad: the search's results would otherwise grow and shrink it.
+            .frame(idealHeight: 560)
             .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
     }

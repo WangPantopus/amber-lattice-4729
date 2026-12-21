@@ -45,6 +45,8 @@ struct DiscoverySlotPickerView: View {
                 },
                 onDone: { showTimezoneSheet = false }
             )
+            // A steady card on iPad: the search's results would otherwise grow and shrink it.
+            .frame(idealHeight: 560)
             .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
