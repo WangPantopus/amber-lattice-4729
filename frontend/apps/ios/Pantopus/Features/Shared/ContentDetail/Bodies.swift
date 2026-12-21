@@ -126,7 +126,8 @@ public struct GridTabsBody<Overview: View>: View {
             // At accessibility text sizes three tiles share a row (as on Android),
             // so one-word labels stay whole.
             let perRow = dynamicTypeSize.isAccessibilitySize ? 3 : 4
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: perRow), spacing: Spacing.s3) {
+            // Phones keep their four (three at the largest sizes) across; a big screen fits as many as there is room for.
+            LazyVGrid(columns: WideLayout.gridColumns(phone: perRow, minimum: 76, spacing: Spacing.s3), spacing: Spacing.s3) {
                 ForEach(quickActions) { action in
                     Button { onQuickAction(action.id) } label: {
                         ZStack(alignment: .topTrailing) {
