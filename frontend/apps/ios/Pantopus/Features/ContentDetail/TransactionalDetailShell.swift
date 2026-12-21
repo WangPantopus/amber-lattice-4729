@@ -1316,8 +1316,10 @@ public struct TransactionalDetailShell: View {
             .disabled(!dock.primary.enabled)
             .accessibilityIdentifier("contentDetailDockPrimary")
         }
-        // On an iPad the buttons keep a button row's width, centered under the page.
+        // On a big screen the buttons keep a button row's width, centered under the page; half folded like a book,
+        // on one side of the iPhone Duo's fold. The bar's material still runs the whole width.
         .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s6)
