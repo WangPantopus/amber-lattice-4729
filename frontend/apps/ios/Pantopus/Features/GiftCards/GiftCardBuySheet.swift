@@ -28,6 +28,9 @@ struct GiftCardBuySheet: View {
         _model = State(initialValue: GiftCardBuyModel(target))
     }
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 700
+
     var body: some View {
         NavigationStack {
             Group {
@@ -45,6 +48,9 @@ struct GiftCardBuySheet: View {
             }
         }
         .interactiveDismissDisabled(model.isPaying)
+        // The card's height on an iPad (a NavigationStack doesn't pass its content's height up); grows with
+        // the text size. Phones ignore it.
+        .frame(idealHeight: cardHeight)
         // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet and its handle.
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .dismissesKeyboardOnTapOutside()

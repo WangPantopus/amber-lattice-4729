@@ -28,6 +28,9 @@ struct BusinessOrderDeclineSheet: View {
         return order.items.filter { $0.catalogItemId.map { seen.insert($0).inserted } ?? false }
     }
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 640
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -88,6 +91,9 @@ struct BusinessOrderDeclineSheet: View {
         }
         .onAppear { if items.count == 1, let only = items.first?.catalogItemId { soldOut = [only] } }
         .interactiveDismissDisabled(isSending)
+        // The card's height on an iPad (a NavigationStack doesn't pass its content's height up); grows with
+        // the text size. Phones ignore it.
+        .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.declineSheet")
@@ -135,6 +141,9 @@ struct BusinessOrderRefundSheet: View {
     private var canSend: Bool {
         !isPart || cents.map { $0 > 0 && $0 <= left } ?? false
     }
+
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 540
 
     var body: some View {
         NavigationStack {
@@ -197,6 +206,9 @@ struct BusinessOrderRefundSheet: View {
         .interactiveDismissDisabled(isSending)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.refundSheet")
+        // The card's height on an iPad (a NavigationStack doesn't pass its content's height up); grows with
+        // the text size. Phones ignore it.
+        .frame(idealHeight: cardHeight)
         // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet (the default).
         .presentationDetentsFittingContentOnIPad([.large])
     }

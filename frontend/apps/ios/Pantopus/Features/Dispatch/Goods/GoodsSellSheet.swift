@@ -48,8 +48,9 @@ struct GoodsSellSheet: View {
                 }
             }
         }
-        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet and its handle.
-        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        .presentationDragIndicator(.visible)
+        // A long sheet: page-sized on an iPad; phones keep the full-height sheet and its handle.
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("goods.sell")
         .task { await model.loadOptions() }
     }

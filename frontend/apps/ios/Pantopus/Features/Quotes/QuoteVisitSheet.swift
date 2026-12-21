@@ -144,8 +144,9 @@ struct QuoteVisitSheet: View {
             }
         }
         .interactiveDismissDisabled(viewModel.isSending)
-        // A short sheet: a card sized to its content on an iPad; phones keep the full-height sheet and its handle.
-        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        .presentationDragIndicator(.visible)
+        // A long sheet: page-sized on an iPad; phones keep the full-height sheet and its handle.
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("quoteVisit")
     }
 }

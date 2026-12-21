@@ -79,7 +79,8 @@ struct StorefrontItemSheet: View {
         // Over a Moment ("Order now") it opens whole: at half height assistive tools found only the Moment behind it.
         .modifier(ItemSheetSize(
             sizesItself: sizesItself,
-            detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large]
+            detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large],
+            hasChoices: !item.options.isEmpty
         ))
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefront.itemSheet")
@@ -289,10 +290,19 @@ struct StorefrontQuantity: View {
 private struct ItemSheetSize: ViewModifier {
     let sizesItself: Bool
     let detents: Set<PresentationDetent>
+    let hasChoices: Bool
+    /// The iPad card's height at the default text size: an item with choices, and one without (the picture, a note,
+    /// how many).
+    @ScaledMetric(relativeTo: .body) private var choicesHeight: CGFloat = 680
+    @ScaledMetric(relativeTo: .body) private var plainHeight: CGFloat = 440
 
     func body(content: Content) -> some View {
         if sizesItself {
-            content.presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
+            // The card's height on an iPad (a NavigationStack doesn't pass its content's height up); grows with the
+            // text size. Phones ignore it.
+            content
+                .frame(idealHeight: hasChoices ? choicesHeight : plainHeight)
+                .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
         } else {
             content.presentationDragIndicator(.visible)
         }
