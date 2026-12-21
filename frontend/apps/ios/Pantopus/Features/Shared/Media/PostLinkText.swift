@@ -23,7 +23,8 @@ struct PostLinkText: View {
                 return .handled
             })
             .sheet(item: $openedLink) { link in
-                PostLinkBrowser(url: link.url).ignoresSafeArea()
+                // Page-sized on an iPad, so a web page isn't phone-sized there.
+                PostLinkBrowser(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
             }
     }
 

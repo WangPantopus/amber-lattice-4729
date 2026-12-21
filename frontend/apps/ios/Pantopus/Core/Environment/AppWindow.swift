@@ -29,7 +29,8 @@ enum AppWindow {
         return window?.rootViewController.map(topMost)
     }
 
-    @MainActor private static func topMost(of controller: UIViewController) -> UIViewController {
+    /// What is on top of `controller` (a sheet over a cover over a tab): to present over, in that controller's window.
+    @MainActor static func topMost(of controller: UIViewController) -> UIViewController {
         if let presented = controller.presentedViewController { return topMost(of: presented) }
         if let nav = controller as? UINavigationController, let visible = nav.visibleViewController { return topMost(of: visible) }
         if let tab = controller as? UITabBarController, let selected = tab.selectedViewController { return topMost(of: selected) }
