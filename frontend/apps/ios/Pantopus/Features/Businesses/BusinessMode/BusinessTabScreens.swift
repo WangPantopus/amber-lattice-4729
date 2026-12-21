@@ -85,8 +85,8 @@ struct BusinessTabHeader: View {
 
 // MARK: - A tab with sub-tabs
 
-/// A Business Mode tab whose sub-tabs sit under its header (Orders, Catalog, Money, Customers), or in a sidebar down the
-/// left of a wide iPad window.
+/// A Business Mode tab whose sub-tabs sit under its header (Orders, Catalog, Money, Customers). On a wide iPad window
+/// they are down the left instead: in the side menu while it stays open there, else in the tab's own sidebar.
 struct BusinessSubTabHub<Content: View>: View {
     let tab: RootTab
     let title: String
@@ -98,6 +98,7 @@ struct BusinessSubTabHub<Content: View>: View {
     /// The tab's width in the window, for where the sub-tabs go.
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     private var shown: [BusinessSubTab] {
         context.access?.subTabs(of: tab) ?? []
@@ -110,11 +111,12 @@ struct BusinessSubTabHub<Content: View>: View {
     }
 
     var body: some View {
-        let inSidebar = shown.count > 1 && WideLayout.showsSidebar(width: width, dynamicTypeSize: dynamicTypeSize)
+        let inMenu = rootTabs?.businessSidebarTab == tab
+        let inSidebar = shown.count > 1 && !inMenu && WideLayout.showsSidebar(width: width, dynamicTypeSize: dynamicTypeSize)
         VStack(spacing: Spacing.s0) {
             BusinessTabHeader(tab: tab, title: title, businessName: context.businessName)
             if shown.count > 1 {
-                if !inSidebar { strip }
+                if !inMenu, !inSidebar { strip }
                 Divider().background(Theme.Color.appBorderSubtle)
             }
             // The screens keep their place in the tree with or without the sidebar, so turning the iPad or resizing the
@@ -135,6 +137,21 @@ struct BusinessSubTabHub<Content: View>: View {
         .onChange(of: context.requestedSubTab) { _, asked in
             if let asked { show(asked) }
         }
+        // What the side menu lists: said again whenever it turns to this tab, since the last tab on screen said its own.
+        .onChange(of: inMenu ? menuSection : nil, initial: true) { _, section in
+            if let section { rootTabs?.businessSidebar = section }
+        }
+    }
+
+    private var menuSection: BusinessSidebarSection {
+        BusinessSidebarSection(
+            tab: tab,
+            businessId: context.businessId,
+            title: title,
+            shown: shown,
+            current: current,
+            select: show
+        )
     }
 
     private func show(_ sub: BusinessSubTab) {
