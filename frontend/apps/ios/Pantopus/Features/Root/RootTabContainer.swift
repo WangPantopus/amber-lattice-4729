@@ -237,12 +237,17 @@ final class RootTabContainerController: UIViewController {
         }
     }
 
-    /// A screen on one of these tabs' stacks holds something unfinished (`swipeBackDisabled(_:)`). In a tab of two halves
-    /// (Mail) the second half starts with the first screen opened, so there the first ones count too.
-    func holdsUnfinishedScreen(in tabs: [RootTab]) -> Bool {
+    /// A screen on one of these tabs' stacks holds something unfinished (`swipeBackDisabled(_:)`). `losing` says which
+    /// screens are about to go.
+    func holdsUnfinishedScreen(in tabs: [RootTab], losing: RootTabLoss) -> Bool {
         tabs.compactMap { hosts[$0] }.contains { host in
             let stacks = Self.outermostNavigationControllers(in: host)
-            return stacks.contains { $0.holdsUnfinishedScreen(countingFirst: stacks.count > 1) }
+            let countsFirst = switch losing {
+            case .pushed: false
+            case .opened: stacks.count > 1
+            case .all: true
+            }
+            return stacks.contains { $0.holdsUnfinishedScreen(countingFirst: countsFirst) }
         }
     }
 
