@@ -56,6 +56,8 @@ struct CardTableLinkActions: View {
                 HolidayCardPaperButton(title: "Share", fullWidth: true) {
                     Task { await share() }
                 }
+                // On an iPad a popover from this button, as Apple's apps show it; a sheet on phones as before.
+                .systemShareSheet(item: $shareWords) { [$0.text] }
                 .accessibilityIdentifier("sendCardShareLink")
             }
             if let said {
@@ -65,9 +67,6 @@ struct CardTableLinkActions: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("mailSentCopyLinkSaid")
             }
-        }
-        .sheet(item: $shareWords) { words in
-            SystemShareSheet(items: [words.text])
         }
     }
 
