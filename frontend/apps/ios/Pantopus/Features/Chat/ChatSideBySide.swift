@@ -75,8 +75,9 @@ extension View {
     /// Presents `panel` while `isPresented` is true: as a panel on the trailing side of this view (an inspector)
     /// where this view is regular width and keeps at least a phone's width beside a panel `idealWidth` wide (an iPad
     /// window, the open iPhone Duo held sideways), so the screen stays in view and in use; elsewhere as the sheet it
-    /// was (every phone, a narrow iPad window, a conversation beside the chat list). Which one is decided when it
-    /// opens and kept while it is open. `panel` is told which it is in.
+    /// was (every phone, a narrow iPad window, a conversation beside the chat list). Which one is decided while it is
+    /// closed, so it is already right in the pass that opens it, and kept while it is open. `panel` is told which it is
+    /// in.
     func panelBesideOrSheet(
         isPresented: Binding<Bool>,
         idealWidth: CGFloat,
@@ -96,9 +97,11 @@ private struct PanelBesideOrSheet<Panel: View>: ViewModifier {
     @State private var width: CGFloat = 0
     @State private var asPanel = false
 
-    /// The narrowest iPhone's width: what the screen keeps beside the panel.
-    private static var phoneWidth: CGFloat {
-        375
+    /// Regular width (where `.inspector` is a column at all) with a phone's width left beside the panel: the rule a
+    /// column beside the chat list uses (`SideBySideColumnWidth.fitsBeside(in:)`).
+    private var fits: Bool {
+        widthClass == .regular
+            && SideBySideColumnWidth(min: idealWidth, ideal: idealWidth, max: idealWidth).fitsBeside(in: width)
     }
 
     func body(content: Content) -> some View {
@@ -110,9 +113,12 @@ private struct PanelBesideOrSheet<Panel: View>: ViewModifier {
             .sheet(isPresented: Binding(get: { isPresented && !asPanel }, set: { if !$0 { isPresented = false } })) {
                 panel(false)
             }
-            .onChange(of: isPresented, initial: true) { _, shown in
-                guard shown else { return }
-                asPanel = widthClass == .regular && width >= idealWidth + Self.phoneWidth
+            // Decided while closed, so the pass that opens it already asks for the right one; frozen while open.
+            .onChange(of: width, initial: true) { _, _ in
+                if !isPresented { asPanel = fits }
+            }
+            .onChange(of: widthClass) { _, _ in
+                if !isPresented { asPanel = fits }
             }
     }
 }
