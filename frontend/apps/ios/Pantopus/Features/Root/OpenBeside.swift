@@ -37,25 +37,12 @@ struct OpenBeside {
     }
 }
 
-/// Closes the item open beside a list.
-struct CloseOpenedBeside {
-    let close: @MainActor () -> Void
-
-    @MainActor
-    func callAsFunction() {
-        close()
-    }
-}
-
 extension EnvironmentValues {
     /// The tab root's screens for a list to open beside itself: a `HubRoute`'s in the Place and Business Mode stacks (and
     /// the Mail tab as one stack), a `YouRoute`'s in the Profile stack. Nil where a list has no root to ask (another
     /// tab's stack, the Mail tab's two halves, a screen that is itself open beside a list): it pushes there as always,
     /// and shouldn't lay out a second column at all.
     @Entry var openBeside: OpenBeside?
-
-    /// Closes the item open beside a list: `ListBesideDetail` sets it on the opened item.
-    @Entry var closeOpenedBeside: CloseOpenedBeside?
 }
 
 extension ListOfRowsView {
@@ -78,8 +65,8 @@ final class BesidePlace<Route: Hashable> {
     let route: Route
     /// The list's route; nil for a list that is the stack's root.
     private let list: Route?
-    /// Closes the screen beside its list.
-    fileprivate var close: CloseOpenedBeside?
+    /// The list the screen is beside: closes the screen, and reads its rows again.
+    fileprivate var besideList: BesideList?
     /// The change being made now took the screen off, so the rest of it ("back until My homes") sees the stack without
     /// it. Only for that change: a callback that comes later (a delete that finished after another row was opened) finds
     /// the screen on the stack again and takes that off, never the list.
@@ -99,7 +86,7 @@ final class BesidePlace<Route: Hashable> {
     fileprivate func takeOff() {
         isOff = true
         Task { @MainActor [weak self] in self?.isOff = false }
-        close?()
+        besideList?.close()
     }
 }
 
@@ -164,7 +151,7 @@ extension RouteStack {
 struct OpenedBesideScreen<Route: Hashable, Screen: View>: View {
     @State private var place: BesidePlace<Route>
     private let screen: (BesidePlace<Route>) -> Screen
-    @Environment(\.closeOpenedBeside) private var close
+    @Environment(\.besideList) private var besideList
 
     /// `list`: the route of the list it opens from, nil for the stack's root. `screen` builds it as the root pushes it, on
     /// a copy of the root whose `path` is seen from the place given.
@@ -174,7 +161,7 @@ struct OpenedBesideScreen<Route: Hashable, Screen: View>: View {
     }
 
     var body: some View {
-        place.close = close
+        place.besideList = besideList
         return screen(place)
             // In the reading column, as when it is pushed: centered in its side of the screen.
             .readableColumn()
