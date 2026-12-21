@@ -566,10 +566,7 @@ public struct RootTabView: View {
     // A flat switch over every destination: one case per tab hand-off is
     // clearer than a lookup table for the reader chasing a mis-routed link.
     // swiftlint:disable:next cyclomatic_complexity
-    private func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
-        guard let pending, pending == router.pending else { return }
-        guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
-        defer { if !pending.isBusinessLink, model.selected != .messages { openedPersonalLink = true } }
+    private func dispatchLink(_ pending: DeepLinkRouter.Destination) {
         // The profile cover sits above every tab: close it for a link that
         // lands in a tab (or presents its own cover), or the destination
         // opens hidden underneath.
@@ -955,6 +952,16 @@ extension RootTabView {
         }
         drawerModel.accessByContext["business:\(id)"] = read
         enterBusiness(target)
+    }
+
+    /// A link or push waiting in the router: a business's link waits for the person's businesses, then opens in Business
+    /// Mode where they have a seat (spec 3.1); any other is handed to its tab, and a personal one (not Messages) keeps a
+    /// relaunch kept in Business Mode in Personal.
+    func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
+        guard let pending, pending == router.pending else { return }
+        guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
+        dispatchLink(pending)
+        if !pending.isBusinessLink, model.selected != .messages { openedPersonalLink = true }
     }
 
     /// The person's businesses are known (read, or the wait is over): a business link held for them opens in Business
