@@ -266,7 +266,7 @@ async function listingCardWithMeta(id) {
           hours: null,
           hours_source: null,
           official_lines: [],
-          source_label: 'Neighbor submission',
+          source_label: submissions.SOURCE_LABEL,
           source_date: effective.source_date,
           claim_candidate_id: ex.claimed.has(liveId) ? null : `cat:${liveId}`,
           claimed_by: claimedBy,
