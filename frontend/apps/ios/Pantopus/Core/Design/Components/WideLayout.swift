@@ -134,12 +134,14 @@ struct WideColumns<Content: View>: View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         // The layout splits wherever two columns fit in its own width; the flag says whether they do now.
         let splits = allowed && WideLayout.columns(width: width, hinge: hinge) != nil
-        PlaceColumnsLayout(
+        // One column, in the written order, when one side would have nothing in it (a card list with one card, a page
+        // whose right-hand cards are all absent), not half the screen beside a blank half.
+        OneSidedFallsBack(inner: PlaceColumnsLayout(
             splits: allowed,
             hinge: hinge,
             gap: WideLayout.gap,
             minimumColumn: WideLayout.columnMinimum(hinge: hinge)
-        ) {
+        )) {
             content()
         }
         .environment(\.wideColumnsSplit, splits)
@@ -168,6 +170,50 @@ extension View {
     /// margin).
     func wideColumnsMargins(_ narrow: CGFloat = Spacing.s4) -> some View {
         modifier(WideColumnsMargins(narrow: narrow))
+    }
+}
+
+/// `PlaceColumnsLayout` for `WideColumns`, falling back to one column when either column has nothing with height. Which
+/// column a section goes in is `placeColumn`'s, private to Place's layout, so the side is read from the heights: laid
+/// out in two columns, sections that all sit on one side come out as tall as all of them stacked at that column's width
+/// (less the one top trim a column takes), which two real columns never do.
+private struct OneSidedFallsBack: Layout {
+    let inner: PlaceColumnsLayout
+    /// The most a column's first section trims off its top (`placeColumn(trimsTop:)`), and a little room for rounding.
+    private static let tolerance: CGFloat = 24
+
+    func makeCache(subviews: Subviews) -> PlaceColumnsLayout.Cache {
+        inner.makeCache(subviews: subviews)
+    }
+
+    func updateCache(_ cache: inout PlaceColumnsLayout.Cache, subviews: Subviews) {
+        inner.updateCache(&cache, subviews: subviews)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout PlaceColumnsLayout.Cache) -> CGSize {
+        layout(for: proposal.width, subviews: subviews, cache: &cache).sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout PlaceColumnsLayout.Cache) {
+        layout(for: bounds.width, subviews: subviews, cache: &cache)
+            .placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
+    }
+
+    /// The inner layout, or a copy that keeps one column when one side would be empty at this width.
+    private func layout(for width: CGFloat?, subviews: Subviews, cache: inout PlaceColumnsLayout.Cache) -> PlaceColumnsLayout {
+        guard inner.splits, let width, subviews.count > 1,
+              let split = PlaceColumnsSplit(width: width, hinge: inner.hinge, gap: inner.gap, minimumColumn: inner.minimumColumn)
+        else { return inner }
+        let twoColumns = inner.sizeThatFits(proposal: ProposedViewSize(width: width, height: nil), subviews: subviews, cache: &cache)
+        func stacked(at columnWidth: CGFloat) -> CGFloat {
+            subviews.reduce(0) { $0 + $1.sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height }
+        }
+        let leadingOnly = twoColumns.height >= stacked(at: split.leadingWidth) - Self.tolerance
+        let trailingOnly = twoColumns.height >= stacked(at: split.trailingWidth) - Self.tolerance
+        guard leadingOnly || trailingOnly else { return inner }
+        var oneColumn = inner
+        oneColumn.splits = false
+        return oneColumn
     }
 }
 
