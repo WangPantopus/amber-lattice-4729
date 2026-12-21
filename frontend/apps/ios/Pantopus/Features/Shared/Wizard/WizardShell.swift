@@ -25,6 +25,11 @@ public struct WizardShell<Content: View>: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showsDiscard = false
+    /// What the wizard shows beside its step on a big screen (`livePreview(_:)`), nil for none.
+    private var preview: (@MainActor () -> AnyView)?
+    /// The middle area's width and the Duo's fold across it, for the wide layout.
+    @State private var areaWidth: CGFloat = 0
+    @State private var hinge: PlaceHinge?
 
     public init(
         model: any WizardModel,
@@ -36,6 +41,15 @@ public struct WizardShell<Content: View>: View {
         self.identity = identity
         self.scrollResetID = scrollResetID
         self.content = content()
+    }
+
+    /// On a big screen wide enough, `preview` shows beside the step (what is being made, as it will look), and a wizard
+    /// that names its steps (`WizardStepNaming`) lists them down the left. Phones, the closed Duo and narrow windows
+    /// keep the step alone, as before.
+    public func livePreview(_ preview: @escaping @MainActor () -> some View) -> Self {
+        var copy = self
+        copy.preview = { AnyView(preview()) }
+        return copy
     }
 
     public var body: some View {
@@ -50,21 +64,11 @@ public struct WizardShell<Content: View>: View {
             if chrome.showsProgressBar, let fraction = chrome.progressFraction {
                 progressBar(fraction: fraction)
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    content
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s4)
-                // Scroll views inside a step (chip rows) keep no bottom margin.
-                .contentMargins(.bottom, Spacing.s0, for: .scrollContent)
+            if preview == nil, stepNames == nil {
+                stepScroll
+            } else {
+                wideArea
             }
-            // A scroll-content margin rather than padding, as in FormShell: a field taking focus then keeps its whole
-            // box and a helper line clear of the sticky button or the keyboard, not just its bare text line.
-            .contentMargins(.bottom, Spacing.s8, for: .scrollContent)
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg)
-            .id(scrollResetID)
             stickyCTA(chrome: chrome)
         }
         .background(Theme.Color.appBg)
@@ -83,6 +87,117 @@ public struct WizardShell<Content: View>: View {
         // wizard's swipe from the left edge both stay off.
         .interactiveDismissDisabled(chrome.dirty || chrome.leading == .back)
         .swipeBackDisabled(chrome.dirty || chrome.leading == .back)
+    }
+
+    /// The step's own scrolling content.
+    private var stepScroll: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                content
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s4)
+            // Scroll views inside a step (chip rows) keep no bottom margin.
+            .contentMargins(.bottom, Spacing.s0, for: .scrollContent)
+        }
+        // A scroll-content margin rather than padding, as in FormShell: a field taking focus then keeps its whole
+        // box and a helper line clear of the sticky button or the keyboard, not just its bare text line.
+        .contentMargins(.bottom, Spacing.s8, for: .scrollContent)
+        .scrollDismissesKeyboard(.interactively)
+        .background(Theme.Color.appBg)
+        .id(scrollResetID)
+    }
+
+    private var stepNames: [String]? {
+        (model as? any WizardStepNaming)?.stepNames
+    }
+
+    /// The steps' names where this step is one of them: a step outside the count (a success screen, a recovery
+    /// screen, a mode with fewer steps) shows the step alone, so the list never shows every step as not started.
+    private var listedStepNames: [String]? {
+        guard let stepNames, stepNames.count == model.chrome.progressLabel.steps?.total else { return nil }
+        return stepNames
+    }
+
+    /// Something may show beside the step: on a big screen, below the accessibility text sizes.
+    private var wideAllowed: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+    }
+
+    /// What shows beside the step in the wide area now (the steps' list on the left, the preview on the right): none
+    /// off a big screen and at the accessibility text sizes.
+    private var wideLayout: WizardWideLayout {
+        WizardWideLayout(
+            width: wideAllowed ? areaWidth : 0,
+            hinge: hinge,
+            hasRail: listedStepNames != nil,
+            hasPreview: preview != nil
+        )
+    }
+
+    /// The step with the steps' list on its left and the preview on its right, each where the room allows. The step
+    /// keeps its place among them, so what is typed stays when they come and go.
+    private var wideArea: some View {
+        let layout = wideLayout
+        let showsRail = layout.rail > 0
+        let showsPreview = layout.preview > 0
+        return HStack(spacing: Spacing.s0) {
+            if showsRail, let listedStepNames {
+                WizardShellStepRail(
+                    names: listedStepNames,
+                    current: model.chrome.progressLabel.steps?.current,
+                    accent: identity.accent
+                )
+                .frame(width: layout.rail)
+                Divider().background(Theme.Color.appBorderSubtle)
+            }
+            // Beside a preview the step takes its share; beside the steps' list alone it keeps a reading width,
+            // centered in the room left. Elsewhere it takes the column, as every wizard's step does.
+            stepScroll
+                .frame(width: showsPreview ? layout.step : nil)
+                .frame(maxWidth: showsRail && !showsPreview ? WizardWideLayout.stepReadingWidth : nil)
+                .frame(maxWidth: .infinity)
+            if showsPreview, let preview {
+                if layout.foldGap > 0 {
+                    // Over the Duo's fold: the preview starts past it.
+                    Color.clear.frame(width: layout.foldGap)
+                }
+                Divider().background(Theme.Color.appBorderSubtle)
+                ScrollView {
+                    // At its own width, centred, as it will look; not stretched across a wide column.
+                    preview()
+                        .padding(Spacing.s4)
+                        .frame(maxWidth: WizardWideLayout.previewContentWidth)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                }
+                .frame(width: layout.preview)
+                .background(Theme.Color.appSurfaceSunken)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("wizardLivePreview")
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { areaWidth = $0 }
+        .readsPlaceHinge($hinge)
+        // The step and what is beside it take the screen's whole width, not the reading column's: from the width that
+        // shows the preview, or for a wizard with only its steps' list, from the width that shows the list.
+        .readableColumnWidens(from: widensFrom(allowed: wideAllowed))
+    }
+
+    /// The screen width from which the wizard takes the whole screen: where something will show beside the step.
+    private func widensFrom(allowed: Bool) -> CGFloat {
+        guard allowed else { return .infinity }
+        if preview != nil { return WizardWideLayout.minimumScreenWidth }
+        return listedStepNames == nil ? .infinity : WizardWideLayout.railScreenWidth
+    }
+
+    /// The room beside the step in the wide area (the steps' list on the left, the preview on the right), so the
+    /// buttons and the hint at the bottom sit under the step. Zero on phones and wherever the step is alone.
+    private var besideStep: (leading: CGFloat, trailing: CGFloat) {
+        let layout = wideLayout
+        return (
+            layout.rail > 0 ? layout.rail + 1 : 0,
+            layout.preview > 0 ? layout.foldGap + 1 + layout.preview : 0
+        )
     }
 
     @ViewBuilder
@@ -104,7 +219,8 @@ public struct WizardShell<Content: View>: View {
     }
 
     private func stickyCTA(chrome: WizardChrome) -> some View {
-        VStack(spacing: Spacing.s0) {
+        let besideStep = besideStep
+        return VStack(spacing: Spacing.s0) {
             // On an iPad the bar's line runs the window's width, as its band does; the buttons keep a button's width,
             // centered.
             Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).topBarSpansWindow()
@@ -118,6 +234,8 @@ public struct WizardShell<Content: View>: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
+                .padding(.leading, besideStep.leading)
+                .padding(.trailing, besideStep.trailing)
                 .background(Theme.Color.appSurface)
                 .accessibilityIdentifier("wizardFooterHint")
             }
@@ -156,6 +274,9 @@ public struct WizardShell<Content: View>: View {
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
             .besideFold()
             .padding(Spacing.s4)
+            // Under the step, beside its steps' list or its preview.
+            .padding(.leading, besideStep.leading)
+            .padding(.trailing, besideStep.trailing)
             .background(Theme.Color.appSurface)
             if let secondary = chrome.secondaryCTA, chrome.secondaryCTAPlacement == .belowAsLink {
                 Button {
@@ -176,6 +297,8 @@ public struct WizardShell<Content: View>: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, -Spacing.s2)
                 .padding(.bottom, Spacing.s2)
+                .padding(.leading, besideStep.leading)
+                .padding(.trailing, besideStep.trailing)
                 .frame(maxWidth: .infinity)
                 .background(Theme.Color.appSurface)
             }
