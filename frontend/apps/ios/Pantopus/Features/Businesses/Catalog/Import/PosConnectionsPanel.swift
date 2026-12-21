@@ -34,7 +34,7 @@ struct PosConnectionsPanel: View {
             case .loaded:
                 // One card a row on every iPhone and in the import sheet; side by side on a wider screen.
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 300), spacing: Spacing.s3, alignment: .top)],
+                    columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
                     spacing: Spacing.s3
                 ) {
                     ForEach(model.providers) { provider in card(provider) }

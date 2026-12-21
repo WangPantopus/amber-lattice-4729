@@ -98,6 +98,9 @@ struct BusinessReviewsSheet: View {
     let onClose: @MainActor () -> Void
 
     @State private var model: BusinessReviewsModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width, for the reviews side by side on a wide sheet.
+    @State private var width: CGFloat = 0
 
     init(
         businessId: String,
@@ -127,6 +130,9 @@ struct BusinessReviewsSheet: View {
                 }
         }
         .presentationDragIndicator(.visible)
+        // A long list: a page-sized sheet on an iPad, with the reviews side by side; phones keep their sheet.
+        .presentationSizingPageOnIPad()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityIdentifier("businessReviews")
         .task { await model.load() }
     }
@@ -157,12 +163,19 @@ struct BusinessReviewsSheet: View {
                     PrimaryButton(title: "Write a review") { onWrite() }
                         .accessibilityIdentifier("businessReviews.write")
                 }
-                ForEach(model.cards) { card in
-                    BizReviewCard(card: card, businessName: businessName, onReport: onReport)
-                        .onAppear {
-                            guard card.id == model.cards.last?.id, !model.moreFailed else { return }
-                            Task { await model.loadMore() }
-                        }
+                // One review a row in a phone-wide sheet; side by side in a wide one.
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
+                    alignment: .leading,
+                    spacing: Spacing.s3
+                ) {
+                    ForEach(model.cards) { card in
+                        BizReviewCard(card: card, businessName: businessName, onReport: onReport)
+                            .onAppear {
+                                guard card.id == model.cards.last?.id, !model.moreFailed else { return }
+                                Task { await model.loadMore() }
+                            }
+                    }
                 }
                 if model.moreFailed {
                     GhostButton(title: "Show more") { await model.loadMore() }
@@ -173,7 +186,7 @@ struct BusinessReviewsSheet: View {
                 if model.paidCount > 0 { meaning }
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: 640)
+            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
     }

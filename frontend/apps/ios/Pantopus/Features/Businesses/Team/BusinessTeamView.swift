@@ -342,9 +342,9 @@ private struct SectionBlock<Content: View>: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                 Spacer()
             }
-            // One card a row on every iPhone (none is two 300 pt cards wide); side by side on an iPad and the open Duo.
+            // One card a row on every iPhone (none is two 280 pt cards wide); side by side on an iPad and the open Duo.
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 300), spacing: Spacing.s2, alignment: .top)],
+                columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s2, alignment: .top)],
                 spacing: Spacing.s2
             ) {
                 content

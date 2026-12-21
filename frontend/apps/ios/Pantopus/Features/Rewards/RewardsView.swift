@@ -143,9 +143,9 @@ struct RewardsView: View {
         .accessibilityIdentifier("rewards.giftCards.add")
     }
 
-    /// One card a row on every iPhone (none is two 300 pt cards wide); two or more side by side on an iPad and the
+    /// One card a row on every iPhone (none is two 280 pt cards wide); two or more side by side on an iPad and the
     /// open Duo.
-    private static let cardColumns = [GridItem(.adaptive(minimum: 300), spacing: Spacing.s3, alignment: .top)]
+    private static let cardColumns = [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)]
 
     private func row(_ gift: GiftCardDTO) -> some View {
         HStack(alignment: .top, spacing: Spacing.s3) {

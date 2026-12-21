@@ -318,8 +318,8 @@ struct OrderBookShopView: View {
 
     // MARK: Results
 
-    /// One result a row on every iPhone (none is two 300 pt rows wide); side by side on an iPad and the open Duo.
-    private static let resultColumns = [GridItem(.adaptive(minimum: 300), spacing: Spacing.s3, alignment: .top)]
+    /// One result a row on every iPhone (none is two 280 pt rows wide); side by side on an iPad and the open Duo.
+    private static let resultColumns = [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)]
 
     @ViewBuilder private var results: some View {
         if model.loading, model.businesses.isEmpty, model.items.isEmpty {
