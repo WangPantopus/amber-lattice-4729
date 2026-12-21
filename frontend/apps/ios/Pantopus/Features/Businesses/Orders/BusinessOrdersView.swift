@@ -32,6 +32,9 @@ struct BusinessOrdersView: View {
     @State private var sheet: Sheet?
     @State private var asksPause = false
     @State private var missed: BusinessOrderDTO?
+    /// The room the tickets have, for the board on a big screen.
+    @State private var queueWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let onBack: @MainActor () -> Void
     /// Payouts and cards for this business, for whoever may set them up; nil leaves the offer out.
     private let onOpenPayments: (@MainActor () -> Void)?
@@ -150,18 +153,29 @@ struct BusinessOrdersView: View {
     }
 
     private var queue: some View {
-        ScrollViewReader { scroller in
+        let board = showsBoard
+        return ScrollViewReader { scroller in
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     banners
                     controls
-                    tabs
-                    tickets
+                    if board {
+                        boardTabs
+                        if viewModel.tab == .completed {
+                            tickets(viewModel.tab)
+                        } else {
+                            columns
+                        }
+                    } else {
+                        tabs
+                        tickets(viewModel.tab)
+                    }
                 }
                 .padding(Spacing.s4)
-                .frame(maxWidth: 720)
+                .frame(maxWidth: board ? .infinity : 720)
                 .frame(maxWidth: .infinity)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width - 2 * Spacing.s4 } action: { queueWidth = $0 }
             .refreshable { await viewModel.refresh() }
             .task(id: viewModel.focused.map { "\($0)-\(viewModel.tab)" }) {
                 guard let focused = viewModel.focused, viewModel.orders(viewModel.tab).contains(where: { $0.id == focused }) else { return }
@@ -172,7 +186,38 @@ struct BusinessOrdersView: View {
                 viewModel.focusShown()
             }
         }
+        // Pushed on its own, the board takes the window's width; inside Business Mode's Orders tab the tab keeps its
+        // column (it keeps hidden sub-tabs alive), and the board shows where three columns fit in it.
+        .modifier(OrdersQueueWidensScreen(isOn: !embedded))
         .accessibilityIdentifier("businessOrders.queue")
+    }
+
+    /// The statuses an order moves through before it is finished.
+    private var liveTabs: [BusinessOrdersTab] {
+        viewModel.tabs.filter { $0 != .completed }
+    }
+
+    /// The live statuses side by side, where each column gets a ticket's width on a big screen; else one at a time.
+    private var showsBoard: Bool {
+        let count = CGFloat(liveTabs.count)
+        return WideLayout.isBigScreen && !typeSize.isAccessibilitySize && count > 1
+            && queueWidth >= count * Self.columnMinimum + (count - 1) * Spacing.s3
+    }
+
+    /// The narrowest board column: a ticket's buttons and lines still read whole.
+    private static let columnMinimum: CGFloat = 250
+}
+
+/// `wideColumnsScreen()` where the queue is its own screen.
+private struct OrdersQueueWidensScreen: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.wideColumnsScreen()
+        } else {
+            content
+        }
     }
 }
 
@@ -290,34 +335,12 @@ private extension BusinessOrdersView {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
                 ForEach(viewModel.tabs, id: \.self) { tab in
-                    let on = viewModel.tab == tab
-                    let count = viewModel.count(tab) ?? 0
-                    Button { viewModel.tab = tab } label: {
-                        HStack(spacing: Spacing.s1) {
-                            Text(Self.title(tab))
-                                .scaledFont(13.5, weight: .semibold)
-                            if count > 0 {
-                                Text("\(count)")
-                                    .scaledFont(12, weight: .bold)
-                                    .monospacedDigit()
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(
-                                        Capsule().fill(on ? Theme.Color.appTextInverse.opacity(0.22) : Theme.Color.businessBg)
-                                    )
-                            }
-                        }
-                        .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary)
-                        .padding(.horizontal, Spacing.s3)
-                        .frame(minHeight: 36)
-                        .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
-                        .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
-                        .hitArea(vertical: 4)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(count > 0 ? "\(Self.title(tab)), \(count)" : Self.title(tab))
-                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier("businessOrders.tab.\(tab.rawValue)")
+                    BusinessOrdersChip(
+                        title: Self.title(tab),
+                        number: viewModel.count(tab) ?? 0,
+                        isOn: viewModel.tab == tab,
+                        identifier: "businessOrders.tab.\(tab.rawValue)"
+                    ) { viewModel.tab = tab }
                 }
             }
         }
@@ -333,18 +356,62 @@ private extension BusinessOrdersView {
         }
     }
 
+    // MARK: - The board (a big screen)
+
+    /// On the board: what's going on now, or the finished orders.
+    var boardTabs: some View {
+        let now = liveTabs.reduce(0) { $0 + (viewModel.count($1) ?? 0) }
+        return HStack(spacing: Spacing.s2) {
+            BusinessOrdersChip(
+                title: "Now",
+                number: now,
+                isOn: viewModel.tab != .completed,
+                identifier: "businessOrders.board.now"
+            ) {
+                if viewModel.tab == .completed, let first = liveTabs.first { viewModel.tab = first }
+            }
+            if viewModel.tabs.contains(.completed) {
+                BusinessOrdersChip(
+                    title: Self.title(.completed),
+                    number: 0,
+                    isOn: viewModel.tab == .completed,
+                    identifier: "businessOrders.tab.completed"
+                ) { viewModel.tab = .completed }
+            }
+        }
+    }
+
+    /// New, scheduled, in progress and ready side by side, as a counter's board.
+    var columns: some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            ForEach(liveTabs, id: \.self) { tab in
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    let count = viewModel.count(tab) ?? 0
+                    Text(count > 0 ? "\(Self.title(tab)) \u{00B7} \(count)" : Self.title(tab))
+                        .scaledFont(14, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .accessibilityAddTraits(.isHeader)
+                    tickets(tab)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("businessOrders.column.\(tab.rawValue)")
+            }
+        }
+    }
+
     // MARK: - The tickets
 
-    @ViewBuilder var tickets: some View {
-        let orders = viewModel.orders(viewModel.tab)
-        if viewModel.tab == .completed, !viewModel.finishedLoaded, orders.isEmpty {
+    @ViewBuilder func tickets(_ tab: BusinessOrdersTab) -> some View {
+        let orders = viewModel.orders(tab)
+        if tab == .completed, !viewModel.finishedLoaded, orders.isEmpty {
             if viewModel.finishedFailed {
                 GhostButton(title: "Couldn't load them. Try again") { await viewModel.loadFinished() }
             } else {
                 ForEach(0..<3, id: \.self) { _ in Shimmer(height: 110, cornerRadius: Radii.lg) }
             }
         } else if orders.isEmpty {
-            empty
+            empty(tab)
         } else {
             LazyVStack(spacing: Spacing.s3) {
                 ForEach(orders) { order in
@@ -357,7 +424,7 @@ private extension BusinessOrdersView {
                     )
                     .id(order.id)
                 }
-                if viewModel.tab == .completed, viewModel.hasMoreFinished {
+                if tab == .completed, viewModel.hasMoreFinished {
                     Shimmer(height: 110, cornerRadius: Radii.lg)
                         .id("more-\(orders.count)")
                         .onAppear { Task { await viewModel.loadMoreFinished() } }
@@ -366,8 +433,8 @@ private extension BusinessOrdersView {
         }
     }
 
-    var empty: some View {
-        let block = switch viewModel.tab {
+    func empty(_ tab: BusinessOrdersTab) -> some View {
+        let block = switch tab {
         case .placed:
             EmptyBlock(icon: .shoppingBag, title: "No new orders", message: "They show up here the moment someone places one.")
         case .scheduled:
