@@ -75,6 +75,13 @@ struct HolidayCardCollectionPage: View {
             }
             .coordinateSpace(.named(Self.space))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+            // From an iPad's keyboard: ↑ ↓ ← → through the cards, part by part, ↩ shows one large.
+            .modifier(MailCardKeys(
+                grids: parts.isEmpty ? [all.map(\.id)] : parts.map { Self.designs(of: $0, in: all).map(\.id) },
+                across: columns.count
+            ) { id in
+                if let design = all.first(where: { $0.id == id }) { showLarge(design) }
+            })
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($fold)
@@ -175,7 +182,7 @@ struct HolidayCardCollectionPage: View {
         all: [HolidayCardDesign],
         columns: [GridItem]
     ) -> some View {
-        let designs = part.designs.compactMap { id in all.first { $0.id == id } }
+        let designs = Self.designs(of: part, in: all)
         return VStack(alignment: .leading, spacing: Spacing.s0) {
             (Text(part.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(HolidayCardDesk.text(scheme))
                 + Text(" · \(designs.count) cards").font(.system(size: 14)).foregroundStyle(HolidayCardDesk.muted(scheme)))
@@ -195,6 +202,10 @@ struct HolidayCardCollectionPage: View {
         }
     }
 
+    private static func designs(of part: HolidayCardCollectionPart, in all: [HolidayCardDesign]) -> [HolidayCardDesign] {
+        part.designs.compactMap { id in all.first { $0.id == id } }
+    }
+
     // MARK: The grid
 
     private func grid(_ designs: [HolidayCardDesign], all: [HolidayCardDesign], columns: [GridItem]) -> some View {
@@ -208,10 +219,7 @@ struct HolidayCardCollectionPage: View {
     private func tile(_ design: HolidayCardDesign, all: [HolidayCardDesign]) -> some View {
         let selected = design.id == viewModel.designId
         let place = (all.firstIndex(of: design) ?? 0) + 1
-        return Button {
-            viewModel.rackZoomSource = "page/\(design.id)"
-            viewModel.largeDesign = design
-        } label: {
+        return Button { showLarge(design) } label: {
             HolidayCardTile(
                 design: design,
                 selected: selected,
@@ -220,6 +228,7 @@ struct HolidayCardCollectionPage: View {
                 frameAspect: widePage ? HolidayCardPad.frameAspect : nil
             )
             .padding(Spacing.s1)
+            .listOfRowsKeyHighlight(design.id, cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -229,5 +238,10 @@ struct HolidayCardCollectionPage: View {
         .accessibilityHint("Shows it large.")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("sendCardDesign.\(design.id)")
+    }
+
+    private func showLarge(_ design: HolidayCardDesign) {
+        viewModel.rackZoomSource = "page/\(design.id)"
+        viewModel.largeDesign = design
     }
 }
