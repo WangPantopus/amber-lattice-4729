@@ -185,12 +185,15 @@ struct ReinventedPulseList: View {
             here = DeviceLocationProvider.shared.lastKnown().map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
         }
         // A post edited or deleted on its own page, or someone blocked there: the list reads again, as today's Pulse does
-        // (coming back no longer reads it). A reaction, a save or a reply leaves the list and its pages as they are, and
-        // a new post is shown by `ReinventedPostedNote`.
+        // (coming back no longer reads it). A reaction, a save or a reply changes its card where it is ("1 answer") and
+        // leaves the list and its pages, and a new post is shown by `ReinventedPostedNote`.
         .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { note in
             guard note.userInfo?[PulsePostsRefresh.createdKey] == nil else { return }
-            let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange
-            if change?.removed ?? true { Task { await model.refresh(forgettingKept: true) } }
+            if let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange, !change.removed {
+                model.cards.apply(change)
+            } else {
+                Task { await model.refresh(forgettingKept: true) }
+            }
         }
         .accessibilityIdentifier("reinventedPulse.list")
     }
