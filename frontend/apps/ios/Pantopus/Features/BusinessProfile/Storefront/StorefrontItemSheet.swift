@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  One item before it goes in the bag (Wave D): its photo and words, the choices it is made with, a note, how many.
-//  Opened from a row of the storefront, and over a Moment that sells the item.
+//  Opened from a row of the storefront, and over a Moment that sells the item. With a photo, or with many choices, it is as
+//  wide as a page on an iPad: the photo large beside the choices, the button under them (`StorefrontItemPlaces`).
 //
 
 import SwiftUI
@@ -19,7 +20,12 @@ struct StorefrontItemSheet: View {
     @State private var chosen: [String: [String]]
     @State private var note = ""
     @State private var quantity = 1
+    /// The sheet's width, and how tall what is in it and the button's bar are, for a card sized to them.
+    @State private var width: CGFloat = 0
+    @State private var height: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(
         item: StorefrontItem,
@@ -42,28 +48,14 @@ struct StorefrontItemSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    heading
-                    ForEach(item.options) { group in options(group) }
-                    PantopusTextField(
-                        "Anything to say about it? (optional)",
-                        text: $note,
-                        placeholder: "Light ice, no nuts…",
-                        identifier: "storefront.item.note"
-                    )
-                    .onChange(of: note) { _, new in if new.count > 200 { note = String(new.prefix(200)) } }
-                    HStack {
-                        Text("How many")
-                            .scaledFont(14, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                        Spacer()
-                        StorefrontQuantity(quantity: quantity, least: 1, name: item.name) { quantity = $0 }
-                    }
-                }
-                .padding(Spacing.s4)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
+                sections
+                    .padding(.vertical, Spacing.s4)
+                    .padding(.horizontal, margin)
+                    .frame(maxWidth: isBeside ? .infinity : 640)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                    .frame(maxWidth: .infinity)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
             .navigationTitle(item.name)
@@ -81,15 +73,77 @@ struct StorefrontItemSheet: View {
             sizesItself: sizesItself,
             detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large],
             groups: item.options.count,
-            choices: item.options.reduce(0) { $0 + $1.options.count }
+            choices: item.options.reduce(0) { $0 + $1.options.count },
+            pageHeight: fillsAPage ? height + barHeight : nil
         ))
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefront.itemSheet")
     }
 
+    // MARK: - One column, or the photo beside the choices
+
+    /// Its photo, or many choices, are worth a page's width on a big screen; anything else is a small card.
+    private var fillsAPage: Bool {
+        WideLayout.mayBeBigScreen && (item.imageURL != nil || StorefrontItemPlaces.isLong(item))
+    }
+
+    private var isBeside: Bool {
+        fillsAPage && WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
+
+    private var margin: CGFloat {
+        isBeside ? WideLayout.margin(in: width) : Spacing.s4
+    }
+
+    /// One of the two columns.
+    private var column: CGFloat {
+        (width - 2 * margin - WideLayout.gap) / 2
+    }
+
+    /// In one column the order they are written in, as on a phone.
+    private var sections: some View {
+        let places = StorefrontItemPlaces(item, column: isBeside ? column : 0)
+        let rest = 2 + item.options.count
+        return WideColumns {
+            if isBeside, let photo = item.imageURL {
+                StorefrontItemPicture(url: photo, size: column)
+                    .placeColumn(.leading, order: 0)
+            }
+            heading
+                .padding(.top, isBeside ? Spacing.s4 : Spacing.s0)
+                .placeColumn(places.words, order: 1, trimsTop: Spacing.s4)
+            ForEach(Array(item.options.enumerated()), id: \.element.id) { index, group in
+                options(group)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(index < places.choicesLeft ? .leading : .trailing, order: 2 + index, trimsTop: Spacing.s5)
+            }
+            PantopusTextField(
+                "Anything to say about it? (optional)",
+                text: $note,
+                placeholder: "Light ice, no nuts…",
+                identifier: "storefront.item.note"
+            )
+            .onChange(of: note) { _, new in if new.count > 200 { note = String(new.prefix(200)) } }
+            .padding(.top, Spacing.s5)
+            .placeColumn(places.rest, order: rest, trimsTop: Spacing.s5)
+            HStack {
+                Text("How many")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                Spacer()
+                StorefrontQuantity(quantity: quantity, least: 1, name: item.name) { quantity = $0 }
+            }
+            .padding(.top, Spacing.s5)
+            .placeColumn(places.rest, order: rest + 1, trimsTop: Spacing.s5)
+        }
+    }
+
+    /// The small picture beside the words, larger in a wide sheet of one column; none where the photo stands large.
     private var heading: some View {
         HStack(alignment: .top, spacing: Spacing.s3) {
-            StorefrontItemPicture(url: item.imageURL, size: 84)
+            if !isBeside || item.imageURL == nil {
+                StorefrontItemPicture(url: item.imageURL, size: item.imageURL != nil && WideLayout.isBigScreen && width >= 560 ? 160 : 84)
+            }
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 Text(item.service.priceLabel)
                     .scaledFont(18, weight: .bold)
@@ -197,23 +251,28 @@ struct StorefrontItemSheet: View {
     // MARK: - Into the bag
 
     private var bottom: some View {
-        VStack(spacing: Spacing.s2) {
-            if let onBuyNow {
-                button("Order now", enabled: missing == nil, filled: true) {
-                    onBuyNow(line)
+        HStack(spacing: WideLayout.gap) {
+            // Under the choices, not under the photo.
+            if isBeside { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+            VStack(spacing: Spacing.s2) {
+                if let onBuyNow {
+                    button("Order now", enabled: missing == nil, filled: true) {
+                        onBuyNow(line)
+                    }
+                    .accessibilityIdentifier("storefront.item.buyNow")
                 }
-                .accessibilityIdentifier("storefront.item.buyNow")
+                button(addTitle, enabled: missing == nil, filled: onBuyNow == nil) {
+                    onAdd(line)
+                    dismiss()
+                }
+                .accessibilityIdentifier("storefront.item.addToBag")
             }
-            button(addTitle, enabled: missing == nil, filled: onBuyNow == nil) {
-                onAdd(line)
-                dismiss()
-            }
-            .accessibilityIdentifier("storefront.item.addToBag")
         }
-        .padding(.horizontal, Spacing.s4)
+        .padding(.horizontal, margin)
         .padding(.vertical, Spacing.s3)
-        .frame(maxWidth: 640)
+        .frame(maxWidth: isBeside ? .infinity : 640)
         .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
         .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
     }
@@ -286,6 +345,45 @@ struct StorefrontQuantity: View {
     }
 }
 
+/// Where an item's parts stand in two columns, so that both sides end about level.
+@MainActor
+private struct StorefrontItemPlaces {
+    /// The price and what it is: under the photo, or at the top of the other side where there is nothing to choose.
+    var words = PlaceColumn.leading
+    /// Without a photo, so many groups of choices follow the words on the left.
+    var choicesLeft = 0
+    /// What to say about it, and how many.
+    var rest = PlaceColumn.trailing
+
+    /// The words, and the note with how many, at the default text size.
+    private static let wordsHeight: CGFloat = 100
+    private static let restHeight: CGFloat = 156
+
+    /// `column`: a column's width, which is the photo's height.
+    init(_ item: StorefrontItem, column: CGFloat) {
+        let choices = item.options.map(Self.height)
+        if item.imageURL != nil {
+            if choices.isEmpty { words = .trailing }
+            rest = choices.reduce(0, +) <= column + Self.wordsHeight ? .trailing : .leading
+        } else {
+            let all = choices.reduce(Self.restHeight, +)
+            // How far apart the two sides end with so many groups on the left.
+            let apart = (0...choices.count).map { abs(Self.wordsHeight - all + 2 * choices.prefix($0).reduce(0, +)) }
+            choicesLeft = apart.indices.min { apart[$0] < apart[$1] } ?? 0
+        }
+    }
+
+    /// Too many choices for a small card.
+    static func isLong(_ item: StorefrontItem) -> Bool {
+        item.options.count > 1 && item.options.map(height).reduce(0, +) > 440
+    }
+
+    /// A group's title and a row for each of its choices.
+    private static func height(_ group: StorefrontModifierGroupDTO) -> CGFloat {
+        42 + 54 * CGFloat(group.options.count)
+    }
+}
+
 /// The item sheet's size: sized to the item on an iPad and by its detents on a phone, unless the sheet it is in sizes
 /// itself; the drag handle shows either way.
 private struct ItemSheetSize: ViewModifier {
@@ -293,6 +391,8 @@ private struct ItemSheetSize: ViewModifier {
     let detents: Set<PresentationDetent>
     let groups: Int
     let choices: Int
+    /// How tall what is in it is, for one that is as wide as a page on an iPad; nil for a small card.
+    let pageHeight: CGFloat?
     /// The iPad card's height at the default text size: the picture, a note, how many and the button, and a title for
     /// each group of choices with a row for each choice.
     @ScaledMetric(relativeTo: .body) private var plainHeight: CGFloat = 440
@@ -300,7 +400,11 @@ private struct ItemSheetSize: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var choiceHeight: CGFloat = 54
 
     func body(content: Content) -> some View {
-        if sizesItself {
+        if sizesItself, let pageHeight {
+            content
+                .quoteCardHeight(pageHeight)
+                .presentationSizingPageFittedOnIPad(detents, dragIndicator: .visible)
+        } else if sizesItself {
             content
                 .frame(idealHeight: plainHeight + groupHeight * CGFloat(groups) + choiceHeight * CGFloat(choices))
                 .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
