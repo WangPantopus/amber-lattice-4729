@@ -43,7 +43,7 @@ struct ReinventedPostLayersEditor: View {
         }
         .environment(\.colorScheme, .dark)
         // A sheet from the bottom on phones, as before; a panel beside the photo on big screens.
-        .studioToolSheet(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } }), onDismiss: model.studioTrayClosed) {
+        .studioToolSheet(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } }), onDismiss: model.studioToolClosed) {
             if (sheet ?? shownTool) == .dots {
                 MomentsStudioIlluminate(model: model) { sheet = nil }
             } else {

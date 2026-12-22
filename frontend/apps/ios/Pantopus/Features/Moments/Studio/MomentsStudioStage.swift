@@ -163,10 +163,10 @@ struct MomentsStudioStage: View {
         .studioToolSheet(isPresented: $showsDrawer, closeButton: false, onDismiss: handToBusiness) {
             MomentsStudioDrawer(model: model, onBusiness: pickBusiness) { showsDrawer = false }
         }
-        .studioToolSheet(isPresented: $showsIlluminate) {
+        .studioToolSheet(isPresented: $showsIlluminate, onDismiss: model.studioToolClosed) {
             MomentsStudioIlluminate(model: model) { showsIlluminate = false }
         }
-        .studioToolSheet(isPresented: $showsSound) {
+        .studioToolSheet(isPresented: $showsSound, onDismiss: model.studioToolClosed) {
             MomentsStudioSoundSheet(model: model) { showsSound = false }
         }
         .studioLoopSheet(model: model, isPresented: $showsLoop)
@@ -178,7 +178,7 @@ struct MomentsStudioStage: View {
         .studioReadsVideoSize(model)
         // The photo is looked at for what to blur as soon as it's in the Studio, on the phone itself.
         .task(id: model.blurKey) { await model.findBlurSpots() }
-        .studioToolSheet(isPresented: $showsTray, onDismiss: model.studioTrayClosed) {
+        .studioToolSheet(isPresented: $showsTray, onDismiss: model.studioToolClosed) {
             MomentsStudioTray(model: model, stamps: stamps) { showsTray = false }
         }
         // A new spot (a picked place moves no pin; another photo's own place does): the tray reads it again.
