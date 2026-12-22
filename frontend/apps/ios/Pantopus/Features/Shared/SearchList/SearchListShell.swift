@@ -63,6 +63,9 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     @State private var returnTopResult: Result?
     /// How a result opens beside the results on a big screen, nil where it always pushes (`opensBeside`).
     private var beside: Beside?
+    /// What ↩ does with a result that doesn't open beside the others, nil where the search has no keys (`opensFromKeys`).
+    private var openFromKeys: (@MainActor (Result) -> Void)?
+    @State private var keys = SearchListKeys<Result>()
     /// The result open beside the results.
     @State private var openedResult: OpenedResult?
     /// The open result, just changed from its own screen: when that takes it out of the results, it stays open this once.
@@ -77,6 +80,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// doesn't see an empty-result flash on every keystroke.
     @State private var debouncedQuery: String = ""
     @FocusState private var fieldFocused: Bool
+    @Environment(\.keysRest) private var keysRest
     /// The field takes the keyboard when the search opens, not again on the
     /// way back from a result (it came back by itself, founder report 2026-10-29).
     @State private var focusedOnOpen = false
@@ -142,6 +146,15 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         return copy
     }
 
+    /// From an iPad's keyboard ↓ in the field goes to the first result, ↑ ↓ through them, and ↩ opens the one they are on:
+    /// beside the others where it does (`opensBeside`), else by `open`, what a tap on it does. A `ListRowCard` shows the
+    /// keys by itself, a row of the search's own with `searchResultKeyTint(cornerRadius:)`.
+    public func opensFromKeys(_ open: @escaping @MainActor (Result) -> Void) -> Self {
+        var copy = self
+        copy.openFromKeys = open
+        return copy
+    }
+
     public var body: some View {
         Group {
             if let beside {
@@ -174,8 +187,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                 filters
             }
             switch phase {
-            case .recent: recentSection
-            case .typing: shimmerSection
+            case .recent: SearchListRecents(queries: recentQueries, onTap: onRecentTap)
+            case .typing: SearchResultsShimmer(columns: resultColumns)
             case .results: resultsSection(opensBeside: opensBeside)
             case .empty: emptySection
             }
@@ -204,6 +217,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                     .foregroundStyle(Theme.Color.appText)
                     .submitLabel(.search)
                     .focused($fieldFocused)
+                    .onKeyPress(.downArrow) { goToResults() }
+                    .onChange(of: fieldFocused) { _, isTyping in if isTyping { keys.row = nil } }
                     // The placeholder disappears once a query is typed; keep it as the field's name.
                     .accessibilityLabel(placeholder)
                     .accessibilityIdentifier("searchListField")
@@ -263,58 +278,6 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
 
     // MARK: - Phases
 
-    private var recentSection: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                if !recentQueries.isEmpty {
-                    Text("Recent", style: .overline)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s4)
-                        .padding(.bottom, Spacing.s2)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(Array(recentQueries.enumerated()), id: \.offset) { _, entry in
-                        Button { onRecentTap(entry) } label: {
-                            HStack(spacing: Spacing.s3) {
-                                Icon(.history, size: 18, color: Theme.Color.appTextSecondary)
-                                Text(entry)
-                                    .pantopusTextStyle(.body)
-                                    .foregroundStyle(Theme.Color.appText)
-                                Spacer(minLength: Spacing.s0)
-                            }
-                            .padding(.horizontal, Spacing.s4)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                            .pointerRowHover()
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Search for \(entry)")
-                        .accessibilityIdentifier("searchListRecent.\(entry)")
-                        Divider()
-                            .background(Theme.Color.appBorderSubtle)
-                            .padding(.leading, Spacing.s4 + 18 + Spacing.s3)
-                    }
-                }
-            }
-        }
-        .scrollDismissesKeyboard(.immediately)
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("searchListRecentSection")
-    }
-
-    private var shimmerSection: some View {
-        ScrollView {
-            SearchResultRows(columns: resultColumns) {
-                ForEach(0..<6, id: \.self) { _ in
-                    SearchResultShimmerRow()
-                }
-            }
-            .padding(.vertical, Spacing.s4 - Spacing.s3 / 2)
-        }
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("searchListShimmer")
-    }
-
     private func resultsSection(opensBeside: Bool) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -323,9 +286,11 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                         ForEach(results, id: \.self) { result in
                             row(result)
                                 .environment(\.searchResultOpener, opensBeside ? opener(ownResult: result) : nil)
+                                .modifier(SearchListKeyPlace(result: result, keys: keys))
                         }
                     }
                     .scrollTargetLayout(isEnabled: topResult != nil)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { keys.width = $0 }
                     if let resultsFooter {
                         resultsFooter
                     }
@@ -339,7 +304,33 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
             .background(Theme.Color.appBg)
             .accessibilityIdentifier("searchListResults")
             .task { await returnToTopResult(proxy) }
+            .background { keyButtons(opensBeside: opensBeside, proxy: proxy) }
         }
+    }
+
+    @ViewBuilder private func keyButtons(opensBeside: Bool, proxy: ScrollViewProxy) -> some View {
+        if let openFromKeys {
+            SearchListKeyButtons(
+                keys: keys,
+                results: results,
+                columns: resultColumns,
+                opened: opensBeside ? results.first { openedResult?.id == beside?.id($0) } : nil,
+                // The opened result covers the others in a narrow window: the keys are its own.
+                isOn: opensBeside || openedResult == nil,
+                proxy: proxy
+            ) { result in
+                if !(opensBeside && openBeside(result)) { openFromKeys(result) }
+            }
+        }
+    }
+
+    /// ↓ in the field.
+    private func goToResults() -> KeyPress.Result {
+        guard openFromKeys != nil, WideLayout.isBigScreen, phase == .results, let first = results.first,
+              TextEditingState.arrowMayLeaveField(keysRest: keysRest) else { return .ignored }
+        fieldFocused = false
+        keys.row = first
+        return .handled
     }
 
     /// A caller's kept list goes back to its top result once this screen's
@@ -457,6 +448,7 @@ private extension SearchListShell {
     func openBeside(_ result: Result) -> Bool {
         guard let beside, beside.detail(result) != nil else { return false }
         openedResult = OpenedResult(result: result, id: beside.id(result))
+        keys.row = nil
         fieldFocused = false
         return true
     }

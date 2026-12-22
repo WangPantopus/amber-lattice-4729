@@ -63,6 +63,7 @@ public struct SupportTrainsSearchView: View {
             },
             onCancel: { viewModel.cancel() }
         )
+        .opensFromKeys { viewModel.openResult($0) }
         // No tab root to ask for the train's screen (the Tasks tab): it pushes there, as on a phone.
         guard let openBeside else { return search }
         // No `searchFailed`: trains that couldn't be read again stay in the search as they were.

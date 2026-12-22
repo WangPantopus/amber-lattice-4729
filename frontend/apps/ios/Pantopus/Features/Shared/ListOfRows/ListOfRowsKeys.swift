@@ -86,6 +86,18 @@ private struct ListOfRowsKeyButtons: View {
 }
 
 extension View {
+    /// The tint of what the arrow keys are on, over a card that paints its own background.
+    func arrowKeyTint(_ isOn: Bool, cornerRadius: CGFloat) -> some View {
+        overlay {
+            if isOn {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Theme.Color.primary600.opacity(0.12))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
     /// A row's tint while ↑ ↓ are on it. Over the row, whose card paints its own background.
     func listOfRowsKeyHighlight(_ id: String, cornerRadius: CGFloat = Radii.lg) -> some View {
         modifier(ListOfRowsKeyHighlight(id: id, cornerRadius: cornerRadius))
@@ -98,13 +110,6 @@ private struct ListOfRowsKeyHighlight: ViewModifier {
     @Environment(\.listOfRowsKeyRow) private var keyRow
 
     func body(content: Content) -> some View {
-        content.overlay {
-            if keyRow == id {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Theme.Color.primary600.opacity(0.12))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
+        content.arrowKeyTint(keyRow == id, cornerRadius: cornerRadius)
     }
 }

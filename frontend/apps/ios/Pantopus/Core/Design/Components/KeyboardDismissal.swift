@@ -404,7 +404,7 @@ final class FocusedTextKeeper {
 
 /// The responder the keyboard is typing into: an action sent to no target goes to the first responder.
 @MainActor
-private enum FirstResponder {
+enum FirstResponder {
     weak static var found: UIResponder?
 
     static var current: UIResponder? {

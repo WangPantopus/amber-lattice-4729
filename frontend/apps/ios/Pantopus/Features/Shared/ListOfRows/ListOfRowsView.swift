@@ -1464,6 +1464,7 @@ public struct ListRowCard: View {
 
     public var body: some View {
         RowView(row: opening, isOpen: searchResultOpener?.isOpen == true)
+            .searchResultKeyTint()
     }
 
     private var opening: RowModel {
