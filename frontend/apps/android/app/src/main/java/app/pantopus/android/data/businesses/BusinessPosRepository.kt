@@ -6,12 +6,14 @@ import app.pantopus.android.data.api.models.businesses.PosFinishRequest
 import app.pantopus.android.data.api.models.businesses.PosProviderDto
 import app.pantopus.android.data.api.models.businesses.PosSettingsRequest
 import app.pantopus.android.data.api.models.businesses.PosSyncResponse
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessPosApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,8 +49,19 @@ open class BusinessPosRepository
             _returns.value = null
         }
 
-        open suspend fun connections(businessId: String): NetworkResult<List<PosProviderDto>> =
-            safeApiCall { api.connections(businessId).providers.orEmpty() }
+        private val _without = MutableStateFlow<Set<String>>(emptySet())
+
+        /** Businesses whose server knows no registers (it answered 404, as an older one does): there is nothing to open. */
+        val without: StateFlow<Set<String>> = _without.asStateFlow()
+
+        open suspend fun connections(businessId: String): NetworkResult<List<PosProviderDto>> {
+            val answer = safeApiCall { api.connections(businessId).providers.orEmpty() }
+            when {
+                answer is NetworkResult.Success -> _without.update { it - businessId }
+                answer is NetworkResult.Failure && answer.error == NetworkError.NotFound -> _without.update { it + businessId }
+            }
+            return answer
+        }
 
         open suspend fun connect(
             businessId: String,
