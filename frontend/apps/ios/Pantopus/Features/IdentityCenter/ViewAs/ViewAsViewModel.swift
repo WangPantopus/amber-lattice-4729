@@ -31,7 +31,10 @@ public final class ViewAsViewModel {
     /// The person tapped an audience; until then the one marked is only the starting one.
     private(set) var hasPicked = false
     /// No Beacon, so nobody follows it.
-    private var hasNoBeacon = false
+    private(set) var hasNoBeacon = false
+    /// The page shows the previews beside each other (`ViewAsPreviewsBeside`). There a pick only marks one that is
+    /// up already.
+    var showsOthers = false
 
     private let api: APIClient
     private let isLive: Bool
@@ -74,7 +77,9 @@ public final class ViewAsViewModel {
         guard viewer != selected else { return }
         selected = viewer
         hasPicked = true
-        if isLive {
+        if showsOthers, let shown = previews[viewer], case .loaded = shown {
+            state = shown
+        } else if isLive {
             Task { @MainActor in await fetchLive(showLoading: false) }
         } else if case .loaded = state {
             resolveSample()
@@ -95,11 +100,10 @@ public final class ViewAsViewModel {
     // MARK: - Side by side (big screens)
 
     /// The previews shown beside each other. The Beacon's joins once it is known that the person has
-    /// one, or when they pick it.
+    /// one, or when they pick it: last, so none of the others moves.
     var audiencesBeside: [ViewerAudience] {
-        ViewerAudience.allCases.filter {
-            $0 != .personaAudience || $0 == selected || (previews[$0] != nil && !hasNoBeacon)
-        }
+        let showsBeacon = selected == .personaAudience || (previews[.personaAudience] != nil && !hasNoBeacon)
+        return ViewerAudience.allCases.filter { $0 != .personaAudience } + (showsBeacon ? [.personaAudience] : [])
     }
 
     /// The chosen preview couldn't be read and there is no other: the page says so once.
@@ -117,7 +121,8 @@ public final class ViewAsViewModel {
     }
 
     /// Reads what every other audience sees, again each time the page comes back: the privacy settings may have
-    /// changed. A preview already shown stays up until its new one arrives.
+    /// changed. A preview already shown stays up until its new one arrives, never past a
+    /// read that failed: it may say something that is no longer true.
     func loadOthers() async {
         for audience in ViewerAudience.allCases where audience != selected {
             if case .failed = previews[audience] { previews[audience] = .loading }
