@@ -102,6 +102,7 @@ public struct BookingPageManagementView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .livePreview { BookingMgmtLivePreview(viewModel: viewModel) }
         .overlay(alignment: .bottom) {
             if viewModel.showSavedToast {
                 BookingMgmtSavedToast().padding(.bottom, Spacing.s16)
@@ -295,6 +296,39 @@ private struct BookingMgmtSlugCard: View {
                 .foregroundStyle(color)
         }
         .accessibilityIdentifier("bookingPageManagement.slugStatus")
+    }
+}
+
+/// The page as visitors will see it with the edits so far, beside the form on a big screen.
+private struct BookingMgmtLivePreview: View {
+    let viewModel: BookingPageManagementViewModel
+
+    private var isPaused: Bool {
+        viewModel.statusTone == .paused
+    }
+
+    var body: some View {
+        BookingPageLivePreview(
+            accent: viewModel.theme.accent,
+            accentBg: viewModel.theme.accentBg,
+            name: viewModel.titleText.isEmpty ? "Host" : viewModel.titleText,
+            avatarURL: viewModel.previewAvatarURL,
+            tagline: viewModel.taglineText,
+            intro: viewModel.introText,
+            link: viewModel.displaySlugURL,
+            services: isPaused ? [] : viewModel.previewServices,
+            facts: [LivePreviewFact(icon: statusIcon, text: viewModel.statusCopy)],
+            afterBooking: viewModel.confirmationText.isEmpty ? nil : viewModel.confirmationText,
+            placeholder: isPaused ? "This page isn't taking bookings right now." : "No services are visible yet."
+        )
+    }
+
+    private var statusIcon: PantopusIcon {
+        switch viewModel.statusTone {
+        case .live: .globe
+        case .paused: .pause
+        case .draft: .eyeOff
+        }
     }
 }
 

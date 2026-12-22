@@ -97,6 +97,7 @@ struct EventTypeEditorView: View {
                 )
             }
         )
+        .livePreview { EventTypeLivePreview(viewModel: viewModel) }
     }
 
     private var accent: Color {

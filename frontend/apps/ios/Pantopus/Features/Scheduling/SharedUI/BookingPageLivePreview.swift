@@ -2,10 +2,11 @@
 //  BookingPageLivePreview.swift
 //  Pantopus
 //
-//  The booking page being set up, as the people who open it will see it: shown beside the setup wizards' steps on a big
-//  screen (`WizardShell.livePreview(_:)`). It is drawn with the public page's own header and service cards
-//  (`BookingPagePreviewView`), so it looks as the page will, and it fills in as the steps are answered. What visitors
-//  don't see on the page (the week, who hosts, who approves) goes under it.
+//  The booking page being set up or edited, as the people who open it will see it: shown beside the setup wizards'
+//  steps and the page's editor on a big screen (`livePreview(_:)` of `WizardShell` and `FormShell`). It is drawn with
+//  the public page's own header and service cards (`BookingPagePreviewView`), so it looks as the page will, and it
+//  fills in as the answers are given. What visitors don't see on the page (the week, who hosts, who approves) goes
+//  under it.
 //
 
 import SwiftUI
@@ -16,15 +17,6 @@ struct BookingPageLivePreview: View {
         let name: String
         let minutes: Int
         let locationMode: String?
-    }
-
-    /// Something the setup has decided about bookings ("You approve each booking").
-    struct Fact: Identifiable {
-        let icon: PantopusIcon
-        let text: String
-        var id: String {
-            text
-        }
     }
 
     let accent: Color
@@ -40,7 +32,9 @@ struct BookingPageLivePreview: View {
     /// The days that can be booked (0 is Sunday) and between which hours; nil hides the week.
     var openDays: [Int: Bool]?
     var hours: String?
-    var facts: [Fact] = []
+    var facts: [LivePreviewFact] = []
+    /// What people read once they have booked; nil hides it.
+    var afterBooking: String?
     /// What the empty page says until there is something to show on it.
     var placeholder = "What people can book shows here."
 
@@ -76,10 +70,14 @@ struct BookingPageLivePreview: View {
                     .padding(.top, Spacing.s3)
                 LivePreviewWeek(openDays: openDays, hours: hours, accent: accent, accentBg: accentBg)
             }
-            if !facts.isEmpty {
-                LivePreviewHeading(text: "How it works")
+            LivePreviewFacts(facts: facts, accent: accent)
+            if let afterBooking {
+                LivePreviewHeading(text: "After they book")
                     .padding(.top, Spacing.s3)
-                factRows
+                Text(afterBooking)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.Color.appTextStrong)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityIdentifier("scheduling.livePreview.page")
@@ -98,20 +96,39 @@ struct BookingPageLivePreview: View {
         .background(accentBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
+}
 
-    private var factRows: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            ForEach(facts) { fact in
-                HStack(alignment: .top, spacing: Spacing.s2) {
-                    Icon(fact.icon, size: 14, color: accent)
-                    Text(fact.text)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.Color.appTextStrong)
-                        .fixedSize(horizontal: false, vertical: true)
+/// Something decided about what is being made that its visitors don't read there ("You approve each booking").
+struct LivePreviewFact: Identifiable {
+    let icon: PantopusIcon
+    let text: String
+    var id: String {
+        text
+    }
+}
+
+/// The decisions under a live preview, or nothing without any.
+struct LivePreviewFacts: View {
+    let facts: [LivePreviewFact]
+    let accent: Color
+
+    var body: some View {
+        if !facts.isEmpty {
+            LivePreviewHeading(text: "How it works")
+                .padding(.top, Spacing.s3)
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                ForEach(facts) { fact in
+                    HStack(alignment: .top, spacing: Spacing.s2) {
+                        Icon(fact.icon, size: 14, color: accent)
+                        Text(fact.text)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.Color.appTextStrong)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
