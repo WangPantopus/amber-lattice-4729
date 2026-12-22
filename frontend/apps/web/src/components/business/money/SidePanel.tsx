@@ -3,21 +3,17 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 
-/** A slide-over on the right (full screen on a phone), drawn on document.body above the app shell. */
+/** A slide-over on the right (full screen on a phone), drawn on document.body above the app shell. The keyboard stays in it, and goes back where it was. */
 export default function SidePanel({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const panel = useDialogFocusTrap<HTMLElement>(onClose, null, open && mounted);
   if (!open || !mounted) return null;
   return createPortal(
     <div className="fixed inset-0 z-[60] flex justify-end bg-black/40" onClick={onClose}>
-      <aside role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}
+      <aside ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onClick={(e) => e.stopPropagation()}
         className="flex h-full w-full max-w-md flex-col bg-app-surface shadow-2xl">
         <header className="flex items-center justify-between border-b border-app-border-subtle px-5 py-4">
           <h3 className="text-base font-semibold text-app-text">{title}</h3>

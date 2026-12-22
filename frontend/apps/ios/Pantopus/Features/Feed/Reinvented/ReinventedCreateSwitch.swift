@@ -29,6 +29,8 @@ struct ReinventedPostDraft {
     var videoLeftOut = false
     /// The Studio's model it was read from; nil for a composer opened without one (a long press on +).
     var studio: ObjectIdentifier?
+    /// What is counted about it (`ReinventedMaking`); nil when the new Pulse's + didn't start it.
+    var making: ReinventedMaking?
 }
 
 @MainActor
@@ -71,22 +73,32 @@ final class ReinventedCreateSwitch {
         let kind = chosen
         chosen = nil
         switch kind {
-        case .moment: openMoment()
-        case .post: openPost()
+        case .moment: openMoment(by: .chooser)
+        case .post: startPost(by: .chooser)
         case nil: break
         }
     }
 
+    /// Post was chosen from + itself: an empty composer.
+    func startPost(by start: ReinventedMaking.Start) {
+        var draft = ReinventedPostDraft()
+        draft.making = ReinventedMaking(.post, by: start)
+        openPost(draft)
+    }
+
     /// Post was chosen (in the Studio, or by a long press on +): the Studio closes and the composer opens.
-    func openPost(_ draft: ReinventedPostDraft = ReinventedPostDraft()) {
+    func openPost(_ draft: ReinventedPostDraft, by start: ReinventedMaking.Start = .other) {
         let studio = ReinventedStudioPresenter.shared
         // Read from a Studio that is no longer the one open (a video takes seconds to read: it was closed meanwhile,
         // or a second tap's draft comes after the first opened the composer): nothing opens a second time.
         if let from = draft.studio, studio.composing.map({ ObjectIdentifier($0.model) }) != from { return }
         pending = draft
-        // The pictures were read into the draft already: what the Studio made ready for a Moment goes. A Studio that this
-        // Post didn't come from stays open (`hasRoom`).
-        if studio.composing != nil, draft.studio != nil || studio.hasRoom { studio.abandon() }
+        // A Studio that this Post didn't come from stays open (`hasRoom`).
+        if let composing = studio.composing, draft.studio != nil || studio.hasRoom {
+            if pending?.making == nil { pending?.making = composing.model.making?.switched(to: .post, by: start) }
+            // The pictures were read into the draft already: what the Studio made ready for a Moment goes.
+            studio.abandon()
+        }
         postOpenings += 1
     }
 
@@ -100,7 +112,7 @@ final class ReinventedCreateSwitch {
             model.error = "Couldn't open those. Try again."
             return
         }
-        openPost(draft)
+        openPost(draft, by: .several)
     }
 
     /// The draft for the composer opening now, once.
@@ -111,9 +123,11 @@ final class ReinventedCreateSwitch {
 
     /// Moment was chosen in the composer: the Studio opens with the first picture and the words, or the words as a
     /// card when there is no picture.
-    func openMoment(_ draft: ReinventedPostDraft? = nil) {
+    /// `by`: chosen from + itself; nil from "Create or ask", which isn't counted.
+    func openMoment(_ draft: ReinventedPostDraft? = nil, by start: ReinventedMaking.Start? = nil) {
         guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         let model = MomentsComposerModel()
+        model.making = start.map { ReinventedMaking(.moment, by: $0) } ?? draft?.making?.switched(to: .moment)
         offered = model
         givenAudience = draft == nil ? nil : model
         var request = MomentsComposeRequest(model: model, studio: true)
@@ -183,7 +197,7 @@ struct ReinventedAddButton: View {
                 LongPressGesture(minimumDuration: 0.4)
                     .onEnded { _ in
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        ReinventedCreateSwitch.shared.openPost()
+                        ReinventedCreateSwitch.shared.startPost(by: .hold)
                     }
                     .exclusively(before: TapGesture().onEnded { ReinventedCreateSwitch.shared.ask() })
             )
@@ -192,8 +206,8 @@ struct ReinventedAddButton: View {
             .accessibilityLabel("Create")
             .accessibilityHint("Choose a Moment, which disappears in 24 hours, or a Post, which stays.")
             .accessibilityAction { ReinventedCreateSwitch.shared.ask() }
-            .accessibilityAction(named: "Moment") { ReinventedCreateSwitch.shared.openMoment() }
-            .accessibilityAction(named: "Post") { ReinventedCreateSwitch.shared.openPost() }
+            .accessibilityAction(named: "Moment") { ReinventedCreateSwitch.shared.openMoment(by: .chooser) }
+            .accessibilityAction(named: "Post") { ReinventedCreateSwitch.shared.startPost(by: .chooser) }
             .accessibilityIdentifier("reinventedPulse.add")
     }
 }

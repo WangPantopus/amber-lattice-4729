@@ -104,6 +104,7 @@ final class ReinventedStudioPresenter {
     }
 
     func close() {
+        composing?.model.countStudioClosed()
         composing = nil
         saysWhere = false
         closings += 1
