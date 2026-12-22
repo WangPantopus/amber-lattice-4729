@@ -90,11 +90,29 @@ private struct PreviewTotals: Decodable {
     }
 }
 
+/// How a preview splits what the customer pays: the deposit it counted, and what is left after it.
+private struct PreviewParts: Decodable {
+    let depositText: String?
+    let balanceCents: Int?
+    let balanceText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case depositText = "deposit_text"
+        case balanceCents = "balance_cents"
+        case balanceText = "balance_text"
+    }
+}
+
 /// `POST …/quotes/preview`: what the customer pays and the business gets, and whether the deposit can be sent.
 public struct BusinessQuotePreviewResponse: Decodable, Sendable, Hashable {
     public let quote: MoneySendQuoteDTO
     public let payoutsReady: Bool
     public let payoutsText: String?
+    /// The deposit this answer counted; nil without one, for one that can't be asked for, and for a Crew Day, which
+    /// takes none.
+    public let depositText: String?
+    /// What is left to pay after the deposit; nil when nothing is.
+    public let balanceText: String?
     /// The deposit asked for can't be sent as it is, and why.
     public let depositError: String?
     /// Deposits offered for this total, when the server offers any.
@@ -129,6 +147,9 @@ public struct BusinessQuotePreviewResponse: Decodable, Sendable, Hashable {
         }
         payoutsReady = (try? c.decodeIfPresent(Bool.self, forKey: .payoutsReady)) ?? quote.payoutsReady
         payoutsText = try? c.decodeIfPresent(String.self, forKey: .payoutsText)
+        let parts = try? c.decode(PreviewParts.self, forKey: .quote)
+        depositText = parts?.depositText
+        balanceText = (parts?.balanceCents ?? 0) > 0 ? parts?.balanceText : nil
         depositError = try? c.decodeIfPresent(String.self, forKey: .depositError)
         depositChoices = (try? c.decodeIfPresent([BusinessQuoteDepositChoiceDTO].self, forKey: .depositChoices)) ?? []
         timeZone = try? c.decodeIfPresent(String.self, forKey: .timeZone)

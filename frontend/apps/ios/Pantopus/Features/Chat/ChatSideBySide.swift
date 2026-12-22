@@ -30,6 +30,9 @@ extension EnvironmentValues {
         set { self[SelectedConversationRowIdKey.self] = newValue }
     }
 
+    /// Whether the chats picked in this list open beside it: only the open one's row looks picked then.
+    @Entry var chatOpensBesideList = false
+
     /// Whether a conversation's header shows Back. Not where the conversation is the first screen of its column
     /// beside the list.
     var chatConversationShowsBack: Bool {
@@ -83,15 +86,49 @@ extension View {
     /// panel is part of the screen, so a stack of its own would sit inside the screen's: what it opens goes in a sheet
     /// or a cover. `onSheetDismiss` runs once the sheet has gone, for what can only open then; a panel lies over
     /// nothing, so it isn't called for one.
+    ///
+    /// With `popoverBelow`, for a few rows with nothing to type: on a big screen where the two have less than that width
+    /// together, `panel` is a popover at the button marked `opensPanelHere()` in place of the sheet, also when the
+    /// window gets too narrow for the open panel.
     func panelBesideOrSheet(
         isPresented: Binding<Bool>,
         idealWidth: CGFloat,
+        popoverBelow: CGFloat? = nil,
         onSheetDismiss: @escaping () -> Void = {},
         @ViewBuilder panel: @escaping (_ inPanel: Bool) -> some View
     ) -> some View {
         modifier(
-            PanelBesideOrSheet(isPresented: isPresented, idealWidth: idealWidth, onSheetDismiss: onSheetDismiss, panel: panel)
+            PanelBesideOrSheet(
+                isPresented: isPresented,
+                idealWidth: idealWidth,
+                popoverBelow: popoverBelow,
+                onSheetDismiss: onSheetDismiss,
+                panel: panel
+            )
         )
+    }
+
+    /// The button that opens the screen's panel (`panelBesideOrSheet(popoverBelow:)`): the popover points at it.
+    func opensPanelHere() -> some View {
+        modifier(OpensPanelHere())
+    }
+}
+
+/// A screen's panel while it is a popover at its button.
+private struct PanelPopover {
+    let isPresented: Binding<Bool>
+    let content: @MainActor () -> AnyView
+}
+
+private struct OpensPanelHere: ViewModifier {
+    @Environment(\.panelPopover) private var popover
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content.popover(isPresented: popover?.isPresented ?? .constant(false), arrowEdge: .top) { popover?.content() }
+        } else {
+            content
+        }
     }
 }
 
@@ -100,11 +137,32 @@ extension EnvironmentValues {
     @Entry var isInPanel = false
 }
 
+private extension EnvironmentValues {
+    /// How far a panel runs on before its content: over the open Duo's fold, which the content stays clear of.
+    @Entry var panelEdge: CGFloat = 0
+    /// The panel of the screen around this view, where it opens as a popover.
+    @Entry var panelPopover: PanelPopover?
+}
+
 extension View {
+    /// Put it on a line, or on a band's colour, that crosses the content: in a panel it starts at the panel's edge, over
+    /// the open Duo's fold, instead of at the content's.
+    func startsAtPanelEdge() -> some View {
+        modifier(StartsAtPanelEdge())
+    }
+
     /// Put it on a panel's title. VoiceOver goes to a sheet by itself when it opens, and stays on the screen when a
     /// panel does: the title takes it there, once.
     func titlesPanel() -> some View {
         modifier(TitlesPanel())
+    }
+}
+
+private struct StartsAtPanelEdge: ViewModifier {
+    @Environment(\.panelEdge) private var edge
+
+    func body(content: Content) -> some View {
+        content.padding(.leading, -edge)
     }
 }
 
@@ -131,13 +189,20 @@ private struct TitlesPanel: ViewModifier {
 private struct PanelBesideOrSheet<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
     let idealWidth: CGFloat
+    let popoverBelow: CGFloat?
     let onSheetDismiss: () -> Void
     let panel: (Bool) -> Panel
 
     func body(content: Content) -> some View {
         if WideLayout.mayBeBigScreen {
             content.modifier(
-                PanelBeside(isPresented: $isPresented, idealWidth: idealWidth, onSheetDismiss: onSheetDismiss, panel: panel)
+                PanelBeside(
+                    isPresented: $isPresented,
+                    idealWidth: idealWidth,
+                    popoverBelow: popoverBelow,
+                    onSheetDismiss: onSheetDismiss,
+                    panel: panel
+                )
             )
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onSheetDismiss) { panel(false) }
@@ -159,6 +224,7 @@ private struct PanelReach: Equatable {
 private struct PanelBeside<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
     let idealWidth: CGFloat
+    let popoverBelow: CGFloat?
     let onSheetDismiss: () -> Void
     let panel: (Bool) -> Panel
 
@@ -195,6 +261,12 @@ private struct PanelBeside<Panel: View>: ViewModifier {
             && SideBySideColumnWidth(min: idealWidth, ideal: idealWidth, max: idealWidth).fitsBeside(in: room)
     }
 
+    /// Off the panel's place it is a popover at its button: not on the closed Duo, and not at the accessibility text
+    /// sizes, which need a sheet's room.
+    private var popsOver: Bool {
+        popoverBelow != nil && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+    }
+
     /// Where the screen ends and the panel's content starts, from the room's leading edge: each side of the Duo's fold,
     /// else `idealWidth` from the end.
     private var edges: (screen: CGFloat, panel: CGFloat) {
@@ -208,7 +280,7 @@ private struct PanelBeside<Panel: View>: ViewModifier {
     func body(content: Content) -> some View {
         // It opens once the room is known, and stays until it is closed: no resize closes it.
         let isOpen = isPresented && (openedBeside != nil || room > 0)
-        let isBeside = isOpen && (openedBeside ?? fits)
+        let isBeside = isOpen && (openedBeside ?? (fits && room >= popoverBelow ?? 0)) && (fits || !popsOver)
         // Both in view; else the open panel lies over the screen.
         let splits = isBeside && fits
         let (edges, margins) = (edges, margins)
@@ -216,9 +288,11 @@ private struct PanelBeside<Panel: View>: ViewModifier {
         let width = room - margins.leading - margins.trailing
         let taken = splits ? min(width, max(0, room - edges.screen - margins.trailing)) : 0
         let inset = splits && fillsColumn ? max(0, ((width - taken - readingWidth) / 2).rounded(.down)) : 0
+        let edge = splits ? edges.panel - edges.screen : 0
         content
             .safeAreaPadding(.horizontal, inset)
             .environment(\.readableColumnInsets, splits && fillsColumn ? besidePanel(inset: inset, taken: taken) : column)
+            .environment(\.panelPopover, popsOver ? popover(isShown: isOpen && !isBeside) : nil)
             .padding(.trailing, taken)
             // As wide as it is given, not as it needs: a page that needs more than the panel leaves it would widen
             // `reach`, and the panel would cover the screen or give way to a sheet instead of opening beside it.
@@ -240,14 +314,15 @@ private struct PanelBeside<Panel: View>: ViewModifier {
                     if isBeside {
                         panel(true)
                             .environment(\.isInPanel, true)
+                            .environment(\.panelEdge, edge)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(.leading, splits ? edges.panel - edges.screen : 0)
+                            .padding(.leading, edge)
                             .background(Theme.Color.appSurface)
                             .overlay(alignment: .leading) {
                                 Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea()
                             }
                             .frame(width: splits ? room - edges.screen : room)
-                            .sheetLeavesScreenColumn()
+                            .panelLeavesScreenColumn()
                             .environment(\.readableColumnWidth, .infinity)
                             // Over the screen, a swipe from the edge would take the screen away with the panel on it.
                             .swipeBackDisabled(!splits)
@@ -263,12 +338,26 @@ private struct PanelBeside<Panel: View>: ViewModifier {
                 .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: isBeside)
             }
             .sheet(
-                isPresented: Binding(get: { isOpen && !isBeside }, set: { if !$0 { isPresented = false } }),
+                isPresented: Binding(get: { isOpen && !isBeside && !popsOver }, set: { if !$0, !popsOver { isPresented = false } }),
                 onDismiss: onSheetDismiss
             ) {
                 panel(false).sheetLeavesScreenColumn()
             }
             .onChange(of: isOpen, initial: true) { _, isOpen in openedBeside = isOpen ? isBeside : nil }
+    }
+
+    /// The panel as a popover, as wide as it is beside the screen and as tall as what is in it. An iPad window as narrow
+    /// as a phone shows it as a sheet.
+    private func popover(isShown: Bool) -> PanelPopover {
+        // Folding the Duo moves the open panel over to the sheet, which leaves it open.
+        PanelPopover(isPresented: Binding(get: { isShown }, set: { if !$0, popsOver { isPresented = false } })) {
+            AnyView(
+                panel(false)
+                    .frame(idealWidth: idealWidth)
+                    .sheetLeavesScreenColumn()
+                    .presentationBackground(Theme.Color.appSurface)
+            )
+        }
     }
 
     /// The reading column as it is beside the panel, for the screen's own top bar, which spans the screen's part of the

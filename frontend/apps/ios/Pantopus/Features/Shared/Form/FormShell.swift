@@ -53,6 +53,8 @@ public struct FormShell<Content: View>: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showsDiscardConfirm = false
+    /// The same question on a big screen.
+    @State private var showsDiscardAlert = false
     /// What the form shows beside its fields on a big screen (`livePreview(_:)`), nil for none.
     private var preview: (@MainActor () -> AnyView)?
     /// The middle area's width and the Duo's fold across it, for the preview.
@@ -211,6 +213,9 @@ public struct FormShell<Content: View>: View {
         } message: {
             Text("You'll lose any unsaved edits.")
         }
+        // On a big screen the system draws the list above as a bubble with "Discard" alone, pointing at the middle of the
+        // form. An alert keeps "Keep editing", as the wizards' question does.
+        .discardQuestion(isPresented: $showsDiscardAlert) { onClose() }
     }
 
     /// The form's own scrolling content.
@@ -297,10 +302,11 @@ public struct FormShell<Content: View>: View {
 
     private func handleClose() {
         dismissKeyboard()
-        if isDirty, asksBeforeDiscarding {
-            showsDiscardConfirm = true
+        guard isDirty, asksBeforeDiscarding else { return onClose() }
+        if WideLayout.isBigScreen {
+            showsDiscardAlert = true
         } else {
-            onClose()
+            showsDiscardConfirm = true
         }
     }
 

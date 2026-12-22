@@ -316,6 +316,15 @@ public final class PulseComposeViewModel {
     /// Which way in the check counted (`resident`, `business`, `gps` or
     /// `photo`), when the draft may post to its place.
     public private(set) var eligibilityBasis: String?
+    /// Photos dropped on the composer are still arriving from the other app.
+    var isReceivingDrop = false
+    /// Dropped photos that arrived are being read and made ready to upload.
+    var isReadingDrop = false
+    /// Dropped photos are on their way into the attachments: Post waits for the last one.
+    var isAddingDropped: Bool {
+        isReceivingDrop || isReadingDrop
+    }
+
     /// The Sky (phase A): the town the post would float over, while the place check answers `sky: true`.
     public private(set) var skyArea: String?
     /// The place was checked to its end; a screen rebuilt by a fold or a turn doesn't check it again.
@@ -445,6 +454,11 @@ public final class PulseComposeViewModel {
     /// Edit-mode prefill state. `.ready` for create mode and after a
     /// successful fetch.
     public private(set) var prefillState: PulseComposePrefillState
+
+    /// What a post already saved has that an edit doesn't send, for the preview beside the fields; nil for a new post.
+    private(set) var savedPost: PulseComposePostFacts?
+    /// The name and photo other people see on the person's posts, for the preview; nil until read.
+    private(set) var publicProfile: OwnLocalProfileResponse.Profile?
 
     /// Selector + identity baselines. Updated to the prefilled values
     /// after a successful edit-mode fetch so `isDirty` compares against
@@ -808,6 +822,12 @@ public final class PulseComposeViewModel {
         return isCheckingPost
     }
 
+    /// It went out: the composer closes once the toast has shown.
+    var isSent: Bool {
+        if case .success = state { return true }
+        return false
+    }
+
     private func validator(for field: PulseComposeField) -> FormValidator {
         let rule = requiredFieldValidator(for: field)
         // Web and older posts can omit these fields. Unrelated edits preserve that valid state.
@@ -974,6 +994,8 @@ public final class PulseComposeViewModel {
     // MARK: - Submit
 
     private func retainSavedPost(_ postId: String, visibility savedVisibility: String?) {
+        // An edit's request names neither the place nor the quote the post went out with: the preview keeps them.
+        if savedPost == nil { savedPost = previewFacts(for: buildRequest()) }
         editingPostId = postId
         if let savedVisibility, let value = PulseComposeVisibility(rawValue: savedVisibility) {
             visibility = value
@@ -1003,7 +1025,8 @@ public final class PulseComposeViewModel {
     /// Send the create or update body. Returns true on success.
     @discardableResult
     public func submit() async -> Bool {
-        if isSubmitting { return false }
+        // A second tap in the moment before the composer closes sends nothing again.
+        if isSubmitting || isSent { return false }
         refusal = .server
         let sent = await send()
         if sent { making?.sent(from: .form) } else if let refusal { making?.refused(refusal, in: .form) }
@@ -1196,9 +1219,18 @@ public final class PulseComposeViewModel {
         }
     }
 
+    /// Reads the name and photo other people see on the person's posts (their Local Profile), for the preview. The
+    /// account's own name stays private, so the preview says "You" until this answers. A saved post carries its own.
+    func loadPublicProfile() async {
+        guard publicProfile == nil, !isEditing else { return }
+        let own: OwnLocalProfileResponse? = try? await api.request(LocalProfileEndpoints.me)
+        if let own { publicProfile = own.profile }
+    }
+
     /// Seed every field + selector from the saved post. Re-baselines so
     /// the form starts in a non-dirty pose.
     private func apply(prefill post: PostDetailDTO) {
+        savedPost = PulseComposePostFacts(saved: post)
         if let penNameId = post.penNameId, let author = post.author ?? post.creator {
             editedPenName = PenNameDTO(id: penNameId, name: author.displayName, avatarURL: author.profilePictureURL)
         }
@@ -1781,7 +1813,7 @@ public final class PulseComposeViewModel {
     /// Where a Place post would go: the tagged place when there is one
     /// (it wins in `buildRequest`), else a place target's own point. Nil
     /// when the draft isn't going to a place.
-    private func eligibilityPoint() -> (latitude: Double, longitude: Double)? {
+    func eligibilityPoint() -> (latitude: Double, longitude: Double)? {
         guard !isEditing, businessAuthorId == nil, effectiveAudience == "nearby" else { return nil }
         if postingTarget.map({ !$0.isPlaceTarget }) == true { return nil }
         if let tag = selectedPlaceTag { return (tag.latitude, tag.longitude) }

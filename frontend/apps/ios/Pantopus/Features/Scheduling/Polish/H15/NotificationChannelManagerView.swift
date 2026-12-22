@@ -59,10 +59,11 @@ struct NotificationChannelManagerView: View {
                 moreChannelsSection.schedulingSection(.trailing, order: 2, spacing: Spacing.s5)
                 legend.schedulingSection(.trailing, order: 3, spacing: Spacing.s5)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s5)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationTitle("Notification channels")
         .navigationBarTitleDisplayMode(.inline)

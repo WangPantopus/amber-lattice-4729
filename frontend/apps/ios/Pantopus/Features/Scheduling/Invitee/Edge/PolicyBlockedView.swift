@@ -29,15 +29,18 @@ struct PolicyBlockedView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            .confirmationDialog(
-                "Cancel this booking?",
-                isPresented: $confirmCancel,
-                titleVisibility: .visible
-            ) {
-                Button("Cancel booking", role: .destructive) { Task { await viewModel.cancel() } }
-                Button("Keep my booking", role: .cancel) {}
-            }
+            .asks(cancelQuestion, from: .page)
             .accessibilityIdentifier("scheduling.policyBlocked")
+    }
+
+    /// On a big screen it opens from the button that asked: the row, "Cancel instead" or the dock's, never two at once.
+    private var cancelQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Cancel this booking?",
+            yes: "Cancel booking",
+            no: "Keep my booking",
+            isAsked: $confirmCancel
+        ) { Task { await viewModel.cancel() } }
     }
 
     @ViewBuilder
@@ -60,15 +63,18 @@ struct PolicyBlockedView: View {
     }
 
     private var loading: some View {
-        VStack(spacing: Spacing.s3) {
-            ForEach(0..<3, id: \.self) { _ in
+        WideColumns {
+            ForEach(0..<3, id: \.self) { order in
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .fill(Theme.Color.appSurfaceSunken)
                     .frame(height: 88)
+                    .schedulingSection(order == 0 ? .leading : .trailing, order: order, spacing: Spacing.s3)
             }
         }
-        .padding(Spacing.s4)
+        .wideColumnsMargins()
+        .padding(.vertical, Spacing.s4)
         .frame(maxHeight: .infinity, alignment: .top)
+        .wideColumnsScreen()
         .accessibilityLabel("Loading")
     }
 
@@ -92,8 +98,10 @@ struct PolicyBlockedView: View {
                 }
                 seePolicyLink.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) { dock(response, policy: policy) }
         .sheet(isPresented: $viewModel.showPolicySheet) {
             CancellationPolicySheet(
@@ -188,6 +196,7 @@ struct PolicyBlockedView: View {
                     subtitle: cancelSubtitle(freeUntil: freeUntil, tz: viewModel.tz(response)),
                     tone: .error
                 ) { confirmCancel = true }
+                    .asks(cancelQuestion, from: .button)
             }
         }
         .padding(.top, Spacing.s1)
@@ -211,6 +220,7 @@ struct PolicyBlockedView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
+        .asks(cancelQuestion, from: .button)
         .padding(.top, Spacing.s1)
     }
 
@@ -234,20 +244,21 @@ struct PolicyBlockedView: View {
         case .withinPolicy:
             EmptyView()
         case .rescheduleCutoff, .cancelCutoffNoRefund:
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 GhostButton(title: "Keep my booking") { dismiss() }
                 hostGhostButton(title: "Message host") { messageHost(response) }
             }
         case let .partialRefund(refundCents, _, _):
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 DestructiveButton(
                     title: refundCTATitle(refundCents, response: response),
                     isLoading: viewModel.isCancelling
                 ) { confirmCancel = true }
+                    .asks(cancelQuestion, from: .button)
                 GhostButton(title: "Keep my booking") { dismiss() }
             }
         case .changeNotAllowed:
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 PrimaryButton(title: "Message host") { messageHost(response) }
                 GhostButton(title: "Keep my booking") { dismiss() }
             }

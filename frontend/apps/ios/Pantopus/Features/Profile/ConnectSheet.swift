@@ -80,6 +80,7 @@ struct ConnectSheet: View {
                 ProfileActionButton(title: isWorking ? "Sending…" : "Send request", icon: .userPlus)
                     .button { send() }
                     .disabled(isWorking)
+                    .sendsOnCommandReturn("Send request", isSending: isWorking) { send() }
                     .padding(.top, Spacing.s3)
                     .accessibilityIdentifier("connectSheetSend")
 
@@ -92,6 +93,7 @@ struct ConnectSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.Color.appSurface)
         .presentationDragIndicator(.visible)
+        .mailClosesOnEscape(dropsWords: !note.isEmpty || isWorking) { dismiss() }
         .accessibilityIdentifier("connectSheet")
     }
 

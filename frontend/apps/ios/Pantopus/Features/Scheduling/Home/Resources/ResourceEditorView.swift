@@ -39,8 +39,12 @@ struct ResourceEditorView: View {
                 }
             }
         )
+        // The form's two columns take an iPad's whole window, as the other pages' do.
+        .wideColumnsScreen()
         .opacity(viewModel.isSaving ? 0.45 : 1)
-        .allowsHitTesting(!viewModel.isSaving)
+        .allowsHitTesting(!viewModel.isSaving && !viewModel.isDeleting)
+        // The question drawn over the form has the keys while it is up, and nobody has them while its answer is sent.
+        .keysRest(while: viewModel.showDeleteConfirm || viewModel.isDeleting)
         .overlay {
             if viewModel.isSaving {
                 savingOverlay
@@ -258,9 +262,11 @@ struct ResourceEditorView: View {
     // MARK: Loading / error
 
     private var loadingBody: some View {
-        VStack(spacing: Spacing.s3) {
-            ForEach(0..<3, id: \.self) { _ in
+        // In two columns where the form's groups will be; elsewhere one under another.
+        WideColumns {
+            ForEach(0..<3, id: \.self) { index in
                 Shimmer(height: 96, cornerRadius: Radii.lg)
+                    .schedulingSection(index == 1 ? .trailing : .leading, order: index, spacing: Spacing.s3)
             }
         }
         .padding(.horizontal, Spacing.s4)
@@ -510,6 +516,7 @@ struct ResourceDeleteDialog: View {
             .padding(.horizontal, Spacing.s5)
             .centeredClearOfFold()
         }
+        .closesOnEscape("Keep") { isPresented = false }
         .accessibilityElement(children: .contain)
     }
 }

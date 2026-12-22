@@ -242,8 +242,14 @@ struct ProfileShareSheet: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     switch model.state {
                     case .loading:
-                        Shimmer(height: 120, cornerRadius: 20)
-                        Shimmer(height: 260, cornerRadius: 20)
+                        // In the loaded page's columns, so nothing moves when it arrives.
+                        PadSectionStack {
+                            Shimmer(height: 120, cornerRadius: 20)
+                                .padSectionColumn(.leading, order: 0)
+                            Shimmer(height: 260, cornerRadius: 20)
+                                .padding(.top, Spacing.s3)
+                                .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                        }
                     case .failed:
                         EmptyState(
                             icon: .alertCircle,
@@ -276,6 +282,7 @@ struct ProfileShareSheet: View {
                     .accessibilityLabel("Close")
                 }
             }
+            .closesOnEscape(enabled: model.saving.isEmpty, perform: onClose)
         }
         .task { await model.load() }
         .overlay(alignment: .bottom) {
@@ -288,7 +295,6 @@ struct ProfileShareSheet: View {
         .sheet(item: $editing) { item in
             if let share = model.share {
                 ProfileShareLinkEditor(model: model, share: share, link: item.link) { editing = nil }
-                    .presentationSizingPageOnIPad() // A system form: page-sized on an iPad, in a reading column.
             }
         }
         .fullScreenCover(isPresented: $showCode) {
@@ -334,6 +340,7 @@ struct ProfileShareSheet: View {
                 ProfileActionButton(title: "See it as a visitor", icon: .eye, style: .secondary)
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .padding(.top, Spacing.s3 + Spacing.s2)
             .accessibilityIdentifier("profileShareSeeAsVisitor")
             .padSectionColumn(.leading, order: 6, trimsTop: Spacing.s3)
@@ -366,6 +373,7 @@ struct ProfileShareSheet: View {
                         ProfileActionButton(title: "Pick a username", icon: .atSign)
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.lg)
                     .accessibilityIdentifier("profileSharePickUsername")
                 } else if let url = appURL {
                     let layout = typeSize.isAccessibilitySize

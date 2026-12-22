@@ -49,6 +49,8 @@ final class MyBookingsViewModel {
     }
 
     var toastMessage: String?
+    /// Sessions bought ahead and not used up, over every package; 0 until read, and where they can't be.
+    private(set) var sessionsLeft = 0
     /// The row being opened.
     private(set) var openingId: String?
     private var didLoad = false
@@ -80,6 +82,13 @@ final class MyBookingsViewModel {
 
     func refresh() async {
         await fetch()
+    }
+
+    /// `GET /api/scheduling/my-packages`, for the hub's "Session packages" row.
+    func loadPackages() async {
+        guard SchedulingFeatureFlags.paidEnabled,
+              let answer: MyPackagesResponse = try? await client.request(SchedulingEndpoints.getMyPackages()) else { return }
+        sessionsLeft = answer.credits.filter { $0.usable != false }.reduce(0) { $0 + max($1.remainingSessions ?? 0, 0) }
     }
 
     /// "Book again" opens the booking page. The row only carries its slug
@@ -161,13 +170,29 @@ final class MyBookingsViewModel {
         }
     }
 
-    /// False once the list has none, or couldn't be read: nothing beside it then asks to pick one.
+    /// False before the first read, once the list has none, or when it couldn't be read: nothing beside it then asks to
+    /// pick one.
     var mayHaveRows: Bool {
         switch state {
-        case .loading: true
+        case .loading: !(toPay.isEmpty && upcomingGroups.isEmpty && pastGroups.isEmpty)
         case .loaded: hasContentForSegment || !toPay.isEmpty
         case .empty, .error: false
         }
+    }
+
+    /// No list and nothing to switch between: before the first booking, or when they couldn't be read.
+    var hasOnlyWords: Bool {
+        switch state {
+        case .empty, .error: true
+        case .loading, .loaded: false
+        }
+    }
+
+    /// The soonest booking that is on; none that waits for a yes, to be paid, or was called off.
+    var nextUp: BookingDTO? {
+        upcomingGroups.flatMap(\.bookings)
+            .filter { [.confirmed, .active].contains(SchedulingPillStatus(backend: $0.status)) }
+            .min { (startDate($0) ?? .distantFuture) < (startDate($1) ?? .distantFuture) }
     }
 
     /// Whether the list on screen has this booking: To pay, then Upcoming's or Past's.

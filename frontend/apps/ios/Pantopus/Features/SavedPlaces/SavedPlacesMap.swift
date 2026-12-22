@@ -4,8 +4,9 @@
 //
 //  Saved places on a big screen: the list on the left and the places on a map on the right (founder, 2026-12-20: the
 //  iPhone Duo and iPad screens are "there for a reason ... not the same as iPhone simply"; maps first). Where the
-//  window holds two columns (`WideLayout.splits`) the list keeps a phone's width and the map takes the rest of the
-//  window; a pin opens its place as the row does. Phones and narrow windows keep the list alone, as before.
+//  window holds two columns (`WideLayout.splits`) the list keeps a phone's width, up to the fold on the open Duo held
+//  sideways, and the map takes the rest of the window; a pin opens its place as the row does. Phones and narrow windows
+//  keep the list alone, as before.
 //
 
 import MapKit
@@ -18,16 +19,24 @@ struct SavedPlacesBesideMap<Rows: View>: View {
     @ViewBuilder let list: () -> Rows
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var width: CGFloat = 0
+    /// The Duo's fold where it runs down the screen (held sideways): the list ends at it.
+    @State private var hinge: PlaceHinge?
     /// The map's camera, kept here (for the whole list) rather than in the map, so turning or resizing between one
     /// column and two keeps where the person panned and zoomed to.
     @State private var camera: MapCameraPosition = .automatic
 
-    /// The list's width beside the map: a phone's.
+    /// The list's width beside the map: a phone's, or up to the open Duo's fold.
     private var listWidth: CGFloat {
-        420
+        foldGap > 0 ? ListBesideDetailWidth.list(in: width, hinge: hinge) : 420
+    }
+
+    /// The fold between a list that ends at it and the map's own half; zero elsewhere.
+    private var foldGap: CGFloat {
+        ListBesideDetailWidth.foldGap(in: width, hinge: hinge)
     }
 
     var body: some View {
+        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         let wide = WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
         HStack(spacing: Spacing.s0) {
             list()
@@ -35,13 +44,19 @@ struct SavedPlacesBesideMap<Rows: View>: View {
             if wide {
                 Rectangle().fill(Theme.Color.appBorder).frame(width: 1)
                 SavedPlacesMap(rows: rows, camera: $camera, onOpen: onOpen)
+                    // The map runs on under the Duo's fold; what it frames and its controls stay past it.
+                    .safeAreaPadding(.leading, foldGap)
             }
         }
+        // The room it is offered, not its parts' own widths, so it can get narrower too.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A filter or a removal changes the places: frame the ones left.
         .onChange(of: rows.map(\.id)) { _, _ in camera = .automatic }
-        // On a window that holds both, the list and the map take the window's whole width.
-        .wideColumnsScreen()
+        .readsPlaceHinge($hinge)
+        // On a window that holds both, the list and the map take its whole width. The open Duo asks too: its reading
+        // column is narrower than the two (`wideColumnsScreen()` asks on an iPad only).
+        .readableColumnWidens(from: allowed ? WideLayout.minimumScreenWidth : .infinity)
     }
 }
 

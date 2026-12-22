@@ -43,7 +43,15 @@ struct BesideListNote: View {
     /// Names the words for tests and VoiceOver's tools.
     var identifier = "besideListNote"
 
+    /// Whole where it fits; with the keyboard up in a low window, the icon and the words alone.
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            note(whole: true)
+            note(whole: false)
+        }
+    }
+
+    private func note(whole: Bool) -> some View {
         VStack(spacing: Spacing.s5) {
             VStack(spacing: Spacing.s3) {
                 Icon(icon, size: 30, strokeWidth: 1.8, color: Theme.Color.primaryInk)
@@ -55,10 +63,12 @@ struct BesideListNote: View {
                         .scaledFont(20, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
                 }
-                Text(line)
-                    .scaledFont(14)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                if !counts.isEmpty {
+                if !line.isEmpty {
+                    Text(line)
+                        .scaledFont(title == nil ? 17 : 14, weight: title == nil ? .semibold : .regular)
+                        .foregroundStyle(title == nil ? Theme.Color.appText : Theme.Color.appTextSecondary)
+                }
+                if whole, !counts.isEmpty {
                     countTiles
                         .padding(.top, Spacing.s2)
                 }
@@ -67,7 +77,7 @@ struct BesideListNote: View {
             // Read once, as one: the list, the line, the counts.
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(identifier)
-            if let action {
+            if whole, let action {
                 PrimaryButton(title: action.title) { action.handler() }
                     .frame(maxWidth: 260)
                     .accessibilityIdentifier(action.identifier)
@@ -113,20 +123,24 @@ struct BesideListNote: View {
 // MARK: - From a shared list
 
 extension BesideListNote {
-    /// The note a `ListOfRowsView` fills in from what it has: its title, the first row's icon, its tabs' counts and
-    /// its + button.
+    /// The note of a `ListOfRowsView`: no title, its bar says it. Its tabs' counts and its + button as the list gives them.
     @MainActor
-    init(list: some ListOfRowsDataSource, line: String, icon: PantopusIcon?) {
+    init(icon: PantopusIcon, line: String, counts: [Count], fab: FABAction?) {
         self.init(
-            icon: icon ?? .list,
-            title: list.title,
+            icon: icon,
             line: line,
-            counts: list.tabs.compactMap { tab in tab.count.map { Count(label: tab.label, value: $0) } },
-            action: list.fab.map { fab in
+            counts: counts,
+            action: fab.map { fab in
                 Action(title: Self.name(of: fab), identifier: "listOfRowsBesideAction", handler: fab.handler)
             },
             identifier: "listOfRowsBesidePlaceholder"
         )
+    }
+
+    /// Its tabs' counts, once they are read.
+    @MainActor
+    static func counts(of list: some ListOfRowsDataSource) -> [Count] {
+        list.tabs.compactMap { tab in tab.count.map { Count(label: tab.label, value: $0) } }
     }
 
     private static func name(of fab: FABAction) -> String {

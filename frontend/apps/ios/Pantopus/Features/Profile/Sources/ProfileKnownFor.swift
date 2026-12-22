@@ -203,6 +203,7 @@ struct ProfileKnownForScreen: View {
                     Button("Close", action: onClose).accessibilityIdentifier("profileKnownForClose")
                 }
             }
+            .closesOnEscape(enabled: model.working == nil, perform: onClose)
             .navigationDestination(for: ProfileKnownForRoute.self) { _ in
                 ProfileWriteLineView(model: model)
             }
@@ -332,6 +333,7 @@ struct ProfileKnownForLineCard<Actions: View>: View {
             if let onOpenTied {
                 Button(action: onOpenTied) { box }
                     .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: 12)
                     .accessibilityAddTraits(.isButton)
             } else {
                 box
@@ -446,6 +448,7 @@ struct ProfileTakeBackRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .disabled(working)
             .accessibilityIdentifier("profileLineTakeBack")
             Spacer(minLength: 0)

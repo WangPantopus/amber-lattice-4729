@@ -16,7 +16,6 @@ import SwiftUI
 
 struct EmergencyInfoView: View {
     @State private var viewModel: EmergencyInfoViewModel
-    @State private var shareText: ShareTextItem?
     @State private var cardPDF: CardPDFItem?
     @State private var isVisible = false
     @State private var needsForegroundRead = false
@@ -31,7 +30,7 @@ struct EmergencyInfoView: View {
         ListOfRowsView(dataSource: viewModel) {
             EmergencyCall911Banner { viewModel.dialEmergencyNumber() }
         }
-        .opensBeside(placeholder: "Pick an item to see it here.") { row in
+        .opensBeside(placeholder: "Pick an item to see it here.", icon: .siren) { row in
             AnyView(OpenedBesideList { list in
                 EmergencyInfoDetailView(
                     homeId: viewModel.homeId,
@@ -57,18 +56,10 @@ struct EmergencyInfoView: View {
             if phase == .background {
                 needsForegroundRead = true
                 viewModel.suspend()
-                shareText = nil
                 cardPDF = nil
             } else if phase == .active, needsForegroundRead {
                 needsForegroundRead = false
                 Task { await viewModel.load() }
-            }
-        }
-        .onChange(of: viewModel.shareRequested) { _, requested in
-            guard requested else { return }
-            viewModel.shareRequested = false
-            if let text = viewModel.shareSummaryText() {
-                shareText = ShareTextItem(text: text)
             }
         }
         .onChange(of: viewModel.printRequested) { _, requested in
@@ -83,8 +74,12 @@ struct EmergencyInfoView: View {
             viewModel.dialRequest = nil
             if let url = telURL(for: number) { openURL(url) }
         }
-        .sheet(item: $shareText) { item in
-            SystemShareSheet(items: [item.text])
+        // An iPad's opens from the Share button itself (`EmergencyInfoViewModel.topBarAction`).
+        .sheet(isPresented: Binding(
+            get: { !WideLayout.isPad && viewModel.shareText != nil },
+            set: { if !$0 { viewModel.shareText = nil } }
+        )) {
+            SystemShareSheet(items: viewModel.shareText.map { [$0] } ?? [])
         }
         .sheet(item: $cardPDF) { item in
             SystemShareSheet(items: [item.url])
@@ -125,11 +120,6 @@ struct EmergencyCall911Banner: View {
         .accessibilityLabel("Emergency. Call 911")
         .accessibilityIdentifier("emergencyCall911Banner")
     }
-}
-
-private struct ShareTextItem: Identifiable {
-    let id = UUID()
-    let text: String
 }
 
 private struct CardPDFItem: Identifiable {

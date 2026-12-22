@@ -401,39 +401,66 @@ struct FunnelStepRow: View {
 
 /// Reusable loading scaffold — shimmer tiles + ghost chart. Never "Loading…".
 struct InsightsSkeleton: View {
-    enum Kind { case dashboard, detail, list }
+    enum Kind { case dashboard, detail, team, report }
     var kind: Kind = .dashboard
 
+    /// The loaded page's cards in its columns.
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                switch kind {
-                case .dashboard:
-                    HStack(spacing: Spacing.s2) {
-                        Shimmer(height: 72, cornerRadius: Radii.xl)
-                        Shimmer(height: 72, cornerRadius: Radii.xl)
-                    }
-                    HStack(spacing: Spacing.s2) {
-                        Shimmer(height: 72, cornerRadius: Radii.xl)
-                        Shimmer(height: 72, cornerRadius: Radii.xl)
-                    }
-                    Shimmer(height: 140, cornerRadius: Radii.xl)
-                    Shimmer(height: 160, cornerRadius: Radii.xl)
-                case .detail:
-                    Shimmer(height: 88, cornerRadius: Radii.xl)
-                    Shimmer(height: 150, cornerRadius: Radii.xl)
-                    Shimmer(height: 120, cornerRadius: Radii.xl)
-                case .list:
-                    Shimmer(height: 96, cornerRadius: Radii.xl)
-                    ForEach(0..<4, id: \.self) { _ in
-                        Shimmer(height: 60, cornerRadius: Radii.lg)
-                    }
-                }
+            Group {
+                if kind == .team { teamCards } else { cards }
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s4)
         }
         .accessibilityLabel("Loading insights")
+    }
+
+    /// The team's table where the page is one (`SchedulingWideTable`), else its list.
+    private var teamCards: some View {
+        SchedulingWideTable { _ in
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Shimmer(width: 120, height: 30, cornerRadius: Radii.lg)
+                Shimmer(height: 60, cornerRadius: Radii.xl)
+                Shimmer(height: 280, cornerRadius: Radii.xl)
+            }
+        } stack: {
+            VStack(spacing: Spacing.s3) {
+                Shimmer(height: 96, cornerRadius: Radii.xl)
+                ForEach(1..<5, id: \.self) { _ in Shimmer(height: 60, cornerRadius: Radii.lg) }
+            }
+        }
+    }
+
+    private var cards: some View {
+        WideColumns {
+            switch kind {
+            case .dashboard:
+                ForEach(0..<2, id: \.self) { index in
+                    HStack(spacing: Spacing.s2) {
+                        Shimmer(height: 72, cornerRadius: Radii.xl)
+                        Shimmer(height: 72, cornerRadius: Radii.xl)
+                    }
+                    .schedulingSection(.leading, order: index, spacing: Spacing.s3)
+                }
+                card(140, .trailing, order: 2)
+                card(160, .trailing, order: 3)
+            case .detail:
+                card(88, .leading, order: 0)
+                card(150, .leading, order: 1)
+                card(120, .trailing, order: 2)
+            case .team:
+                EmptyView()
+            case .report:
+                card(96, .leading, order: 0)
+                ForEach(1..<5, id: \.self) { card(60, $0 < 3 ? .leading : .trailing, order: $0, cornerRadius: Radii.lg) }
+            }
+        }
+    }
+
+    private func card(_ height: CGFloat, _ column: PlaceColumn, order: Int, cornerRadius: CGFloat = Radii.xl) -> some View {
+        Shimmer(height: height, cornerRadius: cornerRadius)
+            .schedulingSection(column, order: order, spacing: Spacing.s3)
     }
 }
 

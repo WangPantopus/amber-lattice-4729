@@ -21,11 +21,17 @@ struct PlanSendCheckSheet: View {
     @State private var amount = ""
     @State private var noDeal = "0"
     @State private var isSending = false
+    /// When ⌘↩ last came, held or pressed.
+    @State private var lastKey = Date.distantPast
     @State private var problem: String?
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Send a check", leading: .close) { dismiss() }
+            PlanNavBar(
+                title: "Send a check",
+                leading: .close,
+                escapeCloses: amount.isEmpty && noDeal == "0" && !isSending
+            ) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     Text(row.name)
@@ -58,6 +64,7 @@ struct PlanSendCheckSheet: View {
                 .planButton(.primary)
                 .disabled(amount.trimmingCharacters(in: .whitespaces).isEmpty || isSending)
                 .accessibilityIdentifier("planCheckSend")
+                .sendsOnCommandReturn(enabled: !amount.trimmingCharacters(in: .whitespaces).isEmpty, perform: sendFromKey)
                 .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
@@ -73,11 +80,19 @@ struct PlanSendCheckSheet: View {
         Task {
             if let words = await onSend(amount, noDeal) {
                 problem = words
+                isSending = false
             } else {
+                // Still sending while the sheet goes: each check is a bill of its own.
                 dismiss()
             }
-            isSending = false
         }
+    }
+
+    /// ⌘↩ held down comes again and again, while a check is sent and after its answer: only a press of its own sends.
+    private func sendFromKey() {
+        let isHeld = Date().timeIntervalSince(lastKey) < 1
+        lastKey = Date()
+        if !isHeld { send() }
     }
 }
 
@@ -95,7 +110,7 @@ struct PlanRefundCheckSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: row.name, leading: .close) { dismiss() }
+            PlanNavBar(title: row.name, leading: .close, escapeCloses: part.isEmpty && !isWorking) { dismiss() }
             PlanFittedCardScroll { VStack(alignment: .leading, spacing: Spacing.s4) {
                 if let check = row.check {
                     HStack {
@@ -151,10 +166,11 @@ struct PlanRefundCheckSheet: View {
         Task {
             if let words = await onRefund(amount) {
                 problem = words
+                isWorking = false
             } else {
+                // Still working while the sheet goes: a second one would be a second refund.
                 dismiss()
             }
-            isWorking = false
         }
     }
 }

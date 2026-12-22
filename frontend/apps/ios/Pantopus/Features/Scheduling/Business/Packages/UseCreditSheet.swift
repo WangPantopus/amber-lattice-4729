@@ -100,6 +100,7 @@ struct UseCreditSheet: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.load() }
+        .closesOnEscape { dismiss() }
         .accessibilityIdentifier("scheduling.useCredit")
     }
 
@@ -112,7 +113,7 @@ struct UseCreditSheet: View {
             }
             Spacer()
             Button { dismiss() } label: {
-                Icon(.x, size: 18, color: Theme.Color.appTextSecondary).frame(width: 32, height: 32)
+                Icon(.x, size: 18, color: Theme.Color.appTextSecondary).frame(width: 32, height: 32).pointerHighlight()
             }
             .accessibilityLabel("Close")
         }

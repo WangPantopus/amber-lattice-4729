@@ -59,7 +59,6 @@ struct ChatShareGigPickerSheet: View {
                     .listStyle(.plain)
                 }
             }
-            // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
             .readableColumn()
             .navigationTitle("Share a Task")
             .navigationBarTitleDisplayMode(.inline)
@@ -68,8 +67,11 @@ struct ChatShareGigPickerSheet: View {
                     Button("Cancel", action: onDismiss)
                 }
             }
+            .closesOnEscape("Cancel", perform: onDismiss)
             .task { await viewModel.loadShareableGigs() }
         }
+        // On an iPad a card as tall as the list, and tall enough for its notes.
+        .presentationFitsRowsOnIPad(max(4, viewModel.shareableGigs.count), rowHeight: 64, rest: 80)
     }
 }
 
@@ -137,7 +139,6 @@ struct ChatShareListingPickerSheet: View {
                     .listStyle(.plain)
                 }
             }
-            // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
             .readableColumn()
             .navigationTitle("Share a Listing")
             .navigationBarTitleDisplayMode(.inline)
@@ -146,7 +147,10 @@ struct ChatShareListingPickerSheet: View {
                     Button("Cancel", action: onDismiss)
                 }
             }
+            .closesOnEscape("Cancel", perform: onDismiss)
             .task { await viewModel.loadShareableListings() }
         }
+        // On an iPad a card as tall as the list, and tall enough for its notes.
+        .presentationFitsRowsOnIPad(max(4, viewModel.shareableListings.count), rowHeight: 72, rest: 80)
     }
 }

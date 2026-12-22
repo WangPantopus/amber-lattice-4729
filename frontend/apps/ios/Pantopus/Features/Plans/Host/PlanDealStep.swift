@@ -15,36 +15,29 @@ struct PlanDealStepScreen: View {
     let step: String
     let onBack: () -> Void
     let onPreview: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-    /// The screen's width, for whether the plan's preview fits beside the form (`WideLayout`).
-    @State private var width: CGFloat = 0
 
     var body: some View {
-        // On a big screen the plan as guests will see it sits beside the deal, as on the details step.
-        let previewBeside = WideLayout.splits(width: width, dynamicTypeSize: typeSize)
         VStack(spacing: 0) {
             PlanNavBar(title: "A deal for this plan", leading: .back, trailing: step, onLeading: onBack)
-            HStack(alignment: .top, spacing: 0) {
+            // On a big screen the plan as guests will see it sits beside the deal, as on the details step, with what they
+            // will read of the deal.
+            PlanFormBesidePreview(model: model, deal: model.deal) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s6) {
                         planLine
                         PlanDealForm(draft: model.deal, spots: model.spots, start: model.start, offer: model.dealOffer)
-                        PlanDealGuestsRead(draft: model.deal)
+                        PlanDealGuestsReadUnderForm(draft: model.deal)
                     }
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s2)
                     .padding(.bottom, Spacing.s6)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .frame(maxWidth: previewBeside ? PlanDetailsPreviewColumn.formWidth : .infinity)
-                if previewBeside { PlanDetailsPreviewColumn(model: model) }
+            } footer: {
+                footer
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            footer
         }
         .background(Theme.Color.appBg)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .wideColumnsScreen()
         .task(id: previewKey) {
             // The sentence follows the choices a moment after the last change.
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -88,12 +81,11 @@ struct PlanDealStepScreen: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        // A phone's button under the deal and its preview, not one across the window.
+        // A phone's button under the deal, not one across the window.
         .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
-        .background(Theme.Color.appSurface)
-        .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
     }
 
     /// The server refused what is chosen (its words are under the field).
@@ -105,6 +97,24 @@ struct PlanDealStepScreen: View {
         let deal = model.deal.input(start: model.start)
         let encoded = (try? JSONEncoder().encode(deal)).flatMap { String(data: $0, encoding: .utf8) } ?? "none"
         return "\(encoded)|\(model.spots)|\(model.start.timeIntervalSince1970)|\(model.dealPriceCents ?? 0)|\(model.dealOnBill)"
+    }
+}
+
+/// "Guests will read" under the form, where the preview isn't beside it.
+private struct PlanDealGuestsReadUnderForm: View {
+    let draft: PlanDealDraft
+    @Environment(\.planPreviewIsBeside) private var previewIsBeside
+
+    var body: some View {
+        if !previewIsBeside { PlanDealGuestsRead(draft: draft) }
+    }
+}
+
+extension PlanDealDraft {
+    /// The deal's one tag on the plan, in the server's words as the list has them ("20% off"), once it takes the deal as
+    /// it stands; nil with none.
+    var tag: String? {
+        scope != .none && preview?.ok == true ? preview?.tag : nil
     }
 }
 

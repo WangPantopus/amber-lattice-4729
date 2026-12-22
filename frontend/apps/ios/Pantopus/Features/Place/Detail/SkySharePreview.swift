@@ -122,6 +122,7 @@ struct SkySharePreview: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("todaySkyShareClose")
+                .closesOnEscape { dismiss() }
             }
             arrangement {
                 picture

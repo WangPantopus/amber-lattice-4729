@@ -63,14 +63,18 @@ struct BookingLandingView: View {
                     Group { middle() }
                         .schedulingSection(.trailing, order: 1, spacing: Spacing.s3, alignment: .center)
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, -34) // overlap the banner
+                .wideColumnsMargins(14)
+                .padding(.top, -Self.bannerOverlap)
                 .padding(.bottom, Spacing.s6)
             }
         }
         .ignoresSafeArea(edges: .top)
+        .wideColumnsScreen()
         .overlay(alignment: .topLeading) { backButton }
     }
+
+    /// How far the host's card stands up over the banner.
+    private static let bannerOverlap: CGFloat = 34
 
     private func banner(_ ownerType: String?) -> some View {
         LinearGradient(
@@ -123,10 +127,14 @@ struct BookingLandingView: View {
     // MARK: - Event-type list
 
     private func eventTypeSection(_ eventTypes: [PublicEventTypeView]) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            sectionLabel("Book a time")
-            ForEach(eventTypes) { eventType in
-                EventTypeCardRow(eventType: eventType) { viewModel.selectEventType(eventType) }
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            // Beside the host's card the list starts under the banner: its label is words on the page, not on the picture.
+            SchedulingSplitOnly { Color.clear.frame(height: Self.bannerOverlap + Spacing.s2) }
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                sectionLabel("Book a time")
+                ForEach(eventTypes) { eventType in
+                    EventTypeCardRow(eventType: eventType) { viewModel.selectEventType(eventType) }
+                }
             }
         }
     }
@@ -178,7 +186,8 @@ struct BookingLandingView: View {
             VStack(spacing: Spacing.s0) {
                 Color(Theme.Color.appSurfaceSunken)
                     .frame(height: 96 + 44)
-                VStack(alignment: .leading, spacing: Spacing.s3) {
+                // In the columns the page arrives in: the host's card, then the services.
+                WideColumns {
                     VStack(alignment: .leading, spacing: Spacing.s0) {
                         Circle().fill(Theme.Color.appSurfaceSunken)
                             .frame(width: 64, height: 64)
@@ -190,13 +199,22 @@ struct BookingLandingView: View {
                     }
                     .padding(14)
                     .background(card())
-                    ForEach(0..<3, id: \.self) { _ in Shimmer(height: 64, cornerRadius: Radii.xl) }
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    SchedulingSplitOnly {
+                        Shimmer(width: 90, height: 11).padding(.top, Self.bannerOverlap + Spacing.s2)
+                    }
+                    .schedulingSection(.trailing, order: 1, spacing: Spacing.s0)
+                    ForEach(2..<5, id: \.self) { order in
+                        Shimmer(height: 64, cornerRadius: Radii.xl)
+                            .schedulingSection(.trailing, order: order, spacing: Spacing.s3)
+                    }
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, -34)
+                .wideColumnsMargins(14)
+                .padding(.top, -Self.bannerOverlap)
             }
         }
         .ignoresSafeArea(edges: .top)
+        .wideColumnsScreen()
         .accessibilityLabel("Loading booking page")
     }
 

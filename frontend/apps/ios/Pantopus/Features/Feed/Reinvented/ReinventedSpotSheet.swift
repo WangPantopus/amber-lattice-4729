@@ -287,7 +287,7 @@ private struct ReinventedSpotRow: View {
     private var authorName: String {
         switch item {
         case let .ring(ring): ring.author.name
-        case let .mark(mark): mark.post.author?.displayName ?? mark.post.creator?.displayName ?? "Neighbor"
+        case let .mark(mark): mark.post.author?.displayName ?? mark.post.creator?.displayName ?? "Someone"
         case let .kept(kept): kept.moment.author.name
         case let .ticket(ticket): ticket.title
         }

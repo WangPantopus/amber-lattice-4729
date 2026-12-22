@@ -16,7 +16,8 @@ struct CreateBusinessPreview: View {
         BusinessPagePreview(
             title: "Your page so far",
             page: viewModel.pageSoFar,
-            logo: viewModel.logoPick == nil ? nil : logo
+            logo: viewModel.logoPick == nil ? nil : logo,
+            stage: viewModel.currentStep
         )
         .task(id: viewModel.logoPick?.fileName) { logo = await Self.thumbnail(viewModel.logoPick?.data) }
     }
@@ -61,4 +62,9 @@ extension CreateBusinessWizardViewModel: WizardStepNaming {
     }
 
     private static let stepNameList = ["What you do", "Basic info", "Location, hours & logo", "Confirm"]
+
+    /// The location skipped and no logo: nothing was done on the third step, so the list doesn't tick it.
+    var skippedSteps: Set<Int> {
+        locationSkipped && logoPick == nil ? [3] : []
+    }
 }

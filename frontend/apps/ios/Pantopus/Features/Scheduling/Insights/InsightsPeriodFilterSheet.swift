@@ -40,8 +40,10 @@ struct InsightsPeriodFilterSheet: View {
         VStack(spacing: Spacing.s0) {
             header
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    dateRangeCard
+                // Where the card holds two phone-wide columns: the dates on the left, what they are narrowed to on the
+                // right; elsewhere one column in this order.
+                WideColumns {
+                    dateRangeCard.schedulingSection(.leading, order: 0)
                     if !eventTypeOptions.isEmpty {
                         multiSelectCard(
                             title: "Event type",
@@ -49,6 +51,7 @@ struct InsightsPeriodFilterSheet: View {
                             options: eventTypeOptions,
                             selection: eventTypeBinding
                         )
+                        .schedulingSection(.trailing, order: 1)
                     }
                     if !memberOptions.isEmpty {
                         multiSelectCard(
@@ -57,15 +60,18 @@ struct InsightsPeriodFilterSheet: View {
                             options: memberOptions,
                             selection: memberBinding
                         )
+                        .schedulingSection(.trailing, order: 2)
                     }
-                    Color.clear.frame(height: Spacing.s10)
                 }
-                .padding(.horizontal, Spacing.s3)
+                .wideColumnsMargins(Spacing.s3)
                 .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s4 + Spacing.s10)
             }
             applyBar
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape { dismiss() }
+        .sendsOnCommandReturn(applyLabel, perform: apply)
         .accessibilityIdentifier("scheduling.insights.filterSheet")
     }
 
@@ -93,6 +99,7 @@ struct InsightsPeriodFilterSheet: View {
                 Button(action: { dismiss() }, label: {
                     Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                         .frame(width: 32, height: 32)
+                        .pointerHighlight()
                 })
                 .accessibilityLabel("Close")
             }
@@ -222,10 +229,7 @@ struct InsightsPeriodFilterSheet: View {
     private var applyBar: some View {
         VStack(spacing: 0) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-            Button(action: {
-                onApply(working)
-                dismiss()
-            }, label: {
+            Button(action: apply) {
                 Text(applyLabel)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
@@ -233,11 +237,17 @@ struct InsightsPeriodFilterSheet: View {
                     .frame(height: 50)
                     .background(accent)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            })
-            .padding(Spacing.s3)
+            }
+            .dockedAction(margin: Spacing.s3)
+            .padding(.vertical, Spacing.s3)
             .accessibilityIdentifier("scheduling.insights.filterApply")
         }
         .background(Theme.Color.appSurface)
+    }
+
+    private func apply() {
+        onApply(working)
+        dismiss()
     }
 
     private var applyLabel: String {
@@ -282,6 +292,51 @@ struct InsightsPeriodFilterSheet: View {
             selection.wrappedValue.remove(id)
         } else {
             selection.wrappedValue.insert(id)
+        }
+    }
+}
+
+extension View {
+    /// The filter's sheet on an iPad: a page's width where it has services or members to put beside the dates, a small
+    /// card for the dates alone. Phones keep the half and full sheet.
+    func insightsFilterSheetSize(hasChoices: Bool) -> some View {
+        modifier(InsightsFilterSheetSize(hasChoices: hasChoices))
+    }
+
+    /// On the period of a report that has only dates to filter: they open at the period they change on an iPad, as the
+    /// half and full sheet on phones.
+    func insightsDatesFilter(
+        isPresented: Binding<Bool>,
+        filter: InsightsFilter,
+        accent: Color,
+        onApply: @escaping (InsightsFilter) -> Void
+    ) -> some View {
+        pickerPopover(isPresented: isPresented, idealWidth: 380) {
+            InsightsPeriodFilterSheet(
+                initial: filter,
+                eventTypeOptions: [],
+                memberOptions: [],
+                accent: accent,
+                onApply: onApply
+            )
+            .insightsFilterSheetSize(hasChoices: false)
+        }
+    }
+}
+
+private struct InsightsFilterSheetSize: ViewModifier {
+    /// As it was when the sheet opened: a list that arrives later leaves the open sheet, and what is picked in it, alone.
+    @State private var besideDates: Bool
+
+    init(hasChoices: Bool) {
+        _besideDates = State(initialValue: hasChoices)
+    }
+
+    func body(content: Content) -> some View {
+        if besideDates {
+            content.presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
+        } else {
+            content.presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 }

@@ -45,7 +45,9 @@ struct WhosFreeWeek<Options: View>: View {
                         selection = WhosFreeSelection(member: member, bucketIndex: index, day: day)
                     }
                     .popover(item: selection(on: day), attachmentAnchor: .rect(.rect(tapped))) { selected in
-                        options(selected).presentationCompactAdaptation(.popover)
+                        options(selected)
+                            .dismissesOnEscape()
+                            .presentationCompactAdaptation(.popover)
                     }
                 }
                 .accessibilityElement(children: .contain)

@@ -206,6 +206,7 @@ struct ProfileCodeBeside: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: 20)
         .accessibilityIdentifier("profileHandshakeCodeLarger")
     }
 }

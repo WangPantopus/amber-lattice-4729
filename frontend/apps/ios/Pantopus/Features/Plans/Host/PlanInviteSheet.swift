@@ -111,6 +111,8 @@ struct PlanInviteSheet: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("planInviteClose")
+            // Not over people chosen, a name or an address typed, or an invitation on its way.
+            .closesOnEscape(enabled: viewModel.chosenCount == 0 && viewModel.query.isEmpty && !viewModel.isSending) { dismiss() }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s5)
@@ -428,8 +430,11 @@ extension PlanInviteSheet {
             .planButton(.primary)
             .disabled(viewModel.chosenCount == 0 || viewModel.isSending)
             .accessibilityIdentifier("planInviteSend")
-            .padBottomActionWidth()
+            .sendsOnCommandReturn(enabled: viewModel.chosenCount > 0 && !viewModel.isSending) { Task { await viewModel.send() } }
         }
+        // On a big screen a phone's button, on one page of the Duo while it is half folded, not on the fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)

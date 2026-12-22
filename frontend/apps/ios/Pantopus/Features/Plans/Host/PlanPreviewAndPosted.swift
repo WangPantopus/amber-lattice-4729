@@ -21,7 +21,8 @@ struct PlanPreviewScreen: View {
             PlanNavBar(title: "Preview", leading: .back, trailing: step, onLeading: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    PlanPreviewPanel(model: model)
+                    // On a big screen the card had its deal's tag beside the form, and keeps it here.
+                    PlanPreviewPanel(model: model, dealTag: WideLayout.isBigScreen ? model.deal.tag : nil)
                     if let error = model.postError {
                         Text(error)
                             .planFont(.small)
@@ -34,13 +35,14 @@ struct PlanPreviewScreen: View {
                 .padding(.top, Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
-            .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+            .placeColumnsWiden()
             Button { Task { _ = await model.post() } } label: {
                 PlanButtonLabel(title: "Post plan", kind: .primary, isLoading: model.isPosting)
             }
             .planButton(.primary)
             .disabled(model.isPosting)
             .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)
@@ -58,6 +60,8 @@ struct PlanPreviewScreen: View {
 /// preview step draws it, and on a big screen it sits beside the details form, following what is typed.
 struct PlanPreviewPanel: View {
     let model: PlanComposerModel
+    /// On the card itself, beside the deal's form (the deal step on a big screen).
+    var dealTag: String?
 
     var body: some View {
         // One column in a phone's width and beside the details form; the two halves side by side where both fit (the
@@ -65,7 +69,7 @@ struct PlanPreviewPanel: View {
         PlaceColumns {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 Text.planOverline(model.isBusiness ? "What guests see" : "What others see")
-                if model.isBusiness { PlanBusinessPreviewCard(model: model) } else { neighborsCard }
+                if model.isBusiness { PlanBusinessPreviewCard(model: model, dealTag: dealTag) } else { neighborsCard }
             }
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -109,7 +113,7 @@ struct PlanPreviewPanel: View {
             .placeColumn(.trailing, order: 1)
         }
         // The halves' reading order stays among themselves: what follows them (a failed post's words) is read after both.
-        .accessibilityElement(children: .contain)
+        .modifier(PlaceSectionsReadTogether())
     }
 
     /// A business's plan: what only people who are in see (its note, who's going and the chat).
@@ -206,43 +210,6 @@ struct PlanPreviewPanel: View {
         .padding(.vertical, 10)
         .frame(minHeight: 52)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The plan's preview beside the details form on a big screen, following what is typed: what others see and what
-/// people who are in also see (board H7's panel), or, for a private plan, what the people the host invites see, as the
-/// Preview step shows it.
-struct PlanDetailsPreviewColumn: View {
-    let model: PlanComposerModel
-
-    /// A plan card as the list shows it.
-    static let width: CGFloat = 400
-    /// The form's width beside it: a phone's form, a little roomier.
-    static let formWidth: CGFloat = 600
-
-    var body: some View {
-        ScrollView {
-            Group {
-                if model.isPrivate {
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        Text.planOverline("What the people you invite see")
-                        PlanPrivatePreviewCard(model: model)
-                    }
-                } else {
-                    PlanPreviewPanel(model: model)
-                }
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s6)
-        }
-        .frame(width: Self.width)
-        .background(Theme.Color.appSurfaceSunken)
-        .overlay(alignment: .leading) { Divider().overlay(Theme.Color.appBorder) }
-        // The area's name ("Near Camas") for the picked place, as the preview step reads it.
-        .task(id: model.placePoint.map { "\($0.latitude),\($0.longitude)" }) { await model.loadPreviewArea() }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("planDetailsPreview")
     }
 }
 

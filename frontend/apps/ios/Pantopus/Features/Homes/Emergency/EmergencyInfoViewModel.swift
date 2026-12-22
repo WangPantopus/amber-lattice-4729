@@ -106,20 +106,36 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
     var homeSubtitle: String?
 
     var topBarAction: TopBarAction? {
-        guard emergencies?.isEmpty == false else { return nil }
+        guard emergencies?.isEmpty == false || isClosingShareList else { return nil }
         return TopBarAction(
             icon: .share,
-            accessibilityLabel: "Share emergency info"
+            accessibilityLabel: "Share emergency info",
+            dialogs: shareList
         ) { [weak self] in
             Task { @MainActor in
-                self?.shareRequested = true
+                self?.shareText = self?.shareSummaryText()
             }
         }
     }
 
-    /// Set by the top-bar share action; `EmergencyInfoView` observes this to
-    /// present the system share sheet, then clears it.
-    var shareRequested = false
+    /// The share list on an iPad, pointing at the Share button; nil where `EmergencyInfoView` opens it as a sheet.
+    private var shareList: (@MainActor @Sendable () -> AnyView)? {
+        guard WideLayout.isPad else { return nil }
+        return { [weak self] in
+            // Read here, so the button is drawn again once there is something to share.
+            let text = self?.shareText
+            return AnyView(Color.clear.systemShareSheet(isPresented: Binding(
+                get: { self?.shareText != nil },
+                set: { if !$0 { self?.shareText = nil } }
+            )) { text.map { [$0] } ?? [] })
+        }
+    }
+
+    /// What the top-bar share action shares, while its share list is open.
+    var shareText: String?
+    /// On an iPad, the rows went while the share list was open: its Share button stays until the next read, because only
+    /// the button it points at can close it.
+    private var isClosingShareList = false
     /// Set by the banner's "Print card" CTA; `EmergencyInfoView` observes
     /// this to render + present the emergency-card PDF, then clears it.
     var printRequested = false
@@ -303,11 +319,17 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
     func suspend() {
         isVisible = false
         fetchGeneration &+= 1
-        emergencies = nil
+        clearRows()
         canManage = false
-        shareRequested = false
         printRequested = false
         state = .loading
+    }
+
+    /// Takes the rows away, and the share list with them.
+    private func clearRows() {
+        isClosingShareList = WideLayout.isPad && shareText != nil
+        shareText = nil
+        emergencies = nil
     }
 
     /// Backend has no pagination on emergencies today.
@@ -322,12 +344,13 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
                 HomesEndpoints.emergencies(homeId: homeId)
             )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
+            isClosingShareList = false
             emergencies = response.emergencies
             canManage = response.canManage == true
             rebuildState()
         } catch {
             guard generation == fetchGeneration, !Task.isCancelled else { return }
-            emergencies = nil
+            clearRows()
             state = .error(
                 message: (error as? APIError)?.errorDescription
                     ?? "Couldn't load emergency info."

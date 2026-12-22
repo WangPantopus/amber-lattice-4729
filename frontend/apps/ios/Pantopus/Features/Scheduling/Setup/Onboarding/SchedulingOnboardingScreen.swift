@@ -27,12 +27,11 @@ struct SchedulingOnboardingScreen: View {
             content
         }
         .livePreview { OnboardingLivePreview(model: model) }
+        .mainButtonShares(item: shareBinding) { [$0.url] }
         .navigationBarBackButtonHidden(true)
         .onChange(of: model.isFinished) { _, finished in
             if finished { dismiss() }
         }
-        // Opened by the Share link button in the shell's bottom bar: on an iPad a popover over the screen.
-        .systemShareSheet(item: shareBinding) { [$0.url] }
     }
 
     private var shareBinding: Binding<ShareItem?> {

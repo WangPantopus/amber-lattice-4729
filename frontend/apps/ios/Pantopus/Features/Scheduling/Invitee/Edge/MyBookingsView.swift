@@ -15,12 +15,21 @@ struct MyBookingsView: View {
     @State private var viewModel: MyBookingsViewModel
     /// A bill opened from its row: over the list, in whichever tab the list is.
     @State private var bill: InvoiceSheetItem?
+    /// The row the arrow keys are on.
+    @State private var keyedRow: String?
+    /// A booking opens beside the list (a big screen).
+    @State private var isBeside = false
+    /// The height the hub's page has before the first booking.
+    @State private var emptyPageHeight: CGFloat = 0
     /// Drawn as the Bookings segment of "Orders, bookings & rewards" (`ActivityHubView`): the title is the hub's.
     private let embedded: Bool
+    /// The hub's "Session packages" row, while there are sessions left; nil outside the hub.
+    private let onOpenPackages: (@MainActor () -> Void)?
 
-    init(viewModel: MyBookingsViewModel, embedded: Bool = false) {
+    init(viewModel: MyBookingsViewModel, embedded: Bool = false, onOpenPackages: (@MainActor () -> Void)? = nil) {
         _viewModel = State(wrappedValue: viewModel)
         self.embedded = embedded
+        self.onOpenPackages = onOpenPackages
     }
 
     var body: some View {
@@ -30,10 +39,13 @@ struct MyBookingsView: View {
         return ListBesideDetail(
             opened: $viewModel.opened,
             hasRows: viewModel.mayHaveRows,
-            onItemChanged: { Task { await viewModel.reread() } },
+            onItemChanged: { Task { await follow() } },
             list: { beside in
                 bookings
-                    .onChange(of: beside, initial: true) { _, isBeside in viewModel.opensBeside = isBeside }
+                    .onChange(of: beside, initial: true) { _, isBeside in
+                        self.isBeside = isBeside
+                        viewModel.opensBeside = isBeside
+                    }
             },
             detail: { booking in
                 SchedulingRouter.destination(for: .inviteeManageBooking(token: booking.token), owner: .personal) {
@@ -41,8 +53,18 @@ struct MyBookingsView: View {
                 }
                 .readableColumn()
             },
-            placeholder: { SchedulingPickNote(icon: .calendarCheck, text: "Pick a booking") }
+            placeholder: { besideNote }
         )
+        .accessibilityHidden(wordsTakeTheScreen)
+        .overlay {
+            if wordsTakeTheScreen {
+                words
+                    .background(Theme.Color.appBg)
+                    // The hub's scroll, so they can be pulled too; they stay while it reads.
+                    .refreshable { await Task { await follow() }.value }
+                    .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+            }
+        }
         .navigationTitle(embedded ? ActivityHubView.title : "My bookings")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("scheduling.myBookings")
@@ -64,11 +86,24 @@ struct MyBookingsView: View {
         }
         .background(Theme.Color.appBg)
         .task { await viewModel.load() }
-        .onBookingsChanged { await viewModel.reread() }
+        .task { if onOpenPackages != nil { await viewModel.loadPackages() } }
+        .onBookingsChanged { await follow() }
         .invoiceSheet($bill)
         // Its own task: a redraw cancels the pull's, and with it the read.
         .refreshable { await Task { await viewModel.refresh() }.value }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+    }
+
+    /// Reads again after a change. One cancelled beside the list gives its session back to the package it was booked with.
+    private func follow() async {
+        await viewModel.reread()
+        if onOpenPackages != nil { await viewModel.loadPackages() }
+    }
+
+    /// Before the first booking, or when they couldn't be read, there is no row to pick and no segment to keep in
+    /// place: on a big screen the words stand in the middle of it, off the Duo's fold, not in the list's column.
+    private var wordsTakeTheScreen: Bool {
+        isBeside && viewModel.hasOnlyWords && viewModel.opened == nil
     }
 
     @ViewBuilder
@@ -76,23 +111,85 @@ struct MyBookingsView: View {
         switch viewModel.state {
         case .loading:
             loading
-        case .empty:
-            emptyState
-        case let .error(message):
+        case .empty, .error:
+            if wordsTakeTheScreen { Color.clear } else { words }
+        case .loaded:
+            loaded
+        }
+    }
+
+    @ViewBuilder
+    private var words: some View {
+        if case let .error(message) = viewModel.state {
             EmptyState(
                 icon: .calendar,
                 headline: "We couldn't load your bookings",
                 subcopy: message,
                 cta: .init(title: "Try again") { await viewModel.refresh() }
             )
-        case .loaded:
-            loaded
+        } else {
+            emptyState
         }
+    }
+
+    /// Beside the list while nothing is open: what waits to be paid, else what comes next, with a button that opens it.
+    private var besideNote: BesideListNote {
+        if let toPay = viewModel.toPay.first {
+            return note("To pay", icon: .creditCard, of: toPay, last: toPay.money?.text)
+        }
+        if viewModel.segment == .upcoming, let next = viewModel.nextUp {
+            return note("Up next", icon: .calendarClock, of: next, last: next.whereText)
+        }
+        return BesideListNote(icon: .calendarCheck, title: "My bookings", line: "Pick one to see it here.")
+    }
+
+    private func note(_ title: String, icon: PantopusIcon, of booking: BookingDTO, last: String?) -> BesideListNote {
+        let tz = booking.inviteeTimezone ?? SchedulingTime.deviceTimeZoneIdentifier
+        let lines = [
+            booking.serviceName ?? booking.withName ?? titleLabel(booking.ownerType),
+            EdgeFormat.dayTime(booking.startAt, tz: tz) ?? "Time to be confirmed",
+            booking.serviceName == nil ? nil : booking.withName.map { "with \($0)" },
+            last
+        ]
+        return BesideListNote(
+            icon: icon,
+            title: title,
+            line: lines.compactMap { $0 }.joined(separator: "\n"),
+            action: BesideListNote.Action(title: "Open booking", identifier: "scheduling.myBookings.openNext") { open(booking) }
+        )
     }
 
     // MARK: - Loaded
 
     private var loaded: some View {
+        ScrollViewReader { proxy in
+            rows.arrowKeysMove(selection: $keyedRow, through: rowsInOrder.map(\.id), scrollingWith: proxy) { id in
+                if let row = rowsInOrder.first(where: { $0.id == id }) { open(row.booking) }
+            }
+        }
+    }
+
+    private struct BookingRow: Identifiable {
+        let booking: BookingDTO
+        let isToPay: Bool
+
+        var id: String {
+            isToPay ? "pay.\(booking.id)" : booking.id
+        }
+    }
+
+    /// The rows top to bottom: what is left to pay, then the segment's groups.
+    private var rowsInOrder: [BookingRow] {
+        let toPay = viewModel.toPay.map { BookingRow(booking: $0, isToPay: true) }
+        return toPay + currentGroups.flatMap(\.bookings).map { BookingRow(booking: $0, isToPay: false) }
+    }
+
+    private func open(_ booking: BookingDTO) {
+        guard viewModel.opened?.id != booking.id else { return }
+        Task { await viewModel.rowTapped(booking) }
+    }
+
+    private var rows: some View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 if !viewModel.toPay.isEmpty {
@@ -101,6 +198,7 @@ struct MyBookingsView: View {
                         ForEach(viewModel.toPay) { bookingRow($0, isToPay: true) }
                     }
                 }
+                packagesRow
                 segmented
                 if showTagline {
                     Text("Everything you've booked, in one place.")
@@ -173,10 +271,7 @@ extension MyBookingsView {
 
         return VStack(spacing: 0) {
             // Main row content
-            Button {
-                guard !isOpened else { return }
-                Task { await viewModel.rowTapped(booking) }
-            } label: {
+            Button { open(booking) } label: {
                 HStack(spacing: 11) {
                     EdgePillarAvatar(name: booking.withName ?? booking.inviteeName, ownerType: booking.ownerType, size: 42)
                     VStack(alignment: .leading, spacing: 2) {
@@ -248,15 +343,18 @@ extension MyBookingsView {
             if isToPay, let money = booking.money { payFooter(money, of: booking) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .arrowKeyHighlight(keyedRow == BookingRow(booking: booking, isToPay: isToPay).id)
         .background(isOpened ? Theme.Color.primary50 : Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .pointerCardHover(cornerRadius: Radii.xl)
         .edgeShadow(.sm)
         .opacity(isPast ? 0.66 : 1)
         .accessibilityElement(children: .contain)
+        .id(BookingRow(booking: booking, isToPay: isToPay).id)
     }
 
     @ViewBuilder
@@ -322,53 +420,47 @@ extension MyBookingsView {
     private func titleLabel(_ ownerType: String?) -> String {
         "\(EdgeOwnerTheme.owner(forOwnerType: ownerType).theme.title) booking"
     }
+}
 
-    // MARK: - States
+// MARK: - States
 
-    private var loading: some View {
+private extension MyBookingsView {
+    var loading: some View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 segmented
                 // Design groups skeleton rows under shimmer overline bars.
-                skeletonGroup(overlineWidth: 80)
-                skeletonGroup(overlineWidth: 64)
+                MyBookingsLoadingGroup(overlineWidth: 80)
+                MyBookingsLoadingGroup(overlineWidth: 64)
             }
             .padding(Spacing.s4)
         }
         .accessibilityLabel("Loading your bookings")
     }
 
-    private func skeletonGroup(overlineWidth: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Shimmer(width: overlineWidth, height: 9)
-            ForEach(0..<2, id: \.self) { _ in skeletonRow }
-        }
-    }
-
-    private var skeletonRow: some View {
-        HStack(spacing: 11) {
-            Circle().fill(Theme.Color.appSurfaceSunken).frame(width: 42, height: 42)
-            VStack(alignment: .leading, spacing: 7) {
-                Shimmer(width: 120, height: 11)
-                Shimmer(width: 160, height: 9)
+    /// No discovery destination exists in SchedulingRoute, so no CTA of its own (web parity); the hub has two.
+    @ViewBuilder var emptyState: some View {
+        if embedded {
+            ScrollView {
+                VStack(spacing: Spacing.s4) {
+                    packagesRow
+                    nothingBooked
+                    ActivityHubStartButtons()
+                }
+                .padding(.vertical, Spacing.s4)
+                // On a big screen all three are as wide as the buttons and stand in the middle of the page, off the
+                // Duo's fold, as the words do elsewhere.
+                .frame(maxWidth: 560)
+                .fixedSize(horizontal: false, vertical: true)
+                .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? emptyPageHeight : 0)
             }
-            Spacer(minLength: Spacing.s2)
-            Shimmer(width: 54, height: 16)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { emptyPageHeight = $0 }
+        } else {
+            nothingBooked
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .edgeShadow(.sm)
     }
 
-    private var emptyState: some View {
-        // No discovery destination exists in SchedulingRoute, so no CTA (web parity).
+    var nothingBooked: some View {
         EmptyState(
             icon: .calendar,
             headline: "You haven't booked anything yet",
@@ -376,7 +468,15 @@ extension MyBookingsView {
         )
     }
 
-    private var segmentEmpty: some View {
+    /// Sessions bought ahead and not used up (spec 2.4): how many are left, opening them.
+    @ViewBuilder var packagesRow: some View {
+        if let onOpenPackages, viewModel.sessionsLeft > 0 {
+            SessionPackagesRow(left: viewModel.sessionsLeft, onOpen: onOpenPackages)
+                .padding(.horizontal, viewModel.state == .empty ? Spacing.s4 : Spacing.s0)
+        }
+    }
+
+    var segmentEmpty: some View {
         VStack(spacing: Spacing.s2) {
             Icon(.calendar, size: 26, color: Theme.Color.appTextMuted)
             Text(viewModel.segment == .upcoming ? "No upcoming bookings" : "No past bookings")

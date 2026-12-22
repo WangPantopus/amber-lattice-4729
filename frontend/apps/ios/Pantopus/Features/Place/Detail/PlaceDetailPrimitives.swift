@@ -82,6 +82,9 @@ func placeDetailAddress(_ place: PlaceAddressRef) -> String {
 // MARK: - Section overline
 
 struct PlaceDetailSectionLabel: View {
+    /// The space above the label, which it leaves out where it starts a column beside one that starts with a card.
+    static let topSpace: CGFloat = 26
+
     let text: String
 
     var body: some View {
@@ -90,7 +93,7 @@ struct PlaceDetailSectionLabel: View {
             .kerning(0.88)
             .foregroundStyle(Theme.Color.appTextMuted)
             .padding(.horizontal, 4)
-            .padding(.top, 26)
+            .padding(.top, Self.topSpace)
             .padding(.bottom, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)

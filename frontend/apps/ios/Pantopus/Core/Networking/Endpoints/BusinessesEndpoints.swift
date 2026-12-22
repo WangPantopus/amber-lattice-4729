@@ -67,13 +67,13 @@ public enum BusinessesEndpoints {
     /// catalog list (requires `catalog.view`). Unlike
     /// [publicBusiness(username:)] this answers before the profile is
     /// published, so the editor's setup checklist can tick "Services" on a
-    /// business that has never been published.
+    /// business that has never been published. `limit`: how many at most (the server's own is 100).
     /// Route `backend/routes/businesses.js:2386`.
-    public static func catalogItems(businessId: String, status: String? = nil) -> Endpoint {
+    public static func catalogItems(businessId: String, status: String? = nil, limit: Int? = nil) -> Endpoint {
         Endpoint(
             method: .get,
             path: "/api/businesses/\(businessId)/catalog/items",
-            query: status.map { ["status": $0] } ?? [:]
+            query: ["status": status, "limit": limit.map(String.init)].compactMapValues { $0 }
         )
     }
 

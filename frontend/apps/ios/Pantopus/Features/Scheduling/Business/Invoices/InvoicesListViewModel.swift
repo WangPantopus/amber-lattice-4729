@@ -183,6 +183,13 @@ final class InvoicesListViewModel {
         }
     }
 
+    /// The oldest one overdue, else the oldest one sent and not paid; nil while a chip narrows the list.
+    var waitsLongest: InvoiceDTO? {
+        guard selectedFilter == .all else { return nil }
+        let oldestFirst = invoices.sorted { ($0.createdAt ?? "~") < ($1.createdAt ?? "~") }
+        return oldestFirst.first(where: InvoiceFilter.overdue.matches) ?? oldestFirst.first(where: InvoiceFilter.sent.matches)
+    }
+
     private func narrow() {
         sections = InvoiceGrouping.byDay(invoices.filter(selectedFilter.matches))
     }

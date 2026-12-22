@@ -12,6 +12,8 @@ import SwiftUI
 struct InvoicesListView: View {
     @State private var model: InvoicesListViewModel
     @Environment(\.dismiss) private var dismiss
+    /// The invoice the arrow keys are on.
+    @State private var keyedId: String?
 
     init(
         owner: SchedulingOwner,
@@ -39,9 +41,27 @@ struct InvoicesListView: View {
                 ) { model.open($0) }
                     .readableColumn()
             },
-            placeholder: { SchedulingPickNote(icon: .receipt, text: "Pick an invoice") }
+            placeholder: { besideNote }
         )
         .accessibilityIdentifier("scheduling.invoices.list")
+    }
+
+    /// Beside the list while nothing is open: the invoice that waits longest to be paid, with a button that opens it.
+    private var besideNote: BesideListNote {
+        guard let waiting = model.waitsLongest else {
+            return BesideListNote(icon: .receipt, title: "Invoices", line: "Pick one to see it here.")
+        }
+        return BesideListNote(
+            icon: .receipt,
+            title: waiting.shownStatus == "overdue" ? "Overdue" : "Waiting to be paid",
+            line: "\(model.service(waiting)) · \(model.amount(waiting))\n\(model.reference(waiting))",
+            counts: [InvoicesListViewModel.InvoiceFilter.overdue, .sent].map { filter in
+                BesideListNote.Count(label: filter.rawValue, value: model.invoices.count(where: filter.matches))
+            },
+            action: BesideListNote.Action(title: "Open invoice", identifier: "scheduling.invoices.openWaiting") {
+                model.openInvoice(waiting)
+            }
+        )
     }
 
     private var invoices: some View {
@@ -89,6 +109,14 @@ struct InvoicesListView: View {
     }
 
     private var loadedBody: some View {
+        ScrollViewReader { proxy in
+            rows.arrowKeysMove(selection: $keyedId, through: model.sections.flatMap(\.invoices).map(\.id), scrollingWith: proxy) { id in
+                if let invoice = model.sections.flatMap(\.invoices).first(where: { $0.id == id }) { model.openInvoice(invoice) }
+            }
+        }
+    }
+
+    private var rows: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 summary
@@ -118,6 +146,8 @@ struct InvoicesListView: View {
                                 ownerType: model.theme.title.lowercased(),
                                 isOpened: model.openedInvoiceId == invoice.id
                             ) { model.openInvoice(invoice) }
+                                .cardRowKeysAndPointer(inset: PkgRowCardInset.side, isKeyed: keyedId == invoice.id)
+                                .id(invoice.id)
                             if index < section.invoices.count - 1 { Divider().background(Theme.Color.appBorder) }
                         }
                     }

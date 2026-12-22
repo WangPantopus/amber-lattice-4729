@@ -94,6 +94,11 @@ struct EventTypeEditorView: View {
                         isEnabled: viewModel.formValid && viewModel.isDirty && !viewModel.isSaving,
                         isSaving: viewModel.isSaving
                     ) { Task { if await viewModel.save() { dismiss() } } }
+                        .sendsOnCommandReturn(
+                            "Save",
+                            enabled: viewModel.formValid && viewModel.isDirty && !viewModel.isSaving,
+                            isSending: viewModel.isSaving
+                        ) { Task { if await viewModel.save() { dismiss() } } }
                 )
             }
         )
@@ -544,14 +549,16 @@ struct EventTypeEditorView: View {
     }
 
     private var loadingSkeleton: some View {
-        ScrollView {
-            VStack(spacing: Spacing.s5) {
-                ForEach(0..<4, id: \.self) { _ in
-                    Shimmer(height: 96, cornerRadius: Radii.lg)
-                        .padding(.horizontal, Spacing.s4)
+        SchedulingLivePreviewLoading {
+            ScrollView {
+                VStack(spacing: Spacing.s5) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        Shimmer(height: 96, cornerRadius: Radii.lg)
+                            .padding(.horizontal, Spacing.s4)
+                    }
                 }
+                .padding(.vertical, Spacing.s4)
             }
-            .padding(.vertical, Spacing.s4)
         }
     }
 

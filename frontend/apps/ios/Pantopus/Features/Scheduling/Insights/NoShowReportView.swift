@@ -26,21 +26,17 @@ struct NoShowReportView: View {
         VStack(spacing: Spacing.s0) {
             InsightsTopBar(title: "No-shows & cancellations", onBack: { dismiss() }, trailing: {
                 InsightsPeriodChip(label: model.filter.chipLabel(), accent: model.accent) { model.openFilter() }
+                    .insightsDatesFilter(isPresented: $model.showFilterSheet, filter: model.filter, accent: model.accent) { applied in
+                        Task { await model.apply(applied) }
+                    }
             })
             content
         }
+        // On the whole screen, loading too, so nothing changes place when the page arrives.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
-        .sheet(isPresented: $model.showFilterSheet) {
-            InsightsPeriodFilterSheet(
-                initial: model.filter,
-                eventTypeOptions: [],
-                memberOptions: [],
-                accent: model.accent
-            ) { applied in Task { await model.apply(applied) } }
-                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
-        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
 
@@ -48,7 +44,7 @@ struct NoShowReportView: View {
     private var content: some View {
         switch model.phase {
         case .loading:
-            InsightsSkeleton(kind: .list)
+            InsightsSkeleton(kind: .report)
         case .celebratory:
             celebratory
         case .loaded:
@@ -72,7 +68,6 @@ struct NoShowReportView: View {
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
-        .wideColumnsScreen()
     }
 
     // MARK: Header

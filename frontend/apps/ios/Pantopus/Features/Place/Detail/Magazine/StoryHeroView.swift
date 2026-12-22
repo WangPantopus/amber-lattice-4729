@@ -440,6 +440,7 @@ private struct StoryMapSheet: View {
                     .padding(.bottom, Spacing.s8)
                 }
         }
+        .dismissesOnEscape()
     }
 }
 

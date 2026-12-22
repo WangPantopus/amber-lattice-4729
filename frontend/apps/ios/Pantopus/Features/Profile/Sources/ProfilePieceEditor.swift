@@ -30,9 +30,11 @@ struct ProfilePieceEditor: View {
     @State private var pastedLink = ""
     @State var newSkill = ""
     @State private var confirmingDiscard = false
-    @State private var confirmingRemove = false
-    @State private var proving: ProfilePieceEditorModel.Link?
+    @State var confirmingRemove = false
+    @State private var proving: ProfileLinkProving?
     @State private var addingCredit = false
+    /// Photos dropped in are still loading: Save waits for them.
+    @State private var isAddingDrops = false
     /// The form's width inside the reading column: where it holds two columns the preview stands beside it.
     @State private var editorWidth: CGFloat = 0
     @FocusState private var linkFocused: Bool
@@ -47,9 +49,13 @@ struct ProfilePieceEditor: View {
         ScrollView {
             if model.loading {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
-                    Shimmer(height: 52, cornerRadius: Radii.md)
-                    Shimmer(height: 52, cornerRadius: Radii.md)
-                    Shimmer(height: 120, cornerRadius: Radii.md)
+                    ProfileHalves(spacing: Spacing.s3) {
+                        Shimmer(height: 52, cornerRadius: Radii.md)
+                        Shimmer(height: 52, cornerRadius: Radii.md)
+                        Shimmer(height: 120, cornerRadius: Radii.md)
+                    } trailing: {
+                        if previewBeside { Shimmer(height: 240, cornerRadius: 20) }
+                    }
                 }
                 .padding(Spacing.s4)
                 .accessibilityHidden(true)
@@ -64,7 +70,7 @@ struct ProfilePieceEditor: View {
             }
         }
         // The width the reading column leaves the form (its side padding taken off): an iPad window it widens on,
-        // the open Duo's whole screen once its two columns ask for it, its one page half folded.
+        // the open Duo's whole screen once its two columns ask for it.
         .onGeometryChange(for: CGFloat.self) { $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing } action: {
             editorWidth = $0
         }
@@ -73,17 +79,15 @@ struct ProfilePieceEditor: View {
         .safeAreaInset(edge: .bottom) { bottomBar }
         // On a wide iPad window the form and "How this piece will show" side by side, at the window's width.
         .padSectionScreen()
-        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
-        .readableColumnBesideFold()
+        // Half folded like a book, the form and its preview stand on the iPhone Duo's two pages; one column keeps to one.
+        .keepsToOnePage(while: typeSize.isAccessibilitySize || model.loadFailed)
         .profileColumn()
         .navigationTitle(model.isNew ? "New piece" : "Change piece")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button {
-                    if model.isDirty { confirmingDiscard = true } else { onFinished(.cancelled) }
-                } label: {
+                Button(action: close) {
                     Icon(.x, size: 20, strokeWidth: 2.25, color: Theme.Color.appText).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Close")
@@ -93,30 +97,24 @@ struct ProfilePieceEditor: View {
                     Button("Save draft") {
                         Task { if await model.save(draft: true) { onFinished(.saved) } }
                     }
-                    .disabled(!model.canSave)
+                    .disabled(!canSave)
                 }
             }
         }
-        .navigationDestination(item: $proving) { link in
-            ProfileLinkProofView(model: model, link: link)
-                .profileColumn()
-        }
+        .closesOnEscape(enabled: !model.saving, perform: close)
+        .addsDroppedPhotos(
+            limit: room,
+            enabled: !model.loading && !model.loadFailed && !model.saving,
+            isAdding: $isAddingDrops,
+            add: attach
+        )
+        .provesLink($proving, model: model)
         .navigationDestination(isPresented: $addingCredit) {
             ProfileCreditAdder(model: model)
                 .profileColumn()
         }
-        .confirmationDialog("Leave without saving?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Leave without saving", role: .destructive) { onFinished(.cancelled) }
-            Button("Keep changing", role: .cancel) {}
-        }
-        .confirmationDialog("Remove this piece?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove piece", role: .destructive) {
-                Task { if await model.remove() { onFinished(.removed) } }
-            }
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("It goes from your Work, and the files only it holds go with it.")
-        }
+        .leaveQuestion(isPresented: $confirmingDiscard) { onFinished(.cancelled) }
+        .dialogsOpenFromScreen { removeDialog($0, at: .screen) }
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: max(1, room), matching: .images)
         .photosPicker(isPresented: $pickingVideo, selection: $videoItem, maxSelectionCount: 1, matching: .videos)
         .fileImporter(isPresented: $pickingDocument, allowedContentTypes: allowedUploadTypes) { result in
@@ -147,18 +145,34 @@ struct ProfilePieceEditor: View {
         ProfilePieceEditorModel.attachmentsMost - model.count
     }
 
+    private var canSave: Bool {
+        model.canSave && !isAddingDrops
+    }
+
+    private func close() {
+        if model.isDirty { confirmingDiscard = true } else { onFinished(.cancelled) }
+    }
+
     // MARK: The bottom bar (the form is in the extension below)
 
     private var bottomBar: some View {
         PrimaryButton(
             title: model.isNew || model.isDraft ? "Add to Work" : "Save changes",
             isLoading: model.saving,
-            isEnabled: model.canSave
+            isEnabled: canSave
         ) {
             if await model.save(draft: false) { onFinished(.saved) }
         }
+        .sendsOnCommandReturn(
+            model.isNew || model.isDraft ? "Add to Work" : "Save changes",
+            enabled: canSave,
+            isSending: model.saving
+        ) {
+            Task { if await model.save(draft: false) { onFinished(.saved) } }
+        }
         // The screen takes a wide iPad window's width: the button keeps a phone bar's width in its middle.
         .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appBg)
@@ -203,10 +217,15 @@ struct ProfilePieceEditor: View {
                         Button("Add", action: addLink)
                             .scaledFont(15, weight: .semibold)
                             .frame(minWidth: 44, minHeight: 44)
+                            .pointerHighlightsWords()
                     }
                 }
                 ForEach(model.links) { link in
-                    ProfileEditorLinkCard(link: link, onProve: { proving = link }, onRemove: { model.remove(link) })
+                    ProfileEditorLinkCard(
+                        link: link,
+                        onProve: { proving = ProfileLinkProving(link: link) },
+                        onRemove: { model.remove(link) }
+                    )
                 }
             }
         }
@@ -223,6 +242,7 @@ struct ProfilePieceEditor: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: 12)
         .disabled(room <= 0)
         .accessibilityLabel("Add \(title.lowercased())")
     }
@@ -251,6 +271,21 @@ struct ProfilePieceEditor: View {
                 picture: picture
             )
         }
+    }
+
+    /// Photos dropped here from another app or window.
+    private func attach(_ dropped: [PulseComposePhoto], someFailed: Bool) {
+        for photo in dropped {
+            let ext = photo.filename.map { ($0 as NSString).pathExtension } ?? "jpg"
+            model.attach(
+                kind: "photo",
+                data: photo.data,
+                filename: "photo-\(UUID().uuidString.prefix(8)).\(ext)",
+                mimeType: photo.mimeType ?? "image/jpeg",
+                picture: UIImage(data: photo.data)
+            )
+        }
+        if someFailed { model.problem = "Couldn't read some photos. Try them again." }
     }
 
     private func attachDocument(_ url: URL) {
@@ -303,6 +338,7 @@ extension ProfilePieceEditor {
                                 .background(Theme.Color.businessBg, in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .pointerLift(cornerRadius: Radii.pill)
                             .accessibilityLabel("\(skill). Remove")
                         }
                     }
@@ -357,7 +393,7 @@ extension ProfilePieceEditor {
 
 extension ProfilePieceEditor {
     /// The fields one under another; on a wide iPad window "How this piece will show" stands beside them, so the
-    /// preview is in view while the title, kind and words change. A phone and the iPhone Duo keep the one stack,
+    /// preview is in view while the title, kind and words change. A phone and the closed iPhone Duo keep the one stack,
     /// 20 pt between fields (each carries it as top padding).
     var form: some View {
         PadSectionStack {
@@ -433,6 +469,7 @@ extension ProfilePieceEditor {
                 PantopusButton(title: "Remove piece", kind: .destructive, isLoading: model.removing) {
                     confirmingRemove = true
                 }
+                .dialogsOpenHere { removeDialog($0, at: .itsButton) }
                 .gapAbove(order: 11)
             }
         }

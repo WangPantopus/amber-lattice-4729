@@ -70,6 +70,8 @@ public struct PulseComposeContentState: Equatable {
     public var canTakePhoto: Bool
     /// "Repost with your words": the quoted post's card under the text box (PULSEREPOST contract §8).
     public var quoted: PulseQuotedPost?
+    /// The preview beside the form has the quoted post in its card: the form leaves its own copy out.
+    public var isQuoteInPreview = false
     /// "Post as" (made-up names): nil when the composer doesn't offer it.
     public var postAs: PulseComposePostAs?
 
@@ -337,7 +339,7 @@ public struct PulseComposeContent: View {
             }
             intentSpecificSection
             // "Repost with your words": the quoted post under the text box, read-only.
-            if let quoted = state.quoted {
+            if let quoted = state.quoted, !state.isQuoteInPreview {
                 PulseQuotedPostView(quoted: quoted, accessibilityID: "pulseQuoteComposerCard")
                     .padding(.horizontal, Spacing.s4)
             }

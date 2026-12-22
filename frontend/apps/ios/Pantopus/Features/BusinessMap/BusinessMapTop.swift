@@ -16,11 +16,26 @@ struct BusinessMapTopLine: View {
     let onClear: () -> Void
     var onFocusChange: (Bool) -> Void = { _ in }
     var onTextChange: (String) -> Void = { _ in }
+    /// Back to the screen under the map; nil (nothing is under it) keeps the side menu's button.
+    var onBack: (@MainActor () -> Void)?
     @FocusState private var typing: Bool
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
-            NavigationMenuButton(accessibilityIdentifier: "businessMap.menu", floating: true)
+            if let onBack {
+                Button(action: onBack) {
+                    Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
+                        .frame(width: Spacing.s12, height: Spacing.s12)
+                        .background(Circle().fill(.regularMaterial))
+                        .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier("businessMap.back")
+            } else {
+                NavigationMenuButton(accessibilityIdentifier: "businessMap.menu", floating: true)
+            }
             searchBox
         }
         .padding(.horizontal, Spacing.s3)

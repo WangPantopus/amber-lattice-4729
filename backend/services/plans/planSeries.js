@@ -82,7 +82,8 @@ function* datesAfter(repeat, after, zone) {
   const until = repeat.until ? day(repeat.until, zone) : null;
   const last = day(repeat.anchor, zone).plus({ days: LIMITS.maxDays });
   const skip = new Set(repeat.skip || []);
-  for (let date = after.startOf('day').plus({ days: 1 }); date <= last; date = date.plus({ days: 1 })) {
+  // A day whose midnight the clocks skip (Cairo, Beirut, Santiago) starts at 1 AM; the days after it start at midnight again.
+  for (let date = after.startOf('day').plus({ days: 1 }); date <= last; date = date.plus({ days: 1 }).startOf('day')) {
     if (until && date > until) return;
     if (matches(repeat, date) && !skip.has(date.toISODate())) yield date;
   }

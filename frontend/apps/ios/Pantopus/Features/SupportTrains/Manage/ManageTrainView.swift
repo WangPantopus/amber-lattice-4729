@@ -125,12 +125,15 @@ public struct ManageTrainView: View {
         .sheet(item: $viewModel.slotEditor) { editor in
             SlotEditorSheet(
                 editor: editor,
+                dates: viewModel.slotRows,
+                today: viewModel.trainToday,
                 isSubmitting: viewModel.isSubmitting,
                 onSave: { edited in Task { await viewModel.saveSlot(edited) } },
                 onCancel: { viewModel.dismissSlotEditor() }
             )
-            // A card sized to the form in the middle of an iPad window; a full sheet on a phone, as before.
-            .presentationDetentsFittingContentOnIPad([.large])
+            // A card as wide as the calendar and the form beside it in the middle of an iPad window; a full sheet on a
+            // phone, as before.
+            .presentationSizingPageFittedOnIPad([.large])
             .interactiveDismissDisabled(viewModel.isSubmitting)
             .alert("Something went wrong", isPresented: Binding(
                 get: { viewModel.actionError != nil },
@@ -528,7 +531,7 @@ public struct ManageTrainView: View {
             )
             // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
             // doesn't pass its content's height to the card); the full sheet on phones, as before.
-            .frame(idealHeight: 520)
+            .cardIdealHeight(520)
             .presentationDetentsFittingContentOnIPad([.large])
         }
         .sheet(isPresented: $showInvitePicker) { invitePicker }
@@ -613,8 +616,10 @@ public struct ManageTrainView: View {
     private func datesSection(_: ManageTrainContent) -> some View {
         ManageDatesSection(
             rows: viewModel.slotRows,
+            today: viewModel.trainToday,
             isBusy: viewModel.isSubmitting,
             onAdd: { viewModel.startAddSlot() },
+            onAddOn: { viewModel.startAddSlot(on: $0) },
             onEdit: { viewModel.startEditSlot($0) },
             onRemove: { row in
                 viewModel.requestConfirm(

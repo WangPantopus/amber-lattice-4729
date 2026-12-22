@@ -202,8 +202,8 @@ public struct TransactionReviewSheetView: View {
             Text("Rate the details (optional)")
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            // Two across where two rows of stars fit.
-            FittingColumns(minimum: 252, spacing: Spacing.s3) {
+            // Two across where two rows of stars fit: five stars of 44 pt with their gaps, from a card 540 pt wide.
+            FittingColumns(minimum: 252, spacing: Spacing.s3, columnSpacing: Spacing.s1) {
                 subRatingRow(
                     title: "Communication",
                     rating: communication,
@@ -336,7 +336,7 @@ public struct TransactionReviewSheetView: View {
     }
 
     private func submit() async {
-        guard canSubmit else { return }
+        guard canSubmit, !submitting else { return }
         submitting = true
         defer { submitting = false }
         errorText = nil

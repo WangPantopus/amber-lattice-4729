@@ -92,6 +92,7 @@ struct ProfileHandshakesList: View {
                     Button("Close", action: onClose)
                 }
             }
+            .closesOnEscape(enabled: model.working == nil, perform: onClose)
         }
         .task { await model.load() }
         .alert(
@@ -172,6 +173,7 @@ struct ProfileHandshakesList: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerRowHoverPastEdges(vertical: 6)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 GhostButton(title: met.canUndo ? "Undo" : "Remove", isLoading: model.working == met.id) {

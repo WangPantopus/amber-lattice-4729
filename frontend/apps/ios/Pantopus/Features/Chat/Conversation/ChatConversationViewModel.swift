@@ -57,9 +57,11 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// then sends the question again.
     /// `dispatch`: "What do you need?" cards (Track A, addendum `ta-ai` B), offered by the server only while it is on
     /// for the person; their taps are the draft and route requests in `AIActionAllowlist`.
+    /// `new_menu`: this app has the simpler side menu (Pay & Wallet, one activity screen, Business Mode), so the
+    /// assistant names its rows, not the old ones.
     /// Then the drafts this build opens in the app's own composers (`AIComposerDraft.cardNames`).
     public static var supportedCards: [String] {
-        ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch"]
+        ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
             + AIComposerDraft.cardNames
     }
 
@@ -2735,6 +2737,12 @@ public final class ChatConversationViewModel {
         presentationCount += 1
         pendingTeardown?.cancel()
         pendingTeardown = nil
+    }
+
+    /// The window the thread shows in (`\.appSceneID`): its messages' banners are held back only while that window is up.
+    func isInWindow(_ sceneID: String?) {
+        guard let sceneID else { return }
+        activeThreadTracker.setWindow(sceneID, owner: ObjectIdentifier(self))
     }
 
     /// The old screen can also leave before the new one appears: the thread

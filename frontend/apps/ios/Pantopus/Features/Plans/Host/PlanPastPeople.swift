@@ -370,6 +370,7 @@ struct PlanPastPeopleScreen: View {
                 Button("Done") { model.isOpen = false }
                     .planButton(.primary)
                     .accessibilityIdentifier("planPastDone")
+                    .closesOnEscape("Done") { model.isOpen = false }
             } else {
                 Button { Task { await model.send(onSent: onSent) } } label: {
                     PlanButtonLabel(title: PlanPastLines.sendTitle(model.chosenCount), isLoading: model.isSending)
@@ -377,8 +378,10 @@ struct PlanPastPeopleScreen: View {
                 .planButton(.primary)
                 .disabled(model.chosenCount == 0 || model.isSending)
                 .accessibilityIdentifier("planPastSend")
+                .sendsOnCommandReturn(enabled: model.chosenCount > 0 && !model.isSending) { Task { await model.send(onSent: onSent) } }
             }
         }
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)

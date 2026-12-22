@@ -153,6 +153,7 @@ struct ProfileRoleEditor: View {
 
     @State private var model: ProfileRoleEditorModel
     @State private var confirmingRemove = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(start: ProfileRoleEditorStart, onFinished: @escaping () -> Void) {
         _model = State(initialValue: ProfileRoleEditorModel(start: start))
@@ -184,16 +185,18 @@ struct ProfileRoleEditor: View {
                     ProfileRolePlace(model: model)
                 } trailing: {
                     ProfileRoleMonths(model: model)
-                }
-                if let problem = model.problem {
-                    Text(problem)
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.error)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if let problem = model.problem {
+                        Text(problem)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.error)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if !model.isNew {
                     PantopusButton(title: "Remove", kind: .destructive) { confirmingRemove = true }
+                        .dialogsOpenHere { removeDialog($0, at: .itsButton) }
                         .padBottomActionWidth()
+                        .besideFold()
                 }
             }
             .padding(Spacing.s4)
@@ -204,23 +207,32 @@ struct ProfileRoleEditor: View {
             PrimaryButton(title: model.isNew ? "Add" : "Save changes", isLoading: model.saving, isEnabled: model.canSave) {
                 if await model.save() { onFinished() }
             }
+            .sendsOnCommandReturn(model.isNew ? "Add" : "Save changes", enabled: model.canSave, isSending: model.saving) {
+                Task { if await model.save() { onFinished() } }
+            }
             .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appBg)
         }
-        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
-        .readableColumnBesideFold()
+        // Half folded like a book, the form's halves stand on both pages of the iPhone Duo; one column keeps to one page.
+        .keepsToOnePage(while: typeSize.isAccessibilitySize)
         .profileColumn()
         .navigationTitle(model.isNew ? "Where you worked or learned" : "Change it")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Remove this?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+        .dialogsOpenFromScreen { removeDialog($0, at: .screen) }
+        .accessibilityIdentifier("profileRoleEditor")
+    }
+
+    /// From the screen on a phone, at Remove on a big screen.
+    private func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog("Remove this?", isPresented: place.isPresented($confirmingRemove), titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 Task { if await model.remove() { onFinished() } }
             }
             Button("Keep it", role: .cancel) {}
         }
-        .accessibilityIdentifier("profileRoleEditor")
     }
 
     private func label(_ text: String, counter: String? = nil, @ViewBuilder _ content: () -> some View) -> some View {
@@ -289,6 +301,7 @@ private struct ProfileRolePlace: View {
                 }
                 .scaledFont(15)
                 .frame(minHeight: 44)
+                .pointerHighlightsWords()
             }
             .profileEditorBox()
             Text(detail).scaledFont(12).foregroundStyle(Theme.Color.appTextSecondary)
@@ -313,6 +326,7 @@ private struct ProfileRolePlace: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
     }
 }
 
@@ -362,6 +376,7 @@ private struct ProfileRoleMonths: View {
                     Icon(.chevronDown, size: 16, color: Theme.Color.appTextSecondary)
                 }
                 .profileEditorBox()
+                .pointerCardHover(cornerRadius: 12)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("\(label), \(words ?? "not set")")
@@ -396,6 +411,7 @@ struct ProfileOwnerRolesBlock: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerRowHover()
                     .accessibilityHint("Changes it")
                 } else {
                     ProfileInkLineView(line: line.sourceLine(at: index))

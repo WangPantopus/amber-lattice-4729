@@ -38,6 +38,8 @@ struct ScheduleVisitView: View {
                 }
             }
         )
+        // The form's two columns take an iPad's whole window, as the other pages' do.
+        .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.scheduleVisit")
         .task { await viewModel.load() }
@@ -176,9 +178,11 @@ struct ScheduleVisitView: View {
     }
 
     private var loadingBody: some View {
-        VStack(spacing: Spacing.s3) {
-            ForEach(0..<3, id: \.self) { _ in
+        // In two columns where the form's groups will be; elsewhere one under another.
+        WideColumns {
+            ForEach(0..<3, id: \.self) { index in
                 Shimmer(height: 90, cornerRadius: Radii.lg)
+                    .schedulingSection(index == 1 ? .trailing : .leading, order: index, spacing: Spacing.s3)
             }
         }
         .padding(.horizontal, Spacing.s4)

@@ -20,24 +20,24 @@ struct MyHouseholdAvailabilityView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .navigationTitle("My availability")
             .navigationBarTitleDisplayMode(.inline)
             .background(Theme.Color.appBg)
             .accessibilityIdentifier("householdAvailability")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
-            .confirmationDialog(
-                "Hide your free/busy from \(viewModel.homeName)?",
-                isPresented: $optOutConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("Hide", role: .destructive) {
-                    Task { await viewModel.setExposure(.shareFreeBusy, to: false) }
-                }
-                Button("Keep sharing", role: .cancel) {}
-            } message: {
-                Text("They won't be able to include you in Find a time.")
-            }
+            .asks(hideQuestion, from: .page)
+    }
+
+    private var hideQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Hide your free/busy from \(viewModel.homeName)?",
+            message: "They won't be able to include you in Find a time.",
+            yes: "Hide",
+            no: "Keep sharing",
+            isAsked: $optOutConfirm
+        ) { Task { await viewModel.setExposure(.shareFreeBusy, to: false) } }
     }
 
     @ViewBuilder private var content: some View {
@@ -77,7 +77,7 @@ struct MyHouseholdAvailabilityView: View {
                     FootNote().schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.vertical, Spacing.s3)
         }
     }
@@ -137,6 +137,7 @@ struct MyHouseholdAvailabilityView: View {
                             optOutConfirm = true
                         }
                     }
+                    .asks(hideQuestion, from: .button)
                     HouseholdToggleRow(
                         icon: .arrowsRepeat,
                         label: "Include me in round-robin rotation",
@@ -170,14 +171,16 @@ struct MyHouseholdAvailabilityView: View {
     }
 
     private var loadingSkeleton: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Shimmer(height: 64, cornerRadius: Radii.xl)
-            Shimmer(width: 80, height: 12)
-            Shimmer(height: 56, cornerRadius: Radii.xl)
-            Shimmer(width: 160, height: 12)
-            Shimmer(height: 180, cornerRadius: Radii.xl)
+        // In the page's two columns where the screen holds them; elsewhere one column in this order.
+        WideColumns {
+            Shimmer(height: 64, cornerRadius: Radii.xl).schedulingSection(.leading, order: 0)
+            Shimmer(width: 80, height: 12).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+            Shimmer(height: 56, cornerRadius: Radii.xl).schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+            Shimmer(width: 160, height: 12).schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+            Shimmer(height: 180, cornerRadius: Radii.xl).schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
         }
-        .padding(Spacing.s3)
+        .wideColumnsMargins(Spacing.s3)
+        .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }

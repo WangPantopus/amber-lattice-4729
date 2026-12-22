@@ -50,6 +50,11 @@ struct PersonMoneySheet: View {
                         .accessibilityIdentifier("personMoney.cancel")
                 }
             }
+            .mailClosesOnEscape(
+                "Cancel",
+                dropsWords: !viewModel.amountText.isEmpty || !viewModel.whatFor.isEmpty || viewModel.isSending,
+                perform: onClose
+            )
         }
         .frame(idealHeight: viewModel.mode == .request ? formHeight + quoteHeight : formHeight)
         .interactiveDismissDisabled(viewModel.isSending)
@@ -152,6 +157,7 @@ struct PersonMoneySheet: View {
                     .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .padding(.top, Spacing.s2)
             .accessibilityIdentifier("personMoney.setUpPayouts")
         }

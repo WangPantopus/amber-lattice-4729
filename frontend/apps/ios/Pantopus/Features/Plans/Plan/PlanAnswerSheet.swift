@@ -105,6 +105,7 @@ struct PlanAnswerSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape(enabled: note == (prefill?.note ?? "") && working == nil) { dismiss() }
         }
     }
 
@@ -162,7 +163,7 @@ struct PlanAnswerSheet: View {
 
     private var buttons: some View {
         VStack(spacing: 10) {
-            Button { run("in") { await onIn(askBody) } } label: {
+            Button(action: sayIn) {
                 PlanButtonLabel(
                     title: card.isFull && prefill == nil ? "Join the waitlist" : "I'm in",
                     kind: .primary,
@@ -171,6 +172,7 @@ struct PlanAnswerSheet: View {
             }
             .planButton(.primary)
             .accessibilityIdentifier("planAnswerIn")
+            .sendsOnCommandReturn(enabled: working == nil, perform: sayIn)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { maybeButton
                     cantButton
@@ -209,13 +211,22 @@ struct PlanAnswerSheet: View {
         )
     }
 
+    private func sayIn() {
+        run("in") { await onIn(askBody) }
+    }
+
     private func run(_ key: String, _ action: @escaping () async -> String?) {
+        guard working == nil else { return }
+        working = key
+        failed = nil
         Task {
-            working = key
-            failed = nil
-            let failure = await action()
-            working = nil
-            if let failure { failed = failure } else { dismiss() }
+            if let failure = await action() {
+                failed = failure
+                working = nil
+            } else {
+                // Still working while the sheet goes, so the answer goes once.
+                dismiss()
+            }
         }
     }
 }

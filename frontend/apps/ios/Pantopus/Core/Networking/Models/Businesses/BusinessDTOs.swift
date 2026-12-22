@@ -398,6 +398,8 @@ public struct BusinessProfileDetailDTO: Decodable, Sendable, Hashable {
     /// null or non-string member must not fail the whole decode. Callers
     /// coerce with `EditBusinessPageMapper.stringMap`.
     public let socialLinks: [String: JSONValue]?
+    /// How it takes orders for pickup (Wave D), on its own team's read; nil from a server without storefronts.
+    public let commerceSettings: CommerceSettingsDTO?
 
     private enum CodingKeys: String, CodingKey {
         case businessUserId = "business_user_id"
@@ -419,6 +421,7 @@ public struct BusinessProfileDetailDTO: Decodable, Sendable, Hashable {
         case primaryLocation = "primary_location"
         case attributes
         case socialLinks = "social_links"
+        case commerceSettings = "commerce_settings"
     }
 }
 
@@ -570,6 +573,8 @@ public struct BusinessCatalogItemDTO: Decodable, Sendable, Hashable, Identifiabl
 /// owner/staff catalog read. Route `backend/routes/businesses.js:2386`.
 public struct BusinessCatalogItemsResponse: Decodable, Sendable, Hashable {
     public let items: [BusinessCatalogItemDTO]
+    /// What each item says about being ordered for pickup, by its id (Wave D).
+    public let storefrontItems: [String: StorefrontItemFieldsDTO]
 
     private enum CodingKeys: String, CodingKey {
         case items
@@ -578,6 +583,8 @@ public struct BusinessCatalogItemsResponse: Decodable, Sendable, Hashable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         items = try c.decodeIfPresent([BusinessCatalogItemDTO].self, forKey: .items) ?? []
+        let rows = c.lossyList(BusinessPublicResponse.StorefrontItem.self, forKey: .items)
+        storefrontItems = Dictionary(rows.map { ($0.id, $0.fields) }) { first, _ in first }
     }
 }
 
@@ -631,7 +638,7 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         case id
     }
 
-    private struct StorefrontItem: Decodable {
+    fileprivate struct StorefrontItem: Decodable {
         let id: String
         let fields: StorefrontItemFieldsDTO
 
@@ -800,6 +807,23 @@ public struct BusinessOwnerReviewDTO: Decodable, Sendable, Hashable, Identifiabl
 public struct BusinessOwnerReviewsResponse: Decodable, Sendable, Hashable {
     public let reviews: [BusinessOwnerReviewDTO]
     public let total: Int?
+    /// Of all of them, not only this page's.
+    public let averageRating: Double?
+    /// How many gave each number of stars, "1" to "5".
+    public let distribution: [String: Int]?
+
+    private enum CodingKeys: String, CodingKey {
+        case reviews, total, distribution
+        case averageRating = "average_rating"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        reviews = try container.decode([BusinessOwnerReviewDTO].self, forKey: .reviews)
+        total = try container.decodeIfPresent(Int.self, forKey: .total)
+        averageRating = container.lenient(Double.self, forKey: .averageRating)
+        distribution = container.lenient([String: Int].self, forKey: .distribution)
+    }
 }
 
 /// `POST` and `DELETE /api/businesses/:businessId/follow` response.

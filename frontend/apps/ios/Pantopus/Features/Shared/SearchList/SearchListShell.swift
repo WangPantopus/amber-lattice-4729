@@ -48,6 +48,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// a turn of the iPhone Duo) passes false once it has opened, so the
     /// rebuilt screen doesn't put the keyboard back over what was being read.
     private let focusesOnOpen: Bool
+    /// `results` show before anything is typed too: the search opens on everything there is to find.
+    private let listsBeforeTyping: Bool
     /// The result at the top of the list, kept by a caller whose search
     /// outlives this screen: the rebuilt list opens there, not at its top.
     private let topResult: Binding<Result?>?
@@ -89,6 +91,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         filters: AnyView? = nil,
         emptyState: EmptyStateContent,
         focusesOnOpen: Bool = true,
+        listsBeforeTyping: Bool = false,
         topResult: Binding<Result?>? = nil,
         resultColumns: [GridItem]? = nil,
         resultsFooter: AnyView? = nil,
@@ -96,6 +99,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         onCancel: @escaping () -> Void
     ) {
         self.focusesOnOpen = focusesOnOpen
+        self.listsBeforeTyping = listsBeforeTyping
         self.topResult = topResult
         self.resultColumns = resultColumns
         self.resultsFooter = resultsFooter
@@ -149,10 +153,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("searchListShell")
         .task(id: query) {
-            // Wait 250ms before promoting the live `query` into the
-            // debounced echo. If the user keeps typing, `task(id:)`
-            // cancels the prior task before `Task.sleep` returns —
-            // the cancellation throws and `try?` swallows it.
+            // Wait 250ms before promoting the live `query` into the debounced echo. If the user keeps typing, `task(id:)`
+            // cancels the prior task before `Task.sleep` returns — the cancellation throws and `try?` swallows it.
             try? await Task.sleep(nanoseconds: 250_000_000)
             debouncedQuery = query
         }
@@ -250,12 +252,11 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// debounced echo settles").
     private var phase: BodyPhase {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return .recent }
+        if trimmed.isEmpty, !listsBeforeTyping || (!isLoading && results.isEmpty) { return .recent }
         if isLoading { return .typing }
         if !results.isEmpty { return .results }
-        // After the debounce echo catches up, an empty result set is
-        // genuinely empty; before it catches up, keep shimmering so
-        // the user doesn't see an empty-result flash on every keystroke.
+        // After the debounce echo catches up, an empty result set is genuinely empty; before it catches up, keep
+        // shimmering so the user doesn't see an empty-result flash on every keystroke.
         if debouncedQuery == query { return .empty }
         return .typing
     }
@@ -405,7 +406,6 @@ private extension SearchListShell {
     func resultsBesideDetail(_ beside: Beside) -> some View {
         ListBesideDetail(
             opened: $openedResult,
-            hasRows: phase == .results || (phase == .typing && hadResults),
             onItemChanged: { openedItemChanged(beside) },
             // The bar goes with the results: the field stays over them, not across the window.
             list: { isBeside in
@@ -414,7 +414,7 @@ private extension SearchListShell {
                     .onChange(of: isBeside) { if !isBeside, openedResult != nil { fieldFocused = false } }
             },
             detail: { opened in beside.detail(opened.result) ?? AnyView(besideNote(beside.placeholder)) },
-            placeholder: { besideNote(beside.placeholder) }
+            placeholder: { besideNote(hasResults ? beside.placeholder : "What you find opens here.") }
         )
         .onChange(of: ReadResults(ids: readResultIDs(beside), change: readChange)) { before, now in
             guard let ids = now.ids else { return }
@@ -429,6 +429,11 @@ private extension SearchListShell {
             if let ids = readResultIDs(beside) { closeOpenedResultOnceGone(from: ids) }
         }
         .onChange(of: phase) { before, now in keepHadResults(before: before, now: now) }
+    }
+
+    /// Something to pick, or there was until the results being read now: the note stays the same from letter to letter.
+    private var hasResults: Bool {
+        phase == .results || (phase == .typing && hadResults)
     }
 
     /// Results stay "there" while the next ones are read.
@@ -489,11 +494,6 @@ private extension SearchListShell {
     }
 
     func besideNote(_ text: String) -> some View {
-        BesideListNote(
-            icon: .search,
-            // With nothing found yet there is nothing to pick.
-            line: results.isEmpty ? "What you find opens here." : text,
-            identifier: "searchListBesidePlaceholder"
-        )
+        BesideListNote(icon: .search, line: text, identifier: "searchListBesidePlaceholder")
     }
 }

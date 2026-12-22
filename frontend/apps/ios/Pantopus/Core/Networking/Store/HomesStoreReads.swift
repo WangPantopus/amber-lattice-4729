@@ -35,6 +35,14 @@ enum HomesStoreReads {
         ScreenStore.shared.peek(HomesEndpoints.myHomes(), as: MyHomesResponse.self)
     }
 
+    /// The Home "What do you need?" is about: the default one while the person is a verified resident of it; nil leaves
+    /// it to the server, which takes their first verified Home.
+    static var requestHomeId: String? {
+        guard let home = peekMyHomes()?.value.defaultSharedHome,
+              home.occupancy?.verificationStatus == "verified" else { return nil }
+        return home.id
+    }
+
     /// `GET /api/homes/my-ownership-claims`: the person's own claims, one copy
     /// for My claims, My homes, Place and Today. A claim makes its Home theirs
     /// only once it's approved, so until then those screens name the claim in

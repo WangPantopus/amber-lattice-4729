@@ -119,7 +119,7 @@ struct PkgTopBar<Trailing: View>: View {
         HStack(spacing: Spacing.s0) {
             if let onBack {
                 Button(action: onBack) {
-                    Icon(.chevronLeft, size: 21, color: Theme.Color.appText).frame(width: 36, height: 36)
+                    Icon(.chevronLeft, size: 21, color: Theme.Color.appText).frame(width: 36, height: 36).pointerHighlight()
                 }
                 .accessibilityLabel("Back")
                 .backHiddenBesideList()
@@ -154,7 +154,7 @@ struct PkgTopBarIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Icon(icon, size: 21, color: tint).frame(width: 36, height: 36)
+            Icon(icon, size: 21, color: tint).frame(width: 36, height: 36).pointerHighlight()
         }
         .accessibilityLabel(accessibilityLabel)
     }
@@ -213,6 +213,24 @@ struct PkgRowCard<Content: View>: View {
 /// The room `PkgRowCard` keeps each side of its rows: a marked row's fill reaches out over it, to the card's edges.
 enum PkgRowCardInset {
     static let side: CGFloat = 14
+}
+
+extension View {
+    /// A row that opens something, in a card that keeps `inset` each side of its rows: under an iPad's pointer the row
+    /// tints, and the arrow keys mark it, out to the card's edges. `opens` is false where this person's tap does nothing.
+    func cardRowKeysAndPointer(inset: CGFloat, isKeyed: Bool = false, opens: Bool = true) -> some View {
+        padding(.horizontal, inset)
+            .arrowKeyHighlight(isKeyed)
+            .pointerRowHover(when: opens)
+            .padding(.horizontal, -inset)
+    }
+
+    /// `pointerRowHover` (or a card's, with its `cornerRadius`) only where a tap opens something: a row this person's
+    /// role may only read stays plain under the pointer.
+    @ViewBuilder
+    func pointerRowHover(when opens: Bool, cornerRadius: CGFloat = 0) -> some View {
+        if opens { pointerRowHover(cornerRadius: cornerRadius) } else { self }
+    }
 }
 
 // MARK: - Status chip (package active/archived, invoice status)
@@ -507,14 +525,13 @@ struct PkgGhostButton: View {
 
 /// Blurred bottom dock (top hairline) hosting one or more action buttons.
 struct PkgDock<Content: View>: View {
+    /// The buttons belong to the page's trailing column, where the page is in two (`dockedAction`).
+    var underTrailingColumn = false
     @ViewBuilder var content: Content
 
     var body: some View {
         HStack(spacing: Spacing.s2) { content }
-            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-            .padBottomActionWidth()
-            .besideFold()
-            .padding(.horizontal, 14)
+            .dockedAction(margin: 14, underTrailingColumn: underTrailingColumn)
             .padding(.top, 10)
             .padding(.bottom, 22)
             .background(.ultraThinMaterial)

@@ -12,6 +12,8 @@ struct HouseholdTaskDetailView: View {
     @Environment(\.householdTaskRowStatus) private var rowStatus
     /// `listedFacts` as last read: reading the task again takes it off the screen meanwhile.
     @State private var knownFacts: [String?]?
+    /// The task's version as last read, kept the same way.
+    @State private var readVersion: String?
     @State private var viewModel: HouseholdTaskDetailViewModel
     @State private var isVisible = false
     @State private var mountOwner: UUID?
@@ -45,83 +47,16 @@ struct HouseholdTaskDetailView: View {
     }
 
     var body: some View {
-        Group {
-            if viewModel.loading {
-                ProgressView("Loading task…")
-            } else if let task = viewModel.task, viewModel.isCurrent {
-                Form {
-                    Section {
-                        Text(task.title).font(.headline)
-                        if let description = task.description, !description.isEmpty { Text(description) }
-                    }
-                    Section("Details") {
-                        LabeledContent("Status", value: task.status.replacingOccurrences(of: "_", with: " ").capitalized)
-                        if let priority = task.priority { LabeledContent("Priority", value: priority.capitalized) }
-                        if let due = task.dueAt { LabeledContent("Due", value: dueLabel(due)) }
-                        if let assignee = viewModel.assignee { LabeledContent("Assigned to", value: assignee) }
-                        if let automatic = task.automaticRecurrence {
-                            Text(automatic.label)
-                        } else if let recurrence = HouseholdTasksListViewModel.humanRecurrence(rule: task.recurrenceRule) {
-                            LabeledContent("Repeat preference", value: recurrence)
-                            Text("Automatic repeats are off.").font(.caption)
-                        }
-                        if task.capabilities?.canComplete == true {
-                            Button(task.status == "done" ? "Mark not done" : "Mark done") {
-                                Task { await viewModel.toggleDone() }
-                            }
-                            .disabled(viewModel.acting)
-                            .accessibilityIdentifier("householdTaskDetail.complete")
-                        }
-                    }
-                    Section {
-                        Button("Repeat schedule") {
-                            guard viewModel.isCurrent, isVisible else { return }
-                            recurrencePresentation = RecurrencePresentation(model: HomeTaskRecurrenceViewModel(
-                                homeId: homeId,
-                                taskId: taskId
-                            ))
-                        }.accessibilityIdentifier("householdTaskDetail.recurrence")
-                        Button("Private attachments") {
-                            guard viewModel.isCurrent, isVisible else { return }
-                            if mediaModel == nil { mediaModel = HomeTaskMediaViewModel(homeId: homeId, taskId: taskId) }
-                            if let mediaModel { attachmentPresentation = AttachmentPresentation(model: mediaModel) }
-                        }
-                        .accessibilityIdentifier("householdTaskDetail.attachments")
-                    }
-                    if task.capabilities?.canEdit == true {
-                        Section {
-                            // Launch cut #4 (Open gigs): publishing a household task as
-                            // an open Gig is hidden; Edit task stays.
-                            if LaunchFeatures.openGigs {
-                                Button("Review Gig publication") {
-                                    guard viewModel.isCurrent, isVisible else { return }
-                                    gigPresentation = GigPresentation(model: HomeTaskGigViewModel(homeId: homeId, taskId: taskId))
-                                }.disabled(viewModel.acting).accessibilityIdentifier("householdTaskDetail.gig")
-                            }
-                            Button("Edit task") { Task { await viewModel.edit(onAllowed: onEdit) } }
-                                .disabled(viewModel.acting)
-                        }
-                    }
-                }
-                .refreshable {
-                    guard isVisible, scenePhase == .active else { return }
-                    await viewModel.load()
-                }
-            } else {
-                ContentUnavailableView {
-                    Label("Task unavailable", systemImage: "checklist")
-                } description: {
-                    Text(viewModel.error ?? "This task is unavailable.")
-                } actions: {
-                    if viewModel.isCurrent {
-                        Button("Retry") { resumeCurrentScreen() }
-                    }
-                }
-            }
-        }
+        HouseholdTaskBesideSchedule(
+            homeId: homeId,
+            taskId: taskId,
+            isOn: viewModel.isCurrent && knownFacts != nil && viewModel.error == nil && recurrencePresentation == nil,
+            taskVersion: readVersion,
+            onChanged: { resumeCurrentScreen() },
+            page: { beside in page(besideSchedule: beside) }
+        )
         .navigationTitleUnlessBesideList("Task")
         .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier("householdTaskDetail")
         .sheet(item: $attachmentPresentation) { presentation in
             HomeTaskMediaView(model: presentation.model)
                 // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
@@ -131,7 +66,7 @@ struct HouseholdTaskDetailView: View {
             HomeTaskRecurrenceView(model: presentation.model)
                 // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
                 // doesn't pass its content's height to the card); the full sheet on phones, as before.
-                .frame(idealHeight: 760)
+                .cardIdealHeight(760)
                 .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(item: $gigPresentation, onDismiss: { resumeCurrentScreen() }, content: { presentation in
@@ -141,6 +76,7 @@ struct HouseholdTaskDetailView: View {
         })
         .onChange(of: listedFacts) { _, facts in
             guard let facts else { return }
+            readVersion = viewModel.task?.updatedAt
             if let knownFacts, knownFacts != facts { besideList?.itemChanged() }
             knownFacts = facts
         }
@@ -185,6 +121,96 @@ struct HouseholdTaskDetailView: View {
             }
             if attachmentPresentation == nil { mediaModel?.retire()
                 mediaModel = nil
+            }
+        }
+    }
+
+    /// The task itself. `besideSchedule`: its repeat schedule stands past it.
+    private func page(besideSchedule: Bool) -> some View {
+        Group {
+            if viewModel.loading {
+                ProgressView("Loading task…")
+            } else if let task = viewModel.task, viewModel.isCurrent {
+                Form {
+                    Section {
+                        Text(task.title).font(.headline)
+                        if let description = task.description, !description.isEmpty { Text(description) }
+                    }
+                    details(task)
+                    actions(task, besideSchedule: besideSchedule)
+                }
+                .refreshable {
+                    guard isVisible, scenePhase == .active else { return }
+                    await viewModel.load()
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("Task unavailable", systemImage: "checklist")
+                } description: {
+                    Text(viewModel.error ?? "This task is unavailable.")
+                } actions: {
+                    if viewModel.isCurrent {
+                        Button("Retry") { resumeCurrentScreen() }
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("householdTaskDetail")
+    }
+
+    private func details(_ task: HomeTaskDTO) -> some View {
+        Section("Details") {
+            LabeledContent("Status", value: task.status.replacingOccurrences(of: "_", with: " ").capitalized)
+            if let priority = task.priority { LabeledContent("Priority", value: priority.capitalized) }
+            if let due = task.dueAt { LabeledContent("Due", value: dueLabel(due)) }
+            if let assignee = viewModel.assignee { LabeledContent("Assigned to", value: assignee) }
+            if let automatic = task.automaticRecurrence {
+                Text(automatic.label)
+            } else if let recurrence = HouseholdTasksListViewModel.humanRecurrence(rule: task.recurrenceRule) {
+                LabeledContent("Repeat preference", value: recurrence)
+                Text("Automatic repeats are off.").font(.caption)
+            }
+            if task.capabilities?.canComplete == true {
+                Button(task.status == "done" ? "Mark not done" : "Mark done") {
+                    Task { await viewModel.toggleDone() }
+                }
+                .disabled(viewModel.acting)
+                .accessibilityIdentifier("householdTaskDetail.complete")
+            }
+        }
+    }
+
+    @ViewBuilder private func actions(_ task: HomeTaskDTO, besideSchedule: Bool) -> some View {
+        Section {
+            // Not beside the schedule itself.
+            if !besideSchedule {
+                Button("Repeat schedule") {
+                    guard viewModel.isCurrent, isVisible else { return }
+                    recurrencePresentation = RecurrencePresentation(model: HomeTaskRecurrenceViewModel(
+                        homeId: homeId,
+                        taskId: taskId
+                    ))
+                }.accessibilityIdentifier("householdTaskDetail.recurrence")
+            }
+            Button("Private attachments") {
+                guard viewModel.isCurrent, isVisible else { return }
+                if mediaModel == nil { mediaModel = HomeTaskMediaViewModel(homeId: homeId, taskId: taskId) }
+                if let mediaModel { attachmentPresentation = AttachmentPresentation(model: mediaModel) }
+            }
+            .accessibilityIdentifier("householdTaskDetail.attachments")
+        }
+        if task.capabilities?.canEdit == true {
+            Section {
+                // Launch cut #4 (Open gigs): publishing a household task as
+                // an open Gig is hidden; Edit task stays.
+                if LaunchFeatures.openGigs {
+                    Button("Review Gig publication") {
+                        guard viewModel.isCurrent, isVisible else { return }
+                        gigPresentation = GigPresentation(model: HomeTaskGigViewModel(homeId: homeId, taskId: taskId))
+                    }.disabled(viewModel.acting).accessibilityIdentifier("householdTaskDetail.gig")
+                }
+                Button("Edit task") { Task { await viewModel.edit(onAllowed: onEdit) } }
+                    .disabled(viewModel.acting)
             }
         }
     }
