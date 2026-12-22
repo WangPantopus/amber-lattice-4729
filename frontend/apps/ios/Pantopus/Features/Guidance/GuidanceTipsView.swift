@@ -20,6 +20,8 @@ struct GuidanceTipsView: View {
             header: { EmptyView() },
             body: { list }
         )
+        // On an iPad window that holds two columns the tips take the window's whole width.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .guidanceCardKeys()
     }
@@ -42,7 +44,7 @@ struct GuidanceTipsView: View {
                 }
             }
         }
-        .padding(.horizontal, Spacing.s4)
+        .wideColumnsMargins()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("guidance.tips")
     }
