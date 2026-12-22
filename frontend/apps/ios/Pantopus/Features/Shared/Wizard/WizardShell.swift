@@ -158,22 +158,7 @@ public struct WizardShell<Content: View>: View {
                 .frame(maxWidth: showsRail && !showsPreview ? WizardWideLayout.stepReadingWidth : nil)
                 .frame(maxWidth: .infinity)
             if showsPreview, let preview {
-                if layout.foldGap > 0 {
-                    // Over the Duo's fold: the preview starts past it.
-                    Color.clear.frame(width: layout.foldGap)
-                }
-                Divider().background(Theme.Color.appBorderSubtle)
-                ScrollView {
-                    // At its own width, centred, as it will look; not stretched across a wide column.
-                    preview()
-                        .padding(Spacing.s4)
-                        .frame(maxWidth: WizardWideLayout.previewContentWidth)
-                        .frame(maxWidth: .infinity, alignment: .top)
-                }
-                .frame(width: layout.preview)
-                .background(Theme.Color.appSurfaceSunken)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("wizardLivePreview")
+                LivePreviewColumn(layout: layout, identifier: "wizardLivePreview", preview: preview)
             }
         }
         // Takes the room it is offered, not the room its parts add up to: they get their widths from this one, so measured
@@ -199,7 +184,7 @@ public struct WizardShell<Content: View>: View {
         let layout = wideLayout
         return (
             layout.rail > 0 ? layout.rail + 1 : 0,
-            layout.preview > 0 ? layout.foldGap + 1 + layout.preview : 0
+            layout.previewRoom
         )
     }
 
