@@ -95,19 +95,10 @@ struct BusinessCatalogTabRoot: View {
             case .hours:
                 hours
             case .registers:
-                ScrollView {
-                    if let registers {
-                        // It reads them itself, as it does in the import sheet.
-                        PosConnectionsPanel(model: registers, canManage: context.access?.business("catalog.manage") == true) {
-                            context.push(.businessPaymentsOwner(businessId: context.businessId))
-                        }
-                        .padding(Spacing.s4)
+                BusinessRegistersTab(context: context, model: registers)
+                    .task {
+                        if registers == nil { registers = PosConnectionsModel(businessId: context.businessId) }
                     }
-                }
-                .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-                .task {
-                    if registers == nil { registers = PosConnectionsModel(businessId: context.businessId) }
-                }
             default:
                 EmptyView()
             }
