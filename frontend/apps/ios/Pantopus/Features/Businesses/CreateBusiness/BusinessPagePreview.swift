@@ -30,6 +30,9 @@ struct BusinessPageSoFar: Equatable {
     /// "Camas, WA".
     var locality = ""
     var isVerified = false
+    /// The pictures of a page that exists already.
+    var logoURL: URL?
+    var bannerURL: URL?
     var categories: [String] = []
     var trustLines: [BusinessTrustLine] = []
     var about = ""
@@ -123,7 +126,9 @@ struct BusinessPagePreview: View {
             handle: page.handle.isEmpty ? nil : "@\(page.handle)",
             locality: page.locality.isEmpty ? nil : page.locality,
             logoIcon: page.name.isEmpty ? .building2 : nil,
+            logoImageURL: page.logoURL,
             logoImage: logo,
+            bannerImageURL: page.bannerURL,
             verified: page.isVerified,
             // No shield on the chip for an unverified business, as on the page.
             chipIcon: page.isVerified ? .shieldCheck : nil
@@ -203,7 +208,7 @@ struct BusinessPagePreview: View {
 
     private func words(_ part: BusinessPageSoFar.Part) -> String {
         switch part {
-        case .trust: "What your official record says shows here."
+        case .trust: "Once you've proved it's yours, what your official record says shows here."
         case .about: "What you write about your business shows here."
         case .hours: "Your opening hours show here."
         case .place: "Where customers find you shows here."
