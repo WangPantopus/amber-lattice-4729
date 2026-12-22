@@ -1316,12 +1316,16 @@ object DeepLinkRouter {
                 Paths.queryParam(queryPart, "t")?.takeIf { segments.size == 1 && it.isNotBlank() }?.let(Destination::ClaimReceipt)
                     ?: Destination.Unknown(raw)
             "book", "booking" -> bookingPage(segments, queryPart) ?: Destination.Unknown(raw)
-            // Wave D: a pickup order by its id. `/order/<receipt token>` is a guest's, and the web's.
-            "order" ->
-                segments.getOrNull(1)
-                    ?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }
-                    ?.let { Destination.Order(it.lowercase()) } ?: Destination.Unknown(raw)
-            "orders" -> if (segments.size == 1) Destination.MyOrders else Destination.Unknown(raw)
+            // Wave D: a pickup order by its id, also at the web's address for someone signed in (`/app/orders/<id>`), as on
+            // iPhone. `/order/<receipt token>` is a guest's, and the web's.
+            "order", "orders" ->
+                if (first == "orders" && segments.size == 1) {
+                    Destination.MyOrders
+                } else {
+                    segments.getOrNull(1)
+                        ?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }
+                        ?.let { Destination.Order(it.lowercase()) } ?: Destination.Unknown(raw)
+                }
             // Nav simplification: the web's one hub for orders, bookings, receipts and rewards, and its old addresses.
             "activity" -> if (segments.size == 1) Destination.ActivityHub(tabQuery) else Destination.Unknown(raw)
             "rewards" -> if (segments.size == 1) Destination.ActivityHub("rewards") else Destination.Unknown(raw)
