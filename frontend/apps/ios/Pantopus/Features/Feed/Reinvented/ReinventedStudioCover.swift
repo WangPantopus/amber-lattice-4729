@@ -28,7 +28,7 @@ final class ReinventedStudioPresenter {
     /// The Studio's name among what the app's windows share (`AppScenes.oneWindow`).
     fileprivate static let name = "pulse.studio"
     /// The Studio that came up last, and its window (`\.appSceneID`).
-    @ObservationIgnored private var up: (request: UUID, sceneID: String)?
+    private var up: (request: UUID, sceneID: String)?
 
     /// The app window the Studio is up in. None is for a moment after it opened. Nor once its window has gone, until the
     /// person is where Pulse is in front: the next window may be noted for it (`AppScenes`) while it shows another tab.
@@ -47,6 +47,14 @@ final class ReinventedStudioPresenter {
     /// Two windows on an iPad share the one Studio, as they share the camera. Always false with one window.
     var isInAnotherWindow: Bool {
         window.map { $0 !== AppScenes.current } ?? false
+    }
+
+    /// The Studio is over what the window `sceneID` shows: the one it is up in, or, just opened, the one in use, where it
+    /// comes up. Asked in a body, it is asked again as the Studio opens, comes up or closes.
+    func isOver(_ sceneID: String?) -> Bool {
+        guard composing != nil else { return false }
+        guard AppScenes.windowScenes.count > 1 else { return true }
+        return (window ?? AppScenes.current)?.session.persistentIdentifier == sceneID
     }
 
     /// Whether another Studio can open. One that is open is never replaced or given up for it: it is up in another window,
@@ -96,6 +104,7 @@ final class ReinventedStudioPresenter {
     }
 
     func close() {
+        composing?.model.countStudioClosed()
         composing = nil
         saysWhere = false
         closings += 1
@@ -179,6 +188,10 @@ struct ReinventedStudioCover: ViewModifier {
                             onClose: { viewer.close() }
                         )
                     }
+            }
+            // A Moment that waited under the Studio in the window over the map, and came here as the screen narrowed.
+            .onChange(of: presenter.composing == nil) { _, closed in
+                if closed { viewer.watching?.isUnderStudio = false }
             }
     }
 

@@ -513,9 +513,9 @@ export default function AvailabilityEditorPage() {
         {tab === "limits" && <BookingLimitsForm owner={owner} />}
       </div>
 
-      {/* Sticky save bar — hours tab (not in isUnset state) */}
+      {/* Sticky save bar, as the hub's, with room for the round + at its right end — hours tab (not in isUnset state) */}
       {tab === "hours" && !isUnset && (
-        <div className="sticky bottom-[var(--fab-lift,0px)] z-10 -mx-4 mt-6 border-t border-app-border bg-app-surface/95 px-4 py-3 backdrop-blur">
+        <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] z-10 -mx-4 mt-6 border-t border-app-border bg-app-surface/95 py-3 pl-4 pr-20 backdrop-blur xl:pr-4">
           <button
             type="button"
             onClick={saveHours}

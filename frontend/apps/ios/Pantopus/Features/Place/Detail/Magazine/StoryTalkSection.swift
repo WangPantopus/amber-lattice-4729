@@ -34,6 +34,9 @@ struct StoryTalkSection: View {
         .accessibilityIdentifier("storyTalk")
         .onChange(of: composerFocused) { _, focused in talk.isComposing = focused }
         .task { await giveKeyboardBack() }
+        // An open story's box is left alone when a reply went (`UnsentReplies.went`), as an open post's is.
+        .onAppear { talk.screens.screenDidAppear() }
+        .onDisappear { talk.screens.screenDidDisappear() }
         .confirmationDialog(
             "Delete this reply?",
             isPresented: Binding(get: { commentPendingDelete != nil }, set: { if !$0 { commentPendingDelete = nil } }),

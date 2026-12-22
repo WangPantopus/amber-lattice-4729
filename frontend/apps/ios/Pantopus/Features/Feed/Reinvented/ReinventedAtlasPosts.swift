@@ -280,6 +280,7 @@ struct ReinventedAtlasPostsView: View {
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s6)
+            .modifier(ReinventedRaisesSheet())
         }
         .refreshable { await model.load() }
         .task { await model.load() }

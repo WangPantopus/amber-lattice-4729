@@ -144,6 +144,7 @@ extension MomentsComposerModel {
                 return false
             }
             let sentPlace = studioPost.sentPlace
+            countStudioSent(as: .post)
             discardPrepared()
             marking.studio?.post = MomentsStudioPostDraft()
             PulsePostsRefresh.notifyPostCreated(
@@ -151,7 +152,8 @@ extension MomentsComposerModel {
                     postId: postId,
                     toConnections: !placed,
                     latitude: placed ? (sentPlace?.latitude ?? pin?.latitude) : nil,
-                    longitude: placed ? (sentPlace?.longitude ?? pin?.longitude) : nil
+                    longitude: placed ? (sentPlace?.longitude ?? pin?.longitude) : nil,
+                    fromPulse: offersPost
                 )
             )
             return true
