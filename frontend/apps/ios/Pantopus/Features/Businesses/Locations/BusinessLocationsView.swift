@@ -27,7 +27,7 @@ public struct BusinessLocationsView: View {
     }
 
     public var body: some View {
-        ListBesideDetail(opened: $form.opened) { beside in
+        ListBesideDetail(opened: $form.opened, isNew: header == nil && nothingYet != nil) { beside in
             list(beside: beside)
         } detail: { target in
             BusinessLocationEditorView(viewModel: viewModel.editor(for: target)) { form.close() }
@@ -52,7 +52,21 @@ public struct BusinessLocationsView: View {
         }
     }
 
+    @ViewBuilder
     private func list(beside: Bool) -> some View {
+        Group {
+            if beside, nothingYet != nil {
+                // The note has the other side.
+                ScrollView { header }
+                    .refreshable { await viewModel.refresh() }
+            } else {
+                rows(beside: beside)
+            }
+        }
+        .onChange(of: beside, initial: true) { _, isBeside in route(beside: isBeside) }
+    }
+
+    private func rows(beside: Bool) -> some View {
         ListOfRowsView(dataSource: viewModel) { header }
             .rowContent { row in
                 // The one open beside the list is outlined.
@@ -66,7 +80,6 @@ public struct BusinessLocationsView: View {
                         .accessibilityAddTraits(.isSelected)
                 )
             }
-            .onChange(of: beside, initial: true) { _, isBeside in route(beside: isBeside) }
             // The keyboard is the open form's: the add button stays where it was.
             .ignoresSafeArea(beside ? .keyboard : [], edges: .bottom)
     }
@@ -81,9 +94,40 @@ public struct BusinessLocationsView: View {
         viewModel.opensBeside = { form.wrappedValue.show($0) }
     }
 
-    /// Beside the list while none is open: the places on a map, or a word on what to do.
+    /// The note of a list without a place, or of one that couldn't be read; nil once there is one, and while it is read.
+    private var nothingYet: EmptyState? {
+        switch viewModel.state {
+        case .loading, .loaded:
+            nil
+        case let .empty(note):
+            EmptyState(
+                icon: note.icon,
+                headline: note.headline,
+                subcopy: note.subcopy,
+                cta: note.ctaTitle.flatMap { title in
+                    note.onCTA.map { add in EmptyState.CTA(title: title) { add() } }
+                },
+                tint: note.tint ?? Theme.Color.businessBg,
+                accent: note.accent ?? Theme.Color.business
+            )
+        case .error:
+            EmptyState(
+                icon: .alertCircle,
+                headline: "Couldn't load your locations",
+                subcopy: "Check your connection and try again.",
+                cta: EmptyState.CTA(title: "Try again") { await viewModel.load() },
+                tint: Theme.Color.businessBg,
+                accent: Theme.Color.business
+            )
+        }
+    }
+
+    /// Beside the list while none is open: the places on a map, a word on what to do, or the note of a list without one.
     @ViewBuilder private var placeholder: some View {
-        if BusinessLocationsMap.shows(viewModel.locations) {
+        if let nothingYet {
+            nothingYet
+                .accessibilityIdentifier("businessLocations.nothingYet")
+        } else if BusinessLocationsMap.shows(viewModel.locations) {
             BusinessLocationsMap(locations: viewModel.locations) { form.show(.saved($0)) }
         } else if !viewModel.locations.isEmpty {
             BesideListNote(

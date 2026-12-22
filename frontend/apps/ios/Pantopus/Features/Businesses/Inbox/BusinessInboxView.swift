@@ -21,6 +21,8 @@ public struct BusinessInboxView: View {
     /// Open beside the list on a big screen: a conversation from Messages, a post from Mentions. Each half keeps its own.
     @State private var openedRoom: BusinessInboxOpened?
     @State private var openedPost: BusinessInboxOpened?
+    /// A conversation or a post was listed since the inbox was opened.
+    @State private var hasHadRows = false
     @Environment(\.openBeside) private var openBeside
 
     private let onBack: @MainActor () -> Void
@@ -71,6 +73,7 @@ public struct BusinessInboxView: View {
                 ListBesideDetail(
                     opened: viewModel.section == .messages ? $openedRoom : $openedPost,
                     hasRows: hasRows,
+                    isNew: isNew,
                     onItemChanged: { Task { await viewModel.refresh() } },
                     list: { beside in list(beside: beside) },
                     detail: { item in detail(item) },
@@ -201,10 +204,22 @@ public struct BusinessInboxView: View {
             .refreshable { await viewModel.refresh() }
             .accessibilityIdentifier("businessInbox.mentionsList")
         case .empty:
-            if viewModel.section == .mentions, viewModel.verificationRequired {
-                mentionsHeaderBanner.padding([.horizontal, .top], Spacing.s4)
+            let asksToVerify = viewModel.section == .mentions && viewModel.verificationRequired
+            if asksToVerify, isNew, WideLayout.isBigScreen {
+                // The page is the note's: what to do next stands right under it.
+                VStack(spacing: Spacing.s3) {
+                    emptyLayout
+                    mentionsHeaderBanner
+                        .frame(maxWidth: 480)
+                        .padding(.horizontal, Spacing.s4)
+                        .besideFold()
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .centeredClearOfFold()
+            } else {
+                if asksToVerify { mentionsHeaderBanner.padding([.horizontal, .top], Spacing.s4) }
+                emptyLayout
             }
-            emptyLayout
         case let .error(message):
             EmptyState(
                 icon: .alertCircle,
@@ -362,6 +377,12 @@ private extension BusinessInboxView {
         }
     }
 
+    /// Nothing to pick so far, in either section: the note has the page to itself. The first row brings the two sides,
+    /// and they stay.
+    var isNew: Bool {
+        !hasRows && !hasHadRows
+    }
+
     /// The post beside the list was answered or changed on its own page: its card follows.
     func postChanged(_ note: Notification) {
         guard let openedPost, let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange,
@@ -382,9 +403,11 @@ private extension BusinessInboxView {
         case .loading:
             break
         case let .loadedRooms(rooms):
+            hasHadRows = true
             // With more to load, one that isn't here can be further down.
             if let openedRoom, !viewModel.canLoadMore, !rooms.contains(where: { $0.id == openedRoom.id }) { self.openedRoom = nil }
         case let .loadedMentions(mentions):
+            hasHadRows = true
             if let openedPost, !mentions.contains(where: { $0.id == openedPost.id }) { self.openedPost = nil }
         case .empty:
             if viewModel.section == .messages { openedRoom = nil } else { openedPost = nil }

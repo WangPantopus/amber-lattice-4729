@@ -124,13 +124,14 @@ struct MyOrdersView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    ForEach(0..<4, id: \.self) { _ in Shimmer(height: 92, cornerRadius: Radii.lg) }
-                }
-                .padding(Spacing.s4)
+            // On a big screen the grey rows stand where the orders will, on the list's side.
+            ListBesideDetail(opened: $opened, hasRows: false) { _ in
+                loadingRows
+            } detail: { id in
+                OrderTrackerView(orderId: id, onBack: closeOpened)
+            } placeholder: {
+                EmptyView()
             }
-            .accessibilityIdentifier("myOrders.loading")
         case let .failed(message):
             EmptyState(
                 icon: .alertCircle,
@@ -176,6 +177,19 @@ struct MyOrdersView: View {
                 )
             }
         }
+    }
+
+    private var loadingRows: some View {
+        ScrollView {
+            VStack(spacing: Spacing.s3) {
+                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 92, cornerRadius: Radii.lg) }
+            }
+            .padding(Spacing.s4)
+            // As wide as the list's own rows on a big screen.
+            .frame(maxWidth: WideLayout.isBigScreen ? 640 : .infinity)
+            .frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier("myOrders.loading")
     }
 
     private func closeOpened() {

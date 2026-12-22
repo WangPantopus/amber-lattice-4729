@@ -134,14 +134,8 @@ struct BusinessOrdersView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    Shimmer(height: 36, cornerRadius: Radii.md)
-                    ForEach(0..<2, id: \.self) { _ in Shimmer(height: 220, cornerRadius: Radii.xl) }
-                }
-                .padding(Spacing.s4)
-            }
-            .accessibilityIdentifier("businessOrders.loading")
+            BusinessOrdersLoading(width: $queueWidth, hinge: $hinge)
+                .accessibilityIdentifier("businessOrders.loading")
         case let .failed(message):
             EmptyState(
                 icon: .alertCircle,
