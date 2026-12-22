@@ -87,7 +87,8 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
       : opens('quotes') && can('quotes.manage') && { key: 'quotes', icon: ClipboardList, title: 'Quotes', line: 'Answer quote requests', open: () => go('quotes') },
     canShare && { key: 'moment', icon: Sparkles, title: 'Post a Moment', line: 'Link an item to buy', live: liveMoments, open: () => setSheet('moment') },
   ].filter(Boolean) as { key: string; icon: LucideIcon; title: string; line: string; live?: number; money?: boolean; open: () => void }[];
-  // What the first and the third tile open depends on the money switches: pressed before those were read, they open then.
+  // What the first and the third tile open depends on the money switches: pressed before those were read, it opens then,
+  // unless something else was pressed meanwhile.
   const [pressed, setPressed] = useState<string | null>(null);
   const due = pressed && moneyKnown ? tiles.find((tile) => tile.key === pressed) ?? null : null;
   useEffect(() => {
@@ -116,7 +117,7 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
       {tiles.length > 0 && (
         <div role="group" aria-label="Quick actions" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {tiles.map((tile) => (
-            <button key={tile.key} type="button" onClick={tile.money && !moneyKnown ? () => setPressed(tile.key) : tile.open} aria-busy={pressed === tile.key} data-testid={`quick-${tile.key}`}
+            <button key={tile.key} type="button" onClick={() => { const wait = tile.money === true && !moneyKnown; setPressed(wait ? tile.key : null); if (!wait) tile.open(); }} aria-busy={pressed === tile.key} data-testid={`quick-${tile.key}`}
               className="relative flex min-h-[92px] flex-col items-start rounded-xl border border-app bg-surface p-3.5 text-left transition hover:border-violet-300 hover:bg-surface-raised aria-busy:animate-pulse">
               <tile.icon className="h-5 w-5 text-violet-600 dark:text-violet-300" aria-hidden />
               <span className="mt-1.5 text-sm font-bold leading-snug text-app">{tile.title}</span>
