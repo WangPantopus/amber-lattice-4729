@@ -26,10 +26,11 @@ extension BusinessMapView {
             }
             card = .listing(ref)
             await map.start()
-        case let .nearby(words):
+        case let .nearby(words, around):
             await map.start()
             let words = words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let target = map.flyHome(wide: !words.isEmpty)
+            let place = around.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            let target = map.flyHome(orTo: place, wide: !words.isEmpty)
             guard !words.isEmpty else { return }
             list.text = words
             // With no place known there is nowhere to go: the words wait in the box until the map is on a town.

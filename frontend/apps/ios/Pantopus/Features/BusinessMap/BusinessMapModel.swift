@@ -425,14 +425,14 @@ extension BusinessMapModel {
         position = .region(MKCoordinateRegion(center: centre, span: span))
     }
 
-    /// Goes around the person's home (else the phone); `wide` for a search, which looks further. Returns where it is
-    /// going, nil when there is nowhere to go or the map is there already.
-    func flyHome(wide: Bool) -> CLLocationCoordinate2D? {
-        guard let origin else { return nil }
-        let target = MKCoordinateRegion(center: origin.coordinate, span: wide ? Self.areaSpan : Self.townSpan)
+    /// Goes around the person's home (else the phone, else `place`); `wide` for a search, which looks further. Returns
+    /// where it is going, nil when there is nowhere to go or the map is there already.
+    func flyHome(orTo place: CLLocationCoordinate2D?, wide: Bool) -> CLLocationCoordinate2D? {
+        guard let centre = origin?.coordinate ?? place else { return nil }
+        let target = MKCoordinateRegion(center: centre, span: wide ? Self.areaSpan : Self.townSpan)
         if let region, ReinventedMapBox(region).isAbout(ReinventedMapBox(target)) { return nil }
         fly(target)
-        return origin.coordinate
+        return centre
     }
 
     /// "0.4 mi from home" / "0.4 mi away", when there is somewhere to measure from.

@@ -211,6 +211,7 @@ struct BusinessMapView: View {
             let suffix = list.expandedSearch ? " nearby for \u{201C}\(searched)\u{201D}" : " for \u{201C}\(searched)\u{201D}"
             return "\(BusinessMapWords.count(found))\(suffix)"
         }
+        if let waiting = list.waitingWords { return "Zoom in to look for \u{201C}\(waiting)\u{201D}" }
         switch map.mode {
         case .loading:
             return "Finding businesses\u{2026}"

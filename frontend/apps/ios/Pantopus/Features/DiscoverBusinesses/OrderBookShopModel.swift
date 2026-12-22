@@ -45,7 +45,7 @@ final class OrderBookShopModel {
     /// The query the results are for (items need two letters).
     private(set) var searched = ""
     /// Where to look for a person with no home (the server looks around the home of one who has it).
-    private var here: UserCoordinate?
+    private(set) var here: UserCoordinate?
     private var reads = 0
     private var debounceTask: Task<Void, Never>?
     private let api: APIClient

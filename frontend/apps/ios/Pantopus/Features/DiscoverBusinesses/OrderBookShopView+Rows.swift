@@ -168,7 +168,7 @@ extension OrderBookShopView {
             heading("More businesses nearby")
             ForEach(model.shownListings) { listing in listingRow(listing) }
             link(icon: .map, "See all on the map", identifier: "orderBookShop.seeAll") {
-                actions.openMap?(.nearby(words: model.searched))
+                actions.openMap?(.nearby(words: model.searched, around: model.here))
             }
             Text(BusinessMapWords.sources)
                 .scaledFont(11)

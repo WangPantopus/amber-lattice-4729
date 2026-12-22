@@ -37,13 +37,14 @@ final class BusinessMapListModel {
     private(set) var items: [BusinessItemSearchResponse.Item] = []
     private(set) var itemsTotal = 0
 
+    /// The words a door opened the map with, while it shows half the country and has nowhere to go: they wait in the box
+    /// and are searched on the first town it comes to, as on web.
+    private var waitsForTown: String?
+
     /// A search made before the map had an area to search: it goes out with the map's first one.
     @ObservationIgnored private var waitsForArea = false
     /// Where the map is on its way to: the waiting search goes out once it rests there, not on the way.
     @ObservationIgnored private var arrival: CLLocationCoordinate2D?
-    /// The words a door opened the map with, while it shows half the country and has nowhere to go: they wait in the box
-    /// and are searched on the first town it comes to, as on web.
-    @ObservationIgnored private var waitsForTown: String?
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var filters = BusinessMapEndpoints.Filters()
     @ObservationIgnored private var readTask: Task<Void, Never>?
@@ -55,6 +56,11 @@ final class BusinessMapListModel {
 
     var isSearching: Bool {
         searched != nil
+    }
+
+    /// The words waiting for a town, while the box still says them.
+    var waitingWords: String? {
+        waitsForTown == text ? waitsForTown : nil
     }
 
     /// Nothing at all in the list.
