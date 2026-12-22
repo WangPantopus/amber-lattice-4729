@@ -319,6 +319,25 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         }
     }
 
+    /// The Counter's soonest pieces, for the side beside the Mailbox while nothing is open there (`MailWaitingTray`).
+    let waiting = MailWaitingOnYou()
+
+    /// They lie beside Incoming: the Counter lists them itself, and the Vault, Sent and a closed Home keep the note.
+    var showsWaiting: Bool {
+        isLive && !showsSent && currentTab == .incoming && closedHome == nil
+            && waiting.drawer == selectedDrawer && !waiting.mail.isEmpty
+    }
+
+    var waitingItems: [MailCounterItem] {
+        waiting.mail.map { MailCounterItem.make(piece: piece(for: $0, drawer: waiting.drawer ?? .me), mail: $0, clock: .current) }
+    }
+
+    /// Asked for by that side only.
+    func readWaiting() async {
+        guard isLive, seededState == nil else { return }
+        await waiting.read(selectedDrawer, from: api)
+    }
+
     /// The Counter's button for one piece: Pay opens the invoice, the rest the letter.
     func act(on item: MailCounterItem) {
         switch item.action {
@@ -593,7 +612,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     public func openMail(_ mailId: String) {
         // A coupon saved from a local offer opens the offer itself (its QR, its live state), not its filed copy. A
         // receipt for an order paid with one is a letter of its own.
-        if let saved = loadedMail.first(where: { $0.id == mailId }), let deliveryId = Self.savedCouponDelivery(saved) {
+        if let saved = (loadedMail + waiting.mail).first(where: { $0.id == mailId }), let deliveryId = Self.savedCouponDelivery(saved) {
             openOffer = LocalOfferOpen(deliveryId: deliveryId, homeId: saved.item.recipientHomeId, savedMailId: mailId)
             return
         }
@@ -797,6 +816,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         } else {
             await reloadActiveCombo(keepingRows: true)
         }
+        if waiting.drawer != nil { await readWaiting() }
         await fetchChristmasCards()
     }
 
@@ -824,6 +844,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     }
 
     public func dropLoadedMail(_ mailId: String) {
+        waiting.drop(mailId)
         guard sampleProvider == nil, loadedMail.contains(where: { $0.id == mailId }) else { return }
         loadedMail.removeAll { $0.id == mailId }
         offset = loadedMail.count

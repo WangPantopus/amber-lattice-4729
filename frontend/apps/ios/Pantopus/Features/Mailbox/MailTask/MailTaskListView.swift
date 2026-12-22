@@ -27,6 +27,8 @@ public struct MailTaskListView: View {
     @State private var viewModel: MailTaskListViewModel
     /// The new task's form in two columns or, at a form's width, in one.
     @State private var pageWidth: CGFloat = 0
+    /// How many tasks lie side by side, for the arrow keys.
+    @State private var across = 1
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(viewModel: MailTaskListViewModel) {
@@ -198,6 +200,12 @@ public struct MailTaskListView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .refreshable { await viewModel.refresh() }
+        .modifier(MailCardKeys(
+            grids: [active, viewModel.showsCompleted ? completed : []].map { $0.map(\.id) },
+            across: across
+        ) { id in
+            if let row = (active + completed).first(where: { $0.id == id }) { viewModel.openTask(row) }
+        })
         .mailCardGridWidens()
     }
 
@@ -206,9 +214,10 @@ public struct MailTaskListView: View {
     private func taskCards(_ rows: [MailTaskRow]) -> some View {
         if WideLayout.mayBeBigScreen {
             if !rows.isEmpty {
-                MailCardGrid {
+                MailCardGrid(across: $across) {
                     ForEach(rows) { row in
                         taskCard(row)
+                            .listOfRowsKeyHighlight(row.id, cornerRadius: Radii.xl)
                     }
                 }
             }

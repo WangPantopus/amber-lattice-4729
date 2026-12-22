@@ -18,6 +18,8 @@ import SwiftUI
 
 public struct HomeRecordsView: View {
     @State private var viewModel: HomeRecordsViewModel
+    /// How many assets lie side by side, for the arrow keys.
+    @State private var across = 1
 
     public init(viewModel: HomeRecordsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -158,7 +160,7 @@ public struct HomeRecordsView: View {
                 if WideLayout.mayBeBigScreen {
                     // On a big screen, as many assets across as fit at a phone card's width.
                     if !viewModel.filteredAssets.isEmpty {
-                        MailCardGrid {
+                        MailCardGrid(across: $across) {
                             assetCards
                         }
                     }
@@ -180,11 +182,15 @@ public struct HomeRecordsView: View {
         .refreshable { await viewModel.refresh() }
         .mailCardGridWidens()
         .accessibilityIdentifier("homeRecords_list")
+        .modifier(MailCardKeys(grids: [viewModel.filteredAssets.map(\.id)], across: across) { id in
+            if let asset = viewModel.filteredAssets.first(where: { $0.id == id }) { viewModel.openAsset(asset) }
+        })
     }
 
     private var assetCards: some View {
         ForEach(viewModel.filteredAssets) { asset in
             AssetLinkCard(asset: asset) { viewModel.openAsset(asset) }
+                .listOfRowsKeyHighlight(asset.id)
         }
     }
 

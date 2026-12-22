@@ -4,8 +4,8 @@
 //
 //  The right half of Mail's two columns while nothing is open beside the
 //  Mailbox (the open iPhone Duo held sideways, an iPad): the Christmas
-//  cards, the Home that waits for proof of its address, or a line that says
-//  what to do.
+//  cards, the Home that waits for proof of its address, what waits on the
+//  Counter, or a line that says what to do.
 //
 
 import SwiftUI
@@ -16,16 +16,43 @@ struct MailPiecePlaceholder: View {
     let mailbox: MailboxRootViewModel
 
     var body: some View {
+        side
+            .pantopusAnimation(.componentState, value: mailbox.showsWaiting)
+            // Again each time a piece closes, as this comes back then.
+            .task(id: mailbox.selectedDrawer) { await mailbox.readWaiting() }
+            .onReceive(NotificationCenter.default.publisher(for: .mailboxMailChanged)) { _ in
+                Task { await mailbox.readWaiting() }
+            }
+    }
+
+    @ViewBuilder
+    private var side: some View {
         if mailbox.cardsLieInPane {
             MailCardsPane(mailbox: mailbox)
         } else if let home = mailbox.closedHome {
             closedHome(home)
+        } else if mailbox.showsWaiting {
+            waiting
         } else {
             // Centered in the pane, and beside the half-folded Duo's fold rather than on it.
             MailNothingOpen(mailbox: mailbox)
                 .centeredClearOfFold()
                 .background(Theme.Color.appBg)
         }
+    }
+
+    /// What waits on the Counter, in the middle of the pane; it scrolls where the pane is too short.
+    private var waiting: some View {
+        ViewThatFits(in: .vertical) {
+            MailWaitingTray(mailbox: mailbox)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollView {
+                MailWaitingTray(mailbox: mailbox)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Spacing.s4)
+            }
+        }
+        .background(Theme.Color.appBg)
     }
 
     /// The Home drawer waits for proof of the address: the prompt in the middle of the pane, a line about it in the list.
