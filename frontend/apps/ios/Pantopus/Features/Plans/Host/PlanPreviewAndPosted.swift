@@ -108,6 +108,8 @@ struct PlanPreviewPanel: View {
             .modifier(PlaceColumnGap(oneColumn: Spacing.s4 + Spacing.s1, twoColumns: 0))
             .placeColumn(.trailing, order: 1)
         }
+        // The halves' reading order stays among themselves: what follows them (a failed post's words) is read after both.
+        .accessibilityElement(children: .contain)
     }
 
     /// A business's plan: what only people who are in see (its note, who's going and the chat).
