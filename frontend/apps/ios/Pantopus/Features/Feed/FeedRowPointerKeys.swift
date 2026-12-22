@@ -17,12 +17,14 @@ extension View {
             .padding(.horizontal, -Spacing.s2)
     }
 
-    /// `arrowKeyHighlight` for a card, whose own fill would hide a tint behind it: a ring inside its edge.
-    func arrowKeyRing(_ highlighted: Bool) -> some View {
+    /// `arrowKeyHighlight` for a card, whose own fill would hide a tint behind it: a ring inside its edge, or `outset`
+    /// outside it round something without an edge of its own.
+    func arrowKeyRing(_ highlighted: Bool, outset: CGFloat = 0) -> some View {
         overlay {
             if highlighted {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(Theme.Color.primary600, lineWidth: 2)
+                    .padding(-outset)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
