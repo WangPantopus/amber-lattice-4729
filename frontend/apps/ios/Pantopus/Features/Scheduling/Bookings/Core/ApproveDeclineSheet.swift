@@ -180,7 +180,10 @@ struct ApproveDeclineSheet: View {
                             .font(.system(size: 12.5, weight: .bold))
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
+                    // Right under the reasons: some of its height is its own, so a tap on a reason picks the reason.
+                    .frame(minHeight: WideLayout.isBigScreen ? 20 : nil)
                     .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s3)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s1)
@@ -234,6 +237,7 @@ struct ApproveDeclineSheet: View {
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(Theme.Color.warning)
                         .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
                 .buttonStyle(.plain)
             }

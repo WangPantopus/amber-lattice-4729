@@ -193,6 +193,7 @@ struct WeeklyHoursEditorView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .contentShape(Rectangle())
             .pointerCardHover(cornerRadius: Radii.md)
+            .hitAreaOnBigScreens(vertical: Spacing.s1)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isSaving)

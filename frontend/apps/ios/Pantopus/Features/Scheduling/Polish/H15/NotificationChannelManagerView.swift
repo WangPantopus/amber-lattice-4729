@@ -172,6 +172,7 @@ struct NotificationChannelManagerView: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                         .pointerLift(cornerRadius: Radii.sm)
+                        .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(label) — \(row.id.displayName)")
@@ -276,6 +277,7 @@ struct NotificationChannelManagerView: View {
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.channelManager.retryMore")
@@ -341,6 +343,7 @@ struct NotificationChannelManagerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                 .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.sm)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isConnecting)

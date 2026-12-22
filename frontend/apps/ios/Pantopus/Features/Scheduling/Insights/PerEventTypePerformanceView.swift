@@ -172,6 +172,9 @@ struct PerEventTypePerformanceView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .clickTakesAll()
+            .pointerHighlight(cornerRadius: Radii.lg)
+            .hitAreaOnBigScreens(vertical: 3)
         })
         .accessibilityIdentifier("scheduling.insights.editEventType")
     }
@@ -205,6 +208,8 @@ struct PerEventTypePerformanceView: View {
                             .frame(height: 40)
                             .background(model.accent)
                             .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .hitAreaOnBigScreens(vertical: 2)
                     })
                 }
                 .padding(.top, Spacing.s8)

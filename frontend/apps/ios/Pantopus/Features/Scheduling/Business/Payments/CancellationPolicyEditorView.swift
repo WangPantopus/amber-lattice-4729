@@ -350,6 +350,7 @@ private struct UnitStepper: View {
             .frame(width: 22, height: 22)
             .background(Theme.Color.appSurface, in: Circle())
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: 11, vertical: 11)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

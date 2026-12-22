@@ -96,7 +96,7 @@ struct BookingsInboxView: View {
             segmentedTabs
                 .inListColumn(listColumn)
             if let actionError = viewModel.actionError {
-                actionBanner(actionError)
+                BookingActionBanner(message: actionError) { viewModel.actionError = nil }
                     .inListColumn(listColumn)
             }
             content
@@ -169,6 +169,7 @@ struct BookingsInboxView: View {
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
                 .pointerHighlight()
+                .hitAreaOnBigScreens(horizontal: 5, vertical: 5)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -218,6 +219,7 @@ struct BookingsInboxView: View {
             }
             .clickTakesAll()
             .pointerCardHover(cornerRadius: Radii.md)
+            .hitAreaOnBigScreens(vertical: 6)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab == .pending ? "Pending approval, \(viewModel.pendingCount)" : tab.title)
@@ -262,27 +264,6 @@ struct BookingsInboxView: View {
             if typesInSearch { searchFocused = true }
             typesInSearch = false
         }
-    }
-
-    private func actionBanner(_ message: String) -> some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(.alertCircle, size: 15, color: Theme.Color.error)
-            Text(message)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.Color.error)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { viewModel.actionError = nil } label: {
-                Icon(.x, size: 13, color: Theme.Color.error)
-                    .iconPointer()
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s2)
-        .background(Theme.Color.errorBg)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s2)
     }
 
     // MARK: - Content

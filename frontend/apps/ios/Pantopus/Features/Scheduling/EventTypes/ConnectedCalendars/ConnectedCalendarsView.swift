@@ -256,6 +256,7 @@ struct ConnectedCalendarsView: View {
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 6)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.connectedCalendars.connect.\(provider.id)")
@@ -400,6 +401,7 @@ struct ConnectedCalendarsView: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.connectedCalendars.disconnect.\(calendar.id)")
@@ -497,6 +499,7 @@ struct ConnectedCalendarsView: View {
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.connectedCalendars.reconnect.\(calendar.id)")
@@ -568,6 +571,7 @@ struct ConnectedCalendarsView: View {
                                 .foregroundStyle(Theme.Color.primaryInk)
                         }
                         .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("scheduling.connectedCalendars.openSettings.\(calendar.id)")

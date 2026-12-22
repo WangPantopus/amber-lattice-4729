@@ -183,6 +183,8 @@ struct NoShowReportView: View {
                         Text("Set a policy")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(model.accent)
+                            .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     })
                     .padding(.top, 2)
                     .accessibilityIdentifier("scheduling.insights.setPolicy")

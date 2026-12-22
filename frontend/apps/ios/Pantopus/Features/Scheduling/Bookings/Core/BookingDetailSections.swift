@@ -206,6 +206,7 @@ extension BookingDetailView {
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(viewModel.accent)
                                 .pointerHighlightsWords()
+                                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("scheduling.bookingDetail.reassign")

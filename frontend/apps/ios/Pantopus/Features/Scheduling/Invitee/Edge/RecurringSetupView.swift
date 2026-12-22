@@ -201,6 +201,7 @@ struct RecurringSetupView: View {
                         .clipShape(Circle())
                         .contentShape(Circle())
                         .pointerLift(cornerRadius: Radii.pill)
+                        .hitAreaOnBigScreens(horizontal: 9, vertical: 9)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(weekdayDateLabel(occurrence.date))")
@@ -315,6 +316,7 @@ struct RecurringSetupView: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         .pointerCardHover(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Calendar(identifier: .gregorian).weekdaySymbols[index])
@@ -367,6 +369,7 @@ struct RecurringSetupView: View {
                         .foregroundStyle(Theme.Color.appText)
                         .contentShape(Rectangle())
                         .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 Spacer()
@@ -410,6 +413,7 @@ struct RecurringSetupView: View {
                             .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                             .contentShape(Rectangle())
                             .pointerCardHover(cornerRadius: Radii.sm)
+                            .hitAreaOnBigScreens(vertical: 7)
                     }
                     .buttonStyle(.plain)
                 }
@@ -441,6 +445,7 @@ struct RecurringSetupView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                                 .contentShape(Rectangle())
                                 .pointerCardHover(cornerRadius: Radii.md)
+                                .hitAreaOnBigScreens(vertical: 5)
                         }
                         .buttonStyle(.plain)
                     }
@@ -464,6 +469,7 @@ struct RecurringSetupView: View {
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
                 .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: 5, vertical: 5)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

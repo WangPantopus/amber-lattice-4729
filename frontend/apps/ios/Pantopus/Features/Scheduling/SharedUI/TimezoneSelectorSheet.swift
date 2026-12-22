@@ -79,10 +79,14 @@ public struct TimezoneSelectorSheet: View {
                 .foregroundStyle(Theme.Color.appText)
             HStack {
                 Spacer()
-                Button("Done", action: onDone)
-                    .font(Theme.Font.small)
-                    .fontWeight(.bold)
-                    .foregroundStyle(accent)
+                Button(action: onDone) {
+                    Text("Done")
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
+                }
+                .font(Theme.Font.small)
+                .fontWeight(.bold)
+                .foregroundStyle(accent)
             }
         }
         .padding(.horizontal, Spacing.s4)
@@ -195,6 +199,7 @@ public struct TimezoneSelectorSheet: View {
                             .foregroundStyle(accent)
                     }
                     .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
                 .buttonStyle(.plain)
             }

@@ -21,6 +21,8 @@ struct TimeRangePickerSheet: View {
     }
 
     let title: String
+    /// The range as it was opened.
+    private let opened: TimeRange
     @State private var start: Date
     @State private var end: Date
     let onCommit: (TimeOfDay, TimeOfDay) -> Void
@@ -37,10 +39,16 @@ struct TimeRangePickerSheet: View {
         onCommit: @escaping (TimeOfDay, TimeOfDay) -> Void
     ) {
         title = "Edit time range"
+        opened = range
         _start = State(initialValue: range.start.referenceDate())
         _end = State(initialValue: range.end.referenceDate())
         self.onCommit = onCommit
         self.validationMessage = validationMessage
+    }
+
+    /// The wheels stand at other times than the range's: on a big screen a tap beside the card would drop them.
+    private var isTurned: Bool {
+        TimeOfDay(from: start) != opened.start || TimeOfDay(from: end) != opened.end
     }
 
     private var isBeside: Bool {
@@ -69,10 +77,15 @@ struct TimeRangePickerSheet: View {
             Spacer(minLength: 0)
         }
         .background(Theme.Color.appBg)
+        // The way out while the wheels are turned, also where the times don't fit and Done is off.
+        .overlay(alignment: .topTrailing) {
+            if WideLayout.isBigScreen { BookingSheetCloseButton().padding(Spacing.s3) }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             if width > 0 { hasRoom = width >= 500 }
         }
-        .dismissesOnEscape()
+        .dismissesOnEscape(enabled: !isTurned)
+        .keepsTypedWords(isTurned)
         .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
         .accessibilityIdentifier("scheduling.weeklyHours.timeRangeSheet")
     }

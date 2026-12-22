@@ -137,6 +137,7 @@ struct CancelBookingSheet: View {
                         .frame(height: 38)
                         .clickTakesAll()
                         .pointerHighlight()
+                        .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
                 .disabled(isCancelling)

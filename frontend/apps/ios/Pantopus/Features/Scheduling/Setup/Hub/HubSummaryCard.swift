@@ -259,6 +259,7 @@ struct HubSummaryCard: View {
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                     .pointerClickArea()
                     .pointerHighlight(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(vertical: 7)
                 }
                 .accessibilityIdentifier("schedulingSummaryRetry")
             }

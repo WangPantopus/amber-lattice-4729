@@ -12,6 +12,9 @@ import SwiftUI
 struct SchedulingPackagesListView: View {
     @State private var model: SchedulingPackagesListViewModel
     @Environment(\.dismiss) private var dismiss
+    /// The list's height and that of what stands over the packages, for the note where there are none (`noteHeight`).
+    @State private var pageHeight: CGFloat = 0
+    @State private var aboveHeight: CGFloat = 0
 
     init(
         owner: SchedulingOwner,
@@ -61,18 +64,21 @@ struct SchedulingPackagesListView: View {
     private var loadedBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                filterSegment
-                if model.canEdit {
-                    if model.filter == .active { intro }
-                } else {
-                    GatedLockBanner(text: "Your role can't change packages. Ask the owner.")
-                        .overColumnsReadingWidth()
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    filterSegment
+                    if model.canEdit {
+                        if model.filter == .active { intro }
+                    } else {
+                        GatedLockBanner(text: "Your role can't change packages. Ask the owner.")
+                            .overColumnsReadingWidth()
+                    }
+                    if let actionError = model.actionError {
+                        PkgNote(tone: .error, icon: .alertTriangle, text: actionError)
+                            .overColumnsReadingWidth()
+                            .accessibilityIdentifier("packagesListActionError")
+                    }
                 }
-                if let actionError = model.actionError {
-                    PkgNote(tone: .error, icon: .alertTriangle, text: actionError)
-                        .overColumnsReadingWidth()
-                        .accessibilityIdentifier("packagesListActionError")
-                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveHeight = $0 }
                 stateForFilter
                 Color.clear.frame(height: Spacing.s8)
             }
@@ -80,7 +86,15 @@ struct SchedulingPackagesListView: View {
             .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .refreshable { await model.refresh() }
+    }
+
+    /// On a big screen the room left for the note of a list without packages, which stands in its middle; on phones the
+    /// note keeps its own height, near the top.
+    private var noteHeight: CGFloat {
+        guard WideLayout.isBigScreen else { return 0 }
+        return max(0, pageHeight - aboveHeight - Spacing.s3 * 3 - Spacing.s8)
     }
 
     @ViewBuilder
@@ -143,8 +157,8 @@ struct SchedulingPackagesListView: View {
         )
         // The list keeps the whole window; the note and its button keep the reading width, centered.
         .readableWidth()
-        .frame(maxWidth: .infinity)
-        .padding(.top, Spacing.s10)
+        .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s10)
+        .centeredClearOfFold(minHeight: noteHeight)
     }
 
     private var emptyArchived: some View {
@@ -155,7 +169,8 @@ struct SchedulingPackagesListView: View {
             tint: Theme.Color.appSurfaceSunken,
             accent: Theme.Color.appTextSecondary
         )
-        .padding(.top, Spacing.s10)
+        .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s10)
+        .centeredClearOfFold(minHeight: noteHeight)
     }
 
     private var payoutsGate: some View {
@@ -194,6 +209,7 @@ struct SchedulingPackagesListView: View {
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .pointerLift(cornerRadius: 9)
+                        .hitAreaOnBigScreens(vertical: 3)
                     }
                 )
                 .buttonStyle(.plain)
@@ -208,8 +224,8 @@ struct SchedulingPackagesListView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         }
-        .centeredClearOfFold()
-        .padding(.top, Spacing.s8)
+        .centeredClearOfFold(minHeight: noteHeight)
+        .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s8)
         .padding(.horizontal, Spacing.s4)
     }
 
@@ -352,6 +368,7 @@ private struct PackagePill: View {
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                     .clickTakesAll()
                     .pointerHighlight(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Restore \(package.name)")
@@ -370,8 +387,10 @@ private struct PackagePill: View {
                     .frame(width: 32, height: 32)
                     .clickTakesAll()
                     .pointerHighlight()
+                    .menuRoom(horizontal: 6, vertical: 6)
             }
             .accessibilityLabel("More actions for \(package.name)")
+            .menuRoomBack(horizontal: 6, vertical: 6)
         }
     }
 }

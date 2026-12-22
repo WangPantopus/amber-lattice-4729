@@ -458,6 +458,7 @@ struct ManualBookingView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pointerCardHover(cornerRadius: Radii.lg)
+            .hitAreaOnBigScreens(vertical: 2)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])

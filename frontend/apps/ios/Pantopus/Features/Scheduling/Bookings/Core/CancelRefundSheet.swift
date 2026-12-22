@@ -463,6 +463,7 @@ struct CancelRefundSheet: View {
                         )
                         .clickTakesAll()
                         .pointerCardHover(cornerRadius: Radii.sm)
+                        .hitAreaOnBigScreens(vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .disabled(disabled)

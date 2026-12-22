@@ -117,6 +117,7 @@ struct UseCreditSheet: View {
                     .frame(width: 32, height: 32)
                     .clickTakesAll()
                     .pointerHighlight()
+                    .hitAreaOnBigScreens(horizontal: 6, vertical: 6)
             }
             .accessibilityLabel("Close")
         }

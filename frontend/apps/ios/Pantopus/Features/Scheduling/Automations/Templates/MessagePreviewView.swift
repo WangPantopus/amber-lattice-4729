@@ -66,7 +66,11 @@ struct MessagePreviewView: View {
     private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView().tint(model.accent).centeredClearOfFold()
+            if showsEveryChannel {
+                loadingChannels
+            } else {
+                ProgressView().tint(model.accent).centeredClearOfFold()
+            }
         case .loaded:
             loadedBody
         case let .error(message):
@@ -99,6 +103,25 @@ struct MessagePreviewView: View {
             }
             footer
         }
+    }
+
+    /// While the message loads, the channels' names over gray boxes, where every channel is about to stand.
+    private var loadingChannels: some View {
+        ScrollView {
+            WideColumns {
+                ForEach(Array(order.enumerated()), id: \.element) { index, channel in
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        AutoOverline(text: channel.label)
+                        Shimmer(height: channel == .email ? 200 : 112, cornerRadius: Radii.xl)
+                    }
+                    .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s4)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading the preview")
     }
 
     /// Every channel's mock with its name, two by two.

@@ -432,7 +432,7 @@ struct SchedulingLinkRow: View {
             }
             .contentShape(Rectangle())
             .marginRowPointer()
-            .hitAreaOnBigScreens(vertical: 5)
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 5)
         }
         .buttonStyle(.plain)
     }

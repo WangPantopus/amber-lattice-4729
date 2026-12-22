@@ -280,6 +280,7 @@ struct InviteeConfirmedView: View {
                 Spacer(minLength: Spacing.s0)
             }
             .marginRowPointer()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.inviteeConfirmed.manage")
@@ -312,6 +313,7 @@ struct InviteeConfirmedView: View {
                 .frame(height: 38)
                 .clickTakesAll()
                 .pointerHighlight()
+                .hitAreaOnBigScreens(vertical: 3)
         }
         .buttonStyle(.plain)
     }

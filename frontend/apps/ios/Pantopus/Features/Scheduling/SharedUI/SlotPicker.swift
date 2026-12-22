@@ -185,6 +185,7 @@ public struct SlotPicker: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Time zone, \(timeZoneLabel). Tap to change.")
@@ -329,6 +330,7 @@ public struct SlotPicker: View {
                     }
                     .foregroundStyle(accent)
                     .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s1)
@@ -514,23 +516,34 @@ private struct SlotPickerCalendar: View {
                 .foregroundStyle(Theme.Color.appText)
             Spacer()
             if let onJumpNextAvailable {
-                Button("Next available", action: onJumpNextAvailable)
-                    .font(Theme.Font.caption)
-                    .fontWeight(.bold)
-                    .foregroundStyle(accent)
+                Button(action: onJumpNextAvailable) {
+                    Text("Next available")
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
+                }
+                .font(Theme.Font.caption)
+                .fontWeight(.bold)
+                .foregroundStyle(accent)
+                // Clear of the arrow's tap area.
+                .padding(.trailing, WideLayout.isBigScreen ? 5 : 0)
             }
-            Button { onChangeMonth(-1) } label: {
-                Icon(.chevronLeft, size: 18, color: Theme.Color.appTextSecondary)
-                    .iconPointer()
+            // On a big screen the two are far enough apart for a full tap area each.
+            HStack(spacing: WideLayout.isBigScreen ? 26 : nil) {
+                Button { onChangeMonth(-1) } label: {
+                    Icon(.chevronLeft, size: 18, color: Theme.Color.appTextSecondary)
+                        .iconPointer()
+                        .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Previous month")
+                Button { onChangeMonth(1) } label: {
+                    Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
+                        .iconPointer()
+                        .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Next month")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Previous month")
-            Button { onChangeMonth(1) } label: {
-                Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
-                    .iconPointer()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Next month")
         }
     }
 
@@ -712,6 +725,7 @@ private struct SlotPickerEmptyCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .shadow(color: accent.opacity(0.24), radius: 6, y: 4)
                         .pointerLift(cornerRadius: Radii.lg)
+                        .hitAreaOnBigScreens(vertical: 1)
                     }
                     .buttonStyle(.plain)
                 }
@@ -741,6 +755,7 @@ private struct SlotPickerEmptyCard: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .pointerLift(cornerRadius: Radii.lg)
+                        .hitAreaOnBigScreens(vertical: 2)
                     }
                     .buttonStyle(.plain)
                 }

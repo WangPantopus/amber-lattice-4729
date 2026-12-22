@@ -41,6 +41,7 @@ struct MessageTemplateLibraryView: View {
                     Button { withAnimation { model.searchActive.toggle() } } label: {
                         Icon(.search, size: 18, color: Theme.Color.primaryInk)
                             .pointerHighlight(outset: Spacing.s2)
+                            .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
                     }
                     .accessibilityLabel("Search templates")
                 )
@@ -246,8 +247,10 @@ struct MessageTemplateLibraryView: View {
                     .frame(width: 36, height: 36)
                     .clickTakesAll()
                     .pointerHighlight()
+                    .menuRoom(horizontal: Spacing.s1, vertical: Spacing.s1)
             }
             .accessibilityLabel("More actions for \(template.name)")
+            .menuRoomBack(horizontal: Spacing.s1, vertical: Spacing.s1)
         }
         .padding(.vertical, 11)
         .cardRowKeysAndPointer(inset: 14, isKeyed: keyedId == template.id)

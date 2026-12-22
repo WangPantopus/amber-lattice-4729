@@ -125,6 +125,7 @@ struct BookResourceView: View {
                 Button { viewModel.stepDay(-1) } label: {
                     Icon(.chevronLeft, size: 18, color: viewModel.canStepBack ? Theme.Color.appTextStrong : Theme.Color.appTextMuted)
                         .pointerHighlight(outset: Spacing.s2)
+                        .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
                 }
                 .disabled(!viewModel.canStepBack)
                 .accessibilityLabel("Previous day")
@@ -136,6 +137,7 @@ struct BookResourceView: View {
                 Button { viewModel.stepDay(1) } label: {
                     Icon(.chevronRight, size: 18, color: Theme.Color.appTextStrong)
                         .pointerHighlight(outset: Spacing.s2)
+                        .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
                 }
                 .accessibilityLabel("Next day")
             }
@@ -166,6 +168,7 @@ struct BookResourceView: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         .opacity(state == .off ? 0.5 : 1)
                         .pointerLift(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(vertical: 5)
                 }
                 .buttonStyle(.plain)
                 .disabled(state == .off)

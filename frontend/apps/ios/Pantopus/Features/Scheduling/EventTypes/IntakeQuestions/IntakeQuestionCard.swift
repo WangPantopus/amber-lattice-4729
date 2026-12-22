@@ -53,6 +53,7 @@ struct IntakeQuestionRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .marginRowPointer()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isOpenBeside ? .isSelected : [])
@@ -62,6 +63,7 @@ struct IntakeQuestionRow: View {
                         .frame(width: 30, height: 30)
                         .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Delete \(displayLabel)")
@@ -77,8 +79,10 @@ struct IntakeQuestionRow: View {
                         .frame(width: 30, height: 30)
                         .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.md)
+                        .menuRoom(horizontal: 7, vertical: 7)
                 }
                 .accessibilityLabel("Reorder \(displayLabel)")
+                .menuRoomBack(horizontal: 7, vertical: 7)
             }
             .padding(.vertical, 11)
             if !isLast {
@@ -173,6 +177,7 @@ struct IntakeQuestionEditGroup: View {
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                             .pointerHighlight(cornerRadius: Radii.md)
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove option \(index + 1)")
@@ -193,7 +198,10 @@ struct IntakeQuestionEditGroup: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
+                // Right under the last option's field: some of its height is its own, so a tap on the field types there.
+                .frame(minHeight: WideLayout.isBigScreen ? 28 : nil)
                 .pointerHighlightsWords()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
         }
@@ -229,6 +237,7 @@ struct IntakeQuestionEditGroup: View {
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.intake.saveQuestion")
@@ -243,6 +252,7 @@ struct IntakeQuestionEditGroup: View {
                 .padding(.horizontal, 6)
                 .clickTakesAll()
                 .pointerHighlight()
+                .hitAreaOnBigScreens(vertical: 2)
             }
             .buttonStyle(.plain)
         }
@@ -265,6 +275,7 @@ struct IntakeRequiredToggle: View {
                     .padding(.horizontal, 2)
             }
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s3)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Make this required")
@@ -306,10 +317,11 @@ struct IntakeTypeSelector: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity)
-                .frame(height: 30)
+                .frame(height: WideLayout.isBigScreen ? 40 : 30)
                 .background(selectedBackground(on))
                 .clickTakesAll()
                 .pointerCardHover(cornerRadius: 7)
+                .hitAreaOnBigScreens(vertical: 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(type.label)

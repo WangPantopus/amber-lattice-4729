@@ -86,10 +86,14 @@ struct InsightsPeriodFilterSheet: View {
                 .opacity(isFittedCard ? 0 : 1)
                 .padding(.top, Spacing.s2)
             HStack {
-                Button("Reset") { working = .default }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .accessibilityIdentifier("scheduling.insights.filterReset")
+                Button { working = .default } label: {
+                    Text("Reset")
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityIdentifier("scheduling.insights.filterReset")
                 Spacer()
                 Text("Filter insights")
                     .font(.system(size: 15, weight: .semibold))
@@ -101,6 +105,7 @@ struct InsightsPeriodFilterSheet: View {
                         .frame(width: 32, height: 32)
                         .clickTakesAll()
                         .pointerHighlight()
+                        .hitAreaOnBigScreens(horizontal: 6, vertical: 6)
                 })
                 .accessibilityLabel("Close")
             }
@@ -240,6 +245,7 @@ struct InsightsPeriodFilterSheet: View {
                     .frame(height: 50)
                     .background(accent)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .dockedAction(margin: Spacing.s3)
             .padding(.vertical, Spacing.s3)

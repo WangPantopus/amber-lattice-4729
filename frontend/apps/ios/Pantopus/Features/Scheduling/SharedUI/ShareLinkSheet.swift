@@ -187,6 +187,7 @@ public struct ShareLinkSheet: View {
                         }
                         .foregroundStyle(Theme.Color.warning)
                         .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                 }
@@ -244,6 +245,7 @@ public struct ShareLinkSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .pantopusShadow(PantopusShadow.md)
                 .pointerLift(cornerRadius: 10)
+                .hitAreaOnBigScreens(vertical: 5)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(copied ? "Link copied" : "Copy link")
@@ -410,6 +412,7 @@ public struct ShareLinkSheet: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .pointerLift(cornerRadius: 9)
+                .hitAreaOnBigScreens(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(spoken)
@@ -483,6 +486,7 @@ public struct ShareLinkSheet: View {
                     .foregroundStyle(Theme.Color.error)
             }
             .pointerHighlightsWords()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
@@ -591,9 +595,13 @@ public struct ShareLinkSheet: View {
     private var qrDoneRow: some View {
         HStack {
             Spacer()
-            Button("Done") { showQR = false }
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Theme.Color.primaryInk)
+            Button { showQR = false } label: {
+                Text("Done")
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
+            }
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(Theme.Color.primaryInk)
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s2)
@@ -659,6 +667,7 @@ public struct ShareLinkSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             .pantopusShadow(PantopusShadow.sm)
             .pointerLift(cornerRadius: 11)
+            .hitAreaOnBigScreens(vertical: Spacing.s1)
         }
         .buttonStyle(.plain)
     }

@@ -147,6 +147,7 @@ struct MemberWorkingHoursSheet: View {
             .background(Theme.Color.businessBg)
             .clipShape(Capsule())
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Time zone, \(model.timezoneId)")
@@ -195,6 +196,7 @@ struct MemberWorkingHoursSheet: View {
                     .frame(width: 26, height: 26)
                     .clickTakesAll()
                     .pointerHighlight(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(horizontal: 9, vertical: 9)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add a range to \(Weekday.longName(day.weekday))")
@@ -233,10 +235,13 @@ struct MemberWorkingHoursSheet: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(range.isValid ? accent : Theme.Color.error)
                     .pointerHighlightsWords()
+                    .menuRoom(horizontal: 5, vertical: 11)
             }
+            .menuRoomBack(horizontal: 5, vertical: 11)
             Button { model.removeRange(weekday: weekday, id: range.id) } label: {
                 Icon(.x, size: 11, strokeWidth: 2.6, color: accent)
                     .iconPointer(reach: Spacing.s1)
+                    .hitAreaOnBigScreens(horizontal: 5, vertical: 11)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(range.display)")
@@ -255,6 +260,7 @@ struct MemberWorkingHoursSheet: View {
                     .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.Color.primaryInk)
             }
             .pointerHighlightsWords()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
         }
         .buttonStyle(.plain)
     }
@@ -366,6 +372,7 @@ struct MemberWorkingHoursSheet: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .lineLimit(1)
                     .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
             }
             .buttonStyle(.plain)
         }

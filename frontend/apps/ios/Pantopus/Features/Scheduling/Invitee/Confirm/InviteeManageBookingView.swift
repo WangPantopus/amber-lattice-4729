@@ -303,6 +303,7 @@ struct InviteeManageBookingView: View {
                                     .foregroundStyle(viewModel.accent)
                             }
                             .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                         }
                         .buttonStyle(.plain)
                         .padding(.top, Spacing.s1)
@@ -348,6 +349,7 @@ struct InviteeManageBookingView: View {
                                 .foregroundStyle(viewModel.accent)
                         }
                         .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("scheduling.inviteeManageBooking.contactHost")
@@ -403,6 +405,7 @@ struct InviteeManageBookingView: View {
                         .frame(height: 38)
                         .clickTakesAll()
                         .pointerHighlight()
+                        .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.inviteeManageBooking.expiredContactHost")

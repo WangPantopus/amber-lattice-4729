@@ -49,6 +49,7 @@ struct StripeConnectCard: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .pointerLift(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(vertical: 3)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.eventType.connectStripe")
@@ -178,6 +179,7 @@ struct EventInfoCard: View {
                         .overlay(Capsule().stroke(fg, lineWidth: 1))
                         .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.pill)
+                        .hitAreaOnBigScreens(vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s1)

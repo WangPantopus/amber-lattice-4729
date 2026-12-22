@@ -394,6 +394,7 @@ private struct OnboardingPeopleError: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(model.accent)
                     .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("onboardingPeopleRetry")
@@ -458,6 +459,7 @@ private struct OnboardingModePicker: View {
                 active ? model.accent : Theme.Color.appBorder,
                 lineWidth: 1.5
             ))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .accessibilityIdentifier("onboardingMode_\(mode)")
     }
@@ -605,8 +607,10 @@ private struct OnboardingServicePicker: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                 .pointerCardHover(cornerRadius: Radii.md)
+                .menuRoom(vertical: Spacing.s1)
             }
             .accessibilityIdentifier("onboardingDuration")
+            .menuRoomBack(vertical: Spacing.s1)
         }
         .frame(maxWidth: .infinity)
     }

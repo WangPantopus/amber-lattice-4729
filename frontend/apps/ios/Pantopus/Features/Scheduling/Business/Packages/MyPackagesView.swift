@@ -195,6 +195,7 @@ private struct CreditCard: View {
                     .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                     .clickTakesAll()
                     .pointerHighlight(cornerRadius: 11)
+                    .hitAreaOnBigScreens(vertical: 2)
             }
             .buttonStyle(.plain)
         } else {
@@ -214,6 +215,7 @@ private struct CreditCard: View {
                 // personal-sky regardless of the package owner.
                 .pantopusShadow(SchedulingOwner.personal.theme.ctaShadow)
                 .pointerLift(cornerRadius: 11)
+                .hitAreaOnBigScreens(vertical: 1)
             }
             .buttonStyle(.plain)
         }
