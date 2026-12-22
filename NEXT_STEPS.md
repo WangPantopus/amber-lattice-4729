@@ -35,6 +35,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 
 **Dates to keep:**
 
+- December 23, if you can: promote `dev` to `master` so cards without an account are live for December 24 and 25, when searches for online Christmas cards peak ("Cards without an account").
 - December 26, 1:17 AM Pacific: the monthly business catalog build runs from `master` ("Business catalog, second version").
 - December 26: thank-you cards open by themselves. Christmas cards stop sending when December 31 ends, and the year-round photo card opens January 1.
 - December 31, before the evening: promote `dev` to `master`. Until then production tells Camas homes with Friday garbage to put their bins out that night, and the city doesn't collect on January 1 (section 2).
@@ -1589,6 +1590,16 @@ Decided November 16 (section 0). Drawn first ([the design page](https://claude.a
   - it reaches production when you promote `dev` to `master` (done November 18, [#4486](https://github.com/WangPantopus/amber-lattice-4729/pull/4486));
   - production shows nothing until you set `GUIDANCE_CARDS=1` on the production API (see [the production checklist](docs/release/prod-config-checklist.md));
   - the store apps show it once new store builds carry it (done: both 2.1.4 builds and later).
+
+## Cards without an account (added December 21)
+
+You asked on December 21 why people weren’t sending cards and, if there was hope, to fix it. [What was found and changed](docs/product/cards-without-an-account-2026-12-21/README.md).
+
+- [x] Anyone can make a card at pantopus.com/cards and send its link, with no account, and the person who opens it can send one back the same way. The preview names both people, AI pictures say so where you pick one, and the admin Funnel page counts the steps before a send.
+- [ ] Look at how many people saw `/cards` since November: Vercel, Analytics, Pages. Under about 50 visitors, the old page was never really tested.
+- [ ] Promote `dev` to `master`, by December 23 if you can. `CARD_GUEST_SEND=0` on the server turns it off again.
+- [ ] Text one to 20 people you know, and look at the Funnel page on December 27.
+- [ ] Decide whether members' cards should be free too. A visitor's are; a member pays after seven.
 
 ## Christmas cards: easier to read, answer and send (added November 17)
 

@@ -306,15 +306,15 @@ const createNextConfig = (phase) => ({
       },
       // Paying a business: a payment link's address is its key. No page is told more than the site it came from.
       { source: '/pay/:path*', headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }] },
-      // A letter's claim page: its link carries the claim token.
-      {
-        source: '/open/:path*',
+      // A letter's claim page: its link carries the claim token. A card's short link (/c/<code>) is the same page.
+      ...['/open/:path*', '/c/:path*'].map((source) => ({
+        source,
         headers: [
           { key: 'Cache-Control', value: 'private, no-store' },
           { key: 'Referrer-Policy', value: 'no-referrer' },
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
-      },
+      })),
       // Noindex header for signed-in, token and utility routes. A crawler sees it only
       // on a page it may fetch: a path robots.txt blocks can still be listed as a bare
       // address when linked publicly. /open/ (its header above), /cards/journey/,
