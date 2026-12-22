@@ -123,7 +123,7 @@ private struct DockedAction: ViewModifier {
     /// The bar's own margins, or the room beside the page's trailing column, where `WideColumns` puts it.
     private var sides: (leading: CGFloat, trailing: CGFloat) {
         guard underTrailingColumn, WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize else { return (margin, margin) }
-        let side = WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize) ? WideLayout.margin : pageMargin
+        let side = WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize) ? WideLayout.margin(in: width) : pageMargin
         let fold = hinge.map { PlaceHinge(minX: $0.minX - side, maxX: $0.maxX - side) }
         guard let columns = WideLayout.columns(width: width - 2 * side, hinge: fold) else { return (margin, margin) }
         return (side + columns.trailingX, side)
