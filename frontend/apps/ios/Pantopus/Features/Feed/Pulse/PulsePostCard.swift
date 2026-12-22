@@ -291,6 +291,8 @@ public struct PulsePostCard: View {
     private let content: PulsePostCardContent
     /// False where a line over the card already says the kind (the new Pulse's lists): no chip, and VoiceOver hears it once.
     private let showsKind: Bool
+    /// The whole title and all the words, for the composer's preview; a list shows their first lines.
+    private let showsAllWords: Bool
     private let onTap: @MainActor () -> Void
     /// An emoji picked in the reaction picker (picking the viewer's own takes it away).
     private let onPickReaction: @MainActor (PostReactionEmoji) -> Void
@@ -320,6 +322,7 @@ public struct PulsePostCard: View {
     public init(
         content: PulsePostCardContent,
         showsKind: Bool = true,
+        showsAllWords: Bool = false,
         onTap: @escaping @MainActor () -> Void,
         onPickReaction: @escaping @MainActor (PostReactionEmoji) -> Void,
         onRSVP: (@MainActor () -> Void)? = nil,
@@ -337,6 +340,7 @@ public struct PulsePostCard: View {
         self.onReply = onReply
         self.content = content
         self.showsKind = showsKind
+        self.showsAllWords = showsAllWords
         self.onTap = onTap
         self.onPickReaction = onPickReaction
         self.onRSVP = onRSVP
@@ -443,12 +447,6 @@ public struct PulsePostCard: View {
         case let .business(businessId): businessId
         case nil: nil
         }
-    }
-
-    /// "Open Ben's profile" for a person, "Open Corner Bakery's page" for a business.
-    private var openAuthorLabel: String {
-        if case .business? = content.authorLink { return "Open \(content.authorName)'s page" }
-        return "Open \(content.authorName)'s profile"
     }
 
     /// Seeded facts get a dismiss "x"; every other card gets the overflow
@@ -814,6 +812,12 @@ private extension PulsePostCard {
         }
     }
 
+    /// "Open Ben's profile" for a person, "Open Corner Bakery's page" for a business.
+    var openAuthorLabel: String {
+        if case .business? = content.authorLink { return "Open \(content.authorName)'s page" }
+        return "Open \(content.authorName)'s profile"
+    }
+
     /// The card's controls as VoiceOver actions, named as their buttons are.
     @ViewBuilder var cardActions: some View {
         if let onReply {
@@ -963,14 +967,14 @@ private extension PulsePostCard {
                     Text(title)
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(showsAllWords ? nil : 1)
                         .padding(.horizontal, Spacing.s4)
                 }
                 if !content.body.isEmpty {
                     PostLinkText(content.body)
                         .font(.system(size: 12.5))
                         .foregroundStyle(Theme.Color.appTextStrong)
-                        .lineLimit(content.title?.isEmpty == false ? 2 : 3)
+                        .lineLimit(showsAllWords ? nil : (content.title?.isEmpty == false ? 2 : 3))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, Spacing.s4)
                 }

@@ -112,9 +112,10 @@ public struct PlacePickerSheet: View {
         .accessibilityIdentifier("placePickerSheet")
     }
 
-    /// A list as wide as a phone's and a map at least as wide as a small one: a page-wide sheet on an iPad, the open Duo.
+    /// A list as wide as a phone's and a map at least as wide as a small one: a page-wide sheet on an iPad (half of a 13"
+    /// one gives it 633 pt), the open Duo.
     private var mapBeside: Bool {
-        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 640
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 620
     }
 
     /// Up to the Duo's fold where it runs down the sheet.

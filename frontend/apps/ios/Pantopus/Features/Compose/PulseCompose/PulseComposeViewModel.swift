@@ -316,6 +316,15 @@ public final class PulseComposeViewModel {
     /// Which way in the check counted (`resident`, `business`, `gps` or
     /// `photo`), when the draft may post to its place.
     public private(set) var eligibilityBasis: String?
+    /// Photos dropped on the composer are still arriving from the other app.
+    var isReceivingDrop = false
+    /// Dropped photos that arrived are being read and made ready to upload.
+    var isReadingDrop = false
+    /// Dropped photos are on their way into the attachments: Post waits for the last one.
+    var isAddingDropped: Bool {
+        isReceivingDrop || isReadingDrop
+    }
+
     /// The Sky (phase A): the town the post would float over, while the place check answers `sky: true`.
     public private(set) var skyArea: String?
     /// The place was checked to its end; a screen rebuilt by a fold or a turn doesn't check it again.
@@ -813,6 +822,12 @@ public final class PulseComposeViewModel {
         return isCheckingPost
     }
 
+    /// It went out: the composer closes once the toast has shown.
+    var isSent: Bool {
+        if case .success = state { return true }
+        return false
+    }
+
     private func validator(for field: PulseComposeField) -> FormValidator {
         let rule = requiredFieldValidator(for: field)
         // Web and older posts can omit these fields. Unrelated edits preserve that valid state.
@@ -1010,7 +1025,8 @@ public final class PulseComposeViewModel {
     /// Send the create or update body. Returns true on success.
     @discardableResult
     public func submit() async -> Bool {
-        if isSubmitting { return false }
+        // A second tap in the moment before the composer closes sends nothing again.
+        if isSubmitting || isSent { return false }
         refusal = .server
         let sent = await send()
         if sent { making?.sent(from: .form) } else if let refusal { making?.refused(refusal, in: .form) }
