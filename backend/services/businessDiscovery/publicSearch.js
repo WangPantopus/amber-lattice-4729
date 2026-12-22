@@ -19,6 +19,7 @@ const logger = require('../../utils/logger');
 const storefrontItems = require('../storefrontItems');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { isNewBusiness, computeCompositeScore } = require('../../utils/discoveryScoring');
+const { haversineMeters } = require('../../utils/geo');
 const { fold } = require('../businessCatalog/format');
 const { businessesByText } = require('./textSearch');
 
@@ -27,6 +28,16 @@ const ITEM_MATCH_LIFT = 1.15;
 const NAME_MATCH_LIFT = 1.3;
 // In the relevance order the best new business is fourth at the latest.
 const RESERVED_NEW_SLOT = 3;
+
+/**
+ * How far a map's box reaches from a point, in metres: to its farthest corner, and a hundredth more (the database measures
+ * on an earth that is no perfect ball). Null for one so wide it has no end.
+ */
+function reachOf(box, lat, lon) {
+  if (Math.max(box.east - lon, lon - box.west) >= 90) return null;
+  const corners = [box.south, box.north].flatMap((y) => [[y, box.west], [y, box.east]]);
+  return Math.ceil(1.01 * Math.max(...corners.map(([y, x]) => haversineMeters(lat, lon, y, x))));
+}
 
 /** A pop-up business is shown only inside its own dates. */
 function insideActiveWindow(row, now) {
@@ -114,6 +125,8 @@ function sortRows(rows, sort) {
  * @param {number} args.lat            centre latitude
  * @param {number} args.lon            centre longitude
  * @param {number} args.radiusMeters   radius, in metres
+ * @param {{ south: number, west: number, north: number, east: number }|null} [args.box]  the part of a map looked at:
+ *   typed words are looked for in all of it, however far out it is, and nowhere else
  * @param {string|null} [args.viewerHomeId]  the asking person's home, for the counts the SQL personalises; null for a public read
  * @param {string[]|null} [args.categories]
  * @param {number|null} [args.ratingMin]
@@ -122,11 +135,11 @@ function sortRows(rows, sort) {
  * @param {string} [args.q]            what was typed, as given (items are matched by it when it is 2–80 characters)
  * @returns {Promise<{ rows: object[], matchedItems: Map<string, object[]>|null, further: object[] }>} `matchedItems` is
  *   business id → its matching item cards (storefrontItems.card), or null when nothing was typed or the catalog could not
- *   be read. `further`: with words typed that nothing in the radius holds, the businesses outside it that do.
+ *   be read. `further`: with words typed that nothing in the radius (or the box) holds, the businesses outside it that do.
  * @throws when the businesses cannot be read
  */
 async function findCandidates({
-  lat, lon, radiusMeters, viewerHomeId = null, categories = null, ratingMin = null, entityTypes = null,
+  lat, lon, radiusMeters, box = null, viewerHomeId = null, categories = null, ratingMin = null, entityTypes = null,
   candidateLimit = 200, q = '',
 }) {
   const typed = String(q || '').trim();
@@ -155,10 +168,14 @@ async function findCandidates({
   // when none holds them further away either.
   const readByText = async () => {
     const where = { q: typed, center: { lat, lng: lon }, limit: candidateLimit, categories, ratingMin, entityTypes };
-    const inside = await businessesByText({ ...where, radiusMeters, loose: false });
+    const reach = box ? reachOf(box, lat, lon) : radiusMeters;
+    // One that keeps its address private shows no point, so its distance alone says whether it is in the box.
+    const isInside = (r) => r.distance_meters !== null && (reach === null || r.distance_meters <= reach)
+      && (!box || r.shown_lat === null
+        || (r.shown_lat >= box.south && r.shown_lat <= box.north && r.shown_lng >= box.west && r.shown_lng <= box.east));
+    const inside = (await businessesByText({ ...where, radiusMeters: reach, loose: false })).filter(isInside);
     if (inside.length) return { inside, further: [] };
     const anywhere = await businessesByText(where);
-    const isInside = (r) => r.distance_meters !== null && r.distance_meters <= radiusMeters;
     return { inside: anywhere.filter(isInside), further: anywhere.filter((r) => !isInside(r)) };
   };
   const [nearby, byText] = await Promise.all([

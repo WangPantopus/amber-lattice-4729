@@ -134,7 +134,7 @@ In `watcher.js#installRelease()` **before** `catalog.swap(nextPrimary, nextReg)`
 | Failure Mode | Automatic Behavior | User-Visible Impact |
 | --- | --- | --- |
 | Worker pool saturated or query exceeds deadline | Per-request timeout (1.5–2.5 s); stuck worker terminated & respawned; `businessDiscovery.js` still returns Pantopus `markers` / `results` | Listings omitted or served from stale L1; Pantopus businesses always render; never 500 |
-| OSM `venues` slow / missing | Hard **100 ms** timeout; the map then says `listings_pending` and the apps ask again. 2-min circuit breaker cooldown after three failures of the index itself (an error, or over 2 s), never for a slow comparison | Catalog pins & cards render normally without OSM fallback/hours |
+| OSM `venues` slow / missing | Hard **100 ms** timeout; the map and the search then say `listings_pending` and the apps ask again. 2-min circuit breaker cooldown after three failures of the index itself (an error, or over 2 s), never for a slow comparison | Catalog pins & cards render normally without OSM fallback/hours |
 | Postgres / `exclusions.load()` fails | Retain last-known `ex` snapshot in memory (`exclusions.js` already preserves this); fail closed only on cold boot with zero known state | Zero disruption during transient DB blips |
 | Monthly catalog build fails checks (`checks.cjs`) | Written to `quarantine/<YYYY-MM>/`; `search/current.json` untouched; workflow exits non-zero as alert | Last good catalog stays live |
 | Bad catalog noticed after publish | Repoint `search/current.json` to prior release (retained 24 h on host disk); `watcher.js` swaps back automatically | Full rollback in minutes with zero code deploy |

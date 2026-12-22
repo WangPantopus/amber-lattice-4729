@@ -779,6 +779,7 @@ router.get('/search', verifyToken, async (req, res) => {
       lat: centerLat,
       lon: centerLon,
       radiusMeters: box ? Math.round(radiusMiles * MILES_TO_METERS) : radiusMeters,
+      box,
       viewerHomeId,
       categories,
       ratingMin,

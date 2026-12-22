@@ -244,7 +244,9 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
   written the way it was typed and many more the other way. What does hold the words as typed is still found, and comes
   first. "Closest" goes by the distance between the words, never by what somebody searched before.
 - `results` are found by the same words in a business's name, kinds, what it sells and its description, however many
-  businesses there are around (`find_businesses_by_text`), and by a mistyped name when nobody has the exact words.
+  businesses there are around (`find_businesses_by_text`), and by a mistyped name when nobody has the exact words. With a
+  box they are looked for in all of it, however far out the map is; without words they are the ones within 25 miles of
+  its middle.
 - `listings` hold the file's rows as corrected since, the businesses people added, and the OpenStreetMap storefronts the
   file doesn't have (read apart and never stored). One that a business on Pantopus claimed, or that is the same business
   as one of `results`, is left out.
