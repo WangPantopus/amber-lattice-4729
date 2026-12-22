@@ -61,6 +61,9 @@ struct PlaceColumns<Content: View>: View {
     /// Each section goes in whichever column is shorter so far, in the written order, instead of the column it names
     /// (a Place section page, whose sections come and go with the home and the viewer): neither column is left empty.
     var balanced = false
+    /// One column in the written order while a side has nothing to show (`PlaceColumnsLayout.oneColumnWhenOneSided`).
+    /// `placeColumnsSplit` still says whether two columns fit, so a section that reads it should not rely on it then.
+    var oneColumnWhenOneSided = false
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hinge: PlaceHinge?
@@ -68,10 +71,12 @@ struct PlaceColumns<Content: View>: View {
 
     var body: some View {
         let splits = !dynamicTypeSize.isAccessibilitySize
-        PlaceColumnsLayout(splits: splits, hinge: hinge, balanced: balanced) { content() }
-            .environment(\.placeColumnsSplit, splits && PlaceColumnsSplit(width: width, hinge: hinge) != nil)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .readsPlaceHinge($hinge)
+        PlaceColumnsLayout(splits: splits, hinge: hinge, balanced: balanced, oneColumnWhenOneSided: oneColumnWhenOneSided) {
+            content()
+        }
+        .environment(\.placeColumnsSplit, splits && PlaceColumnsSplit(width: width, hinge: hinge) != nil)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
     }
 }
 
@@ -132,7 +137,7 @@ struct PlaceColumnsLayout: Layout {
     /// Each section in the column that is shorter so far, instead of the one it names (`PlaceColumns(balanced:)`).
     var balanced = false
     /// When one of the two columns would have nothing in it (every section of that side absent), one column in the
-    /// written order instead of the other side squeezed beside a blank half. Off for Place and Today, as before.
+    /// written order instead of the other side squeezed beside a blank half. Off for Your Place and At home, as before.
     var oneColumnWhenOneSided = false
     /// The widest that one column gets, centred (`oneColumnWhenOneSided`): a reading width on a screen that took the
     /// window's width for its two columns.
