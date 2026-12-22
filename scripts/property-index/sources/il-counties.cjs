@@ -1,14 +1,22 @@
 'use strict';
-// Illinois counties with an open parcel layer and little else in it (both read December 22, 2026):
+// Illinois counties with an open parcel layer and little else in it (all read December 22, 2026):
 //   McHenry (Crystal Lake, McHenry, Woodstock): the county GIS office's tax parcels, no terms stated on the layer; the county's own sites turn scripts away.
 //     A second layer has assessed values without saying which year's, so they're left out
 //   Madison (Granite City, Alton, Edwardsville): the county GIS department's parcels, CC BY 4.0, credited on the data sources page
+//   McLean (Bloomington, Normal): the county's open data parcels and addresses, "for display and reference purposes only". The addresses don't say which parcel
+//     they're on, so each is matched to the parcel it stands on
 // Address, class (McHenry) and lot. No year built, size, bedrooms or sales. Owner and mailing columns are never asked for.
 
+const path = require('node:path');
 const { word } = require('../lib/values.cjs');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
+const { parcelRecords } = require('../lib/parcel-addresses.cjs');
+const { addressPoints, addressesByPlace } = require('../lib/address-lists.cjs');
 const { illinois, illinoisWords } = require('../lib/state-classes.cjs');
 
+const MCLEAN = 'https://www.mcgisweb.org/mcgc/rest/services/OpenData/';
+
+let addresses = null;
 module.exports = severalLayers('il-counties', [
   {
     fips: '17111', state: 'IL', name: 'McHenry County', publisher: 'McHenry County', dataset: 'tax parcels',
@@ -36,5 +44,25 @@ module.exports = severalLayers('il-counties', [
       city: row.CITY, zip: row.ZIP, kind: () => ['property', null], drawnSqft: row.SQFT,
     }, today),
     facts: { lot_sqft: 'SQFT' },
+  },
+  {
+    fips: '17113', state: 'IL', name: 'McLean County', publisher: 'McLean County', dataset: 'parcels and addresses',
+    layer: `${MCLEAN}Parcels/FeatureServer/2`,
+    columns: ['PIN', 'COMPUTED_AC'],
+    least: 48000,
+    before: async (work) => {
+      const dir = path.join(work, 'il-counties', '17113');
+      const points = await addressPoints(path.join(dir, 'points.jsonl.gz'), `${MCLEAN}McLeanCo/MapServer/0`, {
+        columns: ['ADDRESS', 'Unit', 'Post_Comm', 'Post_Code'], options: { oid: 'OBJECTID_1' }, line: (row) => row.ADDRESS, unit: (row) => row.Unit, city: (row) => row.Post_Comm,
+        // "WTG" is a wind turbine.
+        zip: (row) => (/^WTG/.test(row.Unit || '') ? null : row.Post_Code),
+      });
+      addresses = await addressesByPlace(path.join(dir, 'shapes.jsonl.gz'), `${MCLEAN}Parcels/FeatureServer/2`, { field: 'PIN', points });
+    },
+    key: (row) => row.PIN,
+    record: (row, { today, pieces }) => parcelRecords({
+      fips: '17113', county: 'McLean County', number: row.PIN, kind: () => ['property', null], drawnAcres: pieces === 1 ? row.COMPUTED_AC : null,
+    }, addresses.get(String(row.PIN).trim()) || [], today),
+    facts: { lot_acres: 'COMPUTED_AC' },
   },
 ]);
