@@ -183,14 +183,15 @@ private struct PulseComposePreviewCard: View, Equatable {
     let isReinvented: Bool
 
     var body: some View {
+        let nothing: @MainActor () -> Void = {}
         PulsePostCard(
             content: content,
-            onTap: {},
+            onTap: nothing,
             onPickReaction: { _ in },
-            onRSVP: content.attendees == nil ? nil : {},
-            onOverflow: isReinvented ? nil : {},
-            onToggleSave: {},
-            onToggleRepost: {}
+            onRSVP: content.attendees == nil ? nil : nothing,
+            onOverflow: isReinvented ? nil : nothing,
+            onToggleSave: nothing,
+            onToggleRepost: nothing
         )
         .environment(
             \.postMediaCover,

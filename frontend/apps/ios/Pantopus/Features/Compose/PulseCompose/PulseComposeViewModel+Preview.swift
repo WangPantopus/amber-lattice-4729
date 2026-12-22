@@ -38,6 +38,7 @@ struct PulseComposePostFacts: Hashable {
 extension PulseComposePostFacts {
     /// A post opened for editing. Its author's own copy names the place in full; the others read a Home post's city and
     /// never a street address.
+    @MainActor
     init(saved post: PostDetailDTO) {
         authorName = post.creator?.displayName
         authorPhoto = post.creator?.profilePictureURL.flatMap(URL.init(string:))
