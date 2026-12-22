@@ -742,17 +742,21 @@ private struct BusinessProfileSections: View {
 
     // Recent work
 
+    /// Nothing sends the app such photos yet, so on a big screen the section waits for the first one; a phone's page keeps
+    /// its note.
     @ViewBuilder private var recentWorkSection: some View {
-        // The strip scrolls through every photo, so there is nothing more to see.
-        BizSectionHeader(title: "Recent work")
-        if content.gallery.isEmpty {
-            EmptyBlock(
-                icon: .image,
-                title: "No photos yet",
-                message: "Work photos will appear here after the first few jobs."
-            )
-        } else {
-            GalleryStrip(tiles: content.gallery.map(galleryTile))
+        if !content.gallery.isEmpty || !WideLayout.isBigScreen {
+            // The strip scrolls through every photo, so there is nothing more to see.
+            BizSectionHeader(title: "Recent work")
+            if content.gallery.isEmpty {
+                EmptyBlock(
+                    icon: .image,
+                    title: "No photos yet",
+                    message: "Work photos will appear here after the first few jobs."
+                )
+            } else {
+                GalleryStrip(tiles: content.gallery.map(galleryTile))
+            }
         }
     }
 
