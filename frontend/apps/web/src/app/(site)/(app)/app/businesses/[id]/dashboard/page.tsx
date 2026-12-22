@@ -141,7 +141,7 @@ export default function BusinessDashboardPage() {
   // What else waits, on Home's lines and Orders & Work's sub-tabs: only for someone who may open that list.
   const opens = (key: BusinessTabKey) => tabs.some((t) => t.key === key);
   const asked = useBusinessWaiting(businessId, {
-    drawn: !loading && access.hasAccess && (section.key === 'home' || section.key === 'orders'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
+    drawn: !loading && access.hasAccess && (section.key === 'home' || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
   });
   const waiting = { orders: orders.pending, bookings: asked.bookings, quotes: asked.quotes };
   // Catalog links: an import to start (?import=url), and the way back from a register's own page (?pos=connected&ticket=…),
