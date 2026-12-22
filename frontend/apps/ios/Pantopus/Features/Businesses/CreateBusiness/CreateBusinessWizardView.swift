@@ -103,6 +103,7 @@ public struct CreateBusinessWizardView: View {
             WizardShell(model: viewModel, identity: .business, scrollResetID: viewModel.currentStep) {
                 stepContent
             }
+            .livePreview { CreateBusinessPreview(viewModel: viewModel) }
             // The error sits under the step's last section, often behind the bottom buttons. Bring it
             // into view and read it out, so a refused Publish doesn't look like nothing happened.
             .onChange(of: viewModel.submitError) { _, error in
