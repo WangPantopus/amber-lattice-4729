@@ -394,7 +394,7 @@ export default function EventTypesPage() {
               aria-hidden
             />
             <span className="text-[11.5px] font-medium text-app-text-secondary">
-              Only owners can edit this catalog.
+              Your role can’t change services. Ask the owner.
             </span>
           </div>
         )}
