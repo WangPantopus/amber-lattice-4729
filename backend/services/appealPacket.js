@@ -239,7 +239,11 @@ const SALES_STEPS = (found) => [
   'File the form with the board named in part 3 before the deadline, with parts 1 and 2 if they help, and send the assessor a copy. You can add evidence until 21 business days before the hearing. Keep a copy of everything you file.',
 ];
 
-const SALES_INTRO = ({ found }) => `The county's ${found.value_year} value is for ${longDay(found.sales.value_date)}, and boards give the most weight to sales close to that day. Each home below sold within a year of it, the closest first. Each is in the neighborhood the county values your home in (${found.sales.neighborhood}), within 25% of its living area${found.lots ? ', 50% of its lot size' : ''} and 15 years of its age. The county marks sales it doesn't take as market value, such as one between family. None of these is marked, and each was of that home alone. The blank rows are for sales you add yourself.`;
+// How the sales were picked (similarHomes.js `sold`, and scripts/property-index/lib/release.cjs comparableSale), since a board may ask.
+const SALES_INTRO = ({ found }) => [
+  `The county's ${found.value_year} value is for ${longDay(found.sales.value_date)}, and boards give the most weight to sales close to that day. Each home below sold within a year of it, the closest first. Each is in the neighborhood the county values your home in (${found.sales.neighborhood}), within 25% of its living area${found.lots ? ', 50% of its lot size' : ''} and 15 years of its age.`,
+  'The county marks sales it doesn\'t take as market value, such as one between family. None of these is marked, and each was of that home alone. Prices under half or over four times the county\'s value of the home sold are left out. The blank rows are for sales you add yourself.',
+];
 const SALES_COLUMNS = ['Parcel number', 'Sale date', 'Sale price', 'Living area (sq ft)', 'Year built', 'Price per sq ft'];
 const SALES_NOTE = 'The prices are as recorded. They are not adjusted for the day of the sale, or for what makes a home better or worse than yours. Bigger homes usually sell for less per square foot.';
 const BOARD_CAN = 'A board can lower a value, keep it or raise it.';
@@ -457,9 +461,9 @@ function pdf(packet, { now = new Date() } = {}) {
 
     if (sales) {
       const { list } = found.sales;
-      together(list.length + BLANK_ROWS, 260);
+      together(list.length + BLANK_ROWS, 280);
       heading('2. Recent sales of similar homes');
-      para(SALES_INTRO(packet), { color: MUTED, size: 10 });
+      for (const words of SALES_INTRO(packet)) para(words, { color: MUTED, size: 10 });
       grid(SALES_COLUMNS, [
         ...list.map((sale) => [sale.parcel_number || '', longDay(sale.sale_date), money(sale.price), count(sale.size_sqft), String(sale.year_built), money(sale.per_sqft)]),
         ...blankRows(SALES_COLUMNS),

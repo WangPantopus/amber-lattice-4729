@@ -141,6 +141,16 @@ const SALES_KEPT_YEARS = 3;
 // What a comparison with a sale reads (backend/services/propertyRecords/similarHomes.js `sold`), and nothing else.
 const SALE_FACTS = ['parcel_number', 'living_sqft', 'usable_sqft', 'lot_sqft', 'year_built', 'sale_date', 'sale_price'];
 
+// A price this far from the county's value of the home wasn't for the home as it stands: the bare lot before the house was
+// built, a token, a share, a slip. Of Clark County's market sales since 2024, 95 in 100 are at 0.9 of it or more.
+const PRICE_LOW = 0.5;
+const PRICE_HIGH = 4;
+
+/** Whether a house's last sale can be set beside another house: at market value, and for a house that stood by then. */
+function comparableSale({ sale_market: market, sale_date: date, sale_price: price, market_value: value, year_built: built }) {
+  return Boolean(market && date && value > 0 && price >= value * PRICE_LOW && price <= value * PRICE_HIGH && built <= Number(date.slice(0, 4)));
+}
+
 /**
  * The same release's houses whose last sale was at market value by the county's file (facts.js `sale_market`), once more, by
  * the county's own neighborhood and then by date, in the same format under <release>/sales. The server's recordsNear reads a
@@ -155,7 +165,7 @@ function writeSales(out, county, records) {
   const sales = new Map();
   for (const { id, kind, home_type: homeType, address, facts } of records) {
     // A house filed at two of its addresses is one sale.
-    if (kind !== 'property' || !facts?.sale_market || !facts.neighborhood || !(facts.sale_date >= since) || sales.has(id)) continue;
+    if (kind !== 'property' || !facts?.neighborhood || !comparableSale(facts) || !(facts.sale_date >= since) || sales.has(id)) continue;
     const kept = Object.fromEntries(SALE_FACTS.filter((name) => facts[name] !== undefined).map((name) => [name, facts[name]]));
     sales.set(id, { id, kind, home_type: homeType, address, facts: kept, key: `${facts.neighborhood}\u0000${facts.sale_date}` });
   }

@@ -1239,8 +1239,8 @@ Tells a verified homeowner whether their home costs more than it should, from re
 **The Washington rule (measured December 21 on Clark County's December 15 file).**
 
 - The county's Board of Equalization [tells owners not to use other assessed values](https://clark.wa.gov/internal-services/board-equalization); recent sales or an appraisal are the best evidence.
-- Of the 18,936 houses the county values above similar homes, 8% find three usable sales on their own street and 85% find them in their county neighborhood. A usable sale is within a year of January 1, for one home alone, and not marked by the county as other than market value (it marks about one last sale in five).
-- For only 5,206 of them (27%) do those sales point to a lower value. For the rest, similar homes sold for about the county's value or more, so they are not offered the packet: it would argue against them, and a board can raise a value.
+- Of the 18,936 houses the county values above similar homes, 16% find three usable sales on their own street and 85% find them in their county neighborhood. A usable sale is within a year of January 1, for one home alone, at a price near the home's value, and not marked by the county as other than market value (it marks about one last sale in five).
+- For only 5,191 of them (27%) do those sales point to a lower value. For the rest, similar homes sold for about the county's value or more, so they are not offered the packet: it would argue against them, and a board can raise a value.
 
 **Yours to do.**
 
