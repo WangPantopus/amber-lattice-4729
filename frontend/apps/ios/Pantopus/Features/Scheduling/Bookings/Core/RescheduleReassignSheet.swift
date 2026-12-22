@@ -93,7 +93,7 @@ struct RescheduleReassignSheet: View {
                 .padding(.bottom, Spacing.s4)
                 // In the sheet's corner, in one column (after the title) and in two (after the time zone).
                 .overlay(alignment: .topTrailing) {
-                    if WideLayout.isBigScreen { SheetCloseButton().padding(Spacing.s4) }
+                    if WideLayout.isBigScreen { BookingSheetCloseButton().padding(Spacing.s4) }
                 }
             }
             footer
@@ -105,7 +105,7 @@ struct RescheduleReassignSheet: View {
     /// Android) rather than reusing the month-calendar SlotPicker.
     @ViewBuilder
     private var slotSection: some View {
-        tzChip.padding(.trailing, WideLayout.isBigScreen ? SheetCloseButton.side + Spacing.s2 : 0)
+        tzChip.padding(.trailing, WideLayout.isBigScreen ? BookingSheetCloseButton.side + Spacing.s2 : 0)
         monthHeader
         if case let .error(message) = viewModel.phase {
             loadError(message)

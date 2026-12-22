@@ -29,8 +29,8 @@ extension View {
         if WideLayout.isBigScreen {
             HStack(alignment: .top, spacing: Spacing.s3) {
                 // One line of title stands level with the ✕.
-                frame(maxWidth: .infinity, minHeight: SheetCloseButton.side, alignment: .leading)
-                SheetCloseButton()
+                frame(maxWidth: .infinity, minHeight: BookingSheetCloseButton.side, alignment: .leading)
+                BookingSheetCloseButton()
             }
         } else {
             self
@@ -39,7 +39,7 @@ extension View {
 }
 
 /// The ✕ in the corner of a booking's card, as the team's sheets have it (`BizSheetHeader`).
-struct SheetCloseButton: View {
+struct BookingSheetCloseButton: View {
     static let side: CGFloat = 28
     @Environment(\.dismiss) private var dismiss
 

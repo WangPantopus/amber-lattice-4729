@@ -75,7 +75,7 @@ struct BookingFilterSheet: View {
                 .disabled(!viewModel.hasActiveFilters)
                 .buttonStyle(.plain)
             // A card in the middle of a big screen has no handle to pull.
-            if WideLayout.isBigScreen { SheetCloseButton().padding(.leading, Spacing.s3) }
+            if WideLayout.isBigScreen { BookingSheetCloseButton().padding(.leading, Spacing.s3) }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
