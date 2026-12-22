@@ -246,3 +246,27 @@ struct FeedPostShare: ViewModifier {
         Task { await viewModel.recordShare(postId: target.id, sessionId: target.sessionId) }
     }
 }
+
+/// "Filter by intent", what the feed's filter button opens.
+@MainActor
+struct FeedIntentPicker: ViewModifier {
+    /// The id of the button it opens at on a big screen (`DialogPlace`).
+    static let button = "pulseFilterButton"
+
+    @Binding var isShown: Bool
+    let place: DialogPlace
+    let onPick: (PulseIntent) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Filter by intent",
+            isPresented: place.isPresented(isShown ? Self.button : nil) { isShown = false },
+            titleVisibility: .visible
+        ) {
+            ForEach(PulseIntent.filterCases, id: \.rawValue) { intent in
+                Button(intent.label) { onPick(intent) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
