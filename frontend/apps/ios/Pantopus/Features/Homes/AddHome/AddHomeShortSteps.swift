@@ -55,6 +55,15 @@ struct AddHomeShortFindStep: View {
     var body: some View {
         AddHomeShortLabel(text: "Your home")
         HeadlineBlock("Find your home", subtitle: "Type your street address and pick it from the list.")
+        WideColumns {
+            address.placeColumn(.leading, order: 1)
+            AddHomeCheckedMap(address: viewModel.geocodedAddress, isChecking: viewModel.isCheckingAddress)
+                .placeColumn(.trailing, order: 2)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var address: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             searchedAddress
             if let mismatch = viewModel.zipMismatch {
