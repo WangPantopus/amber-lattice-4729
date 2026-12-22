@@ -13,6 +13,7 @@ import { useSocketEvent } from '@/hooks/useSocket';
 import { doorwayHref } from '@/lib/doorway';
 import { isLaunchCutPath, webFeatureFlags } from '@/lib/featureFlags';
 import { ACTIVITY_TABS, activityHref, isActivityTab, type ActivityTab, type HistoryView } from '@/lib/activityHub';
+import { requestQuoteIds, useMyDispatches } from '@/lib/dispatch';
 import MyDispatches from '@/components/dispatch/MyDispatches';
 import MyThings from '@/components/dispatch/goods/MyThings';
 import { ORDERS_KEY } from '@/components/storefront/useOrders';
@@ -71,18 +72,22 @@ function LoadFailed({ error, onRetry }: { error: unknown; onRetry: () => void })
   );
 }
 
-/** Active: what waits for the person, orders on their way, their requests and things, and what is coming up. */
+/** Active: pickup orders, the person's requests and things, what waits for them, and what is coming up (the same order on the three apps). */
 function ActiveSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Review }) {
   const waiting = useTransactions('action_needed', { filter: 'action_needed' }, signedIn);
   const upcoming = useTransactions('upcoming', { filter: 'upcoming' }, signedIn);
   const { list: orderList, active } = useMyOrdersList(signedIn);
   const [requestRows, setRequestRows] = useState(0);
   const [thingRows, setThingRows] = useState(0);
-  const needs = rowsOf(waiting.data?.pages);
+  // A quote that belongs to one of their requests is on the request's own row, never here as well.
+  const requests = useMyDispatches(signedIn);
+  const ofRequests = requestQuoteIds(requests.list);
+  const answers = rowsOf(waiting.data?.pages);
+  const needs = answers.filter((item) => item.kind !== 'quote' || (requests.known && !ofRequests.has(item.id)));
   const needKeys = new Set(needs.map((item) => item.key));
   const coming = rowsOf(upcoming.data?.pages).filter((item) => !needKeys.has(item.key));
   const asks = reviewAsks([...needs, ...coming]);
-  const more = waiting.data?.pages[0]?.action_needed_count ?? needs.length;
+  const more = (waiting.data?.pages[0]?.action_needed_count ?? answers.length) - (answers.length - needs.length);
   // An older server has no orders (404): that part is simply not there.
   const ordersFailed = orderList.isError && (orderList.error as { statusCode?: number } | null)?.statusCode !== 404;
   const failed = waiting.isError || upcoming.isError || ordersFailed;
@@ -95,6 +100,15 @@ function ActiveSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Re
       {failed && !(waiting.data || upcoming.data || orderList.data) && !loading ? (
         <LoadFailed error={waiting.error || upcoming.error || orderList.error} onRetry={retry} />
       ) : failed ? <SomeFailed onRetry={retry} /> : null}
+      {active.length > 0 && (
+        <section className="mb-6" data-testid="activity-pickup-orders">
+          <h2 className={HEADING}>Pickup orders</h2>
+          <ul className="space-y-2">{active.map((order) => <OrderRow key={order.id} order={order} />)}</ul>
+        </section>
+      )}
+      {/* "What do you need?" requests (Track A) and "Your things" (2C): nothing while off or none. */}
+      <MyDispatches enabled={signedIn} onRows={setRequestRows} />
+      <MyThings enabled={signedIn} onRows={setThingRows} />
       {needs.length > 0 && (
         <section className="mb-6" data-testid="needs-you">
           <h2 className={HEADING}>Waiting for you · {more}</h2>
@@ -102,15 +116,6 @@ function ActiveSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Re
           {waiting.hasNextPage && <More busy={waiting.isFetchingNextPage} onClick={() => void waiting.fetchNextPage()} />}
         </section>
       )}
-      {active.length > 0 && (
-        <section className="mb-6" data-testid="activity-orders-on-the-way">
-          <h2 className={HEADING}>On the way</h2>
-          <ul className="space-y-2">{active.map((order) => <OrderRow key={order.id} order={order} />)}</ul>
-        </section>
-      )}
-      {/* "What do you need?" requests (Track A) and "Your things" (2C): nothing while off or none. */}
-      <MyDispatches enabled={signedIn} onRows={setRequestRows} />
-      <MyThings enabled={signedIn} onRows={setThingRows} />
       {coming.length > 0 && (
         <section className="mb-6" data-testid="activity-coming-up">
           <h2 className={HEADING}>Coming up</h2>

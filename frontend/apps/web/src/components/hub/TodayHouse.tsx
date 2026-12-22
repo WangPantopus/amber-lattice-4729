@@ -158,13 +158,19 @@ const OTHER = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-vio
 const DISPATCH = { icon: MessageSquareQuote, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' };
 const FIRST_ROWS = 3;
 
+/** The quiet line's height, held while what needs the person is read. */
+export function NeedsYouSlot() {
+  return <div aria-hidden="true" className="h-[57px] animate-pulse rounded-2xl bg-surface-muted" />;
+}
+
 /**
- * The card under the picture. [rows] in order: mail that came, what waits on the person, tomorrow's pickup.
+ * The card under the picture. [live]: what waits with businesses, all of it, on top (navigation simplification). [rows] in
+ * order: mail that came, what waits on the person, tomorrow's pickup; the first three until "Show all".
  * [quiet]: with nothing to list, a person with a home reads one line instead of an empty space.
  */
-export function TodayNeedsYouCard({ rows, quiet }: { rows: NeedsYouRow[]; quiet: boolean }) {
+export function TodayNeedsYouCard({ live, rows, quiet }: { live: NeedsYouRow[]; rows: NeedsYouRow[]; quiet: boolean }) {
   const [all, setAll] = useState(false);
-  if (rows.length === 0) {
+  if (live.length + rows.length === 0) {
     if (!quiet) return null;
     return (
       <div data-testid="today.house.quiet" className="flex items-center gap-3 rounded-2xl border border-app bg-surface px-5 py-4 dark:bg-surface-dark">
@@ -173,7 +179,7 @@ export function TodayNeedsYouCard({ rows, quiet }: { rows: NeedsYouRow[]; quiet:
       </div>
     );
   }
-  const shown = all ? rows : rows.slice(0, FIRST_ROWS);
+  const shown = [...live, ...(all ? rows : rows.slice(0, FIRST_ROWS))];
   return (
     <section data-testid="today.house.needsYou" aria-labelledby="today-house-needs-you" className="rounded-2xl border border-app bg-surface px-5 pb-2 pt-5 dark:bg-surface-dark">
       <h2 id="today-house-needs-you" className="mb-1 text-xs font-bold uppercase tracking-wider text-app-text-muted">Needs you</h2>
@@ -208,7 +214,7 @@ export function TodayNeedsYouCard({ rows, quiet }: { rows: NeedsYouRow[]; quiet:
       {rows.length > FIRST_ROWS ? (
         <button type="button" data-testid="needsYou.showAll" aria-expanded={all} onClick={() => setAll((v) => !v)}
           className="min-h-[44px] w-full border-t border-app-border-subtle text-left text-[14px] font-semibold text-primary-600 hover:underline dark:text-primary-400">
-          {all ? 'Show fewer' : `Show all (${rows.length})`}
+          {all ? 'Show fewer' : `Show all (${live.length + rows.length})`}
         </button>
       ) : null}
     </section>
