@@ -49,12 +49,13 @@ private struct ListOfRowsKeyButtons: View {
     /// Opened beside another list, whose keys these are.
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @Environment(\.isHiddenSubTab) private var isHiddenSubTab
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         let ids = ids
         ZStack {
             // While anything is typed (a search, a message beside the list) the keys are the text's.
-            if isOn, !isOpenedBesideList, !isHiddenSubTab, !TextEditingState.shared.isEditing {
+            if isOn, !isOpenedBesideList, !isHiddenSubTab, !TextEditingState.shared.isEditing(in: sceneID) {
                 Color.clear
                     .arrowKeysMove(selection: place(in: ids), through: ids, scrollingWith: proxy) { id in
                         // The row already open beside the list isn't opened again.

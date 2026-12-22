@@ -19,6 +19,7 @@ struct CommentComposer: View {
     let onSend: @MainActor () -> Void
     var focusRequest: Int = 0
     @FocusState private var composerFocused: Bool
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
@@ -69,7 +70,7 @@ struct CommentComposer: View {
             .disabled(!canSend)
             // Ask Pantopus can be open beside the post with a box of its own: ⌘↩ sends what is being typed.
             .sendsOnCommandReturn(
-                enabled: canSend && (composerFocused || !TextEditingState.shared.isEditing),
+                enabled: canSend && (composerFocused || !TextEditingState.shared.isEditing(in: sceneID)),
                 perform: onSend
             )
             .accessibilityIdentifier("pulsePostDetail-sendComment")

@@ -132,7 +132,8 @@ enum GuidanceBlockers {
         // A new account's plan may still open, or is open (JOURNEYS section 2, change 3).
         if PlanFirstOpen.shared.deciding || PlanFirstOpen.shared.planId != nil { return "the plan a new account opens on" }
         if AppLockWindowPresenter.isSomethingPresented { return "a sheet or cover" }
-        if center.waitsForKeyboard || TextEditingState.shared.isEditing { return "typing" }
+        let sceneID = GuidanceWindowPresenter.hostScene()?.session.persistentIdentifier
+        if center.waitsForKeyboard || TextEditingState.shared.isEditing(in: sceneID) { return "typing" }
         if let window = GuidanceWindowPresenter.appWindow, isScrolling(window) { return "scrolling" }
         return nil
     }

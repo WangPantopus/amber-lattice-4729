@@ -150,8 +150,8 @@ final class TodayAroundYouModel {
 
     /// The reply box had the keyboard before a fold or a turn and nothing is being typed in now: the post's screen
     /// is made once more, and that one gives it back (the first can be made a moment too early on a busy phone).
-    func giveKeyboardAgainIfLost() {
-        guard openedPostId != nil, let postModel, !TextEditingState.shared.isEditing else { return }
+    func giveKeyboardAgainIfLost(in sceneID: String?) {
+        guard openedPostId != nil, let postModel, !TextEditingState.shared.isEditing(in: sceneID) else { return }
         postModel.composerReturnPending()
         postModel.screens.screensMoved()
         postScreen += 1
