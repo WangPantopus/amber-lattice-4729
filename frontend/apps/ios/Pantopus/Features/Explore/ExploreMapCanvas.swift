@@ -14,6 +14,8 @@ import SwiftUI
 struct ExploreMapCanvas: View {
     let viewModel: ExploreMapViewModel
     @Binding var camera: MapCameraPosition
+    /// No list beside this map: a cluster that no zoom takes apart lists its pins in a menu.
+    var listsPinsTogether = false
     let onPin: @MainActor (ExploreEntity) -> Void
 
     /// The map's first look at an area.
@@ -42,14 +44,10 @@ struct ExploreMapCanvas: View {
                         }
                     case let .cluster(cluster):
                         Annotation("", coordinate: marker.coordinate, anchor: .center) {
-                            Button {
-                                zoomToCluster(cluster)
-                            } label: {
-                                ExploreClusterDot(cluster: cluster)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("exploreCluster_\(cluster.id)")
-                            .accessibilityLabel("Cluster of \(cluster.count) nearby pins")
+                            clusterDot(cluster)
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("exploreCluster_\(cluster.id)")
+                                .accessibilityLabel("Cluster of \(cluster.count) nearby pins")
                         }
                     }
                 }
@@ -84,16 +82,54 @@ struct ExploreMapCanvas: View {
         .accessibilityLabel("Explore map")
     }
 
+    @ViewBuilder
+    private func clusterDot(_ cluster: ExploreCluster) -> some View {
+        let together = listsPinsTogether
+            ? viewModel.pinsStayingTogether(in: cluster, radiusDegrees: Self.radius(for: Self.span(of: cluster)))
+            : []
+        if together.isEmpty {
+            Button {
+                zoomToCluster(cluster)
+            } label: {
+                ExploreClusterDot(cluster: cluster)
+            }
+        } else {
+            Menu {
+                ForEach(together) { entity in
+                    Button {
+                        onPin(entity)
+                    } label: {
+                        // A post without a title brings all its words.
+                        Text(entity.title.prefix(80))
+                        Text(entity.metaLead)
+                    }
+                }
+            } label: {
+                ExploreClusterDot(cluster: cluster)
+            }
+        }
+    }
+
+    private static func span(of cluster: ExploreCluster) -> MKCoordinateSpan {
+        MKCoordinateSpan(
+            latitudeDelta: max((cluster.maxLatitude - cluster.minLatitude) * 1.4, 0.004),
+            longitudeDelta: max((cluster.maxLongitude - cluster.minLongitude) * 1.4, 0.004)
+        )
+    }
+
+    private static func radius(for span: MKCoordinateSpan) -> Double {
+        max(span.latitudeDelta, span.longitudeDelta) * 0.25
+    }
+
     private func zoomToCluster(_ cluster: ExploreCluster) {
-        let latDelta = max((cluster.maxLatitude - cluster.minLatitude) * 1.4, 0.004)
-        let lonDelta = max((cluster.maxLongitude - cluster.minLongitude) * 1.4, 0.004)
+        let span = Self.span(of: cluster)
         camera = .region(MKCoordinateRegion(
             center: CLLocationCoordinate2D(
                 latitude: (cluster.minLatitude + cluster.maxLatitude) / 2,
                 longitude: (cluster.minLongitude + cluster.maxLongitude) / 2
             ),
-            span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lonDelta)
+            span: span
         ))
-        viewModel.setClusterRadius(max(latDelta, lonDelta) * 0.25)
+        viewModel.setClusterRadius(Self.radius(for: span))
     }
 }

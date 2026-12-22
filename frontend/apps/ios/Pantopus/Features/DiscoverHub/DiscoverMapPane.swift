@@ -17,7 +17,7 @@ struct DiscoverMapPane: View {
     let onPin: @MainActor (ExploreEntity) -> Void
     let onOpenMap: () -> Void
 
-    @State private var map = ExploreMapViewModel(api: .shared, location: LocationWithoutAsking())
+    @State private var map = ExploreMapViewModel(api: .shared, location: LocationWithoutAsking(), followsSavedArea: true)
     @State private var camera: MapCameraPosition = .automatic
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -30,7 +30,7 @@ struct DiscoverMapPane: View {
                 DiscoverCompactMapPreview(pins: [], cluster: nil, onOpenMap: onOpenMap)
                     .transition(.opacity)
             } else {
-                ExploreMapCanvas(viewModel: map, camera: $camera, onPin: onPin)
+                ExploreMapCanvas(viewModel: map, camera: $camera, listsPinsTogether: true, onPin: onPin)
                     .safeAreaPadding(.top, Self.barRoom)
                     .safeAreaPadding(.bottom, bottomInset)
                     .transition(.opacity)
@@ -39,6 +39,14 @@ struct DiscoverMapPane: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: map.viewingCenter == nil)
         // Up under the status bar, as a map that fills the screen.
         .ignoresSafeArea(.container, edges: .top)
+        .overlay(alignment: .bottom) {
+            if let failure {
+                failureNote(failure)
+                    .padding(.horizontal, Spacing.s3)
+                    // Over "Expand map".
+                    .padding(.bottom, bottomInset + Spacing.s3 + 44 + Spacing.s2)
+            }
+        }
         .onChange(of: map.viewingCenter, initial: true) { _, center in
             if let center { camera = .region(ExploreMapCanvas.region(around: center)) }
         }
@@ -55,6 +63,43 @@ struct DiscoverMapPane: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("discoverHubMapPreview")
+    }
+
+    /// A read that failed says so: the map alone would look as if nothing were there.
+    private var failure: String? {
+        guard map.lastReadFailed else { return nil }
+        if case let .error(message) = map.state { return message }
+        return "Couldn't load everything on the map."
+    }
+
+    private func failureNote(_ message: String) -> some View {
+        HStack(spacing: Spacing.s2) {
+            Text(message)
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextStrong)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                Task { await map.load() }
+            } label: {
+                Text("Try again")
+                    .pantopusTextStyle(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .frame(minHeight: 44)
+                    .pointerHighlight()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("discoverHubMapRetry")
+        }
+        .padding(.horizontal, Spacing.s3)
+        .background(Theme.Color.appSurface.opacity(0.96))
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.10), radius: 6, x: 0, y: 3)
     }
 }
 
