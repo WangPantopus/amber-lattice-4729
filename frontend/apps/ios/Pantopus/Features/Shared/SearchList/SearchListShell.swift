@@ -305,8 +305,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                         resultsFooter
                     }
                 }
-                // While the field has the keyboard, a tap on the results only
-                // closes it (founder request 2026-10-29); tap again to open one.
+                // While the field has the keyboard, a tap only closes it (founder request 2026-10-29); tap again to open.
                 .closesKeyboardFirst(fieldFocused && !(tookCursorOverList && query.isEmpty))
             }
             .modifier(SearchListTopResult(topResult: topResult))
