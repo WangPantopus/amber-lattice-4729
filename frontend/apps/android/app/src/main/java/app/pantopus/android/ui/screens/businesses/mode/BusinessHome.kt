@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -78,7 +79,7 @@ fun BusinessHome(
     dashboard: @Composable () -> Unit,
 ) {
     val toast = remember { ToastController() }
-    var sheet by remember { mutableStateOf<HomeSheet?>(null) }
+    var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
     val lines = waitingLines(access, newOrders, waiting, routes)
     val quick = quickActions(access, routes) { sheet = it }
     // The command center sits at the top of the dashboard's own scroll, so the dashboard keeps the whole screen.
