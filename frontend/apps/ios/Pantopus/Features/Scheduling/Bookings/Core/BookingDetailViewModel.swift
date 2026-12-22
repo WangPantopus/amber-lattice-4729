@@ -204,9 +204,9 @@ final class BookingDetailViewModel {
     // MARK: - Loading
 
     func load() async {
-        guard !didLoad || loadedActor != actorId else { return }
-        didLoad = true
-        loadedActor = actorId
+        // Left while it was read (another tab, a page over it), it is read when they come back.
+        guard !didLoad || phase == .loading || loadedActor != actorId else { return }
+        (didLoad, loadedActor) = (true, actorId)
         await fetch()
     }
 

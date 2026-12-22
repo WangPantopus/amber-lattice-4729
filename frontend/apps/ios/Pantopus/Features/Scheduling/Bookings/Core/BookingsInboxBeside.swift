@@ -60,25 +60,32 @@ extension BookingsInboxViewModel {
     /// While nothing is open: the request a narrow window put away, if it still waits, else the first.
     func openFirstRequest() {
         guard isQueue, phase == .ready, opened == nil else { return }
-        guard let request = bookings.first(where: { $0.id == putAwayId }) ?? bookings.first else { return }
+        guard let request = bookings.first(where: { $0.id == putAwayId }) ?? firstToAnswer(bookings) else { return }
         openByItself(request.id)
+    }
+
+    /// The soonest that can still take place. One whose time went by unanswered comes after them.
+    private func firstToAnswer(_ waiting: [BookingDTO]) -> BookingDTO? {
+        waiting.first { ($0.startAt.flatMap(SchedulingTime.parseUTC) ?? .distantPast) > .now } ?? waiting.first
     }
 
     /// The open request leaves the queue: the one that followed it in `before` takes its place, else the first. False,
     /// with the open one left as it is, when none waits.
     func openNextRequest(after before: [BookingDTO]) -> Bool {
         guard isQueue, let shown = opened?.id else { return false }
-        let waiting = Set(bookings.map(\.id)).subtracting([shown])
-        let following = before.map(\.id).drop { $0 != shown }.first { waiting.contains($0) }
-        guard let next = following ?? bookings.first(where: { waiting.contains($0.id) })?.id else { return false }
-        openByItself(next)
+        let waiting = bookings.filter { $0.id != shown }
+        let following = before.map(\.id).drop { $0 != shown }.lazy.compactMap { id in waiting.first { $0.id == id } }.first
+        guard let next = following ?? firstToAnswer(waiting) else { return false }
+        openByItself(next.id)
+        AccessibilityNotification.Announcement("Next request: \(next.inviteeName ?? "Guest")").post()
         return true
     }
 
-    /// The person touched the open booking, or opened its sheet, its question or its chat: it is theirs, after its
-    /// answer too.
+    /// The person touched or scrolled the open booking, or opened something from it: it is theirs, after its answer too.
     func openedIsUsed(_ id: String) {
-        if opened?.id == id { openedUse = .theirs }
+        guard opened?.id == id else { return }
+        openedUse = .theirs
+        openedUses += 1
     }
 
     /// The open booking is approved, declined or cancelled here, from its page or from its row. A colleague's answer
@@ -88,14 +95,14 @@ extension BookingsInboxViewModel {
     }
 
     /// An answer given from a row went through: the open request makes way for the next at once. One that stays, because
-    /// none waits or something was opened from it meanwhile, is read again.
+    /// none waits or something was opened from it meanwhile, is read again (`rowChanged`: what was opened from it closes).
     func rowIsAnswered(_ booking: BookingDTO, after before: [BookingDTO]) {
         if opened?.id == booking.id, openedUse == .answered, openNextRequest(after: before) { return }
         rowChanged(booking)
     }
 
     /// A row's sheet went through. One swiped down before that is no answer to go on from: the person has gone on
-    /// already, and what they opened since stays.
+    /// already, and the booking they opened since stays.
     func rowIsDone(_ sheet: BookingActionSheet) {
         guard sheet.isAnswer, activeSheet == sheet else { return rowChanged(sheet.booking) }
         openedIsAnswered(sheet.booking.id)
@@ -142,6 +149,20 @@ extension BookingsInboxViewModel {
         facts.today = starts.count { calendar.isDate($0, inSameDayAs: now) }
         facts.nextSevenDays = starts.count { $0 < week }
         return facts
+    }
+}
+
+extension View {
+    /// The person begins to scroll this view. iOS 18 says so; before it nothing is told.
+    @ViewBuilder
+    func onScrollByHand(_ action: @escaping () -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            onScrollPhaseChange { _, phase in
+                if phase == .interacting { action() }
+            }
+        } else {
+            self
+        }
     }
 }
 
