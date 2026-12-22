@@ -67,8 +67,6 @@ public struct BusinessMoneyView: View {
                         onOpenPayouts()
                     }
                 )
-                // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
-                .presentationSizingPageOnIPad()
             }
             .sheet(item: $paymentTarget) { target in
                 BusinessPaymentDetailSheet(
