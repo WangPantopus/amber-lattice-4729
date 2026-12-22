@@ -34,11 +34,14 @@ struct PlanPreviewScreen: View {
                 .padding(.top, Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
+            .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
             Button { Task { _ = await model.post() } } label: {
                 PlanButtonLabel(title: "Post plan", kind: .primary, isLoading: model.isPosting)
             }
             .planButton(.primary)
             .disabled(model.isPosting)
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)
@@ -58,46 +61,56 @@ struct PlanPreviewPanel: View {
     let model: PlanComposerModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Text.planOverline(model.isBusiness ? "What guests see" : "What others see")
-            if model.isBusiness { PlanBusinessPreviewCard(model: model) } else { neighborsCard }
-            Text.planOverline(
-                model.isBusiness ? "People who are in also see"
-                    : model.kind == .playdate ? "Families you accept also see" : "People you accept also see"
-            )
-            .padding(.top, Spacing.s1)
-            // A business's place is public: guests see it before they're in, so its card starts with the note.
-            if model.isBusiness { businessPrivate } else { PlanFormCard {
-                if model.isOnline {
-                    privateRow(icon: .video, text: "The link: \(model.onlineLink?.host ?? "the link you added")")
-                } else {
-                    privateRow(
-                        icon: model.whereKind == .home ? .home : .mapPin,
-                        text: model.whereKind == .home ? "Your address" : "The exact spot: \(model.place?.name ?? "your place")"
-                    )
-                }
-                if !model.guestNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        // One column in a phone's width and beside the details form; the two halves side by side where both fit (the
+        // preview step on a wide screen).
+        PlaceColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Text.planOverline(model.isBusiness ? "What guests see" : "What others see")
+                if model.isBusiness { PlanBusinessPreviewCard(model: model) } else { neighborsCard }
+            }
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Text.planOverline(
+                    model.isBusiness ? "People who are in also see"
+                        : model.kind == .playdate ? "Families you accept also see" : "People you accept also see"
+                )
+                // A business's place is public: guests see it before they're in, so its card starts with the note.
+                if model.isBusiness { businessPrivate } else { PlanFormCard {
+                    if model.isOnline {
+                        privateRow(icon: .video, text: "The link: \(model.onlineLink?.host ?? "the link you added")")
+                    } else {
+                        privateRow(
+                            icon: model.whereKind == .home ? .home : .mapPin,
+                            text: model.whereKind == .home ? "Your address" : "The exact spot: \(model.place?.name ?? "your place")"
+                        )
+                    }
+                    if !model.guestNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Divider().overlay(Theme.Color.appBorder)
+                        privateRow(
+                            icon: .lock,
+                            text: "Your note: \u{201C}\(model.guestNote.trimmingCharacters(in: .whitespacesAndNewlines))\u{201D}"
+                        )
+                    }
+                    if model.kind == .playdate {
+                        Divider().overlay(Theme.Color.appBorder)
+                        privateRow(icon: .clock, text: "The exact time")
+                    }
                     Divider().overlay(Theme.Color.appBorder)
-                    privateRow(
-                        icon: .lock,
-                        text: "Your note: \u{201C}\(model.guestNote.trimmingCharacters(in: .whitespacesAndNewlines))\u{201D}"
-                    )
-                }
-                if model.kind == .playdate {
-                    Divider().overlay(Theme.Color.appBorder)
-                    privateRow(icon: .clock, text: "The exact time")
-                }
-                Divider().overlay(Theme.Color.appBorder)
-                privateRow(icon: .users, text: "Who's going, and the group chat")
-            } }
-            Text(
-                "You can change or cancel it any time. If you move the time or the \(model.isOnline ? "link" : "place"), "
-                    + "everyone who's in is asked \u{201C}Still coming?\u{201D}"
-            )
-            .planFont(.caption)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+                    privateRow(icon: .users, text: "Who's going, and the group chat")
+                } }
+                Text(
+                    "You can change or cancel it any time. If you move the time or the \(model.isOnline ? "link" : "place"), "
+                        + "everyone who's in is asked \u{201C}Still coming?\u{201D}"
+                )
+                .planFont(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .modifier(PlaceColumnGap(oneColumn: Spacing.s4 + Spacing.s1, twoColumns: 0))
+            .placeColumn(.trailing, order: 1)
         }
+        // The halves' reading order stays among themselves: what follows them (a failed post's words) is read after both.
+        .accessibilityElement(children: .contain)
     }
 
     /// A business's plan: what only people who are in see (its note, who's going and the chat).

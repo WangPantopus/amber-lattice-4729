@@ -28,7 +28,7 @@ struct PlanRepeatsScreen: View {
             PlanNavBar(title: "Repeats", leading: .back, onLeading: onDone)
             ScrollViewReader { proxy in
                 ScrollView {
-                    PlanPageSections(column: PlanPageWidth.dateColumn) {
+                    PlanPageSections(column: PlanPageWidth.monthColumn) {
                         howOften.planPageSection(.leading, order: 0)
                         Group {
                             switch draft.choice {

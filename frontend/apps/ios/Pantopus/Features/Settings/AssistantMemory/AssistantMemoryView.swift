@@ -15,8 +15,6 @@ import SwiftUI
 
 struct AssistantMemoryView: View {
     @State private var viewModel: AssistantMemoryViewModel
-    /// The fact open beside the list on a big screen, by its id; elsewhere the editor is a sheet.
-    @State private var openedId: String?
     /// Words typed beside the list and not saved, by fact: opening another one doesn't lose them.
     @State private var drafts: [String: String] = [:]
     /// Why each fact's words couldn't be saved, until they are changed.
@@ -55,8 +53,14 @@ struct AssistantMemoryView: View {
             Text("This can\u{2019}t be undone.")
         }
         .sheet(item: $viewModel.editing) { row in
-            AssistantMemoryEditor(row: row) { fact in
-                await viewModel.save(row, fact: fact)
+            // From the words typed beside the list, if any: a window made narrow edits here.
+            AssistantMemoryEditor(row: row, draft: drafts[row.id]) { fact in
+                let isBusy = viewModel.busyIds.contains(row.id)
+                let problem = await viewModel.save(row, fact: fact)
+                if problem == nil, !isBusy { dropDraft(of: row) }
+                return problem
+            } onCancel: {
+                dropDraft(of: row)
             }
         }
         .accessibilityElement(children: .contain)
@@ -96,7 +100,7 @@ struct AssistantMemoryView: View {
         case .loaded:
             ListBesideDetail(
                 // Deleted here or on another device: nothing is left to edit.
-                opened: Binding(get: { openedRow?.id }, set: { openedId = $0 }),
+                opened: Binding(get: { openedRow?.id }, set: { viewModel.openedId = $0 }),
                 list: { beside in list(beside: beside) },
                 detail: { _ in pane },
                 placeholder: { besideNote }
@@ -105,7 +109,12 @@ struct AssistantMemoryView: View {
     }
 
     private var openedRow: AssistantMemoryViewModel.Row? {
-        viewModel.rows.first { $0.id == openedId }
+        viewModel.rows.first { $0.id == viewModel.openedId }
+    }
+
+    private func dropDraft(of row: AssistantMemoryViewModel.Row) {
+        drafts[row.id] = nil
+        saveErrors[row.id] = nil
     }
 
     @ViewBuilder private var pane: some View {
@@ -124,7 +133,7 @@ struct AssistantMemoryView: View {
                 }
                 return problem
             } onClose: {
-                if openedId == row.id { openedId = nil }
+                if viewModel.openedId == row.id { viewModel.openedId = nil }
             }
         }
     }
@@ -202,7 +211,7 @@ struct AssistantMemoryView: View {
                             .accessibilityIdentifier("memory.delete")
                             if row.editable {
                                 Button {
-                                    if beside { openedId = row.id } else { viewModel.editing = row }
+                                    if beside { viewModel.openedId = row.id } else { viewModel.editing = row }
                                 } label: {
                                     Label("Edit", systemImage: "pencil")
                                 }
@@ -254,13 +263,13 @@ struct AssistantMemoryView: View {
         let label = MemoryRow(row: row, isBusy: viewModel.busyIds.contains(row.id))
         if beside, row.editable {
             Button {
-                openedId = row.id
+                viewModel.openedId = row.id
             } label: {
                 label.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .listRowBackground(openedId == row.id ? Theme.Color.primary50 : Theme.Color.appSurface)
-            .accessibilityAddTraits(openedId == row.id ? .isSelected : [])
+            .listRowBackground(viewModel.openedId == row.id ? Theme.Color.primary50 : Theme.Color.appSurface)
+            .accessibilityAddTraits(viewModel.openedId == row.id ? .isSelected : [])
         } else {
             label
         }
@@ -330,6 +339,7 @@ private struct MemoryRow: View {
 private struct AssistantMemoryEditor: View {
     let row: AssistantMemoryViewModel.Row
     let onSave: (String) async -> String?
+    let onCancel: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
     @State private var error: String?
@@ -338,10 +348,16 @@ private struct AssistantMemoryEditor: View {
     /// The bar, a fact of five lines, its count and the note: an iPad's card can't read it through the stack.
     @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 290
 
-    init(row: AssistantMemoryViewModel.Row, onSave: @escaping (String) async -> String?) {
+    init(
+        row: AssistantMemoryViewModel.Row,
+        draft: String?,
+        onSave: @escaping (String) async -> String?,
+        onCancel: @escaping () -> Void
+    ) {
         self.row = row
         self.onSave = onSave
-        _text = State(initialValue: row.fact)
+        self.onCancel = onCancel
+        _text = State(initialValue: draft ?? row.fact)
     }
 
     private var trimmed: String {
@@ -362,8 +378,11 @@ private struct AssistantMemoryEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .accessibilityIdentifier("memory.editor.cancel")
+                    Button("Cancel") {
+                        onCancel()
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("memory.editor.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isSaving ? "Saving\u{2026}" : "Save") {

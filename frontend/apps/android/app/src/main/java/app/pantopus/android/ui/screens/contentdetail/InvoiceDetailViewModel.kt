@@ -28,12 +28,15 @@ import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -104,8 +107,10 @@ class InvoiceDetailViewModel
         private val _paymentStatus = MutableStateFlow<InvoicePaymentStatus>(InvoicePaymentStatus.Idle)
         val paymentStatus: StateFlow<InvoicePaymentStatus> = _paymentStatus.asStateFlow()
 
-        private val _events = MutableSharedFlow<InvoiceDetailEvent>(extraBufferCapacity = 4)
-        val events: SharedFlow<InvoiceDetailEvent> = _events.asSharedFlow()
+        private val _events = Channel<InvoiceDetailEvent>(Channel.BUFFERED)
+
+        /** Each waits for the screen, so a card sheet asked for as the phone turns still opens, and Pay isn't left waiting. */
+        val events: Flow<InvoiceDetailEvent> = _events.receiveAsFlow()
 
         /** The last invoice read from the server — the source of truth. */
         private var invoice: BusinessInvoiceDto? = null
@@ -261,13 +266,14 @@ class InvoiceDetailViewModel
 
         /** Tapped "Pay" — create the PaymentIntent, then ask the screen to present the sheet. */
         fun pay() {
+            // One payment at a time: another tap while one is being made, or waits for the server's answer, does nothing.
+            // While "I'm 18 or older" is being saved, the payment it asked for starts when that is done.
+            if (_paymentStatus.value == InvoicePaymentStatus.Paying || _adultAsk.value?.confirming == true) return
             val current = invoice
             if (current == null || !Projection.isPayable(current.status)) {
                 _paymentStatus.value = InvoicePaymentStatus.Declined(unpayableMessage(current))
                 return
             }
-            // "I'm 18 or older" is being saved: the payment it asked for starts when that is done.
-            if (_adultAsk.value?.confirming == true) return
             if (couponUnpriced) return priceCouponFirst(current)
             val tip = _tip.value
             // With tips on, Pay sends the choice and the total the payer saw; it stays off until there is one.
@@ -280,7 +286,7 @@ class InvoiceDetailViewModel
                 when (val result = invoicesRepository.payInvoice(invoiceId, chosen?.first, expectedTotal, couponId)) {
                     is NetworkResult.Success -> {
                         _adultAsk.value = null
-                        _events.emit(
+                        _events.send(
                             InvoiceDetailEvent.PresentCheckout(
                                 // The invoice pay route returns no customer /
                                 // ephemeral key — PaymentSheet still collects a
@@ -357,24 +363,28 @@ class InvoiceDetailViewModel
         fun onCheckoutOutcome(outcome: CheckoutOutcome) {
             when (outcome) {
                 CheckoutOutcome.Paid -> {
+                    _paymentStatus.value = InvoicePaymentStatus.Paying
                     viewModelScope.launch {
                         // The card was accepted — tell the server so the invoice
                         // flips to `paid`. The server may refuse at this moment
                         // (a total for money between people would be passed, the
                         // request was cancelled, the coupon was used elsewhere):
                         // nothing was taken then, and its sentence says so. Any
-                        // other failure is not a payment
-                        // failure (the Stripe webhook also reconciles), so it
-                        // still reads as paid and the re-read decides what the
-                        // screen shows.
+                        // other failure leaves the answer open (the Stripe webhook
+                        // also reconciles): it reads as paid only if the re-read
+                        // says `paid`.
                         val confirmed = invoicesRepository.confirmInvoicePayment(invoiceId)
                         val error = (confirmed as? NetworkResult.Failure)?.error
                         val refusal = error?.confirmRefusal()
                         // A coupon used on another purchase is gone: the invoice is read again without it.
                         if (error?.serverCode == COUPON_NO_LONGER_AVAILABLE) couponId = null
-                        _paymentStatus.value =
-                            if (refusal != null) InvoicePaymentStatus.Declined(refusal) else InvoicePaymentStatus.Paid
-                        fetch(showLoading = false)
+                        if (error == null) _paymentStatus.value = InvoicePaymentStatus.Paid
+                        if (refusal != null) _paymentStatus.value = InvoicePaymentStatus.Declined(refusal)
+                        fetch(showLoading = false).join()
+                        if (error != null && refusal == null) {
+                            _paymentStatus.value =
+                                if (invoice?.status == "paid") InvoicePaymentStatus.Paid else InvoicePaymentStatus.Unconfirmed
+                        }
                         money?.refreshToPayCount()
                     }
                 }
@@ -487,9 +497,9 @@ class InvoiceDetailViewModel
             _paymentStatus.value = InvoicePaymentStatus.Idle
         }
 
-        private fun fetch(showLoading: Boolean) {
+        private fun fetch(showLoading: Boolean): Job {
             if (showLoading) _state.value = ContentDetailUiState.Loading
-            viewModelScope.launch {
+            return viewModelScope.launch {
                 when (val result = invoicesRepository.invoice(invoiceId)) {
                     is NetworkResult.Success -> {
                         invoice = result.data.invoice

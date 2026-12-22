@@ -56,7 +56,7 @@ const CHOICES: { kind: CreateKind; title: string; lasts: string; detail: string;
     kind: 'post',
     title: 'Post',
     lasts: 'Stays until you delete it',
-    detail: 'Up to 9 photos and videos, a title and room to write. An Ask, Heads Up, Event, Deal or Lost & Found closes once it’s done.',
+    detail: 'Up to 9 photos and videos, a title and room to write. A Question, Heads-up, Event, Deal or Lost and found closes once it’s done.',
     Icon: Pin,
     tone: 'text-app-info',
     tile: 'bg-app-info-bg',

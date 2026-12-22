@@ -151,9 +151,9 @@ public struct BusinessOwnerView: View {
                 }
             }
             // Preview, catalog and inbox draw over the dashboard, and their Back
-            // returns to it; a swipe from the edge would close the dashboard too. Only the punch card's frame holds
-            // typing of its own; the others' forms are sheets.
-            .swipeBackDisabled(mode != .owner, onlyStepsBack: mode != .punchCard)
+            // returns to it; a swipe from the edge would close the dashboard too. A frame that holds typing (the punch
+            // card) marks itself.
+            .swipeBackDisabled(mode != .owner, onlyStepsBack: true)
             .sheet(isPresented: $scansCoupon) { couponScanner }
             .task {
                 await viewModel.load()

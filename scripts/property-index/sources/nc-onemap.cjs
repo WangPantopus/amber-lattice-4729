@@ -8,6 +8,7 @@
 // files have lost their street numbers (and sometimes values), while an older file of OneMap's still has them: those parcels
 // read the older file's columns wherever the newest is blank, by parcel number. Where the newest file gives a lost column another way, that is
 // read instead: acres from a parcel's shape, a total from its land and building, a use's name or code from the last file that had both.
+// Most files give a property no ZIP or town: it is looked up by those of the nearest address on the state's own list (lib/nc-addresses.cjs).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,6 +21,7 @@ const { year, isoDate, zipCode, realUnit, onRecord } = require('../lib/addresses
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { addressList, fillPlaces } = require('../lib/nc-addresses.cjs');
 const { log } = require('../lib/log.cjs');
 
 const BUCKET = 'https://dit-cgia-gis-data.s3.amazonaws.com';
@@ -177,6 +179,14 @@ function tableOf(zip, name) {
   return member;
 }
 
+/** Each row's parcel as a point, from the shapefile the table belongs to: a 100-byte header, then every row's length, type (1 is a point) and x and y. */
+function pointsOf(zip, member) {
+  const bytes = execFileSync('unzip', ['-p', zip, member.replace(/\.dbf$/i, '.shp')], { maxBuffer: 2 ** 31 - 1 });
+  const points = [];
+  for (let at = 100; at < bytes.length; at += 8 + bytes.readUInt32BE(at + 4) * 2) points.push(bytes.readInt32LE(at + 8) === 1 ? [bytes.readDoubleLE(at + 12), bytes.readDoubleLE(at + 20)] : null);
+  return points;
+}
+
 const parcelOf = (row) => word(row.PARNO) || word(row.ALTPARNO);
 const OPTIONAL = { optional: ['ALTPARNO', 'ST_AREA(SH'] };
 // Granville's December 2026 file has no acres. Its shapes' own areas, in square feet, are within 1% of the acres its April file gave on 96% of parcels.
@@ -267,7 +277,7 @@ const fipsOfFile = (name) => {
 };
 
 /** One county's entry from its newest file (or an older one that still has street numbers). Null when no parcel has a street number. */
-async function countyEntry(work, lists, name, { key, date, older }, useDescriptions) {
+async function countyEntry(work, lists, name, { key, date, older }, { useDescriptions = null, addresses = null } = {}) {
   const fips = fipsOfFile(name);
   const buildings = await buildingsOf(work, fips, lists);
   const zip = path.join(work, 'nc-onemap', `${name}.zip`);
@@ -278,10 +288,15 @@ async function countyEntry(work, lists, name, { key, date, older }, useDescripti
   const county = `${name.replace(/-/g, ' ').replace(/(^|\s)\S/g, (first) => first.toUpperCase()).replace(/^Mc(\w)/, (_, next) => `Mc${next.toUpperCase()}`)} County`;
   let noAddress = 0;
   const uses = USES_IN_OLDER_FILE.has(name) ? await olderUses(work, name, older) : null;
+  const points = addresses ? pointsOf(zip, member) : null;
+  const nearby = new Map();
   const read = async (earlier) => {
     const columns = useDescriptions ? [...COLUMNS, 'PARUSEDSC2'] : COLUMNS;
     const options = useDescriptions ? { optional: [...OPTIONAL.optional, 'PARUSEDSC2'] } : OPTIONAL;
-    for await (const line of dbfRows(zip, member, columns, options)) {
+    let at = -1;
+    for await (const line of dbfRows(zip, member, columns, { ...options, includeDeleted: true })) {
+      at += 1;
+      if (!line) continue;
       const row = mended(line, fips, name, uses);
       // Lenoir's November export moved the primary description into its secondary column.
       // Older files used that column for a different classification. Only use words the county confirms for this primary code.
@@ -294,13 +309,17 @@ async function countyEntry(work, lists, name, { key, date, older }, useDescripti
           row.PARUSECODE = '';
         }
       }
-      const record = fromRow(earlier ? { ...earlier.get(parcelOf(row)), ...filled(row) } : row, fips, county, buildings);
+      const whole = earlier ? { ...earlier.get(parcelOf(row)), ...filled(row) } : row;
+      if (addresses) whole.SITEADD = addresses.street(whole.SITEADD);
+      const record = fromRow(whole, fips, county, buildings);
       if (!record) noAddress += 1;
       else if (!seen.has(record.id)) {
         seen.add(record.id);
         byCounty.push(record);
+        if (addresses) nearby.set(record.id, addresses.placeOf(record.address, points[at]));
       }
     }
+    if (points && points.length !== at + 1) throw new Error(`${county}'s parcel points no longer match its table`);
   };
   await read(null);
   if (!byCounty.length && !NEVER_NUMBERED.has(name)) {
@@ -315,6 +334,7 @@ async function countyEntry(work, lists, name, { key, date, older }, useDescripti
   // A county whose file has no street numbers has nothing to look up.
   if (!byCounty.length) return null;
   for (const building of condoBuildings(byCounty, { fips, county })) byCounty.push(building);
+  fillPlaces(byCounty, nearby);
   return {
     fips, state: 'NC', name: county, publisher: 'NC OneMap', dataset: 'county parcels and building layer', method: 'state', source: 'nc-onemap', title: 'State records', as_of: date, stale_after_days: 400, records: byCounty,
   };
@@ -331,7 +351,7 @@ async function* build({ work, compare = null }) {
       continue;
     }
     if ((OWN_CONNECTOR.has(fips) && !compare) || (only.length && !only.includes(fips))) continue;
-    const entry = await countyEntry(work, lists, name, file);
+    const entry = await countyEntry(work, lists, name, file, { addresses: compare ? null : addressList(work, name) });
     if (entry) yield entry;
   }
 }
@@ -341,7 +361,7 @@ async function countyParcels(work, fips, useDescriptions) {
   const { files, lists } = await stateFiles();
   const name = [...files.keys()].find((file) => fipsOfFile(file) === fips);
   if (!name) throw new Error(`OneMap no longer lists a file for ${fips}`);
-  const entry = await countyEntry(work, lists, name, files.get(name), useDescriptions);
+  const entry = await countyEntry(work, lists, name, files.get(name), { useDescriptions });
   if (!entry) throw new Error(`${fips}'s OneMap parcels have no street numbers`);
   return entry;
 }
