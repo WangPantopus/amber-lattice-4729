@@ -30,11 +30,16 @@ struct QuoteBillSheet: View {
                         onOpenPayouts: onOpenPayouts
                     )
                 }
-                if !isBeside { bill }
+                if !isBeside {
+                    bill(isBeside: false)
+                    fees
+                }
                 additions
             } result: {
                 LivePreviewHeading(text: "The bill they get")
-                bill
+                bill(isBeside: true)
+                if viewModel.preview?.quote?.lines.isEmpty == false { LivePreviewHeading(text: "What you get") }
+                fees
             } bar: {
                 QuoteSendBar(
                     title: "Send final bill",
@@ -82,7 +87,9 @@ struct QuoteBillSheet: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private var bill: some View {
+    /// The bill as it goes out. Beside what is added to it, its due date and its tips are on it too; over them they
+    /// would say what stands just under.
+    @ViewBuilder private func bill(isBeside: Bool) -> some View {
         if let preview = viewModel.preview {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 ForEach(Array(preview.bill.lines.enumerated()), id: \.offset) { _, line in
@@ -97,21 +104,16 @@ struct QuoteBillSheet: View {
                     QuoteAmountRow(label: "Sales tax", text: tax, isQuiet: true)
                 }
                 if let total = preview.bill.totalText { QuoteAmountRow(label: "Total", text: total, isTotal: true) }
-                if let deposit = preview.bill.depositPaidText {
-                    Text("\(deposit) deposit paid, already taken off")
-                        .scaledFont(13)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                if let deposit = preview.bill.depositPaidText { term("\(deposit) deposit paid, already taken off") }
+                if isBeside, viewModel.has(.dueDate) {
+                    term("Due \(viewModel.dueDate.formatted(date: .abbreviated, time: .omitted))")
                 }
+                if isBeside, preview.bill.tipsAvailable, viewModel.tipsOn { term("They can add a tip when they pay.") }
             }
             .quotePanel()
             .opacity(viewModel.isPreviewing ? 0.5 : 1)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("quoteBill.lines")
-            if let quote = preview.quote, !quote.lines.isEmpty {
-                SendQuoteBlock(quote: quote, identifier: "quoteBill")
-                    .opacity(viewModel.isPreviewing ? 0.5 : 1)
-            }
         } else if let error = viewModel.previewError {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Text(error)
@@ -125,6 +127,20 @@ struct QuoteBillSheet: View {
         } else {
             Shimmer(height: 140, cornerRadius: Radii.lg)
             Shimmer(height: 110, cornerRadius: Radii.lg)
+        }
+    }
+
+    private func term(_ words: String) -> some View {
+        Text(words)
+            .scaledFont(13)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var fees: some View {
+        if let quote = viewModel.preview?.quote, !quote.lines.isEmpty {
+            SendQuoteBlock(quote: quote, identifier: "quoteBill")
+                .opacity(viewModel.isPreviewing ? 0.5 : 1)
         }
     }
 

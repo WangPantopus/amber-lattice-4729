@@ -121,11 +121,20 @@ enum QuoteTime {
         return "\(from) to \(day)\(end.formatted(clock))"
     }
 
-    /// "Thu, Dec 10" where the business is.
+    /// "Thu, Dec 10" where the business is; "Mon, Jan 4, 2027" in another year.
     static func dayWords(_ date: Date, in zone: TimeZone) -> String {
-        date.formatted(
-            Date.FormatStyle(locale: Locale(identifier: "en_US"), timeZone: zone).weekday(.abbreviated).month(.abbreviated).day()
-        )
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let day = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: zone)
+            .weekday(.abbreviated)
+            .month(.abbreviated)
+            .day()
+        return date.formatted(calendar.isDate(date, equalTo: Date(), toGranularity: .year) ? day : day.year())
+    }
+
+    /// "Dec 22" where the business is, as "Good until" on the quote's card has it.
+    static func lastDayWords(_ date: Date, in zone: TimeZone) -> String {
+        date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_US"), timeZone: zone).month(.abbreviated).day())
     }
 
     /// The usual lengths a job takes, with this one among them.

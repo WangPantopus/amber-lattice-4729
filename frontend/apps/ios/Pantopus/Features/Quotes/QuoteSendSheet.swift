@@ -79,6 +79,7 @@ struct QuoteSendSheet: View {
                 Shimmer(height: 150, cornerRadius: Radii.lg)
             } else {
                 QuotePreview(viewModel: viewModel)
+                if hasMoney { LivePreviewHeading(text: "What you get") }
                 money
             }
         } bar: {
@@ -271,6 +272,11 @@ struct QuoteSendSheet: View {
     }
 
     // MARK: - The money
+
+    /// There are figures, on their way too, or a reason there are none.
+    private var hasMoney: Bool {
+        viewModel.preview?.quote.lines.isEmpty == false || viewModel.isPreviewing || viewModel.previewError != nil
+    }
 
     @ViewBuilder private var money: some View {
         if let preview = viewModel.preview, !preview.quote.lines.isEmpty {
