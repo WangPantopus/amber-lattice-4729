@@ -110,10 +110,11 @@ class ReinventedFollowViewModel
         /** From the pick until a rest with the place in view: the rests on the way there never drop it. */
         private var flying = false
 
-        /** A place picked in the lens: the map is flying there. */
+        /** A place picked in the lens: the map is flying there, and its list starts at the top, under the place's own row. */
         fun search(place: ReinventedSearchedPlace) {
             _searched.value = place
             flying = true
+            this.place = ReinventedPlace.Top
         }
 
         private val _flyHome = MutableSharedFlow<Unit>(extraBufferCapacity = 1)

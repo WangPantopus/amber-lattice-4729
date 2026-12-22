@@ -51,13 +51,15 @@ internal data class ReinventedRowOnScreen(
     val offset: Int,
 )
 
-/** The first post or Moment on screen; never what the list draws over its rows, nor a band's words. */
-internal fun LazyListState.firstRow(): ReinventedRowOnScreen? =
-    layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
-        val key = item.key as? String ?: return@firstNotNullOfOrNull null
+/** The posts and Moments on screen, from the top; never what the list draws over its rows, nor a band's words. */
+internal fun LazyListState.rowsOnScreen(): List<ReinventedRowOnScreen> =
+    layoutInfo.visibleItemsInfo.mapNotNull { item ->
+        val key = item.key as? String ?: return@mapNotNull null
         val row = key.startsWith(MOMENT_ROW) || key.startsWith(POST_ROW)
         ReinventedRowOnScreen(key, item.offset).takeIf { row && item.offset + item.size > 0 }
     }
+
+internal fun LazyListState.firstRow(): ReinventedRowOnScreen? = rowsOnScreen().firstOrNull()
 
 /** Where [row] stands in the list, counted from its very top; null while the list doesn't hold it. */
 internal fun ReinventedPulseState.indexOf(
@@ -72,15 +74,18 @@ internal fun ReinventedPulseState.indexOf(
 /** Two Moments side by side are one line: it holds both. */
 private fun ReinventedLine.holds(row: String): Boolean = key == row || (this is ReinventedLine.Two && second.key == row)
 
-/** Puts [row] of [state] where it is on screen in the list drawn with [this]; from the top when it isn't there. */
+/** Puts the first of [rows] that [state] holds where it is on screen in the list drawn with [this]; from the top when it holds none. */
 internal fun LazyListState.standAt(
-    row: ReinventedRowOnScreen?,
+    rows: List<ReinventedRowOnScreen>,
     state: ReinventedPulseState,
     cards: List<PulsePostCardContent>,
     single: Boolean,
 ) {
-    val index = row?.let { state.indexOf(it.row, cards, single) }
-    if (row == null || index == null) requestScrollToItem(0) else requestScrollToItem(index, -row.offset)
+    for (row in rows) {
+        val index = state.indexOf(row.row, cards, single) ?: continue
+        return requestScrollToItem(index, -row.offset)
+    }
+    requestScrollToItem(0)
 }
 
 /** Every Moment has a row to itself at the largest text sizes. */
@@ -108,10 +113,12 @@ internal fun KeepListPlace(
         val untouched = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
         when (state.place) {
             ReinventedPlace.Top -> list.requestScrollToItem(0)
-            ReinventedPlace.Row -> list.standAt(row, state, cards, single)
+            ReinventedPlace.Row -> list.standAt(listOfNotNull(row), state, cards, single)
             // Read again and no longer holding the row: the list keeps its own place, as it always has.
             ReinventedPlace.Same ->
-                if (!untouched && row != null && state.indexOf(row.row, cards, single) != null) list.standAt(row, state, cards, single)
+                if (!untouched && row != null && state.indexOf(row.row, cards, single) != null) {
+                    list.standAt(listOf(row), state, cards, single)
+                }
         }
     }
 }
@@ -124,15 +131,15 @@ internal class ReinventedTwoLists(
     val find: suspend (row: String, pages: Int) -> Int,
     /** The small list has no more pages. */
     val smallEnds: () -> Boolean,
-    /** Puts the whole list where the small one is: this row at its place, or its top. */
-    val stand: (ReinventedRowOnScreen?) -> Unit,
+    /** Puts the whole list where the small one is: the first of these rows that it holds at its place, or its top. */
+    val stand: (List<ReinventedRowOnScreen>) -> Unit,
 )
 
 /**
  * Whether everything within reach is drawn rather than what the map shows. Once the sheet is open the small list goes on
  * until its first row is found in the whole one (up to [MORE_PAGES] more pages), no finger is down and the list rests, or
- * has run out; then the whole one takes its place once, with that row where it was, or from its top when it doesn't hold
- * it. Lowered, the small list is back at once at its own place. A sheet that opens at that size, a panel, and a reach
+ * has run out; then the whole one takes its place once, with that row where it was. One it doesn't hold (a connection's
+ * post for connections only) leaves its place to the next on screen; holding none, the whole one starts at its top. Lowered, the small list is back at once at its own place. A sheet that opens at that size, a panel, and a reach
  * with one list ([lists] null) draw the whole one at once.
  */
 @Composable
@@ -163,7 +170,7 @@ private suspend fun ReinventedTwoLists.takeSmallPlace(raise: ReinventedSheetRais
         }.first { it }
         // Scrolled on while it was looked for: the row that is first now is the one to find.
     } while (pages > 0 && small.firstRow()?.row != row?.row)
-    stand(small.firstRow())
+    stand(small.rowsOnScreen())
 }
 
 /** How many more pages are read for a row: a pin's, or the first one on screen as the sheet opens. */

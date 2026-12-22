@@ -170,7 +170,7 @@ private fun twoLists(
         small = places.small,
         find = pane.viewModel::find,
         smallEnds = { pane.follow.state.value.list.cursor == null },
-        stand = { row -> places.whole.standAt(row, pane.viewModel.state.value, pane.viewModel.cards.cards.value, single) },
+        stand = { rows -> places.whole.standAt(rows, pane.viewModel.state.value, pane.viewModel.cards.cards.value, single) },
     )
 }
 
