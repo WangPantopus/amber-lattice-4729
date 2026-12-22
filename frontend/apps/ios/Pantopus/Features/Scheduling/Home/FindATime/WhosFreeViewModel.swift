@@ -105,7 +105,7 @@ final class WhosFreeViewModel {
         phase = .loading
         let calendar = tzCalendar
         let startOfDay = calendar.startOfDay(for: Date())
-        let days = viewMode == .day ? 1 : 7
+        let days = viewMode == .day ? 0 : 6 // The server counts the whole last day, so end on the last one shown.
         let end = calendar.date(byAdding: .day, value: days, to: startOfDay) ?? startOfDay
         do {
             let occupants: OccupantsResponse = try await client.request(
