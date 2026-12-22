@@ -49,7 +49,12 @@ public struct AddHouseholdTaskFormView: View {
         Group {
             switch viewModel.state {
             case .loading:
-                AddHouseholdTaskFormSkeleton(isNew: !viewModel.isEditing, onClose: onClose)
+                AddHouseholdTaskFormSkeleton(
+                    isNew: !viewModel.isEditing,
+                    // A new form counts as changed from the start; here only what was typed does.
+                    isDirty: viewModel.hasPendingSave || viewModel.aggregate.isDirty,
+                    onClose: onClose
+                )
             case .editing:
                 editor
             case let .error(message):

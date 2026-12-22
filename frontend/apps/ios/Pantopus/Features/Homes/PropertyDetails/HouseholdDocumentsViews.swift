@@ -148,6 +148,8 @@ struct DocumentFactsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(answer.message == nil ? "Cancel" : "Close") { cancel() }
+                        // "Discard" would close a page whose save goes through.
+                        .disabled(saving && asksFirst)
                         .accessibilityIdentifier("documentFacts_cancel")
                 }
                 if answer.message == nil {

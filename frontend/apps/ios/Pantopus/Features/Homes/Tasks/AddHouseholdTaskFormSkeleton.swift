@@ -11,6 +11,8 @@ import SwiftUI
 struct AddHouseholdTaskFormSkeleton: View {
     /// A task is added, not edited. A big screen's page says so from the start, and has the form's own X.
     let isNew: Bool
+    /// Something is typed: the form is read again after a look at another app, and its X still asks.
+    let isDirty: Bool
     let onClose: @MainActor () -> Void
 
     var body: some View {
@@ -29,7 +31,7 @@ struct AddHouseholdTaskFormSkeleton: View {
             title: isNew ? "Add task" : "Edit task",
             rightActionLabel: "Save",
             isValid: false,
-            isDirty: false,
+            isDirty: isDirty,
             onClose: onClose,
             onCommit: {},
             content: {
