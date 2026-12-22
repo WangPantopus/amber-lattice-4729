@@ -144,7 +144,7 @@ public struct MailTaskView: View {
     /// (i.e. the sample/preview path) — never faked from live data.
     @ViewBuilder
     private func loaded(_ task: MailTaskContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             padLoaded(task)
         } else {
             phoneLoaded(task)

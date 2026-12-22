@@ -29,6 +29,9 @@ public struct MailDayView: View {
     @State private var otherChoicesItemId: String?
     /// Christmas cards' paper sounds (plan 8.3), kept on this phone.
     @State private var cardSounds = CardTableSounds.isOn
+    /// The settings' width, for keeping one column at a form's width where two don't fit.
+    @State private var settingsWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let onClose: @MainActor () -> Void
     /// Nil while there is no history screen or setup flow to open: the
     /// "See full history" link and the setup nudges are then hidden instead
@@ -57,7 +60,7 @@ public struct MailDayView: View {
             }
         }
         .background(Theme.Color.appBg)
-        // The day's sections lie in two columns across an iPad window wide enough; its settings keep a form's width.
+        // The day's sections lie in two columns across an iPad window wide enough; its settings keep the reading column.
         .readableColumnWidens(
             from: WideLayout.isPad && !viewModel.isShowingSettings ? WideLayout.minimumScreenWidth : .infinity
         )
@@ -151,7 +154,7 @@ public struct MailDayView: View {
 
     @ViewBuilder
     private func populatedBody(content: MailDayContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             // The day and the pieces that need a call in one column, what's been reviewed in the other, where the
             // window holds two.
             WideColumns {
@@ -300,7 +303,7 @@ public struct MailDayView: View {
 
     @ViewBuilder
     private func emptyBody(content: MailDayContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             // The empty mailbox in one column, yesterday and the setup nudges in the other, where the window holds two.
             WideColumns {
                 MailboxEmptyHero(
@@ -386,15 +389,35 @@ public struct MailDayView: View {
             .padding(.top, Spacing.s4)
             .accessibilityIdentifier("mailDaySettingsLoading")
         case let .loaded(form):
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                deliveryTimeCard(form)
-                if LaunchFeatures.cardTable {
-                    cardSoundsCard
+            Group {
+                if WideLayout.mayBeBigScreen, LaunchFeatures.cardTable {
+                    // The two cards side by side where a big screen holds two columns.
+                    WideColumns {
+                        deliveryTimeCard(form)
+                            .placeColumn(.leading, order: 0)
+                        cardSoundsCard
+                            .padding(.top, Spacing.s3)
+                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                    }
+                    // One column (an iPad mini upright, the largest text sizes) keeps a form's width.
+                    .mailPadFormWidth(
+                        WideLayout.splits(width: settingsWidth, dynamicTypeSize: dynamicTypeSize)
+                            ? .infinity : MailPadLayout.formWidth
+                    )
+                    .wideColumnsMargins(Spacing.s4)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { settingsWidth = $0 }
+                } else {
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        deliveryTimeCard(form)
+                        if LaunchFeatures.cardTable {
+                            cardSoundsCard
+                        }
+                    }
+                    // A form's width on an iPad, centered.
+                    .mailPadFormWidth()
+                    .padding(.horizontal, Spacing.s4)
                 }
             }
-            // A form's width on an iPad, centered.
-            .mailPadFormWidth()
-            .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s10)
             .accessibilityIdentifier("mailDaySettingsLoaded")
