@@ -106,9 +106,9 @@ struct FiledSummary: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
-            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
+        // No look under the pointer: the page has nowhere to show the photos yet.
         .accessibilityLabel("\(photosSavedLabel). Originals kept in your Vault. View photos.")
         .accessibilityIdentifier("unboxing_filedShots")
     }

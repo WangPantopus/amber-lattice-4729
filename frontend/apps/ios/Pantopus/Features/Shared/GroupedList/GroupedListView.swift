@@ -169,6 +169,21 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
         .accessibilityIdentifier("groupedListContent")
         // On an iPad window wide enough, the groups are in two columns and the screen takes the window's width.
         .modifier(GroupedListWidens(active: WideLayout.mayBeBigScreen && groups.count > 1))
+        // An iPad's ↑ ↓ and ↩ go over the rows that open a page; a switch or a choice is for a tap.
+        .listKeys(Self.opening(groups), opened: openRow, isOn: !Self.opening(groups).isEmpty) { row in
+            handleTap(rowId: row.id, control: row.control, destructive: false, toggleEnabled: row.toggleEnabled)
+        }
+    }
+
+    /// The rows that open a page, in the order they are read. What signs out or deletes has no key.
+    private static func opening(_ groups: [GroupedListGroup]) -> [GroupedListRow] {
+        groups.flatMap(\.rows).filter { row in
+            guard !row.destructive else { return false }
+            return switch row.control {
+            case .chevron, .chipStatus(_, _, includesChevron: true): true
+            default: false
+            }
+        }
     }
 
     /// The groups in one column, as on a phone (and in a narrow iPad window or with one group).
@@ -421,6 +436,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                 .accessibilityElement(children: .contain)
         } else {
             rowBody
+                .listKeyHighlight(row.id, cornerRadius: 0)
                 .background(openRow == row.id ? Theme.Color.primary50 : Color.clear)
                 .contentShape(Rectangle())
                 .pointerRowHover()
