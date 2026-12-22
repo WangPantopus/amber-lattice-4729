@@ -22,7 +22,8 @@ export default function ScopePills({
   onScope,
   owners,
 }: {
-  scope: Scope;
+  /** The one that is lit; null while the page shows none of them. */
+  scope: Scope | null;
   onScope: (next: Scope) => void;
   owners: ScopeOwners;
 }) {
@@ -45,7 +46,9 @@ export default function ScopePills({
           <button
             key={item.key}
             type="button"
-            onClick={() => onScope(item.key)}
+            onClick={() => {
+              if (!on) onScope(item.key);
+            }}
             aria-pressed={on}
             className={clsx(
               "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition",

@@ -265,6 +265,8 @@ public final class RootTabModel {
     var askingForHelp = false
     /// A "Create or ask" tile picked elsewhere (the new Pulse's own + chooser): `RootTabView` opens it.
     var createRequest: CreateOrAskTile?
+    /// A draft the assistant wrote, its button tapped in the Pantopus AI thread: `RootTabView` opens its composer.
+    var assistantDraft: AIComposerDraft?
     /// The person's first business, for "Posting for <Business>?" lines outside the side menu.
     var ownerBusiness: NavigationDrawerSwitchTarget?
     /// A side-menu choice waiting for the Place tab's stack (`HubTabRoot`),
@@ -1092,6 +1094,32 @@ extension RootTabView {
             if let target = drawerModel.businesses.first(where: { $0.id == id }) { enterBusiness(target) }
         }
     }
+
+    /// "Open in Moments", "Open in Mail" or "Open the card" on a draft the assistant wrote: the app's own composer with
+    /// the draft filled in, where the person sends it. A Moment opens where Moments are for this person: Pulse's Studio
+    /// while "Pulse, reinvented" is on, else the composer over the Moments tab. A letter and a card open in the Mail
+    /// tab, behind its Face ID, as every way into Mail does. Choosing one of those tabs closes Business Mode.
+    private func openAssistantDraft(_ draft: AIComposerDraft) {
+        // The profile cover sits above every tab: it closes, or the composer would open hidden under it.
+        showProfile = false
+        switch draft {
+        case let .moment(moment) where ShareInCoordinator.studioIsPulse:
+            model.selected = RootTab.pulseHome
+            Task { @MainActor in
+                await Task.yield()
+                ReinventedCreateSwitch.shared.openMoment(from: moment)
+            }
+        case let .moment(moment):
+            MomentsNavigator.shared.pendingDraft = moment
+            model.selected = .moments
+        case let .letter(letter):
+            model.pendingMailRequest = .route(.ceremonialMail(draft: letter))
+            model.selected = .mail
+        case let .christmasCard(card):
+            model.pendingMailRequest = .route(.christmasCards(draft: card))
+            model.selected = .mail
+        }
+    }
 }
 
 /// "Create or ask" and the screens its tiles open, above every tab.
@@ -1149,6 +1177,11 @@ extension RootTabView {
                 guard let tile else { return }
                 model.createRequest = nil
                 openCreated(tile)
+            }
+            .onChange(of: model.assistantDraft) { _, draft in
+                guard let draft else { return }
+                model.assistantDraft = nil
+                openAssistantDraft(draft)
             }
             .onChange(of: drawerModel.businesses, initial: true) { _, businesses in model.ownerBusiness = businesses.first }
             .onChange(of: model.showsNavigationMenu) { _, open in if open { menuOpened() } }

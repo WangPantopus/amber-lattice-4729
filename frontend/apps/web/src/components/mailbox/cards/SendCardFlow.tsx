@@ -226,7 +226,7 @@ async function pickContactEmail(): Promise<string | null> {
 }
 
 export function firstName(name: string): string {
-  return name.split(/\s+/)[0] || name;
+  return name.trim() ? firstNameOf(name) : name;
 }
 
 const entryKey = (entry: ListEntry) => (entry.kind === 'person' ? `person:${entry.userId}` : `email:${entry.email.trim().toLowerCase()}`);
@@ -2321,6 +2321,8 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const [sealing, setSealing] = useState<{ card: TableCard; note: string; fromName: string; toName: string; who: string; count: number; quick: boolean } | null>(null);
   const [sealShare, setSealShare] = useState(false);
   const [linkSaid, setLinkSaid] = useState<string | null>(null);
+  // Its link was handed on from the last screen: until then a card by link hasn't gone anywhere.
+  const [linkWent, setLinkWent] = useState(false);
   // "Let it travel" (server key card_travel): on to begin with (D5). Someone with no town is asked once, "Where does it
   // start?", when they turn it on or seal with it on (D4); `townFor` is what goes on once they've chosen.
   const [travel, setTravel] = useState(true);
@@ -2788,6 +2790,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     listIds.current = new Map();
     setSent(null);
     setSentLink(null);
+    setLinkWent(false);
     setTo(null); setDesignId(null); setMessage(''); setSignature(savedSignature); removePhoto(); removeVoice(); setArrival(null); setLook(null); setLookUnavailable(false);
     setListed([]); setListLook(null); setListSent(null); setListError(null); setListTakenBack(new Set()); setListTakeBackError(null);
     setKeepPicture(false);
@@ -3219,6 +3222,7 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
     setSealing(null);
     router.push('/app/mailbox/personal');
   };
+  const waitsForLink = Boolean(sent?.by_link && sentLink && !linkWent);
   const copySealedLink = async () => {
     if (!sentLink) return;
     try { await navigator.clipboard.writeText(sentLink); setLinkSaid('Link copied'); } catch { setLinkSaid('Couldn’t copy it from here. Select the link and copy it.'); }
@@ -3226,7 +3230,9 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const shareSealedLink = async () => {
     if (!sentLink) return;
     try {
-      await navigator.share({ text: `A ${ownKind ? ownKind.name : 'Christmas card'} for you from ${firstNameOf(fromName)}: ${sentLink}` });
+      // The link on its own, so the message it goes in shows its preview rather than a long address.
+      await navigator.share({ text: `I made you a ${ownKind ? ownKind.name : 'Christmas card'}:`, url: sentLink });
+      setLinkWent(true);
     } catch (error) {
       if ((error as { name?: string } | null)?.name !== 'AbortError') setLinkSaid('Couldn’t open the share sheet. Copy the link and send it yourself.');
     }
@@ -3593,7 +3599,8 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
             quickSeal: sealing.quick,
             goneWords: listSent
               ? (listWent === 1 ? 'One card on its way.' : `${listWent} cards on their way.`)
-              : sent?.by_link ? 'Your card is ready.' : `On its way to ${sealing.who}.`,
+              : sent?.by_link ? (linkWent ? 'On its way.' : 'Your card is ready.') : `On its way to ${sealing.who}.`,
+            stays: waitsForLink,
             gone: listSent ? (
               <>
                 <p>{listMissed ? `${listMissed === 1 ? 'One card' : `${listMissed} cards`} didn’t go. See which, and send them again.` : to ? takeBackBefore(to, arrival) : ''}</p>
@@ -3608,16 +3615,20 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
               </>
             ) : sent ? (
               <>
-                <p>{arrivalLine(sent, improved)}</p>
+                <p>{waitsForLink ? 'Now send its link. It isn’t on its way until you do.' : linkWent ? 'They can open it right away, in any browser.' : arrivalLine(sent, improved)}</p>
                 {sent.travel ? <p data-testid="sealTravelLine">{TRAVEL_SENT_LINE}</p> : null}
                 {sent.by_link && sentLink ? <p data-testid="sealLink" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>{sentLink}</p> : null}
                 {takeBackLine(sent) ? <p>{takeBackLine(sent)}</p> : null}
                 <div data-row>
-                  <button type="button" data-strong data-testid="sealDone" onClick={sealingDone}>Done</button>
-                  {sent.by_link && sentLink ? <button type="button" data-testid="sealCopyLink" onClick={() => { void copySealedLink(); }}>Copy link</button> : null}
+                  {/* By link nobody has it until its link is sent, so that comes first and Done is quiet (December 21, 2026:
+                      with Done first, a sealed card looked sent). */}
                   {sent.by_link && sentLink && typeof navigator !== 'undefined' && 'share' in navigator ? (
-                    <button type="button" data-testid="sealShareLink" onClick={() => { void shareSealedLink(); }}>Share</button>
+                    <button type="button" data-strong={waitsForLink || undefined} data-testid="sealShareLink" onClick={() => { void shareSealedLink(); }}>{linkWent ? 'Send it again' : 'Send the link'}</button>
                   ) : null}
+                  {sent.by_link && sentLink ? (
+                    <button type="button" data-strong={typeof navigator !== 'undefined' && 'share' in navigator ? undefined : true} data-testid="sealCopyLink" onClick={() => { void copySealedLink(); }}>Copy link</button>
+                  ) : null}
+                  <button type="button" data-strong={waitsForLink ? undefined : true} data-testid="sealDone" onClick={sealingDone}>Done</button>
                   {sent.can_take_back ? (
                     <button type="button" data-testid="sealTakeBack" disabled={takeBack.isPending} onClick={() => { void doTakeBack(); }}>Take it back</button>
                   ) : null}

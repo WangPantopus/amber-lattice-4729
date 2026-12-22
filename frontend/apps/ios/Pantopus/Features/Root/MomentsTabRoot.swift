@@ -40,6 +40,8 @@ final class MomentsNavigator {
     var pendingShare: MomentsSharedMedia?
     /// "Post a Moment" from "Create or ask" (spec 2.1): the composer opens once the Moments tab shows.
     var pendingCompose = false
+    /// A Moment the assistant wrote ("Open in Moments"): the composer opens on it once the Moments tab shows.
+    var pendingDraft: AIMomentDraft?
 
     private init() {}
 }
@@ -129,6 +131,7 @@ public struct MomentsTabRoot: View {
                 showsAreaPicker = false
                 navigator.pending = nil
                 navigator.pendingShare = nil
+                navigator.pendingDraft = nil
             }
         }
         .onChange(of: navigator.pending, initial: true) { _, _ in playLinked() }
@@ -148,6 +151,16 @@ public struct MomentsTabRoot: View {
             guard flags.moments, composing == nil else { return }
             showsAreaPicker = false
             composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: PulseReinventedFlags.shared.isOn)
+        }
+        // "Open in Moments" on a Moment the assistant wrote: the composer, with it filled in.
+        .onChange(of: navigator.pendingDraft, initial: true) { _, draft in
+            guard let draft else { return }
+            navigator.pendingDraft = nil
+            guard flags.moments, composing == nil else { return }
+            showsAreaPicker = false
+            composing = MomentsComposeRequest(
+                model: MomentsComposerModel(assistantDraft: draft), studio: PulseReinventedFlags.shared.isOn
+            )
         }
         // A link that came while a Moment was being written waits for the composer to close.
         .onChange(of: composing == nil) { _, _ in playLinked() }

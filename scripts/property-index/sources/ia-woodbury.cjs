@@ -5,14 +5,16 @@
 // values and the last normal sale; the grade is a code with no published words, so it isn't read. Deed holder and contract buyer columns,
 // homestead and military dates and exemptions are never asked for; neither assessed nor taxable values are read, because their distance from the
 // full value can say a home has an exemption. The occupancy column also says whether a home is owner-occupied or rented, so it sorts homes and
-// is never shown.
+// is never shown. The table has no ZIP: each parcel is looked up by the ZIP and town of its address in Pantopus's own address registry
+// (lib/address-places.cjs), beside the Census's ZIPs for the county.
 
 const path = require('node:path');
-const { layerRows, cached } = require('../lib/services.cjs');
+const { layerRows, layerMiddles, cached } = require('../lib/services.cjs');
 const { streetParts, year, isoDate, onRecord } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { hold } = require('../lib/held.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
@@ -20,6 +22,8 @@ const { log } = require('../lib/log.cjs');
 const FIPS = '19193';
 const COUNTY = 'Woodbury County';
 const LAYER = 'https://services.arcgis.com/kd1jFI4TM5bZHeP8/arcgis/rest/services/parcel_data_public_table_full/FeatureServer/0';
+// The same agency's parcel map, for where a parcel is: the table has no shapes.
+const PARCELS = 'https://services.arcgis.com/kd1jFI4TM5bZHeP8/arcgis/rest/services/parcel_polygon_feature/FeatureServer/0';
 const AS_OF = '2026-06-25';
 const COLUMNS = ['pin', 'parcel', 'city1_county2', 'addr_num', 'addr_unit', 'addr_stname', 'addr_city', 'sale_price', 'nutc', 'sales_date', 'land_class_descr', 'occupancy_descr', 'land_sq_ft', 'land_acres', 'ZONING', 'vcs_subdiv_descr', 'main_year_built', 'main_style', 'main_area', 'main_tla', 'main_condition', 'total_bedrooms', 'total_rooms_above', 'full_bath_cnt', 'half_bath_cnt', 'fire_cnt', 'attach_garage_sqft', 'det_garage_sqft', 'extwalls', 'roof', 'main_ac', 'attach_garage_cnt', 'det_garage_cnt', 'I_CY_FullLandValue', 'I_CY_FullBuildingValue', 'I_CY_FullDwellingValue', 'I_CY_FullTotalValue', 'I_CY_FullDwellingCount'];
 
@@ -180,6 +184,8 @@ async function* build({ work }) {
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} parcels, ${noAddress} without a street number, ${repeated} repeated`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  const middles = await layerMiddles(PARCELS, 'PIN');
+  placeRecords(list, ({ facts }) => middles.get(facts.parcel_number), { work, fips: FIPS, state: 'IA', name: COUNTY });
   yield {
     fips: FIPS, state: 'IA', name: COUNTY, publisher: 'Woodbury County', dataset: 'parcel data of the county and Sioux City assessors (WCICC-IT GIS)', method: 'county', source: 'ia-woodbury', as_of: AS_OF, stale_after_days: 450, extra_zips: zipsByCounty(work, ['19']).get(FIPS) || [], records: list,
   };

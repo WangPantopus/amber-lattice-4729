@@ -4,13 +4,16 @@
 // data or its sources and isn't responsible for decisions made with it; it states no license and no limit on use. The roll extract gives each
 // parcel's site address, land use, land acres, values and last sale; the residential table gives each home's year built, rooms, bedrooms, baths,
 // floor areas and garage. Its wall, roof, heating, cooling and quality columns are bare numbers with no published words, so they aren't read.
-// Owner, mailing, exemption and grantor/grantee columns are never asked for. Records carry no site ZIP, so the county's ZIPs come from the Census.
+// Owner, mailing, exemption and grantor/grantee columns are never asked for. Records carry no site ZIP: each is
+// looked up by the ZIP code area its parcel stands in, beside the Census's ZIPs for the county.
 
 const path = require('node:path');
-const { layerRows, cached } = require('../lib/services.cjs');
+const { layerRows, layerMiddles, layerShapes, cached } = require('../lib/services.cjs');
+const { inRings } = require('../lib/counties.cjs');
 const { streetParts, year, isoDate, onRecord } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
@@ -20,6 +23,11 @@ const COUNTY = 'Clark County';
 const BASE = 'https://services1.arcgis.com/F1v0ufATbBQScMtY/arcgis/rest/services';
 const EXTRACT = `${BASE}/AOExtract_New/FeatureServer/10`;
 const RESIDENTIAL = `${BASE}/AORES/FeatureServer/0`;
+// The city's copies of the county's parcel map and ZIP code areas, both kept current, for the ZIP a parcel stands in; and its list of addresses, for
+// where else a line stands. That list's own ZIPs aren't read: it has 39,754 addresses in 89124, a mountain's.
+const PARCELS = `${BASE}/AOParcels/FeatureServer/8`;
+const ZIP_AREAS = `${BASE}/ZipCodes/FeatureServer/0`;
+const ADDRESSES = `${BASE}/INFOR_ADDRESS_XY_LATLNG/FeatureServer/0`;
 const EXTRACT_COLUMNS = ['PARCEL', 'LOC_STRNO', 'LOC_STRFRAC', 'LOC_STRDIR', 'LOC_STRNAME', 'LOC_STRTYPE', 'LOC_STRUNIT', 'LOC_CITY', 'LANDUSE', 'CAPACITY', 'CONSTYR', 'SALEPRICE', 'SALEDATE', 'LANDACRES', 'FISCALYEAR', 'LANDVAL', 'IMPVAL', 'TOTVAL', 'NBRHOOD'];
 const RESIDENTIAL_COLUMNS = ['PARCEL', 'SUFFIX', 'YRBUILT', 'TYPE', 'ROOMS', 'BEDROOMS', 'BATH', 'FIREPLACE', 'GARSQFT', 'FLR1SQFT', 'FLR2SQFT', 'BASESQFT', 'TOTSQFT'];
 
@@ -86,6 +94,36 @@ function fromRow(row, building, latest) {
   return { id: `pp:${kind}:${FIPS}:${parcel}`, kind, home_type: homeType, address: { ...address, city: String(row.LOC_CITY ?? '').replace(/\s+/g, ' ').trim().toUpperCase(), zip: null }, facts };
 }
 
+/** Which ZIP code area a point is in: (longitude, latitude) => ZIP or null. */
+async function zipAreas() {
+  const areas = [];
+  for await (const { attributes, rings } of layerShapes(ZIP_AREAS, ['ZIP'])) {
+    const zip = String(attributes.ZIP);
+    let [west, south, east, north] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of rings.flat()) [west, south, east, north] = [Math.min(west, x), Math.min(south, y), Math.max(east, x), Math.max(north, y)];
+    if (/^\d{5}$/.test(zip)) areas.push({ zip, rings: rings.map((ring) => ring.flat()), west, south, east, north });
+  }
+  if (!areas.length) throw new Error('The ZIP code areas have no ZIP codes');
+  // They don't overlap, so the order only saves time: the valley's small areas before the desert's long outlines.
+  areas.sort((a, b) => (a.east - a.west) * (a.north - a.south) - (b.east - b.west) * (b.north - b.south));
+  return (x, y) => areas.find((area) => x >= area.west && x <= area.east && y >= area.south && y <= area.north && inRings(area.rings, x, y))?.zip || null;
+}
+
+/** Every line the county's records and the city's list of addresses have, with where it stands and the ZIP there, as placeFinder reads them. */
+async function listedAddresses(records, middles) {
+  const zipAt = await zipAreas();
+  const listed = [];
+  const add = (address, x, y) => {
+    const zip = address && x && y ? zipAt(x, y) : null;
+    if (zip) listed.push({ ...address, city: undefined, zip, x, y });
+  };
+  for (const { address, facts } of records) add(address, ...(middles.get(facts.parcel_number) || []));
+  for await (const row of layerRows(ADDRESSES, ['STNO', 'PREDIR', 'STNAME', 'SUFFIX', 'LAT', 'LONG_'], { pageSize: 10000, factor: 5 })) {
+    add(streetParts({ number: row.STNO, pre: word(row.PREDIR) || '', name: word(row.STNAME) || '', suffix: word(row.SUFFIX) || '' }), Number(row.LONG_), Number(row.LAT));
+  }
+  return listed;
+}
+
 async function* build({ work, today }) {
   const dir = path.join(work, 'nv-clark');
   // One residential row per parcel and building; the first building (lowest suffix) speaks for the home.
@@ -109,6 +147,8 @@ async function* build({ work, today }) {
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} parcels, ${noAddress} without a street number, ${repeated} repeated, ${buildings.size} residential parcels`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  const middles = await layerMiddles(PARCELS, 'APN', { oid: 'OID', pageSize: 10000, factor: 5 });
+  placeRecords(list, ({ facts }) => middles.get(facts.parcel_number), { name: COUNTY, listed: await listedAddresses(list, middles) });
   // The Assessor's Office is the data's origin and the city publishes this copy: "From the City of Las Vegas's copy of the Clark County Assessor's records".
   yield {
     fips: FIPS, state: 'NV', name: COUNTY, publisher: 'the City of Las Vegas\'s copy of the Clark County Assessor', dataset: 'roll extract and residential table', method: 'county', source: 'nv-clark', as_of: isoDate(today.getTime()), stale_after_days: 450, extra_zips: zipsByCounty(work, ['32']).get(FIPS) || [], records: list,

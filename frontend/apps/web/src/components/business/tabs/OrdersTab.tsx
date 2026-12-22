@@ -29,10 +29,12 @@ const VIEWS: { key: View; label: string; empty: [string, string] }[] = [
 const viewOf = (order: QueueOrder): View => (order.status === 'placed' ? 'new' : order.status === 'ready' ? 'ready' : order.scheduled_hold ? 'scheduled' : order.status === 'accepted' || order.status === 'preparing' ? 'progress' : 'completed');
 
 /** The counter: every order as it comes in, and what to do with it next (orders.manage). */
-export default function OrdersTab({ businessId, username, settings: seen, live, isOwner, payoutsHref, openOrderId, onOrderClosed }: {
+export default function OrdersTab({ businessId, username, settings: seen, onSettings, live, isOwner, payoutsHref, openOrderId, onOrderClosed }: {
   businessId: string;
   username?: string | null;
   settings: CommerceSettings | null;
+  /** The settings as they are by now, for what else on the page shows them (the menu's line). */
+  onSettings?: (settings: CommerceSettings) => void;
   live: ReturnType<typeof useBusinessOrdersLive>;
   isOwner: boolean;
   /** Where card payments are set up; null for someone who can't. */
@@ -48,7 +50,11 @@ export default function OrdersTab({ businessId, username, settings: seen, live, 
   const laterCount = queue.data?.counts.scheduled;
   const [changed, setChanged] = useState<CommerceSettings | null>(null);
   useEffect(() => setChanged(null), [queue.data?.commerce_settings]);
-  const settings = changed ?? queue.data?.commerce_settings ?? seen;
+  // Saved here just now, else what the queue answered since this opened (a pause made on a phone, or one that ran out):
+  // an answer kept from an earlier look may be older than what the page knows.
+  const newest = changed ?? (queue.isSuccess && queue.isFetchedAfterMount ? queue.data.commerce_settings : null) ?? null;
+  const settings = newest ?? seen;
+  useEffect(() => { if (newest) onSettings?.(newest); }, [newest, onSettings]);
   const [panel, setPanel] = useState<'stock' | 'settings' | null>(null);
   const [declining, setDeclining] = useState<QueueOrder | null>(null);
   const [refunding, setRefunding] = useState<QueueOrder | null>(null);
