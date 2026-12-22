@@ -113,7 +113,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                 HStack(spacing: Spacing.s1) {
                     Icon(.chevronLeft, size: 20, color: Theme.Color.primaryInk)
                     Text("Back to the list")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -160,4 +160,29 @@ extension EnvironmentValues {
     /// This screen is open beside the list it was opened from (`ListBesideDetail`): it hides its own Back, since the
     /// list is right there.
     @Entry var isOpenedBesideList = false
+}
+
+extension View {
+    /// A screen's own Back (the shells' top bars use it): hidden, its room kept so the bar's title stays put, while
+    /// the screen is open beside the list it came from (`\.isOpenedBesideList`), where the list is right there and
+    /// the Back would close nothing. Everywhere else, and on phones always, it shows as before. `when` false leaves it
+    /// (a Close that dismisses).
+    func backHiddenBesideList(when applies: Bool = true) -> some View {
+        modifier(BackHiddenBesideList(applies: applies))
+    }
+}
+
+private struct BackHiddenBesideList: ViewModifier {
+    let applies: Bool
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+
+    func body(content: Content) -> some View {
+        let hidden = applies && isOpenedBesideList
+        // Not drawn, not tapped, not reached by VoiceOver or a keyboard's focus.
+        content
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .disabled(hidden)
+            .accessibilityHidden(hidden)
+    }
 }

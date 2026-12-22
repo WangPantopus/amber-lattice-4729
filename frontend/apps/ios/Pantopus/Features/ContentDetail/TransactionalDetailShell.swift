@@ -428,6 +428,7 @@ public struct TransactionalDetailShell: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("contentDetailBackButton")
+            .backHiddenBesideList()
             Spacer()
             if let trailing { trailing }
         }

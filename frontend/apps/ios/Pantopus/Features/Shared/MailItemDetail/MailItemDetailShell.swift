@@ -419,6 +419,7 @@ public struct MailItemDetailTopBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mail")
             .accessibilityIdentifier("mailItemDetail_back")
+            .backHiddenBesideList()
         } else {
             Spacer().frame(width: 44, height: 44)
         }
