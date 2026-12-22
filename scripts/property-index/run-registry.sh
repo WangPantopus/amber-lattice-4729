@@ -54,8 +54,11 @@ for state in $states; do
   if [ "$PUBLISH" = "true" ]; then
     node --max-old-space-size=12288 scripts/property-index/registry-lineage.cjs --out "$out" --state "$state" "${lineage[@]}"
     node scripts/property-index/publish.cjs --out "$out" "${publishing[@]}" || status=1
-    if [ -f "$out/registry-compact/$state.parquet" ]; then
-      aws s3 cp "$out/registry-compact/$state.parquet" "s3://$PROPERTY_INDEX_BUCKET/index/registry-compact/$state.parquet" --only-show-errors || status=1
+    # The business catalog's copy of the state, last and in a process of its own: a failure here costs only that file.
+    compact="$out/registry-compact/$state.parquet"
+    node scripts/property-index/lib/exportCompact.cjs "$state" "$work" "$compact" || status=1
+    if [ -f "$compact" ]; then
+      aws s3 cp "$compact" "s3://$PROPERTY_INDEX_BUCKET/index/registry-compact/$state.parquet" --only-show-errors || status=1
     fi
   fi
 done
