@@ -54,6 +54,7 @@ struct BookingFilterSheet: View {
         .background(Theme.Color.appSurface)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         .dismissesOnEscape(enabled: viewModel.searchText.isEmpty)
+        .sendsOnCommandReturn(viewModel.ctaTitle, enabled: viewModel.ctaEnabled, perform: apply)
         .accessibilityIdentifier("scheduling.bookingFilter")
         .task(id: viewModel.filterSignature) {
             await viewModel.recountDebounced()
@@ -228,14 +229,13 @@ struct BookingFilterSheet: View {
 
     private var footer: some View {
         ExtrasStickyFooter {
-            ExtrasSolidButton(
-                title: viewModel.ctaTitle,
-                isEnabled: viewModel.ctaEnabled
-            ) {
-                onApply(viewModel.currentFilters())
-                onClose()
-            }
+            ExtrasSolidButton(title: viewModel.ctaTitle, isEnabled: viewModel.ctaEnabled) { apply() }
         }
+    }
+
+    private func apply() {
+        onApply(viewModel.currentFilters())
+        onClose()
     }
 
     // MARK: Tint mapping

@@ -15,7 +15,7 @@ struct MyBookingsView: View {
     @State private var viewModel: MyBookingsViewModel
     /// A bill opened from its row: over the list, in whichever tab the list is.
     @State private var bill: InvoiceSheetItem?
-    /// The row the arrow keys are on: a booking to pay is in the list twice, so a row, not a booking.
+    /// The row the arrow keys are on.
     @State private var keyedRow: String?
     /// Drawn as the Bookings segment of "Orders, bookings & rewards" (`ActivityHubView`): the title is the hub's.
     private let embedded: Bool
