@@ -132,9 +132,9 @@ struct ReinventedPulseView: View {
         }
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
-                // Page-wide on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns), and as
-                // tall as they are.
-                .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+                // From 700 pt a kept Moment opens in the window over the map instead: this is a narrower iPad window's, a card as
+                // tall as it is.
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
         .sheet(item: $atlasItem) { moment in
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
