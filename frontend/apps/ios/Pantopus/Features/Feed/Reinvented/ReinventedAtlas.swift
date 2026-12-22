@@ -389,30 +389,32 @@ struct ReinventedAtlasItem: View {
     }
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
+        // On a phone the card doesn't scroll: a long caption is cut there, as it was, and leaves the buttons their room.
+        let whole = WideLayout.isBigScreen
+        return VStack(alignment: .leading, spacing: Spacing.s3) {
             Text(ReinventedAtlasModel.dayWords(moment.createdAtDate))
                 .pulseFont(17, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: false, vertical: whole)
             Text([ReinventedAtlasModel.timeWords(moment.createdAtDate), moment.placeLabel].filter { !$0.isEmpty }.joined(separator: " · "))
                 .pulseFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: false, vertical: whole)
             if let caption = moment.caption, !caption.isEmpty {
                 Text(caption)
                     .pulseFont(15)
                     .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: whole)
             }
             Text("Only you see your Atlas.")
                 .pulseFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: false, vertical: whole)
             if let error {
                 Text(error)
                     .pulseFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.error)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize(horizontal: false, vertical: whole)
                     .accessibilityIdentifier("reinventedAtlas.error")
             }
             Spacer(minLength: 0)

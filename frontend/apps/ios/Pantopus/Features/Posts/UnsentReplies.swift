@@ -174,9 +174,11 @@ final class UnsentReplies {
         return rest.first?.isWhitespace == true ? rest.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
 
-    /// The keyboard made `word` of what was typed: no more than two letters went in or out ("hte", "yhe", "dont").
+    /// The keyboard made `word` of what was typed: no more than two letters went in or out ("hte", "yhe", "dont"), and some of
+    /// it is still there ("no" after "ok" is another word).
     private static func corrects(_ word: Substring?, _ typed: Substring?) -> Bool {
         guard let word = word?.lowercased(), let typed = typed?.lowercased() else { return false }
-        return word.difference(from: typed).count <= 2
+        let changes = word.difference(from: typed).count
+        return changes <= 2 && changes < max(word.count, typed.count)
     }
 }

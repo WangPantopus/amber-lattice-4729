@@ -153,7 +153,10 @@ extension ReinventedPostWindowHost {
     @ViewBuilder
     func keptCard(_ moment: MomentDTO) -> some View {
         if let atlas = model.atlas {
-            ReinventedAtlasItem(moment: moment, model: atlas, inWindow: true, laid: keptLayout) { model.close() }
+            ReinventedAtlasItem(moment: moment, model: atlas, inWindow: true, laid: keptLayout) {
+                // Deleted once another was opened from the list beside it: that one stays.
+                if model.kept?.id == moment.id { model.close() }
+            }
         } else {
             ReinventedKeptItem(
                 moment: moment,
