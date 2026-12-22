@@ -2248,7 +2248,7 @@ These are yours:
 - [ ] **A pickup order's receipt is on the order,** under Orders, and not in Receipts, which holds bills, bookings, quotes, session packages and plans. Say if you want it in both.
 - [ ] **Gift cards on the phones.** People can buy and use them there; a business can set them up only on the web. Say if you want that screen in the apps.
 - [ ] **One sentence in both phone apps' cookie policy** says "Analytics is opt-in via Settings → Privacy", and there is no such setting. It is live today. Your wording to change, or a setting to add.
-- [ ] **Small things left for later:** on a phone-wide browser about one screen of filters comes before the first result in Order, book & shop; the arrow keys don't move along a strip of tabs; the small "CHRISTMAS" line on the Christmas card is a little faint; in dark, the new Pulse's blue is faint on a searched place; in a window 1,024 to about 1,180 px wide the messages button covers the right end of `Save package` (as before this build).
+- [ ] **Small things left for later:** on a phone-wide browser about one screen of filters comes before the first result in Order, book & shop; the arrow keys don't move along a strip of tabs; the small "CHRISTMAS" line on the Christmas card is a little faint; in dark, the new Pulse's blue is faint on a searched place; in a window 1,024 to about 1,180 px wide the messages button covers the right end of `Save package` (as before this build); on the web, someone who may not change a business's services still finds `Limits & notice` on the hours page and is refused only at `Done` (also older).
 
 ## Big screens: iPad and the iPhone Duo (added December 21)
 
