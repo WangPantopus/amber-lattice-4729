@@ -285,7 +285,6 @@ struct CardTableSendPage: View {
                 forMedia: viewModel.stampsForMedia,
                 season: StampSeasonWords(viewModel.cards)
             )
-            .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
         // Its own question: the Sent page under the table asks with the flow's.
         .confirmationDialog(

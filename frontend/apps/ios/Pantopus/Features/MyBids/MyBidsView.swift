@@ -53,7 +53,6 @@ public struct MyBidsView: View {
                     onCancel: { viewModel.cancelEditBid() },
                     failure: editBidFailure
                 )
-                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(item: $bindable.leaveReviewTarget) { target in
                 LeaveReviewSheetView(
