@@ -16,6 +16,8 @@ public struct BusinessMapSearchResponse: Decodable, Sendable, Hashable {
     public let listingsTotal: Int?
     public let listingsPage: Int
     public let listingsHasMore: Bool
+    /// The first look at a place: some of its shops are still being read. Ask again in a moment.
+    public let listingsPending: Bool
     /// True when the panned box held no matches and the server widened via FTS5 around center.
     public let expandedSearch: Bool
     /// Where the closest of a widened search's matches is; nil from an older server, or when nothing widened.
@@ -26,6 +28,7 @@ public struct BusinessMapSearchResponse: Decodable, Sendable, Hashable {
         case listingsTotal = "listings_total"
         case listingsPage = "listings_page"
         case listingsHasMore = "listings_has_more"
+        case listingsPending = "listings_pending"
         case expandedSearch = "expanded_search"
         case expandedNear = "expanded_near"
     }
@@ -43,6 +46,7 @@ public struct BusinessMapSearchResponse: Decodable, Sendable, Hashable {
         listingsTotal = c.lenient(Int.self, forKey: .listingsTotal)
         listingsPage = c.lenient(Int.self, forKey: .listingsPage) ?? 1
         listingsHasMore = c.lenient(Bool.self, forKey: .listingsHasMore) ?? false
+        listingsPending = c.lenient(Bool.self, forKey: .listingsPending) ?? false
         expandedSearch = c.lenient(Bool.self, forKey: .expandedSearch) ?? false
         expandedNear = c.lenient(BusinessMapNear.self, forKey: .expandedNear)
     }

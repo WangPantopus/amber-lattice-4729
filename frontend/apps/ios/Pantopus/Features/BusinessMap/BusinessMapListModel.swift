@@ -188,24 +188,33 @@ final class BusinessMapListModel {
             readItems(query, box: box, page: page)
             return
         }
-        readTask = Task { [weak self, api] in
-            let endpoint = BusinessMapEndpoints.search(
-                q: query, south: box.south, west: box.west, north: box.north, east: box.east, filters: filters, page: page
-            )
-            do {
-                let answer: BusinessMapSearchResponse = try await api.request(endpoint)
-                guard !Task.isCancelled, let self else { return }
-                land(answer, box: box, page: page)
-            } catch {
-                guard !Task.isCancelled, let self else { return }
-                loading = false
-                failed = true
-                // A failed next page keeps what the list has. A failed first page leaves nothing: the rows before it were
-                // for another area, search or chips. Either says so, with Try again.
-                if page == 1 {
-                    forget()
-                    self.box = box
-                }
+        let endpoint = BusinessMapEndpoints.search(
+            q: query, south: box.south, west: box.west, north: box.north, east: box.east, filters: filters, page: page
+        )
+        readTask = Task { [weak self] in await self?.ask(endpoint, box: box, page: page) }
+    }
+
+    /// `asks`: a first page that came before all the shops there were read is asked for again, quietly, three times at
+    /// most, as the map's (`BusinessMapModel`).
+    private func ask(_ endpoint: Endpoint, box: ReinventedMapBox, page: Int, asks: Int = 1) async {
+        do {
+            let answer: BusinessMapSearchResponse = try await api.request(endpoint)
+            guard !Task.isCancelled else { return }
+            land(answer, box: box, page: page, again: asks > 1)
+            guard page == 1, answer.listingsPending, asks < 3 else { return }
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled else { return }
+            await ask(endpoint, box: box, page: page, asks: asks + 1)
+        } catch {
+            // Asked again, the list keeps what came.
+            guard !Task.isCancelled, asks == 1 else { return }
+            loading = false
+            failed = true
+            // A failed next page keeps what the list has. A failed first page leaves nothing: the rows before it were
+            // for another area, search or chips. Either says so, with Try again.
+            if page == 1 {
+                forget()
+                self.box = box
             }
         }
     }
@@ -245,7 +254,8 @@ final class BusinessMapListModel {
         }
     }
 
-    private func land(_ answer: BusinessMapSearchResponse, box: ReinventedMapBox, page: Int) {
+    /// `again`: the same first page, asked for once more. The map has flown to a widened search's closest match already.
+    private func land(_ answer: BusinessMapSearchResponse, box: ReinventedMapBox, page: Int, again: Bool) {
         loading = false
         failed = false
         self.box = box
@@ -256,8 +266,8 @@ final class BusinessMapListModel {
             listings = found
             expandedSearch = answer.expandedSearch
             expandedNear = answer.expandedSearch ? answer.expandedNear : nil
-            widenedBox = nil
-            if answer.expandedSearch { expandedNonce += 1 }
+            if !again || !answer.expandedSearch { widenedBox = nil }
+            if answer.expandedSearch, !again { expandedNonce += 1 }
         } else {
             let known = Set(results.map(\.id))
             results += answer.results.filter { !known.contains($0.id) }
