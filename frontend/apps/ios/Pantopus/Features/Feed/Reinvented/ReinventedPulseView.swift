@@ -132,13 +132,14 @@ struct ReinventedPulseView: View {
         .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
-                // Page-sized on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns).
-                .presentationSizingPageOnIPad()
-                .presentationDragIndicator(.visible)
+                // Page-wide on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns), and as
+                // tall as they are.
+                .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
         .sheet(item: $atlasItem) { moment in
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
-                .presentationDetentsFittingContentOnIPad([.large])
+                // Page-wide on an iPad, where its picture stands beside the details.
+                .presentationSizingPageFittedOnIPad([.large])
                 // A Moment deleted for good leaves the map too.
                 .onDisappear { if inAtlas { map.reread() } }
         }

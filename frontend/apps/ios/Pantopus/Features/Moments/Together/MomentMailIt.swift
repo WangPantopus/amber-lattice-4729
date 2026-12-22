@@ -127,7 +127,8 @@ struct MomentMailItHost: ViewModifier {
         content.sheet(item: $prompt.moment) { moment in
             // Closes its own form only: "Mailed" closes it a moment later, and by then another Moment's form may be open.
             MomentMailItForm(moment: moment) { if prompt.moment?.id == moment.id { prompt.moment = nil } }
-                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+                // Page-wide on an iPad, where the letter as it will read stands beside the form.
+                .presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 }

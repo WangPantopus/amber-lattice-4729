@@ -310,9 +310,9 @@ struct MomentPinboardView: View {
         .background {
             Color.clear.sheet(item: $endedPiece) { piece in
                 MomentPinboardKeptPiece(piece: piece, prompt: board?.prompt ?? "") { endedPiece = nil }
-                    // Page-sized on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns).
-                    .presentationSizingPageOnIPad()
-                    .presentationDragIndicator(.visible)
+                    // Page-wide on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns), and as
+                    // tall as they are.
+                    .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
             }
         }
     }
