@@ -44,12 +44,15 @@ final class OrderBookShopModel {
     var query = ""
     var intent: OrderBookShopIntent?
     private(set) var businesses: [BusinessDiscoverySearchResponse.Item] = []
-    private(set) var listings: [BusinessMapSearchListing] = []
+    /// The places not on Pantopus yet that came back.
+    private(set) var places = Places()
     private(set) var items: [BusinessItemSearchResponse.Item] = []
     private(set) var loading = false
     private(set) var failed = false
     /// There is nowhere to look: no home, and this phone's location isn't shared.
     private(set) var needsPlace = false
+    /// "Use my location" was allowed, but the phone couldn't say where it is.
+    private(set) var noFix = false
     /// The person's earlier orders that can be ordered again, one per business (at most three).
     private(set) var orderAgain: [StorefrontOrderDTO] = []
     /// The person's punch cards with something on them.
@@ -64,6 +67,10 @@ final class OrderBookShopModel {
 
     init(api: APIClient = .shared) {
         self.api = api
+    }
+
+    var listings: [BusinessMapSearchListing] {
+        places.listings
     }
 
     /// Items matching the intent: orderable, bookable, quotable, or at a business open now.
@@ -172,7 +179,12 @@ final class OrderBookShopModel {
             ReinventedLocationOff.shared.said = true
             return
         }
-        here = found ?? Self.lastKnownPlace()
+        guard let place = found ?? Self.lastKnownPlace() else {
+            noFix = true
+            return
+        }
+        noFix = false
+        here = place
         await search()
     }
 
@@ -201,8 +213,8 @@ final class OrderBookShopModel {
         )
         async let businessRead = Self.businesses(endpoint, api: client)
         async let itemsRead = Self.items(matching: text, around: around, api: client)
-        async let placesRead = kinds.isEmpty ? [] : Self.places(ofKinds: kinds, matching: text, around: around, api: client)
-        let (found, matched, places) = await (businessRead, itemsRead, placesRead)
+        async let placesRead = kinds.isEmpty ? nil : Self.places(ofKinds: kinds, matching: text, around: around, api: client)
+        let (found, matched, ofKinds) = await (businessRead, itemsRead, placesRead)
         // Stopped by the next letter: that letter's search answers instead.
         guard read == reads, !Task.isCancelled else { return }
         if case .nowhere = found, around == nil {
@@ -215,23 +227,23 @@ final class OrderBookShopModel {
             }
         }
         loading = false
-        var nearby: [BusinessMapSearchListing]? = []
-        if withPlaces { nearby = kinds.isEmpty ? found.listings : places }
-        show(found, items: matched, listings: nearby, for: text)
+        var nearby: Places? = Places()
+        if withPlaces { nearby = kinds.isEmpty ? found.places : ofKinds }
+        show(found, items: matched, places: nearby, for: text)
         // The first look at an area can come back before its places are found: they are asked for once more, as web does.
-        guard withPlaces, listings.isEmpty, found.listings != nil else { return }
+        guard withPlaces, listings.isEmpty, found.places != nil else { return }
         try? await Task.sleep(for: .milliseconds(600))
         guard read == reads, !Task.isCancelled else { return }
         let again = await Self.places(ofKinds: kinds, matching: text, around: around, api: client)
         guard read == reads, !Task.isCancelled, let again else { return }
-        listings = again
+        places = again
     }
 
     /// What was read for `text`, on the page.
     private func show(
         _ found: Found,
         items matched: [BusinessItemSearchResponse.Item]?,
-        listings nearby: [BusinessMapSearchListing]?,
+        places nearby: Places?,
         for text: String
     ) {
         let sameWords = searched == text
@@ -241,12 +253,12 @@ final class OrderBookShopModel {
         case let .answer(answer):
             businesses = answer.results
             // Unread, the ones already here stay: only those of the intent's kinds show.
-            if let nearby { listings = nearby }
+            if let nearby { places = nearby }
         case .failed where sameWords:
             break
         case .nowhere, .failed:
             businesses = []
-            listings = []
+            places = Places()
         }
         needsPlace = found == .nowhere
         failed = (found == .failed || matched == nil) && businesses.isEmpty && items.isEmpty && listings.isEmpty
@@ -281,12 +293,19 @@ final class OrderBookShopModel {
         }
     }
 
+    /// Places not on Pantopus yet.
+    struct Places: Equatable {
+        var listings: [BusinessMapSearchListing] = []
+        /// None matched within the distance: these are farther away.
+        var areFarther = false
+    }
+
     /// What the business search came to.
     private enum Found: Equatable {
         /// The places that came with it; nil without an answer.
-        var listings: [BusinessMapSearchListing]? {
+        var places: Places? {
             guard case let .answer(answer) = self else { return nil }
-            return answer.listings
+            return Places(listings: answer.listings, areFarther: answer.expandedSearch)
         }
 
         case answer(BusinessMapSearchResponse)
@@ -312,7 +331,7 @@ final class OrderBookShopModel {
         matching text: String,
         around: UserCoordinate?,
         api: APIClient
-    ) async -> [BusinessMapSearchListing]? {
+    ) async -> Places? {
         let endpoint = BusinessDiscoveryEndpoints.search(
             q: text.isEmpty ? nil : text,
             sort: text.isEmpty ? "distance" : nil,
@@ -323,7 +342,7 @@ final class OrderBookShopModel {
             groups: kinds
         )
         let answer: BusinessMapSearchResponse? = try? await api.request(endpoint)
-        return answer?.listings
+        return answer.map { Places(listings: $0.listings, areFarther: $0.expandedSearch) }
     }
 
     /// Items need two letters: none with fewer, or where the server has none to look through; nil when the search fails.

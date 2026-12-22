@@ -1071,19 +1071,28 @@ extension RootTabView {
     }
 
     /// A cold launch kept on a business: Business Mode again only while the person still has access there (R6); while
-    /// that is read the app is in Personal, and a refusal or failed read stays there. So does a launch that opened a link
-    /// or push (with the app open, a personal one leaves Business Mode), one the person already went somewhere in, and one
-    /// whose businesses came after the launch's wait (`inTime`): nothing pulls them out of what they are doing.
+    /// that is read the app is in Personal. A refusal leaves the business, and so does a link or push that opened a
+    /// personal screen, as with the app open. A launch whose businesses came after its wait (`inTime`), whose read failed
+    /// or in which the person already went somewhere stays Personal, so nothing pulls them out of what they are doing,
+    /// and the next one tries again.
     private func restoreBusinessMode(inTime: Bool) async {
         guard model.businessMode == nil, case let .business(id, _, _) = drawerModel.context else { return }
-        guard inTime, isAtItsOpening, let target = drawerModel.businesses.first(where: { $0.id == id }) else {
+        guard !openedLink, let target = drawerModel.businesses.first(where: { $0.id == id }) else {
             drawerModel.pick(.personal)
+            return
+        }
+        guard inTime, isAtItsOpening else {
+            drawerModel.stayPersonalForNow()
             return
         }
         let read = await NavigationDrawerAccess.read(for: drawerModel.context)
         guard model.businessMode == nil, case .business = drawerModel.context else { return }
-        guard isAtItsOpening, let read, read.hasAccess else {
+        guard !openedLink, read?.hasAccess != false else {
             drawerModel.pick(.personal)
+            return
+        }
+        guard isAtItsOpening, let read else {
+            drawerModel.stayPersonalForNow()
             return
         }
         drawerModel.accessByContext["business:\(id)"] = read
@@ -1275,8 +1284,10 @@ private struct CreateOrAskHost: ViewModifier {
 // MARK: - The tabs
 
 extension RootTabView {
-    /// "Set up a home" from Today, Pulse or Nearby (or "Set my Home" after a post): the Place tab starts adding one.
+    /// "Set up a home" from Today, Pulse or Nearby (or "Set my Home" after a post), and the menu's "Add your home": the
+    /// Place tab starts adding one. Back before it is added returns to the tab it was asked on.
     func startAddingHome() {
+        model.comesBackHere()
         model.selected = .place
         addHomeRequest = UUID()
     }

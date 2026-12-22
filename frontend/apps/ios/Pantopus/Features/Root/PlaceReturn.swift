@@ -26,15 +26,22 @@ extension RootTabModel {
         placeReturn = PlaceReturn(tab: selected, messagesReturnTab: messagesReturnTab)
     }
 
-    /// The person picked a tab on the bar: that is where they are now.
+    /// The person picked a tab on the bar, or Place itself is what opens: that is where they are now.
     func forgetPlaceReturn() {
         placeReturn = nil
     }
 
-    /// A link tapped on this tab (a "Needs you" row): a screen it opens in the Place stack comes back here.
+    /// The return kept for a screen that hasn't opened yet.
+    var comingPlaceReturn: PlaceReturn? {
+        placeReturn?.depth == nil ? placeReturn : nil
+    }
+
+    /// A link tapped on this tab (a "Needs you" row): a screen it opens in the Place stack comes back here. One that
+    /// opens nothing leaves nothing to come back from.
     func openLink(_ path: String) {
-        comesBackHere()
-        DeepLinkRouter.shared.handle(path: path)
+        let router = DeepLinkRouter.shared
+        if router.canResolve(path: path) { comesBackHere() }
+        router.handle(path: path)
     }
 
     /// The Place stack went from `old` to `new`. The first change after `comesBackHere()` is the screen opening; the

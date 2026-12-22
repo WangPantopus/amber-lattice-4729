@@ -244,9 +244,11 @@ extension ActiveNowStore {
     }
 
     private func readOrders(businessId: String) async {
-        let read = generation
+        let read = generation, asked = Date()
         guard case let .count(count) = await Self.waiting(at: businessId, api: api),
               read == generation, !Task.isCancelled else { return }
+        // The queue may have said something newer meanwhile (an order just accepted).
+        guard ordersReadAt[businessId] ?? .distantPast < asked else { return }
         keep(newOrders: count, businessId: businessId)
     }
 

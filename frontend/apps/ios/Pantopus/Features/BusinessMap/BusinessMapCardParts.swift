@@ -13,8 +13,8 @@ import SwiftUI
 public enum BusinessMapOpening: Hashable, Sendable {
     /// One place: its card in the sheet, the map at its pin.
     case place(BusinessMapSearchListing)
-    /// Around the person's home (else the phone, else where the list looked), looking for `words` when there are some,
-    /// with these chips on.
+    /// Around where the list looked (`around`), else the person's home, else the phone, looking for `words` when there
+    /// are some, with these chips on.
     case nearby(
         words: String?,
         filters: BusinessMapEndpoints.Filters = BusinessMapEndpoints.Filters(),

@@ -127,14 +127,15 @@ final class BusinessMapListModel {
         if let box, box.showsATown { search(in: box) } else { waitsForTown = text }
     }
 
-    /// The map came to rest: a search that was waiting for its area goes out.
-    func mapRested(on box: ReinventedMapBox) {
+    /// The map came to rest: a search that was waiting for its area goes out. `byHand`, the person moved it there.
+    func mapRested(on box: ReinventedMapBox, byHand: Bool) {
         if let words = waitsForTown {
             // Something else was typed or searched meanwhile: that stands.
             if text != words || searched != nil { waitsForTown = nil } else if box.showsATown { search(in: box) }
         }
         guard waitsForArea else { return }
-        if let arrival, !box.holds(arrival) { return }
+        // Not on the country the map opens with, which holds the place too, nor on the way there.
+        if let arrival, !(box.showsATown && (byHand || box.holds(arrival))) { return }
         read(box: box, page: 1)
     }
 
