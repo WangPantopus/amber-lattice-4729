@@ -6,8 +6,7 @@
 
 import { Suspense, useEffect } from "react";
 import { useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
-import { businessAccessQuery } from "@/components/business/useBusinessData";
+import { useCatalogLocked } from "@/components/scheduling/business/useCatalogLocked";
 import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import { useSchedulingOwner } from "@/components/scheduling/SchedulingOwnerProvider";
 import EventTypeForm from "@/components/scheduling/event-types/EventTypeForm";
@@ -21,9 +20,7 @@ export default function EventTypeEditorPage() {
   // the server refuses at the end.
   const router = useOwnerRouter();
   const owner = useSchedulingOwner();
-  const businessId = id === "new" && owner.ownerType === "business" ? (owner.ownerId ?? null) : null;
-  const { data: access } = useQuery({ ...businessAccessQuery(businessId ?? ""), enabled: !!businessId });
-  const mayNot = !!businessId && !!access && !(access.isOwner || access.permissions.includes("catalog.edit"));
+  const mayNot = useCatalogLocked(owner, id === "new");
   useEffect(() => {
     if (mayNot) router.replace("/app/scheduling/event-types");
   }, [mayNot, router]);
