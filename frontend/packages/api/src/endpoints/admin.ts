@@ -341,8 +341,8 @@ export interface CrewDayHousehold {
   user_id: string;
   name: string | null;
   username: string | null;
-  /** They have paid the crew, so the mark can't be taken back. */
-  paid: boolean;
+  /** Marked here and not paid yet. Someone Pantopus brought another way, or who has paid, stays as they are. */
+  can_take_back: boolean;
   text: string;
 }
 
@@ -356,7 +356,7 @@ export interface CrewDay {
 /** What came of one line typed: who it matched, and whether they were marked. */
 export interface CrewDayMark {
   typed: string;
-  outcome: 'marked' | 'already' | 'no_account' | 'several' | 'not_a_person' | 'team' | 'hidden' | 'blocked' | 'paid_before';
+  outcome: 'marked' | 'already' | 'no_account' | 'several' | 'not_a_person' | 'team' | 'hidden' | 'blocked' | 'paid_before' | 'quoted';
   text: string;
   name: string | null;
 }

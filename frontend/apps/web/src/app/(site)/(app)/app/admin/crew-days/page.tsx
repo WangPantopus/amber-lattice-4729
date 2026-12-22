@@ -34,12 +34,14 @@ export default function AdminCrewDaysPage() {
   const [busy, setBusy] = useState(false);
   const [people, setPeople] = useState('');
   const [results, setResults] = useState<Mark[]>([]);
+  const [markProblem, setMarkProblem] = useState('');
 
   useEffect(() => { if (!getAuthToken()) router.push('/login'); }, [router]);
 
   const loadCrew = useCallback(async (crew: string) => {
     setBusy(true);
     setProblem('');
+    setMarkProblem('');
     setResults([]);
     try {
       const found = await api.admin.getCrewDay(crew);
@@ -71,7 +73,8 @@ export default function AdminCrewDaysPage() {
     const lines = people.split(/[\n,;]+/).map((line) => line.trim()).filter(Boolean);
     if (busy || !day?.crew.username || lines.length === 0) return;
     setBusy(true);
-    setProblem('');
+    setMarkProblem('');
+    setResults([]);
     try {
       const { results: came, ...now } = await api.admin.markCrewDayHouseholds(day.crew.username, lines);
       setDay(now);
@@ -79,7 +82,7 @@ export default function AdminCrewDaysPage() {
       // What couldn't be marked stays in the box to put right.
       setPeople(came.filter((r) => !['marked', 'already'].includes(r.outcome)).map((r) => r.typed).join('\n'));
     } catch (err) {
-      setProblem(errorText(err, 'Failed to mark them'));
+      setMarkProblem(errorText(err, 'Failed to mark them'));
     } finally {
       setBusy(false);
     }
@@ -158,7 +161,7 @@ export default function AdminCrewDaysPage() {
               <section className="rounded-xl border border-app-border bg-app-surface p-4">
                 <h2 className="text-base font-semibold text-app-text">Mark households</h2>
                 <p className="text-sm text-app-text-secondary mt-1">
-                  Do this before the crew sends its invoices. For each house, mark the person the crew will invoice: one email
+                  Do this before the crew sends a quote or an invoice. For each house, mark the person the crew will invoice: one email
                   address or username a line. The crew can then invoice them and sees them on its customer list. They pay the
                   same amount either way. The crew must send an invoice: a payment link always counts as its own customer.
                 </p>
@@ -182,6 +185,7 @@ export default function AdminCrewDaysPage() {
                     Mark as brought by Pantopus
                   </button>
                 </form>
+                {markProblem && <p className="mt-3 text-sm text-red-600" role="alert">{markProblem}</p>}
                 <div role="status">
                   {results.length > 0 && (
                     <ul className="mt-3 space-y-1" data-testid="admin-crew-days-results">
@@ -210,9 +214,10 @@ export default function AdminCrewDaysPage() {
                           <p className="text-sm font-medium text-app-text">{label(h)}</p>
                           <p className="text-sm text-app-text-secondary mt-0.5">{h.text}</p>
                         </div>
-                        {!h.paid && (
+                        {h.can_take_back && (
                           <button
                             type="button"
+                            aria-label={`Take back the mark on ${label(h)}`}
                             onClick={() => takeBack(h)}
                             disabled={busy}
                             className="px-3 py-1.5 rounded-lg text-sm font-medium text-app-text-secondary hover:bg-app-hover disabled:opacity-50 transition"
