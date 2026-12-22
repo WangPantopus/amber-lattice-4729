@@ -18,6 +18,7 @@ const searchMod = require('./search');
 const searchWords = require('./searchWords');
 const exclusions = require('./exclusions');
 const osmFallback = require('./osmFallback');
+const venues = require('../geo/venues');
 const cache = require('./cache');
 const { openState } = require('./hours');
 const metrics = require('../../utils/metrics');
@@ -404,4 +405,15 @@ function catalogHas(cell, stores) {
   return askPool('osm_twins', catalog.mapHandle().handle.file, { cell, stores: asked }, null, Date.now() + COMPARE_MS);
 }
 
-module.exports = { listingsForMap, listingsForSearch, listingsMatching, catalogHas, poolStats: () => pool.stats() };
+/**
+ * At the server's start, so nobody's first search waits for it: the reader threads load their code, and what was hidden,
+ * corrected and added, and OpenStreetMap's index, are read. Nothing without a catalog.
+ */
+function warm() {
+  if (!process.env.BUSINESS_CATALOG_PATH && !process.env.BUSINESS_CATALOG_BUCKET) return;
+  pool.warm();
+  exclusions.current().catch(() => {});
+  venues.venuesIndex.elementsInArea('').catch(() => {}); // No area's shops, only its list of areas.
+}
+
+module.exports = { listingsForMap, listingsForSearch, listingsMatching, catalogHas, warm, poolStats: () => pool.stats() };
