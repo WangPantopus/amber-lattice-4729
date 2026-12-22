@@ -28,7 +28,6 @@ struct ReinventedPulseView: View {
     /// Opens at the size the person last chose by hand (`ReinventedSheetSize`); half at first.
     @State var height: Height = ReinventedSheetSize.kept
     @State private var showsFilters = false
-    @State var lensOpen = false
     private let filterStore = ReinventedPulseFilterStore.shared
     /// My Atlas (CONTRACT 6e, `ReinventedAtlas`): the switch's third choice, and the kept Moment opened from it.
     @State private var atlas = ReinventedAtlasModel()
@@ -135,8 +134,7 @@ struct ReinventedPulseView: View {
         }
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
-                // From 700 pt a kept Moment opens in the window over the map instead: this is a narrower iPad window's, a card as
-                // tall as it is.
+                // From 700 pt a kept Moment opens in the window over the map: this is a narrower iPad window's, as tall as it is.
                 .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
         .sheet(item: $atlasItem) { moment in
@@ -145,6 +143,7 @@ struct ReinventedPulseView: View {
                 .presentationSizingPageFittedOnIPad([.large])
                 .onDisappear { if inAtlas { map.reread() } } // deleted for good, it leaves the map too
         }
+        .modifier(ReinventedPulseOverHost(pulse: model))
         // A Moment's link or notice (PHASE-1 §3): with every Moment in Pulse, it plays here.
         .modifier(ReinventedLinkedMomentWaits(play: playLinked))
         .alert(linkNote ?? "", isPresented: Binding(get: { linkNote != nil }, set: { if !$0 { linkNote = nil } })) {
@@ -376,9 +375,10 @@ extension ReinventedPulseView {
     /// The top line (or the lens, opened) and, under it, the pills.
     private func header(sideBySide: Bool) -> some View {
         VStack(spacing: 6) {
-            if lensOpen {
+            if let search = model.over.search {
                 ReinventedLensField(
                     map: map,
+                    suggest: search,
                     onClose: { withAnimation(.snappy(duration: 0.2)) { lensOpen = false } },
                     onSearchAtlas: { words in
                         ReinventedAtlasSearchPending.words = words
@@ -398,7 +398,6 @@ extension ReinventedPulseView {
                     placeSearched: map.searched.place,
                     inAtlas: inAtlas,
                     filtering: filtering,
-                    lensOpen: $lensOpen,
                     showsFilters: $showsFilters,
                     onMap: { pick(.peek, sideBySide: sideBySide) },
                     onAtlas: { show(atlas: true, at: sideBySide ? .half : .full) },

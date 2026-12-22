@@ -170,7 +170,7 @@ struct ReinventedAtlasSearch: View {
     /// Both live as long as My Atlas is open (`ReinventedAtlasModel`).
     let model: ReinventedAtlasSearchModel
     @Binding var text: String
-    @State private var guide = false
+    @Environment(ReinventedPulseOver.self) private var over: ReinventedPulseOver?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -188,10 +188,6 @@ struct ReinventedAtlasSearch: View {
                 ReinventedEchoes()
                 ReinventedCabinet()
             }
-        }
-        .sheet(isPresented: $guide) {
-            MomentsFieldGuide { guide = false }
-                .presentationSizingPageOnIPad()
         }
         .onAppear {
             guard let words = ReinventedAtlasSearchPending.words else { return }
@@ -331,7 +327,7 @@ struct ReinventedAtlasSearch: View {
         case let .post(post):
             DeepLinkRouter.shared.handle(path: "/posts/\(post.id)")
         case .card:
-            guide = true
+            over?.shown = .fieldGuide
         }
     }
 }

@@ -111,7 +111,6 @@ private struct RelicOpenedAnswer: Decodable {
 final class RelicsNearModel {
     private(set) var relics: [RelicDTO] = []
     private(set) var opening: String?
-    var opened: MomentDTO?
     var problem: String?
 
     func read() async {
@@ -131,9 +130,10 @@ final class RelicsNearModel {
         }
     }
 
-    /// Opens it where it was left, whole for this reader while they stand there; nothing is recorded.
-    func open(_ relic: RelicDTO) async {
-        guard opening == nil else { return }
+    /// Opens it where it was left, whole for this reader while they stand there; nothing is recorded. Nil when it doesn't
+    /// open, with why in `problem`.
+    func open(_ relic: RelicDTO) async -> MomentDTO? {
+        guard opening == nil else { return nil }
         opening = relic.id
         problem = nil
         defer { opening = nil }
@@ -141,7 +141,7 @@ final class RelicsNearModel {
         // list was read: from that older point a relic opened for someone who had since walked away.
         guard let fix = await DeviceLocationProvider.shared.requestCurrent(timeoutSeconds: 8) else {
             problem = "Allow your location to open it where it was left."
-            return
+            return nil
         }
         do {
             let answer: RelicOpenedAnswer = try await MomentsAPI.send(SealEndpoints.open(
@@ -157,18 +157,20 @@ final class RelicsNearModel {
             if let open = answer.open {
                 RelicOpenProof.keep(token: open.token, expiresAt: MomentTime.string(Date().addingTimeInterval(30 * 60)))
             }
-            opened = answer.moment
+            return answer.moment
         } catch let failure as MomentsFailure {
             problem = failure.message.contains("Stand where") ? failure.message : "It couldn't open. Try again."
         } catch {
             problem = "It couldn't open. Try again."
         }
+        return nil
     }
 }
 
 /// On the Spots chip, over the list: the place relics near the reader, opened where they were left.
 struct RelicsNearSection: View {
     @State private var model = RelicsNearModel()
+    @Environment(ReinventedPulseOver.self) private var over: ReinventedPulseOver?
 
     var body: some View {
         // Always drawn (a clear line when there are none), so its read runs when the Spots chip is picked.
@@ -189,12 +191,6 @@ struct RelicsNearSection: View {
         .frame(maxWidth: .infinity, minHeight: 1, alignment: .leading)
         .padding(.horizontal, model.relics.isEmpty ? 0 : Spacing.s4)
         .task { await model.read() }
-        .sheet(item: $model.opened) { moment in
-            MomentRelicOpened(moment: moment)
-                // Page-wide on an iPad, where its picture and details sit side by side (`MomentSheetSides`), and as
-                // tall as they are.
-                .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
-        }
         .accessibilityIdentifier("reinventedPulse.relics")
     }
 
@@ -207,10 +203,12 @@ struct RelicsNearSection: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
             if relic.here {
-                Button(model.opening == relic.id ? "Opening…" : "Open it") { Task { await model.open(relic) } }
-                    .font(.system(size: 14, weight: .semibold))
-                    .disabled(model.opening != nil)
-                    .accessibilityIdentifier("reinventedPulse.relics.open")
+                Button(model.opening == relic.id ? "Opening…" : "Open it") {
+                    Task { if let moment = await model.open(relic) { over?.relic = moment } }
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .disabled(model.opening != nil)
+                .accessibilityIdentifier("reinventedPulse.relics.open")
             } else {
                 Text("Walk to where it was left to open it.")
                     .font(.system(size: 12.5))

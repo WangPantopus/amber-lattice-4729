@@ -130,6 +130,8 @@ final class ReinventedPulseSuggestModel {
         PulseSuggestStarter(id: "lost-found", label: "Lost and found", query: "Lost and found", icon: "search")
     ]
 
+    /// What is typed in the search.
+    var text = ""
     private(set) var result: PulseSuggestResponse?
     private(set) var loading = false
     private(set) var recents: [String] = []

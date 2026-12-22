@@ -75,6 +75,7 @@ final class ReinventedPulseModel {
     var followsPlace = false
     @ObservationIgnored var followSearch: ReinventedPlaceSearch?
     let cards: ProfilePostCardsModel
+    let over = ReinventedPulseOver()
 
     /// Read by the list as drawn (`rows`, in `ReinventedPulseRows.swift`), as the three values under it are.
     @ObservationIgnored private(set) var items: [ReinventedListItemDTO] = []
@@ -98,10 +99,6 @@ final class ReinventedPulseModel {
         var viewer: String?
         if case let .signedIn(user) = AuthManager.shared.state { viewer = user.id }
         cards = ProfilePostCardsModel(viewerId: viewer, client: api, store: ScreenStore.store(for: api))
-    }
-
-    var hasMore: Bool {
-        cursor != nil
     }
 
     // MARK: - Reading
@@ -433,6 +430,10 @@ final class ReinventedPulseModel {
 // MARK: - The list that follows the map (PHASE-6 H)
 
 extension ReinventedPulseModel {
+    var hasMore: Bool {
+        cursor != nil
+    }
+
     /// Without a place opened (the row at Around me's end) or closed.
     func show(noPlace: Bool) async {
         guard noPlace != self.noPlace else { return }

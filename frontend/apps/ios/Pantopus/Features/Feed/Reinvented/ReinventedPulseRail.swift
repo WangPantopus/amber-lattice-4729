@@ -248,6 +248,8 @@ struct ReinventedFilterPill: View {
 /// The search lens opened: unified 5-type autocomplete + starter chips + Ask the map + Atlas search.
 struct ReinventedLensField: View {
     let map: ReinventedMapModel
+    /// Its words, and what was found for them, kept with the page (`ReinventedPulseOver`).
+    @Bindable var suggest: ReinventedPulseSuggestModel
     let onClose: () -> Void
     let onSearchAtlas: (String) -> Void
     /// A place or street address picked: the map goes there. Nil offers no places.
@@ -258,8 +260,6 @@ struct ReinventedLensField: View {
     var placesOnly = false
     /// Over the map beside the list window.
     var sideBySide = false
-    @State private var text = ""
-    @State private var suggest = ReinventedPulseSuggestModel()
     /// How tall the suggestions are together, read only where a big screen is possible.
     @State private var listed: CGFloat = 0
     @FocusState private var typing: Bool
@@ -268,13 +268,13 @@ struct ReinventedLensField: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: Spacing.s2) {
                 Icon(.search, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
-                TextField(placesOnly ? "Find a town, place, or address" : "Ask the map, or search places, posts, businesses…", text: $text)
+                TextField(hint, text: $suggest.text)
                     .pulseFont(sized: 14)
                     .foregroundStyle(Theme.Color.appText)
                     .submitLabel(.search)
                     .focused($typing)
-                    .onSubmit { askMap(text) }
-                    .onChange(of: text) { _, now in
+                    .onSubmit { askMap(suggest.text) }
+                    .onChange(of: suggest.text) { _, now in
                         if !placesOnly {
                             suggest.update(query: now, region: map.shownRegion ?? map.inWindow.living.region, time: map.time)
                         }
@@ -282,7 +282,7 @@ struct ReinventedLensField: View {
                     .accessibilityIdentifier("reinventedPulse.lens.field")
                 if map.ask.asking || suggest.loading { ProgressView().controlSize(.small) }
                 Button("Cancel") {
-                    text = ""
+                    suggest.text = ""
                     suggest.reset()
                     onClose()
                 }
@@ -295,7 +295,7 @@ struct ReinventedLensField: View {
             .frame(height: 40)
             .background(Capsule().fill(.regularMaterial))
 
-            let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let words = suggest.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if words.isEmpty, !placesOnly {
                 ReinventedPulseStarterChips(
                     recents: suggest.recents,
@@ -332,6 +332,10 @@ struct ReinventedLensField: View {
             suggest.loadRecents()
             typing = true
         }
+    }
+
+    private var hint: String {
+        placesOnly ? "Find a town, place, or address" : "Ask the map, or search places, posts, businesses…"
     }
 
     /// On a big screen as tall as what they list (at 340 pt, one place stood over a blank card), beside the list as far as

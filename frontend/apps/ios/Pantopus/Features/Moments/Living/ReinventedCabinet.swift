@@ -129,8 +129,8 @@ private extension ReinventedEndpoints {
 /// "Your cabinet" in My Atlas.
 struct ReinventedCabinet: View {
     @State private var cabinet: ReinventedCabinetDTO?
-    @State private var poster = false
     @State private var saving = false
+    @Environment(ReinventedPulseOver.self) private var over: ReinventedPulseOver?
 
     /// 2 across on phones and in the Pulse list window; more where My Atlas spans a wider screen.
     private var columns: [GridItem] {
@@ -152,7 +152,7 @@ struct ReinventedCabinet: View {
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
                         Spacer()
-                        Button("Make my \(String(Self.year)) poster") { poster = true }
+                        Button("Make my \(String(Self.year)) poster") { over?.shown = .yearPoster }
                             .pulseFont(13, weight: .bold)
                             .accessibilityIdentifier("reinventedCabinet.poster")
                     }
@@ -179,10 +179,6 @@ struct ReinventedCabinet: View {
             }
         }
         .task { await read() }
-        .sheet(isPresented: $poster) {
-            ReinventedPosterView(year: Self.year)
-                .presentationSizingPageOnIPad()
-        }
     }
 
     /// The year in Pacific time, as the server counts it.
@@ -238,7 +234,7 @@ private struct ReinventedShelf: View {
 }
 
 /// The yearly poster: shown here, made into a picture on the phone, and handed to the share sheet if the person asks.
-private struct ReinventedPosterView: View {
+struct ReinventedPosterView: View {
     let year: Int
     @State private var poster: ReinventedPosterDTO?
     @State private var failed = false

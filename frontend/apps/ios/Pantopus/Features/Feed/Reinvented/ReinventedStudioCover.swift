@@ -229,15 +229,14 @@ struct ReinventedStudioCover: ViewModifier {
 }
 
 /// What a post card's own actions need behind the new Pulse's list (I-H10), as a profile and Today's Around you give
-/// them: the composer for "Repost with your words" (the button set a draft nothing showed, so it did nothing), and the
-/// line that says what an action did or why it couldn't ("Saved.", "Couldn't update your reaction."), which was dropped.
+/// them: the line that says what an action did or why it couldn't ("Saved.", "Couldn't update your reaction."), which was
+/// dropped. The composer for "Repost with your words" is the page's (`ReinventedPulseOver`).
 struct ReinventedCardSurfaces: ViewModifier {
     let cards: ProfilePostCardsModel
     @State private var toast: String?
 
     func body(content: Content) -> some View {
         content
-            .modifier(ProfilePostQuoteComposer(model: cards))
             .overlay(alignment: .bottom) {
                 if let toast {
                     ToastView(message: ToastMessage(text: toast, kind: .neutral))
