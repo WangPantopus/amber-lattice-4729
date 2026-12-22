@@ -2236,7 +2236,7 @@ Repaired:
 These are yours:
 
 - [ ] **Walk it on staging** (staging.pantopus.com; the phones need a build made from `dev`): the side menu, Orders, bookings & rewards, Pay & Wallet, 🔍 and + on Today and Pulse, Order, book & shop, and Business Mode with your own business (and a staff account without Money access, if you have one).
-- [ ] **New store builds** carry the iPhone and Android screens, and the payout repair for the phones. Today's store apps keep their current menus and keep working against the new server.
+- [ ] **Wait for the last two phone pull requests ([6662](https://github.com/WangPantopus/amber-lattice-4729/pull/6662), [6661](https://github.com/WangPantopus/amber-lattice-4729/pull/6661)).** **New store builds** carry the iPhone and Android screens, and the payout repair for the phones. Today's store apps keep their current menus and keep working against the new server.
 - [ ] **Promote `dev` to `master`** when staging looks right (one merge-commit PR, as always). The web changes go live with it, the payout repair among them.
 - [ ] **After that, owners who pressed "Connect Stripe" in a business's booking setup press it once more.** What they set up before is their own account; the business still has none. The page now shows only the business's.
 
