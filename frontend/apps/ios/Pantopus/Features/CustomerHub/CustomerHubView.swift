@@ -39,6 +39,7 @@ public struct CustomerHubView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             // The receipt, with the system's own Share and Save.
             .quickLookPreview($viewModel.paper)
+            .modifier(CustomerHubWindow(viewModel: viewModel))
             .sheet(item: $viewModel.writing) { model in
                 BusinessReviewSheet(
                     model: model,
@@ -62,5 +63,15 @@ extension CustomerHubFilter {
         self == .receipts
             ? "Bills, bookings and quotes you pay leave their receipt here. For a pickup order, open it under Orders."
             : "What you book, buy or get quoted from a business shows up here."
+    }
+}
+
+/// Tells the list which of the app's windows it is in.
+private struct CustomerHubWindow: ViewModifier {
+    let viewModel: CustomerHubViewModel
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content.onChange(of: sceneID, initial: true) { _, now in viewModel.window = now }
     }
 }
