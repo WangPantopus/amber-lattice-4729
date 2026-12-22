@@ -108,13 +108,12 @@ struct GigsFeedBesideDetail<ListContent: View>: View {
         )
     }
 
-    /// How many rows of each kind there are, and how many are from today. None while there are pages below that weren't
-    /// read: a part of a number would say there are fewer.
+    /// How many rows of each kind there are, and how many are from today. None until every row is read: a part of a
+    /// number would say there are fewer.
     private var counts: [BesideListNote.Count] {
-        guard case .loaded = viewModel.state, !viewModel.hasMore else { return [] }
+        guard case .loaded = viewModel.state, viewModel.hasEveryRow else { return [] }
         let rows = viewModel.feedRows
         let trains = rows.filter { if case .supportTrain = $0 { true } else { false } }.count
-        guard trains < GigsFeedViewModel.supportTrainsPageSize else { return [] }
         let tasks = rows.count - trains
         let midnight = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
         return [

@@ -239,7 +239,7 @@ final class GigsBrowseTests: XCTestCase {
         guard case let .browse(content) = vm.state else {
             return XCTFail("Expected .browse, got \(vm.state)")
         }
-        XCTAssertEqual(content.bestMatches.count, 3)
+        XCTAssertEqual(content.bestMatches.count, 4)
         let (path, query) = lastQuery()
         XCTAssertEqual(path, "/api/gigs/browse")
         XCTAssertEqual(query["lat"], "40.7484")

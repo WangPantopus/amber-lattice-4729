@@ -92,6 +92,16 @@ public final class GigsFeedViewModel {
     /// backend told us. Always false in browse mode.
     public private(set) var hasMore = false
 
+    /// The server said the last page read was the last there is. `hasMore`
+    /// alone doesn't say so: a page that failed turns it off as well.
+    private var isReadToTheEnd = false
+
+    /// `feedRows` are all there is, so they can be counted: no page left or
+    /// failed, and the Support Trains of this scope read, short of a full load.
+    var hasEveryRow: Bool {
+        isReadToTheEnd && supportTrainsNotice == nil && loadedTrains.count < Self.supportTrainsPageSize
+    }
+
     private let api: APIClient
     private let latitude: Double?
     private let longitude: Double?
@@ -358,6 +368,7 @@ public final class GigsFeedViewModel {
         } else {
             // Support-Trains-only scope: no gig request at all.
             hasMore = false
+            isReadToTheEnd = true
             nextOffset = 0
             rebuildState()
         }
@@ -467,6 +478,7 @@ public final class GigsFeedViewModel {
                 loadedItems = response.gigs
             }
             hasMore = response.hasMorePages(offset: offset, limit: Self.pageSize)
+            isReadToTheEnd = !hasMore
             nextOffset = offset + response.gigs.count
             let visibleCount = rebuildState()
             // The radius ladder reacts to the first page only — a thin
