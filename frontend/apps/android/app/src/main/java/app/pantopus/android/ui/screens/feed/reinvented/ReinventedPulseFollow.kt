@@ -146,6 +146,9 @@ class ReinventedFollowViewModel
         /** The person's own place, the one the whole list is read from; null: the server's own idea of it. */
         private var at: ReinventedPoint? = null
 
+        /** The point the rows on screen were read from: their next pages name the same one, or the list starts over. */
+        private var listedFrom: ReinventedPoint? = null
+
         /** Where the list stands once the first page asked for now has come. */
         private var place = ReinventedPlace.Top
         private var chip: String = ReinventedPulseViewModel.ALL
@@ -268,15 +271,17 @@ class ReinventedFollowViewModel
         /** The next page of the same area. */
         fun loadMore() {
             val now = _state.value
-            val area = box ?: return
+            // The area the rows are of: the map may have moved on, with its own read still to come or failed.
+            val area = now.box ?: return
             val cursor = now.list.cursor ?: return
+            val from = listedFrom
             if (now.list.loadingMore || reading?.isActive == true) return
             _state.update { it.copy(list = it.list.copy(loadingMore = true, moreFailed = false)) }
             val revision = cards.actionRevision
             reading =
                 viewModelScope.launch {
-                    when (val answer = repository.listInBox(area, at, chip, filters, cursor)) {
-                        is NetworkResult.Success -> show(answer.data, appending = true, revision = revision, area = area)
+                    when (val answer = repository.listInBox(area, from, chip, filters, cursor)) {
+                        is NetworkResult.Success -> show(answer.data, appending = true, revision = revision, area = area, from = from)
                         is NetworkResult.Failure -> moreFailed(answer.error)
                     }
                 }
@@ -298,11 +303,12 @@ class ReinventedFollowViewModel
             // from ever asking for more.
             if (_state.value.list.loadingMore) _state.update { it.copy(list = it.list.copy(loadingMore = false)) }
             val mine = ++serial
+            val from = at
             val id = key(area)
             val seen = kept[id]
             if (seen != null) {
                 // Seen before in this visit: its rows at once, refreshed quietly behind them.
-                show(seen, appending = false, revision = cards.actionRevision, area = area)
+                show(seen, appending = false, revision = cards.actionRevision, area = area, from = from)
             } else if (_state.value.list.items.isNotEmpty()) {
                 _state.update { it.copy(stale = true, failed = false) }
             }
@@ -316,7 +322,7 @@ class ReinventedFollowViewModel
                             delay(SLOW_MS)
                             if (serial == mine) _state.update { it.copy(stale = false, failed = it.list.items.isNotEmpty()) }
                         }
-                    val answer = repository.listInBox(area, at, chip, filters, cursor = null)
+                    val answer = repository.listInBox(area, from, chip, filters, cursor = null)
                     slow.cancel()
                     if (serial != mine) return@launch
                     when (answer) {
@@ -324,7 +330,7 @@ class ReinventedFollowViewModel
                             kept.remove(id)
                             kept[id] = answer.data
                             while (kept.size > KEPT_AREAS) kept.remove(kept.keys.first())
-                            show(answer.data, appending = false, revision = revision, area = area)
+                            show(answer.data, appending = false, revision = revision, area = area, from = from)
                             Timber.tag(TIMING).d("follow rows sinceRest=%d", SystemClock.elapsedRealtime() - restedAt)
                         }
                         is NetworkResult.Failure ->
@@ -344,7 +350,9 @@ class ReinventedFollowViewModel
             appending: Boolean,
             revision: Int,
             area: ReinventedBox,
+            from: ReinventedPoint?,
         ) {
+            listedFrom = from
             val fresh = page.items.filter { it.drawable }
             // Read again after that, the same area keeps the list's place.
             val stands = if (appending) null else place.also { place = ReinventedPlace.Same }
