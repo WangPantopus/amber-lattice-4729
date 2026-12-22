@@ -385,7 +385,7 @@ private extension PlansMapBeside {
         recenter(isFirst: false, window: window, mapSize: mapSize)
     }
 
-    /// The streets around a plan as its header draws them: about 700 meters over the header's height.
+    /// The streets around a plan as its header draws them at its full height: about 700 meters over it.
     func headerRegion(around point: CLLocationCoordinate2D, window: CGRect, mapSize: CGSize) -> MKCoordinateRegion? {
         guard mapSize.width > 0, mapSize.height > 0 else { return nil }
         let perPoint = 700 / Double(PlanHeaderMap.height) / 111_000
