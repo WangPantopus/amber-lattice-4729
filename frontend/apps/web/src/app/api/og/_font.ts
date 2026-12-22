@@ -22,8 +22,11 @@ async function notoSans(): Promise<ArrayBuffer | Buffer> {
   }
 }
 
-/** The `fonts` option of a share picture's ImageResponse; the file is read once per server. */
+/** The `fonts` option of a share picture's ImageResponse; the file is read once per server, or again after a failed read. */
 export function cardFonts(): Promise<Fonts> {
-  read ??= notoSans().then((data): Fonts => [{ name: 'Noto Sans', data, weight: 400, style: 'normal' }]).catch(() => undefined);
+  read ??= notoSans().then((data): Fonts => [{ name: 'Noto Sans', data, weight: 400, style: 'normal' }]).catch(() => {
+    read = null; // The next picture tries again.
+    return undefined;
+  });
   return read;
 }
