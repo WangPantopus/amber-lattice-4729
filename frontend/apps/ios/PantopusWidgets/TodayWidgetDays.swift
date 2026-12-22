@@ -11,7 +11,7 @@ import SwiftUI
 import WidgetKit
 
 extension TodayWidgetSnapshot.Day: Identifiable {
-    var id: String {
+    public var id: String {
         date
     }
 }
