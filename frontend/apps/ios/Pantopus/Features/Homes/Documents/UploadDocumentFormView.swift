@@ -590,6 +590,7 @@ private struct LinkedEntityPickerSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape(perform: onDismiss)
         .accessibilityIdentifier("uploadDocumentLinkSheet")
     }
 

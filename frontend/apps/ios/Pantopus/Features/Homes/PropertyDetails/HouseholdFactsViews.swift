@@ -325,6 +325,8 @@ struct HouseholdFactEditorSheet: View {
                 }
             }
         }
+        // Not over something changed.
+        .closesOnEscape(enabled: changes.isEmpty && !saving) { dismiss() }
     }
 
     /// One under the other on phones; two across where a big screen's sheet holds them.

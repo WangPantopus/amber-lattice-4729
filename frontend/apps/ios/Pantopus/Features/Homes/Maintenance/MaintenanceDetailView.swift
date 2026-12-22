@@ -366,6 +366,7 @@ private struct ReceiptRow: View {
         .padding(Spacing.s4)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+        .pointerCardHover(cornerRadius: Radii.md)
     }
 }
 

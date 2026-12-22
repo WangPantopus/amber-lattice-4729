@@ -29,6 +29,8 @@ struct PrivateClaimEvidenceView: View {
                         }
                     }
             }
+            // Not over a file that is chosen and not saved yet.
+            .closesOnEscape(enabled: model.pendingUpload == nil && !model.busy) { dismiss() }
         } else {
             content
         }
