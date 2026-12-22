@@ -21,7 +21,10 @@ struct MailPiecePlaceholder: View {
         } else if let home = mailbox.closedHome {
             closedHome(home)
         } else {
-            nothingOpen
+            // Centered in the pane, and beside the half-folded Duo's fold rather than on it.
+            MailNothingOpen(mailbox: mailbox)
+                .centeredClearOfFold()
+                .background(Theme.Color.appBg)
         }
     }
 
@@ -40,31 +43,39 @@ struct MailPiecePlaceholder: View {
         }
         .background(Theme.Color.appBg)
     }
+}
 
-    private var nothingOpen: some View {
-        VStack(spacing: 14) {
-            Icon(.mail, size: 30, strokeWidth: 1.8, color: Theme.Color.primaryInk)
-                .frame(width: 72, height: 72)
-                .background(Theme.Color.primary50)
-                .clipShape(Circle())
-            if let title {
-                Text(title)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .multilineTextAlignment(.center)
-            }
-            Text(line)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
-        }
-        .padding(Spacing.s5)
-        // Centered in the pane, and beside the half-folded Duo's fold rather than on it.
-        .centeredClearOfFold()
-        .background(Theme.Color.appBg)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("mailPiecePlaceholder")
+/// What the side beside the Mailbox is for, while nothing is open there: what a tap on the left does, and how much waits.
+struct MailNothingOpen: View {
+    let mailbox: MailboxRootViewModel
+    /// Its button too. Not over the day's card, which is the thing to do there.
+    var offersWriting = true
+
+    var body: some View {
+        BesideListNote(
+            icon: .mail,
+            title: title,
+            line: line,
+            counts: counts,
+            action: offersWriting ? write : nil,
+            identifier: "mailPiecePlaceholder"
+        )
+    }
+
+    /// The mail that waits in the drawer on the left, and what waits to be routed.
+    private var counts: [BesideListNote.Count] {
+        guard !isEmpty, !mailbox.showsSent, mailbox.currentTab == .incoming else { return [] }
+        let counts = [
+            BesideListNote.Count(label: "Unopened", value: mailbox.drawerBadge(mailbox.selectedDrawer)),
+            BesideListNote.Count(label: "Need routing", value: mailbox.pendingRoutingCount)
+        ]
+        return counts.filter { $0.value > 0 }
+    }
+
+    /// The Mailbox's pencil, by its own name.
+    private var write: BesideListNote.Action? {
+        guard !isEmpty, let fab = mailbox.fab else { return nil }
+        return BesideListNote.Action(title: fab.accessibilityLabel, identifier: "mailPieceWriteLetter", handler: fab.handler)
     }
 
     /// No mail yet, or it couldn't be read: nothing on the left to pick. (The Vault has its folders there.)

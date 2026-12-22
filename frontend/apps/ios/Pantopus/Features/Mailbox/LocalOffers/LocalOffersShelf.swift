@@ -323,6 +323,7 @@ struct MailLocalOffersSection: View {
 struct MailLocalOffersNavigation: ViewModifier {
     @Bindable var viewModel: MailboxRootViewModel
     @Environment(\.appSceneID) private var sceneID
+    @Environment(\.mailHingeMargin) private var hingeMargin
 
     func body(content: Content) -> some View {
         content
@@ -338,10 +339,14 @@ struct MailLocalOffersNavigation: ViewModifier {
                 .id(open.id)
                 // A pushed screen gets no column from the Mailbox's: on the open Duo it ran edge to edge.
                 .readableColumn()
+                .safeAreaPadding(.leading, hingeMargin)
             }
             .navigationDestination(isPresented: $viewModel.showsEarnWallet) {
                 MailEarnWalletView(seed: viewModel.earnSummary)
                     .readableColumn()
+                    .safeAreaPadding(.leading, hingeMargin)
+                    // For the Wallet it opens: a pushed screen reads nothing from the Mailbox's half.
+                    .environment(\.mailHingeMargin, hingeMargin)
             }
             .sheet(item: $viewModel.offerSettingsHome) { home in
                 HomeOfferSettingsSheet(homeId: home.id, homes: home.homes)
