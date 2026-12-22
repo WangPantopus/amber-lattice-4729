@@ -64,7 +64,7 @@ struct BookingLandingView: View {
                         .schedulingSection(.trailing, order: 1, spacing: Spacing.s3, alignment: .center)
                 }
                 .wideColumnsMargins(14)
-                .padding(.top, -34) // overlap the banner
+                .padding(.top, -Self.bannerOverlap)
                 .padding(.bottom, Spacing.s6)
             }
         }
@@ -72,6 +72,9 @@ struct BookingLandingView: View {
         .wideColumnsScreen()
         .overlay(alignment: .topLeading) { backButton }
     }
+
+    /// How far the host's card stands up over the banner.
+    private static let bannerOverlap: CGFloat = 34
 
     private func banner(_ ownerType: String?) -> some View {
         LinearGradient(
@@ -124,10 +127,14 @@ struct BookingLandingView: View {
     // MARK: - Event-type list
 
     private func eventTypeSection(_ eventTypes: [PublicEventTypeView]) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            sectionLabel("Book a time")
-            ForEach(eventTypes) { eventType in
-                EventTypeCardRow(eventType: eventType) { viewModel.selectEventType(eventType) }
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            // Beside the host's card the list starts under the banner: its label is words on the page, not on the picture.
+            SchedulingSplitOnly { Color.clear.frame(height: Self.bannerOverlap + Spacing.s2) }
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                sectionLabel("Book a time")
+                ForEach(eventTypes) { eventType in
+                    EventTypeCardRow(eventType: eventType) { viewModel.selectEventType(eventType) }
+                }
             }
         }
     }
@@ -193,13 +200,17 @@ struct BookingLandingView: View {
                     .padding(14)
                     .background(card())
                     .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
-                    ForEach(1..<4, id: \.self) { order in
+                    SchedulingSplitOnly {
+                        Shimmer(width: 90, height: 11).padding(.top, Self.bannerOverlap + Spacing.s2)
+                    }
+                    .schedulingSection(.trailing, order: 1, spacing: Spacing.s0)
+                    ForEach(2..<5, id: \.self) { order in
                         Shimmer(height: 64, cornerRadius: Radii.xl)
                             .schedulingSection(.trailing, order: order, spacing: Spacing.s3)
                     }
                 }
                 .wideColumnsMargins(14)
-                .padding(.top, -34)
+                .padding(.top, -Self.bannerOverlap)
             }
         }
         .ignoresSafeArea(edges: .top)

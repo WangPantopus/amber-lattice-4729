@@ -39,10 +39,12 @@ struct ResourceEditorView: View {
                 }
             }
         )
+        // The form's two columns take an iPad's whole window, as the other pages' do.
+        .wideColumnsScreen()
         .opacity(viewModel.isSaving ? 0.45 : 1)
-        .allowsHitTesting(!viewModel.isSaving)
-        // The question drawn over the form has the keys while it is up.
-        .keysRest(while: viewModel.showDeleteConfirm)
+        .allowsHitTesting(!viewModel.isSaving && !viewModel.isDeleting)
+        // The question drawn over the form has the keys while it is up, and nobody has them while its answer is sent.
+        .keysRest(while: viewModel.showDeleteConfirm || viewModel.isDeleting)
         .overlay {
             if viewModel.isSaving {
                 savingOverlay

@@ -53,20 +53,19 @@ struct MessageTemplateEditorView: View {
                 .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
-        .confirmationDialog(
-            "Delete \"\(model.name.isEmpty ? "this template" : model.name)\"?",
-            isPresented: $model.showDeleteConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Delete template", role: .destructive) {
-                Task { if await model.delete() { dismiss() } }
-            }
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("This template will be permanently removed and can't be undone.")
-        }
+        .asks(deleteQuestion, from: .page)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.templates.editor")
+    }
+
+    private var deleteQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Delete \"\(model.name.isEmpty ? "this template" : model.name)\"?",
+            message: "This template will be permanently removed and can't be undone.",
+            yes: "Delete template",
+            no: "Keep",
+            isAsked: $model.showDeleteConfirm
+        ) { Task { if await model.delete() { dismiss() } } }
     }
 
     private func saveAndDismiss() {
@@ -90,23 +89,34 @@ struct MessageTemplateEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     // Where the screen holds two phone-wide columns: the channel, name and switch on the left, the
-                    // subject and message on the right; elsewhere one column in this order.
+                    // subject, the message and how it arrives on the right; elsewhere one column in this order, without
+                    // how it arrives (Preview shows it).
                     WideColumns {
                         channelSection.schedulingSection(.leading, order: 0, spacing: 16)
                         nameSection.schedulingSection(.leading, order: 1, spacing: 16)
                         activeSection.schedulingSection(.leading, order: 2, spacing: 16)
                         if model.showsSubject { subjectSection.schedulingSection(.trailing, order: 3, spacing: 16) }
                         messageSection.schedulingSection(.trailing, order: 4, spacing: 16)
+                        SchedulingSplitOnly {
+                            MessageAsItArrives(
+                                channel: model.channel,
+                                subject: model.previewSubject,
+                                message: model.body,
+                                accent: model.accent,
+                                accentBg: model.accentBg
+                            )
+                        }
+                        .schedulingSection(.trailing, order: 5, spacing: 16)
                         if let saveError = model.saveError {
                             AutoNote(tone: .error, icon: .alertTriangle, text: saveError)
-                                .schedulingSection(.trailing, order: 5, spacing: 16)
+                                .schedulingSection(.trailing, order: 6, spacing: 16)
                         }
                         if let deleteError = model.deleteError {
                             AutoNote(tone: .error, icon: .alertTriangle, text: deleteError)
-                                .schedulingSection(.trailing, order: 6, spacing: 16)
+                                .schedulingSection(.trailing, order: 7, spacing: 16)
                         }
                         if !model.isNew {
-                            deleteTemplateButton.schedulingSection(.leading, order: 7, spacing: 16)
+                            deleteTemplateButton.schedulingSection(.leading, order: 8, spacing: 16)
                         }
                     }
                     Color.clear.frame(height: Spacing.s4)
@@ -165,6 +175,7 @@ struct MessageTemplateEditorView: View {
             .frame(maxWidth: .infinity, minHeight: 38)
         }
         .buttonStyle(.plain)
+        .asks(deleteQuestion, from: .button)
         .padding(.horizontal, Spacing.s2)
         .accessibilityIdentifier("templateEditor.delete")
     }

@@ -33,7 +33,7 @@ final class BookingDetailViewModel {
     private(set) var savingRsvp = false
     /// The conversation with whoever booked, once Message opens it.
     var chat: BookingChat?
-    private var isOpeningChat = false
+    private(set) var isOpeningChat = false
     private var teamName: String?
     /// Whose name `teamName` is.
     private var teamNameHost: String?
@@ -41,7 +41,7 @@ final class BookingDetailViewModel {
     private var teamWasRead = false
     private var mayWrite = false
     private var generation = 0
-
+    private var quietReads = (asked: 0, shown: 0)
     private var didLoad = false
     private var loadedActor: String?
 
@@ -204,9 +204,9 @@ final class BookingDetailViewModel {
     // MARK: - Loading
 
     func load() async {
-        guard !didLoad || loadedActor != actorId else { return }
-        didLoad = true
-        loadedActor = actorId
+        // Left while it was read (another tab, a page over it), it is read when they come back.
+        guard !didLoad || phase == .loading || loadedActor != actorId else { return }
+        (didLoad, loadedActor) = (true, actorId)
         await fetch()
     }
 
@@ -218,11 +218,13 @@ final class BookingDetailViewModel {
     /// stays as it is meanwhile, and when it can't be read.
     func reread() async {
         guard phase == .ready, loadedActor == actorId else { return await load() }
-        let requestGeneration = generation
-        let requestActor = actorId
-        guard let response = try? await actions.detail(id: bookingId), !Task.isCancelled,
-              generation == requestGeneration, actorId == requestActor, response != detail else { return }
-        detail = response
+        let (requestGeneration, requestActor) = (generation, actorId)
+        quietReads.asked += 1
+        let read = quietReads.asked
+        guard let response = try? await actions.detail(id: bookingId), !Task.isCancelled, read > quietReads.shown,
+              generation == requestGeneration, actorId == requestActor else { return }
+        quietReads.shown = read
+        if response != detail { detail = response }
     }
 
     private func fetch() async {

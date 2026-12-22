@@ -84,6 +84,7 @@ struct MyPackagesView: View {
                 }
                 Color.clear.frame(height: Spacing.s8)
             }
+            .singleCardColumn(model.credits.count == 1)
             .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }

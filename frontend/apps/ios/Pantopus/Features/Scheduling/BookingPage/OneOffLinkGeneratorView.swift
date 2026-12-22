@@ -16,6 +16,8 @@ public struct OneOffLinkGeneratorView: View {
     @State private var viewModel: OneOffLinkGeneratorViewModel
     @State private var showCopied = false
     @State private var copiedInline = false
+    /// The system's share, opened from the Share tile on a big screen.
+    @State private var sharing = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -180,8 +182,9 @@ public struct OneOffLinkGeneratorView: View {
                 OneOffSection(label: "Send via") {
                     HStack(spacing: Spacing.s3) {
                         OneOffShareTile(icon: .share, title: "Share") {
-                            BookingLinkActions.presentShare([link.shareURL])
+                            if WideLayout.isBigScreen { sharing = true } else { BookingLinkActions.presentShare([link.shareURL]) }
                         }
+                        .systemShareSheet(isPresented: $sharing) { [link.shareURL] }
                         OneOffShareTile(icon: .messageCircle, title: "Messages") {
                             BookingLinkActions.openMessages(with: link.shareURL, openURL: openURL)
                         }

@@ -46,6 +46,8 @@ final class BookingsInboxViewModel {
 
     private var didLoad = false
     private var fetchGeneration = 0
+    /// When Approve was last tapped on a row.
+    @ObservationIgnored private var approvedAt: ContinuousClock.Instant?
     /// At a business: this person may change its bookings (its owner, or `bookings.manage`). Nothing is offered before
     /// that is known.
     private var mayManage = false
@@ -64,6 +66,7 @@ final class BookingsInboxViewModel {
         guard let access else { return }
         mayManage = access.business("bookings.manage")
         accessIsKnown = true
+        openFirstRequest()
     }
 
     var accent: Color {
@@ -212,8 +215,14 @@ final class BookingsInboxViewModel {
     /// Another tab, search or filter lists other bookings: the one open beside the list closes once they are read,
     /// unless it is one of them. One approved or cancelled while it is open stays.
     private func fetchOthers() async {
+        putAwayId = nil
+        let usesBefore = openedUses
         await fetch()
-        if let shown = opened, phase == .ready, !bookings.contains(where: { $0.id == shown.id }) { opened = nil }
+        // One they went on with while the list was on its way stays, with what they typed in it.
+        if let shown = opened, phase == .ready, openedUses == usesBefore, !bookings.contains(where: { $0.id == shown.id }) {
+            opened = nil
+        }
+        openFirstRequest()
     }
 
     private func fetch(quietly: Bool = false) async {
@@ -235,8 +244,11 @@ final class BookingsInboxViewModel {
                 result = result.filter { $0.status == "no_show" }
             }
             guard generation == fetchGeneration else { return }
+            let before = bookings
             bookings = result
             phase = .ready
+            besideFacts = factsBeside()
+            keepsQueueGoing(after: before)
         } catch let error as SchedulingError {
             guard generation == fetchGeneration, !quietly else { return }
             phase = .error(message: error.userMessage ?? "Couldn't load bookings.")
@@ -266,23 +278,36 @@ final class BookingsInboxViewModel {
     /// Optimistic approve: drop the row, confirm server-side, restore + surface
     /// on failure. PAST_DEADLINE / ALREADY_APPROVED come back as a typed message.
     /// The rollback is generation-guarded: a tab switch / filter apply while the
-    /// approve is in flight refetches the list, and restoring the stale snapshot
-    /// would resurrect the previous tab's rows into the new one.
+    /// approve is in flight refetches the list, and putting the row back would
+    /// bring the previous tab's into the new one.
     func approve(_ booking: BookingDTO) async {
+        // The row goes at once and the next one's Approve moves up under the finger: the second tap of a double tap
+        // would approve that person, and take their payment.
+        guard approvedAt.map({ $0.duration(to: .now) > .milliseconds(600) }) ?? true else { return }
+        approvedAt = .now
         actionError = nil
         let snapshot = bookings
         let generation = fetchGeneration
         bookings.removeAll { $0.id == booking.id }
         if pendingCount > 0 { pendingCount -= 1 }
+        openedIsAnswered(booking.id)
         do {
             _ = try await actions.approve(id: booking.id)
-            rowChanged(booking)
+            rowIsAnswered(booking, after: snapshot)
         } catch {
+            openedIsUsed(booking.id)
             await loadSummary()
             actionError = approveErrorMessage(error, verb: "approve")
             guard generation == fetchGeneration else { return }
-            bookings = snapshot
+            putBack(booking, asIn: snapshot)
         }
+    }
+
+    /// Only the row that wasn't approved comes back, where it was: others may have been answered meanwhile.
+    private func putBack(_ booking: BookingDTO, asIn before: [BookingDTO]) {
+        guard !bookings.contains(where: { $0.id == booking.id }) else { return }
+        let following = before.drop { $0.id != booking.id }.map(\.id)
+        bookings.insert(booking, at: bookings.firstIndex { following.contains($0.id) } ?? bookings.endIndex)
     }
 
     func presentDecline(_ booking: BookingDTO) {
@@ -305,9 +330,22 @@ final class BookingsInboxViewModel {
     }
 
     /// Nil while none is open beside the list.
-    var opened: OpenedBooking?
+    var opened: OpenedBooking? {
+        didSet {
+            if opened?.id != oldValue?.id { openedUse = .theirs }
+        }
+    }
+
     /// Set by the screen while a booking opens beside the list (a big screen) instead of being pushed.
-    @ObservationIgnored var opensBeside = false
+    var opensBeside = false
+    /// Whose the open booking is: the list's, the person's, or answered.
+    @ObservationIgnored var openedUse = OpenedUse.theirs
+    /// How often the person has used an open booking.
+    @ObservationIgnored var openedUses = 0
+    /// The request that had opened by itself when the window was made narrow: it opens again once there is room.
+    @ObservationIgnored var putAwayId: String?
+    /// What the list last read says beside itself while nothing is open (`factsShown`). Nil before the first.
+    private(set) var besideFacts: BesideFacts?
 
     /// A row's tap and "View details".
     func openDetail(_ booking: BookingDTO) {
@@ -316,15 +354,18 @@ final class BookingsInboxViewModel {
             return
         }
         if opened?.id != booking.id { opened = OpenedBooking(id: booking.id) }
+        openedIsUsed(booking.id)
     }
 
-    /// Something done from the open booking's own row changed it: the open booking is read again.
+    /// Something done from the open booking's own row changed it: its page is made anew and reads it again, so what was
+    /// opened from it (a sheet, a question) closes.
     func rowChanged(_ booking: BookingDTO) {
         if opened?.id == booking.id { opened?.changes += 1 }
     }
 
     /// Pushes `route` onto the tab's stack: what the booking open beside the list opens goes over both.
     func open(_ route: SchedulingRoute) {
+        if let shown = opened?.id { openedIsUsed(shown) }
         push(route)
     }
 
@@ -335,9 +376,10 @@ final class BookingsInboxViewModel {
     }
 
     /// Called by a sheet on success: refresh the list + badge so the optimistic
-    /// removal is reconciled against the server.
-    func handleSheetCompleted() async {
-        activeSheet = nil
+    /// removal is reconciled against the server. A sheet swiped down before that
+    /// doesn't close the one opened since.
+    func handleSheetCompleted(_ sheet: BookingActionSheet) async {
+        if activeSheet == sheet { activeSheet = nil }
         await refresh()
     }
 

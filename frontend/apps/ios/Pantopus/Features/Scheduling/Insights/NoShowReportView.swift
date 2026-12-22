@@ -26,6 +26,9 @@ struct NoShowReportView: View {
         VStack(spacing: Spacing.s0) {
             InsightsTopBar(title: "No-shows & cancellations", onBack: { dismiss() }, trailing: {
                 InsightsPeriodChip(label: model.filter.chipLabel(), accent: model.accent) { model.openFilter() }
+                    .insightsDatesFilter(isPresented: $model.showFilterSheet, filter: model.filter, accent: model.accent) { applied in
+                        Task { await model.apply(applied) }
+                    }
             })
             content
         }
@@ -34,15 +37,6 @@ struct NoShowReportView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
-        .sheet(isPresented: $model.showFilterSheet) {
-            InsightsPeriodFilterSheet(
-                initial: model.filter,
-                eventTypeOptions: [],
-                memberOptions: [],
-                accent: model.accent
-            ) { applied in Task { await model.apply(applied) } }
-                .insightsFilterSheetSize(hasChoices: false)
-        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
 

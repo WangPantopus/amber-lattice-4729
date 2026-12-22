@@ -29,15 +29,18 @@ struct PolicyBlockedView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            .confirmationDialog(
-                "Cancel this booking?",
-                isPresented: $confirmCancel,
-                titleVisibility: .visible
-            ) {
-                Button("Cancel booking", role: .destructive) { Task { await viewModel.cancel() } }
-                Button("Keep my booking", role: .cancel) {}
-            }
+            .asks(cancelQuestion, from: .page)
             .accessibilityIdentifier("scheduling.policyBlocked")
+    }
+
+    /// On a big screen it opens from the button that asked: the row, "Cancel instead" or the dock's, never two at once.
+    private var cancelQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Cancel this booking?",
+            yes: "Cancel booking",
+            no: "Keep my booking",
+            isAsked: $confirmCancel
+        ) { Task { await viewModel.cancel() } }
     }
 
     @ViewBuilder
@@ -193,6 +196,7 @@ struct PolicyBlockedView: View {
                     subtitle: cancelSubtitle(freeUntil: freeUntil, tz: viewModel.tz(response)),
                     tone: .error
                 ) { confirmCancel = true }
+                    .asks(cancelQuestion, from: .button)
             }
         }
         .padding(.top, Spacing.s1)
@@ -216,6 +220,7 @@ struct PolicyBlockedView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
+        .asks(cancelQuestion, from: .button)
         .padding(.top, Spacing.s1)
     }
 
@@ -249,6 +254,7 @@ struct PolicyBlockedView: View {
                     title: refundCTATitle(refundCents, response: response),
                     isLoading: viewModel.isCancelling
                 ) { confirmCancel = true }
+                    .asks(cancelQuestion, from: .button)
                 GhostButton(title: "Keep my booking") { dismiss() }
             }
         case .changeNotAllowed:

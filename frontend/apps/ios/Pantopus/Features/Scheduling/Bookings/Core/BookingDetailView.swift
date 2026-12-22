@@ -17,6 +17,8 @@ struct BookingDetailView: View {
     @Environment(\.dismiss) private var dismiss
     /// Beside its list, where a row read since would show that this page is old.
     @Environment(\.isOpenedBesideList) private var isBesideList
+    /// The inbox it is open beside, which goes on to the next request once this one is answered and left alone.
+    @Environment(BookingsInboxViewModel.self) private var inbox: BookingsInboxViewModel?
 
     init(viewModel: BookingDetailViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -40,6 +42,9 @@ struct BookingDetailView: View {
         .onMoneyChanged { if isBesideList { await viewModel.reread() } }
         .refreshesBookingsOnClose()
         .tellsListBeside(booking: viewModel.detail)
+        .onChange(of: viewModel.hasSomethingOpen) { _, isOpen in
+            if isOpen { inbox?.openedIsUsed(viewModel.bookingId) }
+        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(
@@ -49,7 +54,11 @@ struct BookingDetailView: View {
                 cancelText: viewModel.detail?.cancelText,
                 knowsDetail: viewModel.detail != nil,
                 quoteVisit: viewModel.detail?.quoteVisit,
-                onCompleted: { await viewModel.handleSheetCompleted() },
+                onCompleted: {
+                    // Not one swiped down before it went through: they have gone on with this booking, so it stays.
+                    if sheet.isAnswer, viewModel.activeSheet == sheet { inbox?.openedIsAnswered(viewModel.bookingId) }
+                    await viewModel.handleSheetCompleted()
+                },
                 onSwitchToReschedule: viewModel.rescheduler
             )
             .notBesideList()
@@ -75,6 +84,7 @@ struct BookingDetailView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             .backHiddenBesideList()
+            if let inbox { BookingQueueSteps(inbox: inbox) }
             Spacer()
             if viewModel.booking != nil {
                 SchedulingStatusPill(viewModel.status)
@@ -155,6 +165,7 @@ struct BookingDetailView: View {
             }
             // Its own task: a redraw cancels the pull's, and with it the read.
             .refreshable { await Task { await viewModel.refresh() }.value }
+            .onScrollByHand { inbox?.openedIsUsed(viewModel.bookingId) }
             .task(id: booking.hostUserId) { await viewModel.readAssigned() }
             .task { await viewModel.readAccess() }
             if viewModel.hasDock || viewModel.hasConflict {
@@ -340,7 +351,9 @@ struct BookingDetailView: View {
         }
         .buttonStyle(.plain)
     }
+}
 
+extension BookingDetailView {
     /// Filled primary button — design `BtnPrimary`: always the brand
     /// `PRIMARY` (`blue600`), never the owner accent.
     private func dockPrimary(title: String, icon: PantopusIcon, action: @escaping () -> Void) -> some View {
@@ -356,9 +369,7 @@ struct BookingDetailView: View {
         }
         .buttonStyle(.plain)
     }
-}
 
-extension BookingDetailView {
     private var loadingView: some View {
         ScrollView {
             // In the booking's two columns where they fit; elsewhere one column in this order.

@@ -159,7 +159,7 @@ public struct BookingPageManagementView: View {
                 onRegenerate: { Task { await viewModel.regenerateLink() } },
                 onTurnOnPage: viewModel.isAcceptingBookings ? nil : { Task { await viewModel.turnOnPage() } }
             )
-            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+            .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
     }
 

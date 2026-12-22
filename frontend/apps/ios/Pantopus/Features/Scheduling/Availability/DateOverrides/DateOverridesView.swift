@@ -23,18 +23,31 @@ struct DateOverridesView: View {
     @State private var editingBlock: TimeRange?
     @State private var monthWidth: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
+    /// Pushed on a stack (from a member's hours), not presented as the sheet.
+    private let isPushed: Bool
 
-    init(viewModel: DateOverridesViewModel) {
+    init(viewModel: DateOverridesViewModel, isPushed: Bool = false) {
         _viewModel = State(wrappedValue: viewModel)
+        self.isPushed = isPushed
+    }
+
+    /// Pushed on a big screen, the page has the app's bar with its name and Back; the sheet's handle and Done under it
+    /// would be a second one.
+    private var usesPageBar: Bool {
+        isPushed && WideLayout.isBigScreen
     }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            grabber
-            header
+            if !usesPageBar {
+                grabber
+                header
+            }
             content
         }
         .wideColumnsScreen()
+        .navigationTitle(usesPageBar ? "Date overrides" : "")
+        .navigationBarTitleDisplayMode(.inline)
         .background(Theme.Color.appSurface)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
@@ -104,7 +117,8 @@ struct DateOverridesView: View {
                     }
                 }
                 .wideColumnsMargins()
-                .padding(.top, Spacing.s1)
+                // Under the bar the first cards need the room the sheet's header gave them.
+                .padding(.top, usesPageBar ? Spacing.s4 : Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
             .background(Theme.Color.appBg)

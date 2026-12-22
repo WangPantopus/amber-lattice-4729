@@ -33,18 +33,28 @@ struct SchedulingSettingsScreen: View {
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .top) { savedToast.besideFold() }
         .task { await model.load() }
-        .confirmationDialog("Reset booking link?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Reset link", role: .destructive) { Task { await model.resetSlug() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your current link will stop working and a new one will be generated.")
-        }
-        .confirmationDialog("Disable scheduling?", isPresented: $confirmDisable, titleVisibility: .visible) {
-            Button("Disable scheduling", role: .destructive) { Task { await model.disableScheduling() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your booking page goes offline. Existing bookings stay on your calendar.")
-        }
+        .asks(resetQuestion, from: .page)
+        .asks(disableQuestion, from: .page)
+    }
+
+    private var resetQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Reset booking link?",
+            message: "Your current link will stop working and a new one will be generated.",
+            yes: "Reset link",
+            no: "Cancel",
+            isAsked: $confirmReset
+        ) { Task { await model.resetSlug() } }
+    }
+
+    private var disableQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Disable scheduling?",
+            message: "Your booking page goes offline. Existing bookings stay on your calendar.",
+            yes: "Disable scheduling",
+            no: "Cancel",
+            isAsked: $confirmDisable
+        ) { Task { await model.disableScheduling() } }
     }
 
     @ViewBuilder
@@ -206,8 +216,10 @@ struct SchedulingSettingsScreen: View {
 
             VStack(spacing: Spacing.s0) {
                 dangerRow(icon: .rotateCcw, label: "Reset booking link", busy: model.isResetting) { confirmReset = true }
+                    .asks(resetQuestion, from: .button)
                 Rectangle().fill(Theme.Color.errorLight).frame(height: 1)
                 dangerRow(icon: .calendarX, label: "Disable scheduling", busy: model.isDisabling) { confirmDisable = true }
+                    .asks(disableQuestion, from: .button)
             }
             .background(Theme.Color.errorBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
