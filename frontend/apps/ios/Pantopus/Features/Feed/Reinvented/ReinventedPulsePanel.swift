@@ -217,6 +217,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                 .opacity(folded ? 0 : 1)
                 .allowsHitTesting(!folded)
                 .accessibilityHidden(folded)
+                .environment(\.reinventedListAway, folded)
                 // Laid out at its rest height only: while the bottom handle is dragged the window's edge moves over it,
                 // and the list is laid out again once, when it is let go.
                 .frame(

@@ -56,6 +56,7 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
                 .opacity(visibility)
                 .allowsHitTesting(visibility > 0.05)
                 .accessibilityHidden(rest == .peek)
+                .environment(\.reinventedListAway, rest == .peek)
         }
         .frame(maxWidth: .infinity)
         .frame(height: max(height - fullTop, Self.peekHeight))

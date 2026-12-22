@@ -454,7 +454,8 @@ extension ReinventedPulseView {
                 plansHere: plansHere,
                 onBackToOwnPlace: backToOwnPlace,
                 onAskCitation: openAskCitation,
-                onSwitchAllTime: switchAskToAllTime
+                onSwitchAllTime: switchAskToAllTime,
+                keysRest: postWindow.watching != nil
             )
             .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
                 if headline != nil, height == .peek { setHeight(.half) }
