@@ -368,7 +368,7 @@ public struct SupportTrainDetailView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Spacer(minLength: Spacing.s2)
                 Button { Task { await viewModel.refresh() } } label: {
-                    Text("Refresh").pointerHighlight(outset: Spacing.s2)
+                    Text("Refresh").pointerHighlight(outset: Spacing.s2).mailTapReach(horizontal: Spacing.s2, vertical: 14)
                 }
                 .font(.system(size: 12.5, weight: .semibold))
                 .accessibilityIdentifier("supportTrainRetryDetails")
@@ -641,6 +641,7 @@ public struct SupportTrainDetailView: View {
                     .stroke(destructive ? Theme.Color.errorLight : Theme.Color.appBorder, lineWidth: 1)
             )
             .pointerLift(cornerRadius: Radii.md)
+            .mailTapReach(vertical: 5)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isSubmitting)

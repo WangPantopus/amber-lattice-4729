@@ -75,17 +75,18 @@ struct BusinessMoneyOverview: View {
         Rectangle().fill(Theme.Color.appBorderSubtle).frame(width: 1).frame(maxHeight: .infinity)
     }
 
+    /// Larger where a third of a column is wider than a third of a phone.
     private func tile(_ value: String, label: String, id: String) -> some View {
         VStack(spacing: 2) {
             Text(value)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: WideLayout.isBigScreen ? 20 : 15, weight: .bold))
                 .tracking(-0.3)
                 .foregroundStyle(Theme.Color.appText)
                 .monospacedDigit()
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
             Text(label.uppercased())
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(.system(size: WideLayout.isBigScreen ? 11 : 9.5, weight: .semibold))
                 .tracking(0.3)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)

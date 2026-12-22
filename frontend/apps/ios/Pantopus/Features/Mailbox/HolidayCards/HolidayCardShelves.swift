@@ -256,6 +256,7 @@ struct HolidayCardShelves: View {
                             .frame(maxWidth: .infinity, minHeight: 32)
                             .contentShape(Rectangle())
                             .pointerHighlight()
+                            .mailTapReach(vertical: 6)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(collection.name), \(all.count) cards")

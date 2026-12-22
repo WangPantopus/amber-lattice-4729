@@ -46,6 +46,7 @@ struct DayHeader: View {
                         .frame(width: 34, height: 34)
                         .background(Circle().fill(Theme.Color.appSurfaceSunken))
                         .pointerLift(cornerRadius: Radii.pill)
+                        .mailTapReach(horizontal: 5, vertical: 5)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Mail Day settings")

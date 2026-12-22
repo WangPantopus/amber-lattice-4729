@@ -121,6 +121,7 @@ struct StorefrontSection: View {
                 Button { words = "" } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextSecondary)
                         .frame(width: 28, height: 28)
+                        .pointerHighlight()
                         .hitArea(horizontal: 8, vertical: 8)
                 }
                 .buttonStyle(.plain)
@@ -154,6 +155,7 @@ struct StorefrontSection: View {
                 .frame(minHeight: 32)
                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 .hitArea(vertical: 6)
         }
         .buttonStyle(.plain)
@@ -448,6 +450,7 @@ struct StorefrontBagBar: View {
             .frame(minHeight: 48)
             .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             .pantopusShadow(.md)
+            .pointerLift(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .padBottomActionWidth()

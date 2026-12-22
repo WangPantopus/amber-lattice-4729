@@ -514,7 +514,7 @@ private struct PostGigV1AddressSuggestions: View {
         if let error = viewModel.addressSearchError {
             Text(error).pantopusTextStyle(.small)
             Button(action: viewModel.retryAddressSearch) {
-                Text("Try search again").pointerHighlight(outset: Spacing.s2)
+                Text("Try search again").pointerHighlight(outset: Spacing.s2).mailTapReach(vertical: Spacing.s3)
             }
         }
         ForEach(viewModel.addressSuggestions) { suggestion in

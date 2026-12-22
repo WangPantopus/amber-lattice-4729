@@ -35,37 +35,22 @@ private func overline(_ text: String) -> some View {
         .padding(.top, Spacing.s2)
 }
 
-/// Sales · Paid by customers · Pantopus kept · Paid out to you.
+/// Sales · Paid by customers · Pantopus kept · Paid out to you, two by two.
 @MainActor
 struct StatementTiles: View {
     let totals: BusinessStatementDTO.Totals
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var width: CGFloat = 0
 
     var body: some View {
-        // Where the sections below are in two columns (the shared rule, for the screen around the tiles' margins),
-        // the four tiles are one row; else two by two.
-        let oneRow = WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: typeSize)
         Grid(horizontalSpacing: Spacing.s3, verticalSpacing: Spacing.s3) {
-            if oneRow {
-                GridRow {
-                    sales
-                    paid
-                    kept
-                    paidOut
-                }
-            } else {
-                GridRow {
-                    sales
-                    paid
-                }
-                GridRow {
-                    kept
-                    paidOut
-                }
+            GridRow {
+                sales
+                paid
+            }
+            GridRow {
+                kept
+                paidOut
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     private var sales: some View {

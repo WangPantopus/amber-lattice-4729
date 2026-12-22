@@ -329,6 +329,7 @@ private struct CategoryChip: View {
                         .stroke(isSelected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingComposeSnapCategory_\(category.rawValue)")
@@ -475,6 +476,7 @@ private struct SuggestedConditionControl: View {
                                     )
                             )
                             .pointerLift(cornerRadius: Radii.md)
+                            .mailTapReach(vertical: 6)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("listingComposeSnapCondition_\(condition.rawValue)")

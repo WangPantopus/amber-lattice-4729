@@ -107,26 +107,32 @@ public struct BusinessStatementView: View {
             .accessibilityLabel("Next month")
             .accessibilityIdentifier("statement.next")
         }
+        // On a big screen the arrows stay by the month they change.
+        .frame(maxWidth: WideLayout.isBigScreen ? 400 : .infinity)
+        .frame(maxWidth: .infinity)
+        .besideFold()
         .padding(.top, Spacing.s3)
     }
 
     @ViewBuilder private var stateBody: some View {
         switch viewModel.state {
         case .loading:
-            VStack(spacing: Spacing.s3) {
+            // Beside each other where the loaded month's sections are.
+            WideColumns {
                 Shimmer(height: 120, cornerRadius: Radii.lg)
+                    .placeColumn(.leading, order: 0)
                 // The four tiles; on a phone the month's shape does without them.
                 if WideLayout.isBigScreen {
-                    Shimmer(height: 98, cornerRadius: Radii.lg)
-                }
-                // Beside each other where the loaded month's sections are.
-                WideColumns {
-                    Shimmer(height: 200, cornerRadius: Radii.lg)
-                        .placeColumn(.leading, order: 0)
-                    Shimmer(height: 220, cornerRadius: Radii.lg)
+                    Shimmer(height: 208, cornerRadius: Radii.lg)
                         .padding(.top, Spacing.s3)
                         .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                 }
+                Shimmer(height: 200, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.leading, order: 2, trimsTop: Spacing.s3)
+                Shimmer(height: 220, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 3, trimsTop: Spacing.s3)
             }
             .accessibilityIdentifier("statement.loading")
         case let .error(message):
@@ -153,14 +159,17 @@ public struct BusinessStatementView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.error)
         }
-        headlineBanner(statement.headline)
-        StatementTiles(totals: statement.totals)
         let noSales = statement.totals.sales == 0 && statement.payouts.isEmpty
         let hasMore = !noSales || (statement.giftCardOrders?.orders ?? 0) > 0
             || !(statement.mailSpend?.campaigns.isEmpty ?? true) || !statement.newFromPantopus.isEmpty
-        // On a wide window: what was sold and how it adds up in one column, the payouts and the rest beside them.
-        // Elsewhere one column, in this order, as on a phone.
+        // On a wide window: who Pantopus brought, what was sold and how it adds up in one column; the four tiles, the
+        // payouts and the rest beside them. Elsewhere one column, in this order, as on a phone.
         WideColumns {
+            headlineBanner(statement.headline)
+                .placeColumn(.leading, order: 0)
+            StatementTiles(totals: statement.totals)
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 if noSales {
                     Text("No sales in \(BusinessMoneyFormat.monthTitle(statement.month)).")
@@ -174,14 +183,14 @@ public struct BusinessStatementView: View {
                     StatementAddsUpSection(totals: statement.totals)
                 }
             }
-            .placeColumn(.leading, order: 0)
+            .padding(.top, Spacing.s4)
+            .placeColumn(.leading, order: 2, trimsTop: Spacing.s4)
             if hasMore {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     more(statement, noSales: noSales)
                 }
-                // In one column the gap is the stack's own; beside the other column it is left out.
                 .padding(.top, Spacing.s4)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                .placeColumn(.trailing, order: 3, trimsTop: Spacing.s4)
             }
         }
     }

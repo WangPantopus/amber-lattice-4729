@@ -288,6 +288,7 @@ private struct StampsModeHeader: View {
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(Capsule())
                     .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(vertical: 9)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Show \(mode.toggleLabel.lowercased())")
@@ -762,6 +763,7 @@ private struct StarterBookCard: View {
                             .background(StampInk.local.color)
                             .clipShape(Capsule())
                             .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(vertical: 10)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("stampsStarterGetBook")

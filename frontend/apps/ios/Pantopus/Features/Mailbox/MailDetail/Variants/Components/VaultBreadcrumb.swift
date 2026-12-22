@@ -65,21 +65,18 @@ struct VaultBreadcrumb: View {
     }
 
     private var crumbs: some View {
-        // The breadcrumb is allowed to wrap. iOS doesn't ship a true
-        // flow-layout primitive, so we stack rows manually by chunking
-        // the trail into rows of N items. For up to 5 crumbs the design
-        // fits two rows at 390pt; we keep a single horizontal scroll as
-        // the fallback for narrow widths.
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s1) {
-                ForEach(Array(trail.enumerated()), id: \.element.id) { index, crumb in
+        // On a big screen the whole trail is in sight, on a second line where it needs one; a phone's scrolls sideways.
+        BizChipRow(spacing: Spacing.s1) {
+            ForEach(Array(trail.enumerated()), id: \.element.id) { index, crumb in
+                // A step keeps the arrow after it on its own line.
+                HStack(spacing: Spacing.s1) {
                     crumbChip(crumb)
                     if index < trail.count - 1 {
                         Icon(.chevronRight, size: 11, color: Theme.Color.appTextMuted)
                     }
                 }
+                .padding(.vertical, 2)
             }
-            .padding(.vertical, 2)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Path: " + trail.map(\.label).joined(separator: ", "))

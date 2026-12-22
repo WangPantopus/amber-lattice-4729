@@ -68,6 +68,7 @@ struct ServicesList: View {
                     .padding(.horizontal, Spacing.s4)
                     .frame(minHeight: 32)
                     .background(Theme.Color.businessSolid, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .hitArea(vertical: 6)
             }
             .buttonStyle(.plain)
@@ -87,6 +88,7 @@ struct ServicesList: View {
                 .padding(.horizontal, Spacing.s3)
                 .frame(minHeight: 32)
                 .background(Theme.Color.businessBg, in: Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .hitArea(vertical: 6)
         }
         .buttonStyle(.plain)

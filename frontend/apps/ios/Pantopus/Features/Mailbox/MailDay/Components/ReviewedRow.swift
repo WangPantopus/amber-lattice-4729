@@ -94,6 +94,7 @@ struct ReviewedRow: View {
                 Icon(.refreshCw, size: 14, strokeWidth: 2.2, color: Theme.Color.appTextMuted)
                     .frame(width: 28, height: 28)
                     .pointerHighlight(cornerRadius: Radii.pill)
+                    .mailTapReach(horizontal: Spacing.s2, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Undo")

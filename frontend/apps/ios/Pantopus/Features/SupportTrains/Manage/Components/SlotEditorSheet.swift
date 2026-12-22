@@ -289,6 +289,7 @@ public struct SlotEditorSheet: View {
                         )
                     )
                     .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(vertical: 5)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("\(identifierPrefix)-\(option)")

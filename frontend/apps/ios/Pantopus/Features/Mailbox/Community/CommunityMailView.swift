@@ -101,43 +101,54 @@ public struct CommunityMailView: View {
 
     // MARK: - Filter chips
 
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                ForEach(CommunityFeedFilter.allCases) { filter in
-                    let active = viewModel.selectedFilter == filter
-                    Button(action: { viewModel.selectFilter(filter) }, label: {
-                        HStack(spacing: Spacing.s1) {
-                            Icon(
-                                filter.icon,
-                                size: 14,
-                                color: active
-                                    ? Theme.Color.appTextInverse
-                                    : Theme.Color.appTextSecondary
-                            )
-                            Text(filter.label)
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(
-                                    active
-                                        ? Theme.Color.appTextInverse
-                                        : Theme.Color.appTextSecondary
-                                )
-                        }
-                        .padding(.horizontal, Spacing.s3)
-                        .padding(.vertical, 6)
-                        .background(active ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken)
-                        .clipShape(Capsule())
-                        .pointerLift(cornerRadius: Radii.pill)
-                    })
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("communityMail_filter_\(filter.rawValue)")
-                    .accessibilityAddTraits(active ? [.isSelected] : [])
-                }
+    @ViewBuilder private var filterChips: some View {
+        if WideLayout.isBigScreen {
+            // All in sight, on a second line where they need one.
+            ClaimChipFlow(spacing: Spacing.s3) { eachFilter }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.vertical, 9)
+                .padding(.bottom, Spacing.s2)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.s2) { eachFilter }
+                    .padding(.horizontal, Spacing.s4)
             }
-            .padding(.horizontal, Spacing.s4)
+            .frame(height: 44)
+            .padding(.bottom, Spacing.s2)
         }
-        .frame(height: 44)
-        .padding(.bottom, Spacing.s2)
+    }
+
+    private var eachFilter: some View {
+        ForEach(CommunityFeedFilter.allCases) { filter in
+            let active = viewModel.selectedFilter == filter
+            Button(action: { viewModel.selectFilter(filter) }, label: {
+                HStack(spacing: Spacing.s1) {
+                    Icon(
+                        filter.icon,
+                        size: 14,
+                        color: active
+                            ? Theme.Color.appTextInverse
+                            : Theme.Color.appTextSecondary
+                    )
+                    Text(filter.label)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(
+                            active
+                                ? Theme.Color.appTextInverse
+                                : Theme.Color.appTextSecondary
+                        )
+                }
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, 6)
+                .background(active ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken)
+                .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(vertical: 9)
+            })
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("communityMail_filter_\(filter.rawValue)")
+            .accessibilityAddTraits(active ? [.isSelected] : [])
+        }
     }
 
     // MARK: - Content

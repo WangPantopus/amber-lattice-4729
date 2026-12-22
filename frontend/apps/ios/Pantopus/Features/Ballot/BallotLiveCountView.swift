@@ -75,6 +75,7 @@ private struct BallotCountGroupView: View {
                             .pointerHighlight(outset: Spacing.s2)
                             .frame(maxWidth: .infinity)
                             .padding(.top, Spacing.s1)
+                            .mailTapReach(vertical: Spacing.s3)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("place.ballot.count.fold")

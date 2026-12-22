@@ -114,6 +114,7 @@ struct EndorseSheet: View {
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .onDisappear { model.clearProblem() }
         .accessibilityIdentifier("endorse")
+        .closesOnEscape("Done") { dismiss() }
     }
 
     private func row(_ category: String) -> some View {
@@ -133,6 +134,7 @@ struct EndorseSheet: View {
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 50)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(model.changing != nil)

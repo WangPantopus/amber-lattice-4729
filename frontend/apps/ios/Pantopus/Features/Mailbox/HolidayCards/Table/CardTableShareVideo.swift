@@ -60,6 +60,7 @@ struct CardShareModeChoice: View {
                         )
                         .contentShape(Rectangle())
                         .pointerHighlight(cornerRadius: 9)
+                        .mailTapReach(vertical: Spacing.s1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(each == mode ? [.isButton, .isSelected] : .isButton)

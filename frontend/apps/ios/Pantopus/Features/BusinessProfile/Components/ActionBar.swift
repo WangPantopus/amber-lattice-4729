@@ -124,6 +124,7 @@ struct ActionBar: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.businessSolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(main.isBook ? "businessProfile.book" : "businessProfile.askQuote")
@@ -173,6 +174,7 @@ struct ActionBar: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.businessSolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Contact")
@@ -197,6 +199,7 @@ struct ActionBar: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Self.label(secondary))
@@ -219,6 +222,7 @@ private extension View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift()
             .contentShape(Rectangle())
     }
 }

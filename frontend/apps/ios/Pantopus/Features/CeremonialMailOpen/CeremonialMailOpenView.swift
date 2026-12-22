@@ -332,6 +332,7 @@ private struct PorchFrame: View {
                     .background(Color.white.opacity(0.18))
                     .clipShape(Circle())
                     .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(horizontal: Spacing.s1, vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
             .mailClosesOnEscape { onClose() }
@@ -632,6 +633,7 @@ private struct ReadingFrame: View {
                     .clipShape(Circle())
                     .overlay(Circle().stroke(letter.ink.color.opacity(0.14), lineWidth: 1))
                     .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(horizontal: 7, vertical: 7)
             }
             .buttonStyle(.plain)
             .mailClosesOnEscape { onClose() }
@@ -659,6 +661,7 @@ private struct ReadingFrame: View {
                         .clipShape(Circle())
                         .overlay(Circle().stroke(letter.ink.color.opacity(0.14), lineWidth: 1))
                         .pointerLift(cornerRadius: Radii.pill)
+                        .mailTapReach(horizontal: 7, vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Archive letter")
@@ -890,6 +893,7 @@ private struct ReplyHandoffFrame: View {
                     .clipShape(Circle())
                     .overlay(Circle().stroke(letter.ink.color.opacity(0.14), lineWidth: 1))
                     .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(horizontal: 7, vertical: 7)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to letter")
@@ -909,6 +913,7 @@ private struct ReplyHandoffFrame: View {
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
                     .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(vertical: 7)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("ceremonialMailReply_continue")

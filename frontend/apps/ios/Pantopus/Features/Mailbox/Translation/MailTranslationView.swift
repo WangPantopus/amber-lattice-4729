@@ -206,6 +206,12 @@ private struct TranslationNav: View {
 
     private let iconButtonSize: CGFloat = 34
 
+    /// What a finger hits: the circle on a phone, 44 points around it on a big screen. A real frame, because a menu's
+    /// button is only as big as its label's.
+    private var iconButtonReach: CGFloat {
+        WideLayout.isBigScreen ? 44 : iconButtonSize
+    }
+
     var body: some View {
         HStack(spacing: Spacing.s1) {
             Button(action: onBack) {
@@ -249,6 +255,8 @@ private struct TranslationNav: View {
                         .frame(width: iconButtonSize, height: iconButtonSize)
                         .background(Circle().fill(Theme.Color.appSurfaceSunken))
                         .pointerLift(cornerRadius: Radii.pill)
+                        .frame(width: iconButtonReach, height: iconButtonReach)
+                        .mailTapReach()
                 }
                 .accessibilityLabel("More actions")
                 .accessibilityIdentifier("translation_nav_more")
@@ -269,6 +277,8 @@ private struct TranslationNav: View {
                 .frame(width: iconButtonSize, height: iconButtonSize)
                 .background(Circle().fill(Theme.Color.appSurfaceSunken))
                 .pointerLift(cornerRadius: Radii.pill)
+                .frame(width: iconButtonReach, height: iconButtonReach)
+                .mailTapReach()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

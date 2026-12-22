@@ -79,6 +79,7 @@ struct StorefrontItemSheet: View {
         .dismissesKeyboardOnTapOutside()
         .keepsTypedWords(!note.isEmpty)
         .accessibilityIdentifier("storefront.itemSheet")
+        .closesOnEscape("Cancel", enabled: note.isEmpty) { dismiss() }
     }
 
     // MARK: - One column, or the photo beside the choices
@@ -200,6 +201,7 @@ struct StorefrontItemSheet: View {
                         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                             .stroke(on ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerCardHover()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -294,6 +296,7 @@ struct StorefrontItemSheet: View {
                     filled ? Theme.Color.businessSolid : Theme.Color.businessBg,
                     in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 )
+                .pointerLift()
                 .opacity(enabled ? 1 : 0.5)
         }
         .buttonStyle(.plain)
@@ -339,6 +342,7 @@ struct StorefrontQuantity: View {
             Icon(icon, size: 15, strokeWidth: 2.4, color: enabled ? Theme.Color.appText : Theme.Color.appTextMuted)
                 .frame(width: 34, height: 34)
                 .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .hitArea(horizontal: 5, vertical: 5)
         }
         .buttonStyle(.plain)

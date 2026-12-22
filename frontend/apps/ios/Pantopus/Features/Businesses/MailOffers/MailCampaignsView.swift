@@ -178,6 +178,7 @@ struct MailCampaignsView: View {
                 PrimaryButton(title: "Send local mail", isEnabled: isVerified) {
                     openComposer(draft: nil)
                 }
+                .padBottomActionWidth()
                 .accessibilityIdentifier("mailOffers.send")
                 if !isVerified {
                     MailOffersNoteLine(
@@ -254,8 +255,9 @@ struct MailCampaignsView: View {
         }
     }
 
+    /// On a big screen the card right over the note has the button.
     private var emptyCTA: EmptyState.CTA? {
-        guard canManage, isVerified else { return nil }
+        guard canManage, isVerified, !WideLayout.isBigScreen else { return nil }
         return EmptyState.CTA(title: "Send local mail") { openComposer(draft: nil) }
     }
 

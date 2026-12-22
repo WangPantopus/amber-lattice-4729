@@ -34,6 +34,8 @@ public struct BusinessPagesView: View {
     @State private var isSavingOpenPage = false
     /// An older version of the open page, while the person is asked about the unsaved edits it would replace.
     @State private var pendingRestore: Int?
+    /// What shows of the list at once, for the note in its middle.
+    @State private var height: CGFloat = 0
     private let onBack: @MainActor () -> Void
     /// Host pushes the block builder for the tapped page.
     private let onOpenPage: @MainActor (BusinessPageRow) -> Void
@@ -182,14 +184,13 @@ public struct BusinessPagesView: View {
                         icon: .fileText,
                         headline: "No pages yet",
                         subcopy: "Custom pages let you publish a menu, an about page, or anything else at its own link.",
-                        cta: EmptyState.CTA(title: "Add page") {
-                            await MainActor.run { viewModel.showsAddForm = true }
-                        }
+                        cta: firstPage
                     )
-                    .frame(minHeight: 320)
+                    .centeredClearOfFold(minHeight: noteHeight)
                 }
                 .padding(Spacing.s4)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .accessibilityIdentifier("businessPages.empty")
         case let .loaded(rows):
             ScrollView {
@@ -254,6 +255,8 @@ public struct BusinessPagesView: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
         }
+        // With no list yet the form has the window: it stays at a form's width there.
+        .frame(maxWidth: WideLayout.isBigScreen ? 560 : .infinity)
         .accessibilityIdentifier("businessPages.addForm")
     }
 
@@ -347,6 +350,23 @@ public struct BusinessPagesView: View {
             .padding(.vertical, 2)
             .background(bg)
             .clipShape(Capsule())
+    }
+}
+
+// MARK: - No pages yet
+
+private extension BusinessPagesView {
+    /// The note's button. On a big screen it goes once the form it opens is there.
+    var firstPage: EmptyState.CTA? {
+        guard !(WideLayout.isBigScreen && viewModel.showsAddForm) else { return nil }
+        return EmptyState.CTA(title: "Add page") {
+            await MainActor.run { viewModel.showsAddForm = true }
+        }
+    }
+
+    /// The note stands in the middle of a big screen until the form is over it.
+    var noteHeight: CGFloat {
+        WideLayout.isBigScreen && !viewModel.showsAddForm ? max(320, height - 2 * Spacing.s4) : 320
     }
 }
 

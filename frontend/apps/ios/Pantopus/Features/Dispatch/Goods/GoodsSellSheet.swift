@@ -56,6 +56,7 @@ struct GoodsSellSheet: View {
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .keepsTypedWords(model.isWorking || holdsUnlisted)
         .accessibilityIdentifier("goods.sell")
+        .closesOnEscape(enabled: !model.isWorking && !holdsUnlisted, perform: onClose)
         .task { await model.loadOptions() }
     }
 
@@ -199,13 +200,17 @@ struct GoodsSellSheet: View {
             HStack(spacing: 6) {
                 ForEach(1...7, id: \.self) { day in
                     let on = model.pickupDays.contains(day)
-                    Button(Self.dayLetter(day)) {
+                    Button {
                         if on { model.pickupDays.remove(day) } else { model.pickupDays.insert(day) }
+                    } label: {
+                        // All of its circle on a big screen.
+                        Text(Self.dayLetter(day)).hitAreaOnBigScreens(horizontal: 16, vertical: 14)
                     }
                     .scaledFont(13, weight: .semibold)
                     .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
                     .frame(width: 38, height: 38)
                     .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .buttonStyle(.plain)
                     .accessibilityLabel(Calendar.current.weekdaySymbols[day % 7])
                     .accessibilityAddTraits(on ? .isSelected : [])
