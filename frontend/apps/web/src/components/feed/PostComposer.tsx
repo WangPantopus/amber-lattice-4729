@@ -428,6 +428,12 @@ export default function PostComposer({
     }
   }, [initialSportsPostType, initialSportsContentSeed, selectIntent, setField]);
 
+  // The red message goes once anything it could be about changes: the kind, the place, who it is for, the dates, the tags,
+  // the phone, the photos. (Only typing took it away, so it stood there after the person had done what it said.)
+  useEffect(() => {
+    setSubmitError(null);
+  }, [f.selectedIntent, f.location, f.visibility, f.eventDate, f.eventEndDate, f.dealExpires, f.tags, f.contactPref, f.contactPhone, f.mediaFiles, selectedAudience, selectedIdentity]);
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const precheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

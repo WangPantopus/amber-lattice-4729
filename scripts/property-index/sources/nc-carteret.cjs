@@ -13,15 +13,13 @@ const { streetParts, year, isoDate, onRecord } = require('../lib/addresses.cjs')
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
-const { addressList, fillPlaces } = require('../lib/nc-addresses.cjs');
+const { addressList, fillPlaces, STATE_PLANE_FEET } = require('../lib/nc-addresses.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
 
 const FIPS = '37031';
 const COUNTY = 'Carteret County';
-// North Carolina's, the state's address list's own.
-const STATE_PLANE_FEET = '2264';
 const LAYER = 'https://arcgisweb.carteretcountync.gov/arcgis/rest/services/Layers/Parceldata/FeatureServer/0';
 const COLUMNS = ['PIN15', 'CONDO_', 'SITE_HOUSE', 'SITE_DIR', 'SITE_ST', 'SITE_STTYP', 'SITE_APTNO', 'SITE_CITY', 'LegalAcres', 'GISacres', 'Use_code', 'Use_desc', 'NBHD', 'Subdivision_Name', 'BuildingCount', 'Y_BLT_HOUSE', 'BLT_CONDO', 'HtdSqFt', 'BATHROOMS', 'BEDROOMS', 'BldgUse', 'Condition', 'DwellingStyleDescription', 'ExWllDes1', 'RCovDes1', 'FondDes1', 'HeatDes1', 'FireplaceCount', 'STRUC_VAL', 'LAND_VALUE', 'Total_EMV', 'SALE_PRICE', 'SaleDate', 'IsQualified'];
 

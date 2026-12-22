@@ -27,14 +27,26 @@ async function getJson(url, label) {
   }
 }
 
+/** A feature's middle as [x, y]: the server's own, or its outline's box's. Null when it has neither. */
+function middleOf({ centroid, geometry }) {
+  const corners = (geometry?.rings || []).flat();
+  const halfway = (axis) => {
+    const along = corners.map((corner) => corner[axis]);
+    return (Math.min(...along) + Math.max(...along)) / 2;
+  };
+  const middle = centroid ? [centroid.x, centroid.y] : [halfway(0), halfway(1)];
+  return middle.every(Number.isFinite) ? middle : null;
+}
+
 /**
  * A layer's rows in object ID order, so paging stays fast however large the layer is.
  * @param {string} url       The layer, ending in its number
  * @param {string[]} fields  The columns to ask for
  * @param {object} [options] { where, oid: the layer's object ID column, pageSize, optional: columns some layers don't have,
- *   centroids: a coordinate system's code, for each row's shape's middle in it as `centroid` ([x, y], or null) }
+ *   centroids: a coordinate system's code (in feet), for each row's shape's middle in it as `centroid` ([x, y], or null),
+ *   outlines: the server doesn't work middles out, so they're the middles of roughly drawn outlines' boxes }
  */
-async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [], centroids = null } = {}) {
+async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [], centroids = null, outlines = false } = {}) {
   let last = -1;
   let rows = 0;
   let columns = fields;
@@ -46,7 +58,8 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
   for (;;) {
     const query = new URLSearchParams({
       where: `(${where}) AND ${oid} > ${last}`, outFields: [oid, ...columns].join(','), returnGeometry: 'false', orderByFields: oid,
-      resultRecordCount: String(pageSize), f: 'json', ...(centroids ? { returnCentroid: 'true', outSR: centroids } : {}),
+      resultRecordCount: String(pageSize), f: 'json', ...(centroids ? { outSR: centroids } : {}),
+      ...(centroids && (outlines ? { returnGeometry: 'true', maxAllowableOffset: '300', geometryPrecision: '0' } : { returnCentroid: 'true' })),
     });
     const page = await getJson(`${url}/query?${query}`, `A map layer at row ${rows}`);
     const features = page.features || [];
@@ -54,8 +67,7 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
     for (const feature of features) {
       last = feature.attributes[oid];
       rows += 1;
-      const { x, y } = feature.centroid || {};
-      yield centroids ? { ...feature.attributes, centroid: Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null } : feature.attributes;
+      yield centroids ? { ...feature.attributes, centroid: middleOf(feature) } : feature.attributes;
     }
   }
 }
