@@ -131,6 +131,7 @@ struct ActivityHubView: View {
                         .readableColumn()
                         .opacity(segment == selected ? 1 : 0)
                         .allowsHitTesting(segment == selected)
+                        .keysRest(while: segment != selected)
                         .accessibilityHidden(segment != selected)
                 }
             }
