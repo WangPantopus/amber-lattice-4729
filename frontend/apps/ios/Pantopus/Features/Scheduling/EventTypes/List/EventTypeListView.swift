@@ -378,8 +378,9 @@ struct EventTypeListView: View {
             // Dark under white words in dark mode too (appText is near white there).
             .environment(\.colorScheme, .light)
             .padding(.bottom, Spacing.s6)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
             .accessibilityIdentifier("scheduling.eventTypes.copiedToast")
+            .besideFold()
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
