@@ -22,6 +22,7 @@
 //  Only the account that shared it opens it, and only within the hour.
 //
 
+import AVFoundation
 import SwiftUI
 
 @Observable
@@ -252,6 +253,8 @@ final class ShareInArrival: Identifiable {
     let payload: ShareInPayload
     /// The photos and videos, read as ones picked from the album are; nil while reading.
     private(set) var media: [PulseComposePhoto]?
+    /// The videos' first frames, by attachment, for what is being sent on a big screen (`ShareInSending`).
+    private(set) var firstFrames: [String: UIImage] = [:]
     private(set) var failed = false
     private var started = false
 
@@ -296,13 +299,26 @@ final class ShareInArrival: Identifiable {
         var read: [PulseComposePhoto] = []
         for file in payload.files.prefix(most) {
             let url = folder.appendingPathComponent(file.name)
-            if let photo = try? await PulseComposePhoto.shared(file: url, isVideo: file.kind == .video) { read.append(photo) }
+            guard let photo = try? await PulseComposePhoto.shared(file: url, isVideo: file.kind == .video) else { continue }
+            read.append(photo)
+            if file.kind == .video, WideLayout.mayBeBigScreen {
+                firstFrames[photo.id.uuidString] = await firstFrame(of: url)
+            }
         }
         if read.isEmpty, !payload.files.isEmpty {
             failed = true
             return
         }
         media = read
+    }
+
+    /// Read from the file, before it goes: a chat takes the video as bytes.
+    private func firstFrame(of video: URL) async -> UIImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1200, height: 1200)
+        guard let frame = try? await generator.image(at: .zero).image else { return nil }
+        return UIImage(cgImage: frame)
     }
 }
 
@@ -318,12 +334,18 @@ private struct ShareInCover: View {
                 case .messages:
                     ShareInChatFlow(
                         attachments: arrival.attachments,
+                        firstFrames: arrival.firstFrames,
                         text: arrival.words,
                         roomId: arrival.payload.conversationId,
                         onClose: onClose
                     )
                 case .plans:
-                    ShareInPlanFlow(attachments: arrival.attachments, text: arrival.words, onClose: onClose)
+                    ShareInPlanFlow(
+                        attachments: arrival.attachments,
+                        firstFrames: arrival.firstFrames,
+                        text: arrival.words,
+                        onClose: onClose
+                    )
                 default:
                     PulseComposeFlowView(
                         prefillBody: arrival.words.isEmpty ? nil : arrival.words,

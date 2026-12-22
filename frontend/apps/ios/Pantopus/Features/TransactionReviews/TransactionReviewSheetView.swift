@@ -336,7 +336,7 @@ public struct TransactionReviewSheetView: View {
     }
 
     private func submit() async {
-        guard canSubmit else { return }
+        guard canSubmit, !submitting else { return }
         submitting = true
         defer { submitting = false }
         errorText = nil

@@ -187,8 +187,8 @@ struct UniversalSearchItemList: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.readableColumnWidth) private var columnWidth
 
-    /// Wide enough for a picture, a name and a price.
-    private static let cardWidth: CGFloat = 190
+    /// Wide enough for a picture, a name and a price; four fit across an 11" iPad held upright, five a 13" one.
+    private static let cardWidth: CGFloat = 184
 
     /// Cards on a big screen; at the largest text sizes, and on phones, the rows, whose words have the whole width.
     static func showsCards(_ typeSize: DynamicTypeSize) -> Bool {

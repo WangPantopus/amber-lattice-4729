@@ -11,7 +11,8 @@
 //
 //  On an iPad and the open iPhone Duo, where both fit, the picker stays on the
 //  left and the picked chat opens beside it; until one is picked, what is being
-//  sent stands there (`ShareInSending`).
+//  sent stands there (`ShareInSending`). Where only the picker fits, it is on
+//  one line under it.
 //
 
 import SwiftUI
@@ -22,26 +23,23 @@ struct ShareInChatFlow: View {
     @State private var route: ShareInChatRoute
     @State private var picker: NewMessageViewModel
 
-    /// `roomId`: the chat to open at once, without the picker.
+    /// `firstFrames`: shared videos' first frames, by attachment; `roomId`: the chat to open at once, without the picker.
     init(
         attachments: [ChatQueuedAttachment],
+        firstFrames: [String: UIImage] = [:],
         text: String = "",
         roomId: String? = nil,
         onClose: @escaping @MainActor () -> Void
     ) {
         self.onClose = onClose
-        let route = ShareInChatRoute(attachments: attachments, text: text, roomId: roomId)
+        let route = ShareInChatRoute(attachments: attachments, firstFrames: firstFrames, text: text, roomId: roomId)
         _route = State(initialValue: route)
-        _picker = State(initialValue: NewMessageViewModel(
-            includesGroups: true,
-            onSelect: route.open,
-            onCancel: {
-                // Not left as a draft in the chat open beside the picker.
-                route.closeBeside()
-                onClose()
-            },
-            onInvite: route.inviteSomeone
-        ))
+        // Not left as a draft in the chat open beside the picker.
+        let cancel: @MainActor () -> Void = {
+            route.closeBeside()
+            onClose()
+        }
+        _picker = State(initialValue: NewMessageViewModel(includesGroups: true, onSelect: route.open, onCancel: cancel))
     }
 
     var body: some View {
@@ -52,11 +50,7 @@ struct ShareInChatFlow: View {
                 // The suggested chat's name is being read; it opens in a moment.
                 Theme.Color.appBg.ignoresSafeArea()
             } else if WideLayout.mayBeBigScreen {
-                ShareInPickerBesideChat(
-                    route: route,
-                    note: "Pick who to send it to.",
-                    hasRows: listsPeople
-                ) { people }
+                ShareInPickerBesideChat(route: route, note: listsPeople ? "Pick who to send it to." : nil) { people }
             } else {
                 people
             }
@@ -64,11 +58,13 @@ struct ShareInChatFlow: View {
         .task { await route.openNamedChat() }
         // Esc is the picker's Cancel, until a chat is open.
         .closesOnEscape("Cancel", enabled: route.picksChat, perform: onClose)
-        .sheet(item: $route.invite) { request in request.makeView() }
     }
 
     private var people: some View {
-        NewMessageView(viewModel: picker, title: "Send in a chat")
+        NewMessageView(viewModel: picker, title: "Send in a chat", cancelTitle: route.isDone ? "Done" : "Cancel") {
+            // Shared from its own button on an iPad.
+            InviteLinks.shareItems
+        }
     }
 
     private var listsPeople: Bool {
@@ -80,17 +76,25 @@ struct ShareInChatFlow: View {
 }
 
 /// A picker with the chat picked in it beside it, what was shared waiting in the chat's composer; what is being sent
-/// until one is picked. Where only one of them fits, the picker alone.
+/// until one is picked. Where only one of them fits, the picker, and what is being sent on one line under it.
 struct ShareInPickerBesideChat<Picker: View>: View {
     @Bindable var route: ShareInChatRoute
-    /// Under what is being sent, until something is picked.
-    let note: String
-    let hasRows: Bool
+    /// Under what is being sent, until something is picked; nil while there is nothing to pick.
+    let note: String?
     @ViewBuilder let picker: () -> Picker
+    /// A name is being typed: the line under the picker leaves the room over the keyboard to who is found.
+    @State private var keyboardIsUp = false
 
     var body: some View {
-        ListBesideDetail(opened: $route.besideId, hasRows: hasRows) { beside in
+        ListBesideDetail(opened: $route.besideId) { beside in
             picker()
+                // The person or group whose chat is open beside them.
+                .environment(\.selectedConversationRowId, route.besideRow)
+                .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
+                    if !beside, WideLayout.isBigScreen, !keyboardIsUp {
+                        ShareInSendingRow(attachments: route.attachments, text: route.text, firstFrames: route.firstFrames)
+                    }
+                }
                 .onChange(of: beside, initial: true) { route.opensBeside = beside }
                 .background { ShareInWaitingWatch(route: route) }
         } detail: { _ in
@@ -101,7 +105,13 @@ struct ShareInPickerBesideChat<Picker: View>: View {
                     .readableColumn()
             }
         } placeholder: {
-            ShareInSending(attachments: route.attachments, text: route.text, note: note)
+            ShareInSending(attachments: route.attachments, text: route.text, firstFrames: route.firstFrames, note: note)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardIsUp = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardIsUp = false
         }
     }
 }
@@ -130,23 +140,20 @@ final class ShareInChatRoute {
     var opensBeside = false
     /// A chat was named and is being opened; false again if it can't be, and the picker shows.
     private(set) var opensNamedChat: Bool
-    /// "Invite someone to Pantopus", from the picker's empty frame.
-    var invite: SystemSheetRequest?
     let attachments: [ChatQueuedAttachment]
+    /// Shared videos' first frames, by attachment.
+    let firstFrames: [String: UIImage]
     let text: String
     private let roomId: String?
     /// What was shared has gone from the chat beside the picker, sent or taken out there: the way out says Done.
     private(set) var isDone = false
 
-    init(attachments: [ChatQueuedAttachment], text: String, roomId: String?) {
+    init(attachments: [ChatQueuedAttachment], firstFrames: [String: UIImage], text: String, roomId: String?) {
         self.attachments = attachments
+        self.firstFrames = firstFrames
         self.text = text
         self.roomId = roomId
         opensNamedChat = roomId != nil
-    }
-
-    func inviteSomeone() {
-        invite = .share(items: InviteLinks.shareItems)
     }
 
     /// The picker shows and nothing is picked yet.
@@ -167,6 +174,15 @@ final class ShareInChatRoute {
 
     func waitingChanged(from before: Waiting, to now: Waiting) {
         if before.holds, !now.holds, before.who == now.who { isDone = true }
+    }
+
+    /// The picker's row of that chat.
+    var besideRow: String? {
+        switch besideWho {
+        case let .person(userId): userId
+        case let .room(id): id
+        case .ai, nil: nil
+        }
     }
 
     /// Whose chat is open beside the picker; nil closes it.
