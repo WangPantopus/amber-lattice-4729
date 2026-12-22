@@ -43,6 +43,17 @@ extension View {
         }
     }
 
+    /// All of a button's frame takes the click, on an iPad only. It stands where `contentShape(Rectangle())` would, before the
+    /// look, when a tap removes or sends something or another button is close by: phones keep the tap area they had.
+    @ViewBuilder
+    func pointerClickArea() -> some View {
+        if WideLayout.isPad {
+            contentShape(Rectangle())
+        } else {
+            self
+        }
+    }
+
     /// A small filled control or tile (a solid button, a photo tile, an icon tile) lifts a little under the pointer,
     /// with a soft shadow, the pointer sliding under it. Put it after the control's background and clip shape, with its
     /// own corner radius. A large card with text and buttons of its own takes `pointerCardHover` instead, so the

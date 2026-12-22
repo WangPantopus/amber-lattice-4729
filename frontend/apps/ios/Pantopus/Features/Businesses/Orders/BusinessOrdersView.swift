@@ -249,7 +249,7 @@ private extension BusinessOrdersView {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Spacing.s2)
                 Button { Task { await viewModel.pause(.resume) } } label: {
-                    Text("Resume").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+                    Text("Resume").frame(minHeight: 44).pointerClickArea().pointerHighlightsWords()
                 }
                 .scaledFont(13.5, weight: .bold)
                 .foregroundStyle(Theme.Color.warningStrong)

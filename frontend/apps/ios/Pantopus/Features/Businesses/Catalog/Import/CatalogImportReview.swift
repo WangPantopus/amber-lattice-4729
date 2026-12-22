@@ -117,7 +117,7 @@ struct CatalogImportReview: View {
                 Button { model.keep(!allKept, all: lines.map(\.id)) } label: {
                     Text(allKept ? "Leave all out" : "Keep all")
                         .frame(minHeight: 36)
-                        .contentShape(Rectangle())
+                        .pointerClickArea()
                         .pointerHighlightsWords()
                 }
                 .scaledFont(13, weight: .semibold)

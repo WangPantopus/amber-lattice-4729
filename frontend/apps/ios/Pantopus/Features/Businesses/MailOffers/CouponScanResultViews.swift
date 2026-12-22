@@ -142,7 +142,7 @@ struct CouponScanConfirmView: View {
             .disabled(viewModel.isRedeeming)
             .accessibilityIdentifier("couponScan.redeem")
             Button { viewModel.reset() } label: {
-                Text("Cancel").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+                Text("Cancel").frame(minHeight: 44).pointerClickArea().pointerHighlightsWords()
             }
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(Theme.Color.appTextSecondary)

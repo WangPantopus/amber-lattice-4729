@@ -52,14 +52,10 @@ struct BusinessMapSuggestOverlay: View {
                     .pulseFont(sized: 11, weight: .bold)
                     .foregroundStyle(Theme.Color.appTextMuted)
                 Spacer()
-                Button { model.clearRecents() } label: {
-                    Text("Clear")
-                        .pulseFont(sized: 12, weight: .semibold)
-                        .foregroundStyle(Theme.Color.primaryTint)
-                        .pointerHighlightsWords()
-                        .hitArea(horizontal: 12, vertical: 14)
-                }
-                .buttonStyle(.plain)
+                Button("Clear") { model.clearRecents() }
+                    .pulseFont(sized: 12, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryTint)
+                    .buttonStyle(.plain)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
@@ -246,8 +242,6 @@ struct BusinessMapAddressPill: View {
                 Icon(.x, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(Theme.Color.primary50))
-                    .pointerLift(cornerRadius: Radii.pill)
-                    .hitArea(horizontal: 10, vertical: 10)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Clear \(address.label)")
