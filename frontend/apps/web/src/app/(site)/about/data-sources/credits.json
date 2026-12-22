@@ -427,6 +427,27 @@
           "dataset": "Parcels"
         },
         {
+          "id": "ks-counties",
+          "publisher": "Butler County GIS Department and Butler County Appraiser’s Office, Kansas",
+          "url": "https://ww1.bucoks.com/bucogis1/rest/services/PublicOutreach/Parcels_Data_BldgLL_Condos_v2/FeatureServer/0",
+          "license": "Open to any application, with credit",
+          "dataset": "Parcels"
+        },
+        {
+          "id": "ks-counties#dickinson",
+          "publisher": "Dickinson County, Kansas (GIS)",
+          "url": "https://services6.arcgis.com/XBUaJ9z59sKeDhyY/arcgis/rest/services/Data_Dictionary/FeatureServer/15",
+          "license": "Any lawful use, with credit and the date accessed",
+          "dataset": "Parcels, read again each month; every record shows the date of its file"
+        },
+        {
+          "id": "mn-counties",
+          "publisher": "Faribault County GIS, Minnesota",
+          "url": "https://services2.arcgis.com/fxB2C8mQfjMb1848/arcgis/rest/services/Tax_Parcels_(Public)/FeatureServer/0",
+          "license": "Free to use and pass on, credit encouraged",
+          "dataset": "Tax parcels"
+        },
+        {
           "id": "mi-counties",
           "publisher": "Eaton County, Michigan GIS (ECGIS)",
           "url": "https://services2.arcgis.com/c9l1e4fKpsCnqD7H/arcgis/rest/services/Parcels_AGO/FeatureServer/0",

@@ -4,7 +4,8 @@
 //     scripts away, and the Internet Archive's copy of it shows none either
 //   Lee (Auburn, Opelika), the County Commission's GIS office: "does not represent legally recorded maps or surveys", with no limit on use
 //   Elmore (Wetumpka, Millbrook) and Autauga (Prattville): the counties' parcels on the City of Prattville's account, with only disclaimers on the city's and counties' pages
-// Address, appraised (market) value in the first two, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
+//   Blount (Oneonta): the county's parcels on the City of Oneonta's account, with no limit on use stated on them or on the county's own pages
+// Address, appraised (market) value in the first two and Blount, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
 // building is a property whose kind isn't known. Owner, mailing, exemption and assessed value columns are never asked for: the last says who lives in their own home.
 
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -53,5 +54,12 @@ module.exports = severalLayers('al-counties', [
     fips: '01001', state: 'AL', name: 'Autauga County', publisher: 'Autauga County and the City of Prattville', dataset: 'parcels of October 2023',
     layer: 'https://services1.arcgis.com/fWUhmUATXl9W5CJW/arcgis/rest/services/Autauga_Parcels/FeatureServer/0', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('360', '367', '351', '350'), least: 14000, slow: true,
     number: 'PARCEL_NUMBER', line: 'PROPERTY_ADDRESS1', drawnAcres: 'CALC_ACRE',
+  }),
+  // Half its parcels have a street address, from the county's 911 list: "123 MAIN ST 35121".
+  mapped({
+    fips: '01009', state: 'AL', name: 'Blount County', publisher: 'Blount County and the City of Oneonta', dataset: 'parcels',
+    layer: 'https://services5.arcgis.com/MXVrt4nfGKuC8vSj/arcgis/rest/services/OneontaZoning/FeatureServer/0', zones: () => censusZones('350', '351', '359', '352'), least: 18000,
+    number: 'ParcelNum', line: { columns: ['Conc_Addy'], of: (row) => String(row.Conc_Addy ?? '').replace(/\s+35\d{3}\s*$/, '') }, zip: 'Post_Code',
+    market: { columns: ['LandValue', 'Improvem_1'], of: (row) => (Number(row.LandValue) || 0) + (Number(row.Improvem_1) || 0) || null }, land: 'LandValue', building: 'Improvem_1', acres: 'DeededAcre', drawnAcres: 'Calculated',
   }),
 ]);

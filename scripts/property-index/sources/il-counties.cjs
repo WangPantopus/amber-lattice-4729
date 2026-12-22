@@ -6,8 +6,9 @@
 //   McLean (Bloomington, Normal): the county's open data parcels and addresses, "for display and reference purposes only". The addresses don't say which parcel
 //     they're on, so each is matched to the parcel it stands on
 //   Kankakee, Adams (Quincy), Coles (Charleston, Mattoon), Marion (Centralia, Salem), Woodford (Eureka), Effingham, Morgan (Jacksonville), Iroquois (Watseka), Shelby (Shelbyville), Jersey (Jerseyville),
-//     Douglas (Tuscola) and Fulton (Canton): each county's parcels on ArcGIS Online, no limit on use stated on them or on the county's own pages
-// Address, class (not Madison, McLean or Morgan) and lot; assessed values, a third of market value by law, in most; the last sale in five; year built and size in Coles, Marion and part of Effingham.
+//     Douglas (Tuscola), Fulton (Canton), Wayne (Fairfield), Bond (Greenville), Lawrence (Lawrenceville) and Ford (Paxton): each county's parcels on ArcGIS Online, no limit on use stated on them or on the
+//     county's own pages
+// Address, class (not Madison, McLean or Morgan) and lot; assessed values, a third of market value by law, in most; the last sale in seven; year built and size in Coles, Marion and part of Effingham.
 // No bedrooms or baths. Owner, mailing, exemption and owner-occupancy columns are never asked for.
 
 const path = require('node:path');
@@ -143,4 +144,22 @@ module.exports = severalLayers('il-counties', [
   }),
   // Its assessments and sales are from 2021 and before, so they're left out.
   county('17057', 'Fulton', 'services7.arcgis.com/O9Z7JkIFFJ6nOIIq/arcgis/rest/services/Parcels/FeatureServer/0', { read: { oid: 'OBJECTID_12' }, code: 'class', least: 11000, slow: true, number: 'PIN', line: 'site_addre', ...townIn('site_csz'), acres: 'gross_acre', drawnAcres: 'GIS_Acreag', zones: () => censusZones('614', '615', '616') }),
+  county('17191', 'Wayne', 'services3.arcgis.com/uPUVi2srVxNIkSU7/arcgis/rest/services/Parcel_WayneIL/FeatureServer/0', {
+    code: { columns: ['StateCodeClass'], of: (row) => (row.StateCodeClass ? String(row.StateCodeClass).padStart(4, '0') : null) }, land: ['NonFarmLandAssessedValue', 'FarmLandAssessedValue'], building: ['NonFarmImprovAssessedValue', 'FarmImprovAssessedValue'],
+    least: 6000, number: 'ParcelNumber', line: 'SitusAddress1', city: 'SitusCity', zip: 'SitusPostalCode', acres: 'TotalAcres', areas: '3435', zones: () => censusZones('628', '624', '629'),
+  }),
+  // Bond's and Ford's farmland (0021) carries the address of the farm's house, miles away, so a field with nothing on it isn't read.
+  county('17005', 'Bond', 'services.arcgis.com/VbP0KHITyLTMBTy3/arcgis/rest/services/Parcels/FeatureServer/0', {
+    read: { oid: 'OBJECTID_1', where: "class <> '0021'" }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 6000, number: 'parcel_number', line: 'site_address', city: 'SiteCity', zip: 'SiteZip', acres: 'gross_acres', areas: '3436',
+    zones: () => censusZones('622', '620', '628'),
+  }),
+  county('17101', 'Lawrence', 'services2.arcgis.com/AtoBX9sHdZu4i3gx/arcgis/rest/services/Parcels/FeatureServer/0', {
+    code: { columns: ['PropertyUseCode'], of: (row) => (row.PropertyUseCode ? String(row.PropertyUseCode).padStart(4, '0') : null) }, land: ['LandValue', 'FarmlandValue'], building: ['BuildingValue', 'FarmBuildingValue'], least: 5000, number: 'IndexNumber',
+    ...wholeAddress('SiteAddress', 'IL', ['Lawrenceville', 'Bridgeport', 'Sumner', 'S(?:ain|)t\\.? Francisville', 'Russellville', 'Birds', 'Claremont', 'Flat Rock', 'Mount Carmel', 'Mt\\.? Carmel', 'Allendale', 'Olney', 'Chauncey', 'Pinkstaff', 'Vincennes']),
+    acres: 'TotalAcres', drawnAcres: 'CalcAcres', sale: { price: 'LastSalePrice', date: 'LastSaleDate', deed: 'DocumentType' }, zones: () => censusZones('624', '628'),
+  }),
+  county('17053', 'Ford', 'services6.arcgis.com/rdrF6CgpwvNG5KF2/arcgis/rest/services/Parcels/FeatureServer/2', {
+    read: { where: "PropertyUseCode <> '0021'" }, code: 'PropertyUseCode', land: ['LandValue', 'FarmLandValue'], building: ['ImprovementValue', 'FarmImprovementValue'], least: 5500, number: 'ParcelNumber', line: 'SiteAddress', ...townIn('SiteCityStateZip'), acres: 'StatedGrossAcres', drawnAcres: 'CalcAcres',
+    sale: { price: 'LastSaleGrossPrice', date: 'LastSaleDate' }, zones: () => censusZones('609', '618', '617', '619'),
+  }),
 ]);

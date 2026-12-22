@@ -5,6 +5,8 @@
 //   Otero (Alamogordo): the Assessor's actual values
 //   Lea (Hobbs): full values, year built and size
 //   Chaves (Roswell): lot
+//   Curry (Clovis): the county's parcels as the New Mexico Environment Department posts them, with class; the lot is measured on the map
+//   Los Alamos (Los Alamos, White Rock): what stands there, and lot
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
@@ -15,6 +17,16 @@ const sum = (...columns) => ({ columns, of: (row) => columns.reduce((total, name
 function streetOnly(row) {
   const [whole, town] = [row.GIS_Site_Address, `${row.SiteCity ?? ''} ${row.SiteZip ?? ''}`].map((text) => String(text ?? '').replace(/\s+/g, ' ').trim());
   return town && whole.toUpperCase().endsWith(` ${town.toUpperCase()}`) ? whole.slice(0, -town.length).trim() : whole;
+}
+
+const LOS_ALAMOS = {
+  'SGL FAMILY': [['property', 'house'], 'Single-family home'], TOWNHOUSE: [['property', 'townhouse'], 'Townhouse'], DUPLEX: [['building', 'multi_unit'], 'Duplex'], XPLEX: [['building', 'multi_unit'], 'Three or four homes'],
+  APARTMENT: [['building', 'apartment'], 'Apartments'], 'VACANT RES': [['parcel', null], 'Vacant land'], 'LAND RES MH': [['property', 'mobile_home'], 'Manufactured home'], CONDO: [null, 'Condominium'],
+};
+function losAlamos(row, unit) {
+  const said = String(row.ACCT_TYPE ?? '').trim();
+  if (said === 'CONDO') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
+  return LOS_ALAMOS[said]?.[0] || (said ? ['other', null] : ['property', null]);
 }
 
 module.exports = severalLayers('nm-counties', [
@@ -37,5 +49,19 @@ module.exports = severalLayers('nm-counties', [
     fips: '35005', state: 'NM', name: 'Chaves County', publisher: 'Chaves County', dataset: 'parcels',
     layer: 'https://services3.arcgis.com/2P9mvTRBkjNHMsaa/arcgis/rest/services/Parcels/FeatureServer/90', zones: () => censusZones('882', '881'), least: 18000,
     number: 'AccountNo', line: { columns: ['PROP_ADD'], of: (row) => String(row.PROP_ADD ?? '').split(';')[0] }, drawnAcres: 'Area_Acres',
+  }),
+  mapped({
+    fips: '35009', state: 'NM', name: 'Curry County', publisher: 'Curry County and the New Mexico Environment Department', dataset: 'parcels',
+    layer: 'https://services8.arcgis.com/sqciGhV7WvGQn4ky/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('881'), areas: '2257', least: 13000, slow: true,
+    number: 'AccountNumber', line: 'SitusAddressAll', zip: { columns: ['SitusZipCode'], of: (row) => /^88\d{3}/.exec(row.SitusZipCode || '')?.[0] || '' },
+    // The state's class: RR a home, NR anything else, vacant land included.
+    kind: { columns: ['StateUseCode'], of: (row) => (/^RR/.test(row.StateUseCode || '') || !row.StateUseCode ? ['property', null] : ['other', null]) },
+    words: { columns: ['StateUseCode'], of: (row) => ({ RR: 'Residential', NR: 'Nonresidential' }[String(row.StateUseCode ?? '').slice(0, 2)] || null) },
+  }),
+  mapped({
+    fips: '35028', state: 'NM', name: 'Los Alamos County', publisher: 'Los Alamos County', dataset: 'parcels',
+    layer: 'https://gis.losalamosnm.us/securegis/rest/services/parcelviewer/ParcelViewer_parcels_only_features/FeatureServer/0', zones: () => censusZones('875'), least: 7500,
+    number: 'PIN', line: 'ADDRESS', drawnAcres: 'ACRES', kind: { columns: ['ACCT_TYPE'], of: losAlamos }, words: { columns: ['ACCT_TYPE'], of: (row) => LOS_ALAMOS[String(row.ACCT_TYPE ?? '').trim()]?.[1] || null },
+    shared: { columns: ['ACCT_TYPE'], of: (row) => /^CONDO/.test(row.ACCT_TYPE || '') },
   }),
 ]);
