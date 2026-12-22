@@ -91,7 +91,8 @@ extension PulseComposeReach {
             else { return nil }
             self = .nearby(
                 place,
-                isOnProfile: !post.madeUpName && post.showOnProfile != false,
+                // A post written for a business is on the business's page, never on its writer's.
+                isOnProfile: !post.madeUpName && post.creator?.identityType != "business" && post.showOnProfile != false,
                 opensByLink: !post.madeUpName && post.allowExternalShare != false
             )
         }
@@ -154,10 +155,15 @@ extension PulseComposeViewModel {
         return .nearby(
             place,
             map: map,
-            isOnProfile: request.postAs != "pen_name" && request.showOnProfile != false,
+            isOnProfile: request.postAs != "pen_name" && !isForBusiness(request) && request.showOnProfile != false,
             opensByLink: request.postAs != "pen_name"
                 && PostShareAudience.isOpen(readScope: nil, visibility: request.visibility, audience: request.audience)
         )
+    }
+
+    /// Written for a business, whose page it is on: its writer's profile never lists it (`GET /api/posts/user/:userId`).
+    private func isForBusiness(_ request: PostCreateRequest) -> Bool {
+        businessAuthorId != nil || request.postAs == "business"
     }
 
     /// What the map gives away of the place, said only where the server is sure to keep to it. It shows the exact place
