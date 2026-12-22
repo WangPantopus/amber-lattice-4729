@@ -4,19 +4,20 @@ package app.pantopus.android.ui.screens.feed.reinvented
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -160,13 +161,10 @@ private fun TopLine(
             Floating(!parts.onList) {
                 NavigationMenuButton(onClick = onOpenMenu, testTag = "reinventedPulse.menu", modifier = Modifier.size(44.dp))
             }
-            // A place searched: its pill by the scope pill, which keeps its icon (the line has room for one name).
+            // A place searched stands where the town does (the line has room for one name), with ✕ to put it away.
             val searched = parts.searched?.takeIf { !parts.atlas && parts.state.reach == ReinventedPulseViewModel.AROUND }
             if (searched != null) {
-                ScopePill(parts.state, onClick = onDial, compact = true, iconOnly = true, narrow = narrow)
-                // Its pin is the one beside it on a phone, so the name and its ✕ have the room.
-                ReinventedPlacePill(searched, parts.onClearPlace, Modifier.weight(1f, fill = false), showsPin = !narrow)
-                Spacer(Modifier.weight(0.001f))
+                SearchedPlace(searched, parts.state, onDial = onDial, onClear = parts.onClearPlace, modifier = Modifier.weight(1f))
             } else {
                 ScopePill(parts.state, onClick = onDial, modifier = Modifier.weight(1f), compact = true, narrow = narrow)
             }
@@ -342,6 +340,104 @@ private fun ScopePill(
     }
 }
 
+/**
+ * The place searched in the lens. On a phone it is one pill, so its name has all the room the line leaves (lead's ruling
+ * L49): the pin and the name open the reach dial, ✕ puts the place away. Its own pill stands beside the scope pill, which
+ * keeps its icon, only where both fit with the whole name.
+ */
+@Composable
+private fun SearchedPlace(
+    place: ReinventedSearchedPlace,
+    state: ReinventedPulseState,
+    onDial: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val name = pillWidth(place.name)
+        if (name <= TWO_PILLS_NAME && name + TWO_PILLS_REST <= maxWidth) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                ScopePill(state, onClick = onDial, compact = true, iconOnly = true)
+                ReinventedPlacePill(place, onClear)
+            }
+        } else {
+            OnePlacePill(place, onDial, onClear)
+        }
+    }
+}
+
+/** `pin · name · ✕` in one pill, two buttons 44 dp high. */
+@Composable
+private fun OnePlacePill(
+    place: ReinventedSearchedPlace,
+    onDial: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val shape = RoundedCornerShape(percent = 50)
+    Row(
+        modifier =
+            Modifier
+                .height(44.dp)
+                .clip(shape)
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, shape)
+                .testTag("reinventedPulse.place"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    // ✕ takes its room first: a long name gets shorter, never the way out.
+                    .weight(1f, fill = false)
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClick = onDial)
+                    .semantics(mergeDescendants = true) { contentDescription = "Showing ${place.label}. Change what Pulse shows" }
+                    .padding(start = Spacing.s2)
+                    .testTag("reinventedPulse.scope"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
+        ) {
+            PantopusIconImage(
+                icon = if (place.isAddress) PantopusIcon.Navigation else PantopusIcon.MapPin,
+                contentDescription = null,
+                size = 14.dp,
+                strokeWidth = 2.2f,
+                tint = PantopusColors.primary600,
+            )
+            Text(
+                text = place.name,
+                fontSize = SCOPE_SIZE,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.primary600,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .width(28.dp)
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClick = onClear)
+                    .semantics { contentDescription = "Stop showing ${place.label}" }
+                    .testTag("reinventedPulse.place.clear"),
+        ) {
+            PantopusIconImage(
+                icon = PantopusIcon.X,
+                contentDescription = null,
+                size = 13.dp,
+                strokeWidth = 2.4f,
+                tint = PantopusColors.primary600,
+            )
+        }
+    }
+}
+
+/** The longest name [ReinventedPlacePill] shows whole, and what stands around it: the scope pill's icon, the pin, ✕, the margins. */
+private val TWO_PILLS_NAME = 140.dp
+private val TWO_PILLS_REST = 132.dp
+
 /** What the scope pill says, how large, and whether its chevron has room. */
 private class ScopeWords(
     val text: String,
@@ -360,19 +456,22 @@ private fun scopeWords(
     room: Dp,
     chevron: Dp,
 ): ScopeWords {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val style = LocalTextStyle.current.copy(fontSize = SCOPE_SIZE, fontWeight = FontWeight.SemiBold)
-
-    // A dp to spare, so what was measured is never cut for a rounded pixel.
-    fun width(text: String) = with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp() } + 1.dp
     val full = scopeTitle(state)
     val town = if (state.reach == ReinventedPulseViewModel.AROUND) state.placeLabel ?: full else full
+    val townWidth = pillWidth(town)
     return when {
-        width(full) + chevron <= room -> ScopeWords(full, SCOPE_SIZE)
-        width(town) + chevron <= room -> ScopeWords(town, SCOPE_SIZE)
-        else -> ScopeWords(town, SCOPE_SIZE * (room / width(town)).coerceIn(SCOPE_SMALLEST, 1f), chevron = false)
+        pillWidth(full) + chevron <= room -> ScopeWords(full, SCOPE_SIZE)
+        townWidth + chevron <= room -> ScopeWords(town, SCOPE_SIZE)
+        else -> ScopeWords(town, SCOPE_SIZE * (room / townWidth).coerceIn(SCOPE_SMALLEST, 1f), chevron = false)
     }
+}
+
+/** How wide these words stand in a pill, with a dp to spare, so what was measured is never cut for a rounded pixel. */
+@Composable
+private fun pillWidth(text: String): Dp {
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current.copy(fontSize = SCOPE_SIZE, fontWeight = FontWeight.SemiBold)
+    return with(LocalDensity.current) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp() } + 1.dp
 }
 
 private val SCOPE_SIZE = 13.sp

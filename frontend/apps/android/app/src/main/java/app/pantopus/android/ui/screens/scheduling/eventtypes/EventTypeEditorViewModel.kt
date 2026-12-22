@@ -409,7 +409,12 @@ class EventTypeEditorViewModel
 
         private fun SchedulingError.editorMessage(): String =
             when (this) {
-                is SchedulingError.Secret -> "You don't have access to edit this event type."
+                is SchedulingError.Secret ->
+                    if (owner is SchedulingOwner.Business) {
+                        "Your role can't change services. Ask the owner."
+                    } else {
+                        "You don't have access to edit this event type."
+                    }
                 is SchedulingError.Generic -> message
                 else -> "Couldn't load this event type."
             }

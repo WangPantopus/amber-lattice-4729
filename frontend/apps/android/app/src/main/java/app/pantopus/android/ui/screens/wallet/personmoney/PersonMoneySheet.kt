@@ -123,7 +123,7 @@ fun PersonMoneySheet(
                 Text(
                     text =
                         if (mode == PersonMoneyMode.Request) {
-                            "Ask $first to pay you by card for something. They see it here and in To pay."
+                            "Ask $first to pay you by card for something. They see it here and in Pay & Wallet."
                         } else {
                             "Pay $first by card for something. They get it 48 hours after you pay."
                         },

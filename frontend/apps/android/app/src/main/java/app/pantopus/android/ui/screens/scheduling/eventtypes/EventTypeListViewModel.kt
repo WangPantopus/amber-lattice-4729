@@ -5,11 +5,13 @@ package app.pantopus.android.ui.screens.scheduling.eventtypes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.scheduling.CreateEventTypeRequest
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
 import app.pantopus.android.data.api.models.scheduling.UpdateEventTypeRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
@@ -50,6 +52,7 @@ class EventTypeListViewModel
         private val errors: SchedulingErrorDecoder,
         private val flags: SchedulingFeatureFlags,
         private val ownerRelay: SchedulingEditorOwnerRelay,
+        private val team: BusinessTeamRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private var owner: SchedulingOwner =
@@ -100,7 +103,9 @@ class EventTypeListViewModel
 
         private var allTypes: List<EventTypeDto> = emptyList()
         private var pageSlug: String? = null
-        private var canEdit: Boolean = true
+        private var listRefused = false
+        private var roleMayEdit = true
+        private val canEdit: Boolean get() = !listRefused && roleMayEdit
 
         fun start() {
             if (started) {
@@ -138,6 +143,7 @@ class EventTypeListViewModel
                         return@launch
                     }
                     owner = resolved
+                    roleMayEdit = true
                     fetch()
                 }
         }
@@ -219,8 +225,25 @@ class EventTypeListViewModel
                     (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { SchedulingOwner.Business(it) }
             }
 
+        /**
+         * Everyone on a business's team sees its services; changing them needs `catalog.edit` (`schedulingShared.js`). Asked
+         * beside the list, which never waits for it. Only an answer that says no closes the buttons: a business signed in
+         * with its own account is refused here (403) and may change everything.
+         */
+        private fun askRole() {
+            val business = owner as? SchedulingOwner.Business ?: return
+            viewModelScope.launch {
+                val access = (team.access(business.businessUserId) as? NetworkResult.Success)?.data ?: return@launch
+                if (owner != business) return@launch
+                roleMayEdit = access.allows(BusinessPermission.CATALOG_EDIT)
+                if (!roleMayEdit) _reordering.value = false
+                if (_state.value is EventTypeListUiState.Content) rebuild()
+            }
+        }
+
         private suspend fun fetch() {
-            canEdit = true
+            listRefused = false
+            askRole()
             // Booking-page slug (for per-event-type share links); failures are non-fatal.
             pageSlug = repo.getBookingPage(owner).dataOrNull()?.page?.slug
 
@@ -235,11 +258,10 @@ class EventTypeListViewModel
                         // Gated owner (403): render the read-only catalog with a lock banner
                         // instead of a full-screen Error (design FrameGated). The list endpoint
                         // returns no rows on 403, so the banner sits above whatever loaded.
-                        canEdit = false
+                        listRefused = true
                         allTypes = emptyList()
                         rebuild()
                     } else {
-                        canEdit = true
                         _state.value = EventTypeListUiState.Error(decoded.listMessage())
                     }
                 }
