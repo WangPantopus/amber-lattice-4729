@@ -77,6 +77,8 @@ struct BusinessMapSuggestSheet: View {
     @State private var sending = false
     @State private var errorMessage: String?
     @State private var submittedName: String?
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
 
     init(initialName: String? = nil) {
         _name = State(initialValue: initialName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
@@ -189,6 +191,8 @@ struct BusinessMapSuggestSheet: View {
                 }
             }
         }
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("businessMap.suggestSheet")
     }
 

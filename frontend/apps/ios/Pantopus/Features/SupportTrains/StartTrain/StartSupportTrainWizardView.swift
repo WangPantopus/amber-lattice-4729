@@ -30,22 +30,12 @@ public struct StartSupportTrainWizardView: View {
     public var body: some View {
         ScrollViewReader { proxy in
             WizardShell(model: viewModel, identity: .warm) {
-                if WideLayout.isPad {
-                    // An iPad window: the step's form beside the train's page as helpers will see it, filled in
-                    // live; a narrow window keeps the phone's one column.
-                    StartTrainWideStep(showsPreview: viewModel.step != .success) {
-                        stepBody
-                        launchErrorBanner
-                    } preview: {
-                        StartTrainPreviewPanel(viewModel: viewModel)
-                    }
-                } else {
-                    stepBody
-                    launchErrorBanner
-                }
+                stepBody
+                launchErrorBanner
             }
-            // On an iPad window wide enough for the form and the preview, the wizard takes the window's whole width.
-            .wideColumnsScreen()
+            // On a big screen wide enough, the train's page as helpers will see it, filled in live beside the step; and
+            // beside "Train launched", the page that opened.
+            .livePreview { StartTrainPreviewPanel(viewModel: viewModel) }
             // The error sits under the review's last section. Bring it into view and read it
             // out, so a failed launch doesn't look like nothing happened.
             .onChange(of: viewModel.launchError) { _, error in

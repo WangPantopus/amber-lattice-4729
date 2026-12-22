@@ -14,6 +14,7 @@ import StarPicker from '@/components/reviews/StarPicker';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { useSocketConnected } from '@/hooks/useSocket';
+import { activityHref } from '@/lib/activityHub';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { asMyself } from './asMyself';
@@ -129,7 +130,7 @@ export default function OrderTracker({ id }: { id: string }) {
         </p>
         {!missing ? <button type="button" onClick={() => void read.refetch()} className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Try again</button>
           : getAuthToken() === null ? <Link href={authPageHref('/login', isToken(id) ? '/app/orders' : `/order/${id}`)} className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Sign in</Link>
-            : <Link href="/app/orders" className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">My orders</Link>}
+            : <Link href={activityHref('orders')} className="mt-4 inline-block rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">Orders, bookings &amp; rewards</Link>}
       </div>
     );
   }
