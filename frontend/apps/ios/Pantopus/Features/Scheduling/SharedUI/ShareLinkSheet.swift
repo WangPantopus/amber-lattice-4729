@@ -53,9 +53,11 @@ public struct ShareLinkSheet: View {
     @State private var qrScreen: CGSize = .zero
     @State private var qrHinge: PlaceHinge?
     @State private var qrFold: CGRect?
-    /// The card's width, for a code large enough to scan from the card itself.
-    @State private var cardWidth: CGFloat = 0
+    /// The sheet is wide enough for the code beside its words (the open Duo's).
+    @State private var isWideSheet = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The sheet is an iPad's card, which always holds a large code.
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
 
     /// Where the full-screen QR and its words go.
     private enum QRPlacing {
@@ -105,8 +107,10 @@ public struct ShareLinkSheet: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 11) {
-                if !isLive { draftBanner }
+            // On an iPad whose card holds two columns: the code on the left, the link and what to do with it on the
+            // right; elsewhere one column in this order.
+            WideColumns {
+                if !isLive { draftBanner.schedulingSection(.trailing, order: 0, spacing: 11) }
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     overline
                     urlCard
@@ -114,15 +118,18 @@ public struct ShareLinkSheet: View {
                         .font(.system(size: 11, weight: .regular))
                         .foregroundStyle(Theme.Color.appTextMuted)
                 }
-                shareTargets
-                qrCard
-                toggles
-                regenerate
+                .schedulingSection(.trailing, order: 1, spacing: 11, isFirst: isLive)
+                shareTargets.schedulingSection(.trailing, order: 2, spacing: 11)
+                qrCard.schedulingSection(.leading, order: 3, spacing: 11)
+                toggles.schedulingSection(.trailing, order: 4, spacing: 11)
+                regenerate.schedulingSection(.trailing, order: 5, spacing: 11)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s5)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardWidth = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= Self.codeBesideWordsWidth + 2 * Spacing.s4 } action: {
+            isWideSheet = $0
+        }
         .background(Theme.Color.appSurface)
         .dismissesOnEscape()
         .accessibilityIdentifier("scheduling.shareLinkSheet")
@@ -257,7 +264,10 @@ public struct ShareLinkSheet: View {
                 if WideLayout.isBigScreen { sharing = true } else { onShare() }
             }
             .systemShareSheet(isPresented: $sharing) { [url] }
-            shareTile(icon: .qrCode, label: "QR code") { showQR = true }
+            // A large code in the card has a button of its own for the full screen.
+            if !showsLargeCode {
+                shareTile(icon: .qrCode, label: "QR code") { showQR = true }
+            }
             shareTile(icon: .messageCircle, label: "Messages", action: onMessages)
             shareTile(icon: .mail, label: "Email", action: onEmail)
         }
@@ -287,32 +297,26 @@ public struct ShareLinkSheet: View {
         .accessibilityLabel(label)
     }
 
-    /// An iPad's card and the open Duo's hold a code to scan at once; a phone's row shows what "Show QR" opens.
+    /// The card holds a code to scan at once: an iPad's, and the open Duo's. For what goes with it; the code itself is
+    /// picked as the card is laid out (`qrCard`).
     private var showsLargeCode: Bool {
-        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && cardWidth >= 480
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && (isFittedCard || isWideSheet)
     }
 
+    /// The least width of the large code beside its words.
+    private static let codeBesideWordsWidth: CGFloat = 480
+
+    /// The code to scan, as large as its place allows; a phone's row shows what "Show QR" opens. Picked by the room as
+    /// the card is laid out, so the card opens at its own size.
     private var qrCard: some View {
         Group {
-            if showsLargeCode {
-                HStack(spacing: Spacing.s5) {
-                    framedCode(side: 180, border: 12)
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        codeWords(title: 16, line: 13, spacing: 3)
-                        showQRButton
-                    }
-                    Spacer(minLength: 0)
+            if WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    codeBesideWords
+                    if isFittedCard { codeOverWords } else { codeRow }
                 }
-                .padding(Spacing.s4)
             } else {
-                HStack(spacing: 11) {
-                    framedCode(side: 32, border: 4)
-                    codeWords(title: 12.5, line: 10.5, spacing: 1)
-                    Spacer(minLength: Spacing.s2)
-                    showQRButton
-                }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 9)
+                codeRow
             }
         }
         .background(Theme.Color.appSurface)
@@ -322,6 +326,42 @@ public struct ShareLinkSheet: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .pantopusShadow(PantopusShadow.sm)
+    }
+
+    private var codeRow: some View {
+        HStack(spacing: 11) {
+            framedCode(side: 32, border: 4)
+            codeWords(title: 12.5, line: 10.5, spacing: 1)
+            Spacer(minLength: Spacing.s2)
+            showQRButton("Show QR", spoken: "Show QR code")
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+    }
+
+    /// The whole card's width in one column.
+    private var codeBesideWords: some View {
+        HStack(spacing: Spacing.s5) {
+            framedCode(side: 180, border: 18)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                codeWords(title: 16, line: 13, spacing: 3)
+                showQRButton("Full screen", spoken: "Full screen QR code")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Spacing.s4)
+        .frame(minWidth: Self.codeBesideWordsWidth, maxWidth: .infinity)
+    }
+
+    /// A column of its own.
+    private var codeOverWords: some View {
+        VStack(spacing: Spacing.s4) {
+            framedCode(side: 220, border: 22)
+            codeWords(title: 16, line: 13, spacing: 3, alignment: .center)
+            showQRButton("Full screen", spoken: "Full screen QR code")
+        }
+        .padding(Spacing.s4)
+        .frame(maxWidth: .infinity)
     }
 
     private func framedCode(side: CGFloat, border: CGFloat) -> some View {
@@ -336,8 +376,13 @@ public struct ShareLinkSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private func codeWords(title: CGFloat, line: CGFloat, spacing: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: spacing) {
+    private func codeWords(
+        title: CGFloat,
+        line: CGFloat,
+        spacing: CGFloat,
+        alignment: HorizontalAlignment = .leading
+    ) -> some View {
+        VStack(alignment: alignment, spacing: spacing) {
             Text("Scan to book")
                 .font(.system(size: title, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
@@ -347,9 +392,9 @@ public struct ShareLinkSheet: View {
         }
     }
 
-    private var showQRButton: some View {
+    private func showQRButton(_ title: String, spoken: String) -> some View {
         Button { showQR = true } label: {
-            Text("Show QR")
+            Text(title)
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(Theme.Color.primary700)
                 .padding(.horizontal, Spacing.s3)
@@ -362,7 +407,8 @@ public struct ShareLinkSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Show QR code")
+        .accessibilityLabel(spoken)
+        .accessibilityIdentifier("scheduling.shareLinkSheet.showQR")
     }
 
     private var toggles: some View {
