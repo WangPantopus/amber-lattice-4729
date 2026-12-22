@@ -141,6 +141,7 @@ struct StoryReaderView: View {
                     .frame(minWidth: 320, idealWidth: 360)
                     .presentationCompactAdaptation(.sheet)
                     // Only where the popover becomes a sheet (a phone).
+                    // swiftlint:disable:next raw_presentation_detents
                     .presentationDetents([.height(240), .medium])
             }
             if let talk = reader.talk {
