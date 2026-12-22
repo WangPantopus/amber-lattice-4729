@@ -120,6 +120,7 @@ public struct PropertyCorrectionView: View {
                                 )
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerCardHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
             }

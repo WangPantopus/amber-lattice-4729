@@ -410,15 +410,19 @@ public struct GigDetailView: View {
             if viewModel.showPaymentCard, let payment = viewModel.payment {
                 GigPaymentCard(payment: payment, stateInfo: viewModel.paymentStateInfo)
                 if viewModel.canOpenAssignedAuthorization {
-                    Button("Payment authorization") {
+                    Button {
                         authorizationLifetime = viewModel.makeAssignedAuthorizationViewModel()
                         authorizationTarget = authorizationLifetime
+                    } label: {
+                        Text("Payment authorization").pointerHighlight(outset: Spacing.s2)
                     }
                     .accessibilityIdentifier("gigDetail.authorization")
                 }
                 if viewModel.canOpenRefunds {
-                    Button("Refunds and hold releases") { refundTarget = viewModel.makeRefundViewModel() }
-                        .accessibilityIdentifier("gigDetail.refunds")
+                    Button { refundTarget = viewModel.makeRefundViewModel() } label: {
+                        Text("Refunds and hold releases").pointerHighlight(outset: Spacing.s2)
+                    }
+                    .accessibilityIdentifier("gigDetail.refunds")
                 }
             }
             if viewModel.showReviewSection {
@@ -475,6 +479,7 @@ public struct GigDetailView: View {
                     UserDefaults.standard.set(true, forKey: "pantopus.wave4.gigPromptDismissed")
                 } label: {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss")
@@ -488,6 +493,7 @@ public struct GigDetailView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Spacing.s2)
                     .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primarySolid))
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
         }
@@ -508,16 +514,19 @@ public struct GigDetailView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
             Spacer(minLength: 0)
-            Button("Invite") { invitingWorker = true }
-                .pulseFont(sized: 13, weight: .semibold)
-                .foregroundStyle(Theme.Color.primaryTint)
-                .padding(.horizontal, Spacing.s3)
-                .padding(.vertical, Spacing.s2)
-                .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary50))
-                .buttonStyle(.plain)
-                .systemShareSheet(isPresented: $invitingWorker, detents: [.medium, .large]) {
-                    BusinessMapOpen.inviteText(name: viewModel.pendingReview?.revieweeName ?? "").map { [$0] } ?? []
-                }
+            Button { invitingWorker = true } label: {
+                Text("Invite")
+                    .pulseFont(sized: 13, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryTint)
+                    .padding(.horizontal, Spacing.s3)
+                    .padding(.vertical, Spacing.s2)
+                    .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary50))
+                    .pointerLift(cornerRadius: Radii.md)
+            }
+            .buttonStyle(.plain)
+            .systemShareSheet(isPresented: $invitingWorker, detents: [.medium, .large]) {
+                BusinessMapOpen.inviteText(name: viewModel.pendingReview?.revieweeName ?? "").map { [$0] } ?? []
+            }
         }
         .padding(Spacing.s4)
         .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
@@ -626,6 +635,7 @@ public struct GigDetailView: View {
                     Icon(.share, size: 18, strokeWidth: 2, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Share task")
@@ -646,6 +656,7 @@ public struct GigDetailView: View {
                     )
                     .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(viewModel.isSaved ? "Saved — tap to unsave" : "Save task")
@@ -751,6 +762,7 @@ public struct GigDetailView: View {
                             .frame(height: 48)
                             .background(Theme.Color.primary50)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                            .pointerLift()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("tip.amount.\(cents)")
@@ -793,13 +805,16 @@ public struct GigDetailView: View {
                     .frame(height: 46)
                     .background(customTipCents == nil ? Theme.Color.appSurfaceSunken : Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .disabled(customTipCents == nil || (!viewModel.mayChooseTip && !viewModel.mayContinueTip))
             .buttonStyle(.plain)
             .accessibilityIdentifier("tip.amount.customSubmit")
-            Button(viewModel.mayCancelTip ? "Cancel tip" : "Not now") {
+            Button {
                 showTipSheet = false
                 if viewModel.mayCancelTip { Task { await viewModel.cancelOriginalTip() } }
+            } label: {
+                Text(viewModel.mayCancelTip ? "Cancel tip" : "Not now").pointerHighlight(outset: Spacing.s2)
             }
             .disabled(viewModel.tipBusy)
             .font(.system(size: 13, weight: .semibold))
@@ -812,10 +827,16 @@ public struct GigDetailView: View {
         .presentationBackground(Theme.Color.appSurface)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tip.amount")
+        // Esc is "Not now", never "Cancel tip", and no key sends a tip.
+        .closesOnEscape("Not Now", enabled: tipSheetClosesByKey) { showTipSheet = false }
         .task {
             await viewModel.prepareTip()
             if let amount = viewModel.tipOriginalAmount { tipCustomAmountText = String(format: "%.2f", Double(amount) / 100) }
         }
+    }
+
+    private var tipSheetClosesByKey: Bool {
+        !viewModel.mayCancelTip && !viewModel.tipBusy && (viewModel.hasTipOriginal || tipCustomAmountText.isEmpty)
     }
 
     private var customTipCents: Int? {

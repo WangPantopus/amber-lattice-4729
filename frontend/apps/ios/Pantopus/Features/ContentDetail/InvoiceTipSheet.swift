@@ -71,6 +71,10 @@ struct InvoiceTipSheet: View {
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .interactiveDismissDisabled(viewModel.isPayingWithTip)
         .accessibilityIdentifier("tipSheet")
+        // No ⌘↩: a key never pays.
+        .closesOnEscape("Cancel", enabled: !viewModel.isPayingWithTip && viewModel.customTipText.isEmpty) {
+            viewModel.isTipSheetPresented = false
+        }
     }
 
     private func choices(_ quote: InvoicePayQuoteDTO) -> some View {
@@ -118,6 +122,7 @@ struct InvoiceTipSheet: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isOn ? 2 : 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -163,6 +168,7 @@ struct InvoiceTipSheet: View {
                     }
                     .frame(minWidth: 64, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tipSheet.customApply")

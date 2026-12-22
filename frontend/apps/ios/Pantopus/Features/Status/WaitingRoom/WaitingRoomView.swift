@@ -259,6 +259,7 @@ public struct WaitingRoomView: View {
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 9, x: 0, y: 8)
+                    .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("waitingRoomPrimaryCta")
@@ -269,6 +270,7 @@ public struct WaitingRoomView: View {
                     Text(viewModel.content.secondaryCta.label)
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
                 }

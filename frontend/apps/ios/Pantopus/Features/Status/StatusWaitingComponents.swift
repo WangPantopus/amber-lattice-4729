@@ -106,6 +106,7 @@ struct StatusStackButton: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 9, x: 0, y: 8)
+                .pointerLift()
         case .outline:
             content(textColor: button.isDisabled ? Theme.Color.appTextMuted : Theme.Color.appText)
                 .frame(maxWidth: .infinity)
@@ -116,11 +117,13 @@ struct StatusStackButton: View {
                         .stroke(button.isDisabled ? Theme.Color.appBorder : Theme.Color.appBorderStrong, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
         case .underline:
             Text(button.label)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.Color.primaryInk)
                 .underline()
+                .pointerHighlight(outset: Spacing.s2)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)
         }
