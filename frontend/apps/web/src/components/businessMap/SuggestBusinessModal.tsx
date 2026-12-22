@@ -5,9 +5,12 @@
 // residential blocking and 100 m duplicate detection before queueing for admin approval.
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { BusinessMapGroup } from '@pantopus/api';
+import AddressAutocomplete from '@/components/AddressAutocomplete';
+import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 import { GROUP_CHIPS } from './groups';
 
 const CATEGORY_OPTIONS: { key: BusinessMapGroup; label: string }[] = [
@@ -17,9 +20,12 @@ const CATEGORY_OPTIONS: { key: BusinessMapGroup; label: string }[] = [
 
 export default function SuggestBusinessModal({
   initialName = '',
+  near = null,
   onClose,
 }: {
   initialName?: string;
+  /** The middle of the map, so the address lookup starts there. */
+  near?: { lat: number; lng: number } | null;
   onClose(): void;
 }) {
   const [name, setName] = useState(initialName);
@@ -35,13 +41,10 @@ export default function SuggestBusinessModal({
   const [error, setError] = useState<string | null>(null);
   const [submittedName, setSubmittedName] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // On document.body: inside the map the window sat under the list, the search box and the kinds of business.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>(onClose, null, mounted);
 
   const ready =
     name.trim().length >= 2 &&
@@ -76,18 +79,16 @@ export default function SuggestBusinessModal({
     }
   };
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <div
       className="bm-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="bm-missing-title"
-      data-covers-shell=""
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bm-modal">
+      <div className="bm-modal" ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="bm-missing-title">
         <div className="bm-modal-head">
           <h2 id="bm-missing-title">Suggest a missing business</h2>
           <button type="button" className="bm-modal-close" aria-label="Close" onClick={onClose}>
@@ -137,17 +138,25 @@ export default function SuggestBusinessModal({
               </select>
             </label>
 
-            <label className="bm-field">
-              <span>Street address *</span>
-              <input
-                type="text"
+            <div className="bm-field">
+              <span id="bm-missing-street">Street address *</span>
+              <AddressAutocomplete
+                labelId="bm-missing-street"
                 value={street}
-                maxLength={200}
-                required
-                placeholder="e.g. 1700 Main St"
-                onChange={(e) => setStreet(e.target.value)}
+                onChange={setStreet}
+                onSelectNormalized={(picked) => {
+                  setStreet(picked.address);
+                  setCity(picked.city);
+                  setState(picked.state);
+                  setZipcode(picked.zipcode);
+                }}
+                near={near}
+                streetOnly
+                placeholder="Start typing, then pick the address"
+                hintText={null}
+                inputClassName=""
               />
-            </label>
+            </div>
 
             <div className="bm-field-row">
               <label className="bm-field bm-field-city">
@@ -237,6 +246,7 @@ export default function SuggestBusinessModal({
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

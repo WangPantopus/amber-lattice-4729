@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -54,6 +55,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.living.LivingAskAnswerCardDto
 import app.pantopus.android.data.living.LivingAskMatchDto
 import app.pantopus.android.data.living.LivingRepository
 import app.pantopus.android.data.living.searchRefusal
@@ -86,9 +88,13 @@ import kotlin.math.cos
 /** What the map was asked, and the pins it lit. */
 data class LivingAskState(
     val q: String? = null,
-    /** The map's pin ids (`ring-…`, `mark-…`, `kept-…`) that matched, with the words each matched; null while not asked. */
+    /** The map's pin ids (`ring-…`, `mark-…`, `kept-…`, `ticket-…`) that matched, with the words each matched; null while not asked. */
     val lit: Map<String, List<String>>? = null,
     val more: Boolean = false,
+    val intent: String? = null,
+    val answer: LivingAskAnswerCardDto? = null,
+    val fallbackTime: String? = null,
+    val fallbackCount: Int = 0,
     val asking: Boolean = false,
     val error: String? = null,
     /** How many of the pins in view are lit. */
@@ -142,6 +148,17 @@ class LivingAskViewModel
             items = shown
             if (_state.value.lit != null) light()
             if (_state.value.listening) hear()
+        }
+
+        /** Seeds a fallback box from the person's known location before Google Maps reports its first viewport. */
+        fun seedAreaIfUnset(
+            fallback: ReinventedBox?,
+            at: String,
+            shown: List<ReinventedMapItem>,
+        ) {
+            if (box == null && fallback != null) box = fallback
+            if (time == null) time = at
+            if (items.isEmpty() && shown.isNotEmpty()) items = shown
         }
 
         fun toggleListen() {
@@ -225,7 +242,17 @@ class LivingAskViewModel
                     when (val answer = repository.askMap(q, area, at)) {
                         is NetworkResult.Success -> {
                             matches = answer.data.matches
-                            _state.update { it.copy(q = q, more = answer.data.more, asking = false) }
+                            _state.update {
+                                it.copy(
+                                    q = q,
+                                    more = answer.data.more,
+                                    intent = answer.data.intent,
+                                    answer = answer.data.answer,
+                                    fallbackTime = answer.data.fallbackTime,
+                                    fallbackCount = answer.data.fallbackCount,
+                                    asking = false,
+                                )
+                            }
                             light()
                         }
                         is NetworkResult.Failure -> _state.update { it.copy(asking = false, error = searchRefusal(answer.error)) }
@@ -240,21 +267,27 @@ class LivingAskViewModel
             _state.value = LivingAskState()
         }
 
-        /** A Moment lights its ring (or the reader's own kept pin); a post lights its mark. */
+        /** A Moment lights its ring (or the reader's own kept pin); a post lights its mark; a plan lights its ticket. */
         private fun light() {
             val byMoment = mutableMapOf<String, String>()
             val byPost = mutableMapOf<String, String>()
+            val byPlan = mutableMapOf<String, String>()
             items.forEach { item ->
                 when (item) {
                     is ReinventedMapItem.Ring -> item.ring.moments.forEach { byMoment[it.id] = item.id }
                     is ReinventedMapItem.Kept -> byMoment[item.kept.moment.id] = item.id
                     is ReinventedMapItem.Mark -> byPost[item.mark.post.id] = item.id
-                    is ReinventedMapItem.Ticket -> Unit
+                    is ReinventedMapItem.Ticket -> byPlan[item.ticket.id] = item.id
                 }
             }
             val lit = mutableMapOf<String, MutableList<String>>()
             matches.forEach { match ->
-                val pin = (if (match.type == "post") byPost[match.id] else byMoment[match.id]) ?: return@forEach
+                val pin =
+                    when (match.type) {
+                        "post" -> byPost[match.id]
+                        "plan" -> byPlan[match.id]
+                        else -> byMoment[match.id]
+                    } ?: return@forEach
                 val words = lit.getOrPut(pin) { mutableListOf() }
                 match.words.filterNot { it in words }.forEach { words += it }
             }
@@ -396,7 +429,15 @@ internal fun LivingSearchBox(
                     tint = PantopusColors.appTextSecondary,
                 )
                 Box(Modifier.weight(1f)) {
-                    if (text.isEmpty()) Text(look.hint, fontSize = 15.sp, color = PantopusColors.appTextSecondary)
+                    if (text.isEmpty()) {
+                        Text(
+                            look.hint,
+                            fontSize = 15.sp,
+                            color = PantopusColors.appTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     inner()
                 }
                 when {
@@ -461,10 +502,12 @@ private fun heard(state: LivingAskState): String? {
 /** "3 lit for "cafe"", or that nothing here matched, or why it couldn't ask, or what Listen hears. */
 private fun said(state: LivingAskState): String? {
     val q = state.q
+    val headline = state.answer?.headline?.takeIf { it.isNotBlank() }
     return when {
         state.error != null -> state.error
         state.lit == null -> heard(state)
         q == null -> null
+        headline != null -> if (state.shown > 0) "$headline · ${state.shown} lit" else headline
         state.shown == 0 -> "Nothing here for “$q”. Move the map or try other words."
         else -> "${state.shown} lit for “$q”" + if (state.more) ", and more beyond these" else ""
     }

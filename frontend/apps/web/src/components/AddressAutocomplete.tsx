@@ -237,6 +237,8 @@ export default function AddressAutocomplete({
       case 'Escape':
         if (!open) return;
         e.preventDefault();
+        // It closes the list only, not the window the field sits in.
+        e.nativeEvent.stopImmediatePropagation();
         setOpen(false);
         setActiveIndex(-1);
         break;
