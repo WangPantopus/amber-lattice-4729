@@ -182,16 +182,18 @@ export default function AdminCrewDaysPage() {
                     Mark as brought by Pantopus
                   </button>
                 </form>
-                {results.length > 0 && (
-                  <ul className="mt-3 space-y-1" role="status" data-testid="admin-crew-days-results">
-                    {results.map((r) => (
-                      <li key={r.typed} className="text-sm break-words">
-                        <span className="font-medium text-app-text">{r.name ? `${r.name} · ${r.typed}` : r.typed}</span>{' '}
-                        <span className={['marked', 'already'].includes(r.outcome) ? 'text-app-text-secondary' : 'text-red-600'}>{r.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <div role="status">
+                  {results.length > 0 && (
+                    <ul className="mt-3 space-y-1" data-testid="admin-crew-days-results">
+                      {results.map((r) => (
+                        <li key={r.typed} className="text-sm break-words">
+                          <span className="font-medium text-app-text">{r.name ? `${r.name} · ${r.typed}` : r.typed}</span>{' '}
+                          <span className={['marked', 'already'].includes(r.outcome) ? 'text-app-text-secondary' : 'text-red-600'}>{r.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </section>
             )}
 
