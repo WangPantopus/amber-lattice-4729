@@ -728,15 +728,19 @@ extension GigsFeedViewModel {
         )
     }
 
-    /// Browse response → sectioned render content. Vertical sections cap
-    /// at 3 rows; rails keep the backend's 5-item batches.
+    /// A vertical section's rows on a phone.
+    static let phoneSectionRows = 3
+
+    /// Browse response → sectioned render content, with every row the
+    /// backend sent (5 a section, up to 10 new ones). The view draws a
+    /// phone's three of a vertical section, or whole lines on a big screen.
     static func projectBrowse(_ response: GigsBrowseResponse) -> GigsBrowseContent {
         GigsBrowseContent(
-            bestMatches: response.sections.bestMatches.prefix(3).map(projectBrowseRow),
+            bestMatches: response.sections.bestMatches.map(projectBrowseRow),
             urgentRail: response.sections.urgent.map(projectRail),
-            newToday: response.sections.newToday.prefix(3).map(projectBrowseRow),
+            newToday: response.sections.newToday.map(projectBrowseRow),
             highPayingRail: response.sections.highPaying.map(projectRail),
-            quickJobs: response.sections.quickJobs.prefix(3).map(projectBrowseRow),
+            quickJobs: response.sections.quickJobs.map(projectBrowseRow),
             clusters: response.sections.clusters.map(projectCluster),
             totalActive: response.totalActive ?? 0
         )
@@ -805,7 +809,8 @@ extension GigsFeedViewModel {
     static func widgetTasks(fromBrowse content: GigsBrowseContent) -> [GigWidgetTask] {
         var seen = Set<String>()
         var tasks: [GigWidgetTask] = []
-        let rows = content.bestMatches + content.newToday + content.quickJobs
+        // As many of each as a phone's page shows, so no section crowds the others out.
+        let rows = [content.bestMatches, content.newToday, content.quickJobs].flatMap { $0.prefix(phoneSectionRows) }
         for row in rows where seen.insert(row.id).inserted {
             tasks.append(widgetTask(from: row))
         }

@@ -9,7 +9,7 @@
 //
 //  On an iPad and the open iPhone Duo every section is a grid, three or four
 //  cards across a 13" iPad and one each side of the Duo's fold, the two rails
-//  too: nothing scrolls sideways out of sight.
+//  too: nothing scrolls sideways out of sight, and no line ends with a hole.
 //
 
 import SwiftUI
@@ -111,9 +111,9 @@ struct GigsBrowseSectionsView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             sectionHeader(title, onSeeAll: onSeeAll)
             if WideLayout.mayBeBigScreen {
-                GigsSectionGrid { gigRows(rows, fillsHeight: true) }
+                GigsSectionGrid(available: rows.count) { gigRows(Array(rows.prefix($0)), fillsHeight: true) }
             } else {
-                gigRows(rows, fillsHeight: false)
+                gigRows(Array(rows.prefix(GigsFeedViewModel.phoneSectionRows)), fillsHeight: false)
             }
         }
         .accessibilityIdentifier(identifier)
@@ -141,8 +141,8 @@ struct GigsBrowseSectionsView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             sectionHeader(title, onSeeAll: onSeeAll)
             if WideLayout.isBigScreen {
-                GigsSectionGrid {
-                    ForEach(cards) { card in
+                GigsSectionGrid(available: cards.count, inOneColumn: cards.count) { shown in
+                    ForEach(cards.prefix(shown)) { card in
                         GigRailCard(content: card, fillsColumn: true) { onOpenGig(card.id) }
                     }
                 }
@@ -199,12 +199,20 @@ struct GigsBrowseSectionsView: View {
     }
 }
 
-/// A section's cards on a big screen: the same columns in every section, so they stand under each other down the page.
+/// A section's cards on a big screen: the same columns in every section, so they stand under each other down the page,
+/// and whole lines of them, one where three or more stand across and two of two. "See all" has the rest.
 private struct GigsSectionGrid<Content: View>: View {
-    @ViewBuilder let content: () -> Content
+    /// How many cards the section has.
+    let available: Int
+    /// How many it shows one under the other: in a narrow window, on the closed Duo, at the accessibility text sizes.
+    var inOneColumn = GigsFeedViewModel.phoneSectionRows
+    /// Told how many to draw.
+    @ViewBuilder let content: (Int) -> Content
 
     var body: some View {
-        FoldClearGrid(phone: 1, minimum: 280, spacing: Spacing.s2, content: content)
+        FoldClearGrid(phone: 1, minimum: 280, spacing: Spacing.s2) { across in
+            content(min(available, across == 1 ? inOneColumn : across == 2 ? 4 : across))
+        }
     }
 }
 
@@ -333,6 +341,9 @@ struct GigClusterChip: View {
 /// Browse-mode loading frame — stacked section skeletons mirroring the
 /// loaded geometry (header shimmer + rows / rail tiles).
 struct GigsBrowseSkeleton: View {
+    /// What the server sends for most sections.
+    private static let fullSection = 5
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -350,9 +361,9 @@ struct GigsBrowseSkeleton: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Shimmer(width: 120, height: 12, cornerRadius: Radii.xs)
             if WideLayout.mayBeBigScreen {
-                // The loaded sections' columns, filled once across a 13" iPad.
-                GigsSectionGrid {
-                    ForEach(0..<(WideLayout.isBigScreen ? 4 : rows), id: \.self) { _ in
+                // The loaded sections' columns and lines.
+                GigsSectionGrid(available: WideLayout.isBigScreen ? Self.fullSection : rows) { shown in
+                    ForEach(0..<shown, id: \.self) { _ in
                         FeedSkeletonCard()
                     }
                 }
@@ -368,8 +379,8 @@ struct GigsBrowseSkeleton: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Shimmer(width: 120, height: 12, cornerRadius: Radii.xs)
             if WideLayout.isBigScreen {
-                GigsSectionGrid {
-                    ForEach(0..<4, id: \.self) { _ in
+                GigsSectionGrid(available: Self.fullSection, inOneColumn: 4) { shown in
+                    ForEach(0..<shown, id: \.self) { _ in
                         Shimmer(height: 76, cornerRadius: 14)
                     }
                 }

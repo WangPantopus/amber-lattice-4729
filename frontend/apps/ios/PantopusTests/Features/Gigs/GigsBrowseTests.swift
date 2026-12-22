@@ -160,14 +160,13 @@ final class GigsBrowseTests: XCTestCase {
 
     // MARK: - Projection
 
-    func testProjectBrowseCapsVerticalSectionsAtThree() throws {
+    func testProjectBrowseKeepsEveryRow() throws {
         let response = try JSONDecoder().decode(
             GigsBrowseResponse.self,
             from: Data(Self.browseJSON.utf8)
         )
         let content = GigsFeedViewModel.projectBrowse(response)
-        XCTAssertEqual(content.bestMatches.count, 3, "Vertical sections cap at 3 rows.")
-        XCTAssertEqual(content.bestMatches.map(\.id), ["b1", "b2", "b3"])
+        XCTAssertEqual(content.bestMatches.map(\.id), ["b1", "b2", "b3", "b4"], "The view draws three of them on a phone.")
         XCTAssertEqual(content.urgentRail.count, 1)
         XCTAssertEqual(content.highPayingRail.count, 1)
         XCTAssertEqual(content.quickJobs.count, 1)
