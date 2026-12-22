@@ -23,7 +23,7 @@ struct PlanBringListScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Bring list", leading: .back, onLeading: onBack)
+            PlanNavBar(title: "Bring list", plan: editor.planTitle, leading: .back, onLeading: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     Text("List what's needed. Guests pick what they'll bring, in the app or in a browser.")
@@ -254,6 +254,7 @@ struct PlanBringListRoute: View {
 
     var body: some View {
         PlanBringListScreen(editor: editor, onDone: onClose, onBack: onClose)
-            .task { await editor.reload() }
+            .tellsPlanPages(unsaved: editor.hasChanges)
+            .task { await editor.reloadUnlessChanged() }
     }
 }

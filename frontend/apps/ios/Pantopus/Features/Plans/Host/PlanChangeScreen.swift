@@ -40,10 +40,12 @@ struct PlanChangeScreen: View {
     @State private var times = PlanTimesEdit()
     /// The gift exchange as the plan has it and as changed here (08-extras section 4).
     @State private var gift = PlanGiftEdit()
+    /// Everything as it was read, to tell whether something isn't saved.
+    @State private var opened: Fields?
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Change the time", leading: .back, onLeading: onBack)
+            PlanNavBar(title: "Change the time", plan: plan?.card.title, leading: .back, onLeading: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     if let card = plan?.card {
@@ -75,6 +77,7 @@ struct PlanChangeScreen: View {
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
+        .tellsPlanPages(unsaved: opened != nil && opened != fields)
         .task { await load() }
         .sheet(item: $placeDraft) { draft in
             PlanPlacePicker(model: draft) {
@@ -407,5 +410,35 @@ extension PlanChangeScreen {
         chipIn = PlanChipInEdit(card: detail.card)
         times = PlanTimesEdit(card: detail.card)
         gift = PlanGiftEdit(card: detail.card)
+        opened = fields
+    }
+
+    /// What the host can change here.
+    private struct Fields: Equatable {
+        let start: Date
+        let end: Date
+        let place: PlanPlaceOptionDTO?
+        let locationId: String?
+        let link: String?
+        let repeats: PlanRepeatChange?
+        let room: PlanRoomChange
+        let chipIn: PlanChipInDraft?
+        let times: PlanTimesEdit
+        let gift: PlanGiftDraft?
+    }
+
+    private var fields: Fields {
+        Fields(
+            start: start,
+            end: end,
+            place: newPlace,
+            locationId: newLocationId,
+            link: newLink,
+            repeats: repeating?.change,
+            room: room,
+            chipIn: chipIn.draft,
+            times: times,
+            gift: gift.draft
+        )
     }
 }
