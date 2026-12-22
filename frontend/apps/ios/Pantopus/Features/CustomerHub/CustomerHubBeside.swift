@@ -85,7 +85,7 @@ extension ListOfRowsView where DataSource == CustomerHubViewModel {
         keeping openings: CustomerHubOpenings
     ) -> Self {
         guard let openBeside else { return self }
-        return opensBeside { row in
+        return opensBeside(icon: .receiptText) { row in
             guard let opening = openings.opening(ofRow: row.id, in: viewModel) else { return nil }
             let screen: AnyView? = switch opening {
             case let .order(id): openBeside(HubRoute.order(id: id))
