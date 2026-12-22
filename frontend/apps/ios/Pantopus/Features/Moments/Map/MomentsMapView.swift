@@ -47,6 +47,7 @@ struct MomentsMapView: View {
     @State private var pinTappedAt = Date.distantPast
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appSceneID) var sceneID
     @Environment(\.colorScheme) var colorScheme
     @Environment(AuthManager.self) private var auth
     /// How the iPhone Duo is held (`.phone` on phones), as the Moments tab reads it.
@@ -161,12 +162,13 @@ struct MomentsMapView: View {
             if phase == .active { Task { await viewModel.load() } }
         }
         .onAppear(perform: restoreCamera)
-        .alert(uploads.notice ?? "", isPresented: Binding(get: { uploads.notice != nil }, set: { if !$0 { uploads.notice = nil } })) {
+        .alert(uploads.notice ?? "", isPresented: saysNotice) {
             Button("OK", role: .cancel) {}
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.map")
+        .offersKeys(create: newMomentKey)
     }
 
     /// You, as your posting ring shows you.
