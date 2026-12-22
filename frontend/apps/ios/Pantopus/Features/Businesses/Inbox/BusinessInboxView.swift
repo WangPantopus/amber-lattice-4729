@@ -105,10 +105,11 @@ public struct BusinessInboxView: View {
         VStack(spacing: Spacing.s0) {
             sectionToggle
             if let failure = viewModel.refreshFailure, viewModel.section == .messages {
-                Button(failure) { Task { await viewModel.refresh() } }
-                    .font(Theme.Font.caption)
-                    .pointerHighlight(outset: Spacing.s2)
-                    .padding(Spacing.s3)
+                Button { Task { await viewModel.refresh() } } label: {
+                    Text(failure).pointerHighlight(outset: Spacing.s2)
+                }
+                .font(Theme.Font.caption)
+                .padding(Spacing.s3)
             }
             stateBody(beside: beside)
         }
@@ -179,10 +180,11 @@ public struct BusinessInboxView: View {
                         .listKeyHighlight(room.id)
                     }
                     if viewModel.canLoadMore {
-                        Button(viewModel.isLoadingMore ? "Loading…" : "Load more messages") {
+                        Button {
                             Task { await viewModel.loadMore() }
+                        } label: {
+                            Text(viewModel.isLoadingMore ? "Loading…" : "Load more messages").pointerHighlight(outset: Spacing.s2)
                         }
-                        .pointerHighlight(outset: Spacing.s2)
                         .disabled(viewModel.isLoadingMore || viewModel.isRefreshingRooms)
                         .padding(Spacing.s3)
                         .accessibilityIdentifier("businessInbox.loadMore")

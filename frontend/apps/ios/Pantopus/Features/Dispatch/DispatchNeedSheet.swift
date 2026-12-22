@@ -252,9 +252,8 @@ extension DispatchNeedSheet {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Spacing.s2)
-                Button("Edit") { model.editWords() }
+                Button { model.editWords() } label: { Text("Edit").pointerHighlight(outset: Spacing.s2) }
                     .scaledFont(14, weight: .medium)
-                    .pointerHighlight(outset: Spacing.s2)
                     .accessibilityIdentifier("dispatch.need.edit")
             }
             if let scope = draft.dispatch?.scope {

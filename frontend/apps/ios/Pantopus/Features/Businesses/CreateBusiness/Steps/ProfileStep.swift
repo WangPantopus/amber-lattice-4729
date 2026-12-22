@@ -110,13 +110,15 @@ struct ProfileStep: View {
             .onChange(of: logoSelection) { _, item in
                 loadLogo(item)
             }
+            // A dropped photo takes the picked one's place, so that one can be picked again.
+            .onChange(of: viewModel.isLoadingLogo) { _, dropped in
+                if dropped { logoSelection = nil }
+            }
         }
     }
 
     private func loadLogo(_ item: PhotosPickerItem?) {
         guard let item else { return }
-        // Cleared, so the same photo can be picked again once a dropped one took its place.
-        logoSelection = nil
         Task {
             guard let data = try? await item.loadTransferable(type: Data.self) else { return }
             let mime = item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg"

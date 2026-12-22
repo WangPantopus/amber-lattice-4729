@@ -237,7 +237,7 @@ struct QuotePayoutsBanner: View {
                 Text("Set up payouts")
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.business)
-                    .pointerHighlight(outset: Spacing.s2)
+                    .pointerHighlight(outset: Spacing.s1)
                     .hitArea(horizontal: 4, vertical: 12)
             }
             .buttonStyle(.plain)

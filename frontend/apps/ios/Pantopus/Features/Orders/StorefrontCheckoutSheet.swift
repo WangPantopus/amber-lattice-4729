@@ -247,7 +247,7 @@ extension StorefrontCheckoutSheet {
                         Icon(.chevronDown, size: 13, color: Theme.Color.business)
                     }
                     .foregroundStyle(Theme.Color.business)
-                    .pointerHighlight(outset: Spacing.s2)
+                    .pointerHighlight(outset: 6)
                     .hitArea(horizontal: 6, vertical: 12)
                 }
                 .accessibilityIdentifier("checkout.place")

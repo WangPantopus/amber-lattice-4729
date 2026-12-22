@@ -210,9 +210,8 @@ struct BusinessMapListingCard: View {
     }
 
     private func link(_ words: String, to url: URL) -> some View {
-        Link(words, destination: url)
+        Link(destination: url) { Text(words).pointerHighlight(outset: Spacing.s1) }
             .foregroundStyle(Theme.Color.primary600)
-            .pointerHighlight(outset: Spacing.s1)
     }
 
     private func footer(_ detail: BusinessListingDetail) -> some View {

@@ -144,15 +144,16 @@ struct ReviewReplyComposer: View {
                 )
                 .accessibilityIdentifier("businessOwner.review.\(review.id).field")
             HStack(spacing: Spacing.s2) {
-                Button("Cancel") {
+                Button {
                     isComposing = false
                     draft = ""
                     fieldFocused = false
+                } label: {
+                    Text("Cancel").pointerHighlight(outset: Spacing.s1)
                 }
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .buttonStyle(.plain)
-                .pointerHighlight(outset: Spacing.s1)
 
                 Button {
                     submit()
