@@ -19,6 +19,8 @@ struct MyBookingsView: View {
     @State private var keyedRow: String?
     /// A booking opens beside the list (a big screen).
     @State private var isBeside = false
+    /// The height the hub's page has before the first booking.
+    @State private var emptyPageHeight: CGFloat = 0
     /// Drawn as the Bookings segment of "Orders, bookings & rewards" (`ActivityHubView`): the title is the hub's.
     private let embedded: Bool
     /// The hub's "Session packages" row, while there are sessions left; nil outside the hub.
@@ -37,7 +39,7 @@ struct MyBookingsView: View {
         return ListBesideDetail(
             opened: $viewModel.opened,
             hasRows: viewModel.mayHaveRows,
-            onItemChanged: { Task { await viewModel.reread() } },
+            onItemChanged: { Task { await follow() } },
             list: { beside in
                 bookings
                     .onChange(of: beside, initial: true) { _, isBeside in
@@ -58,6 +60,8 @@ struct MyBookingsView: View {
             if wordsTakeTheScreen {
                 words
                     .background(Theme.Color.appBg)
+                    // The hub's scroll, so they can be pulled too; they stay while it reads.
+                    .refreshable { await Task { await follow() }.value }
                     .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             }
         }
@@ -83,11 +87,17 @@ struct MyBookingsView: View {
         .background(Theme.Color.appBg)
         .task { await viewModel.load() }
         .task { if onOpenPackages != nil { await viewModel.loadPackages() } }
-        .onBookingsChanged { await viewModel.reread() }
+        .onBookingsChanged { await follow() }
         .invoiceSheet($bill)
         // Its own task: a redraw cancels the pull's, and with it the read.
         .refreshable { await Task { await viewModel.refresh() }.value }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+    }
+
+    /// Reads again after a change. One cancelled beside the list gives its session back to the package it was booked with.
+    private func follow() async {
+        await viewModel.reread()
+        if onOpenPackages != nil { await viewModel.loadPackages() }
     }
 
     /// Before the first booking, or when they couldn't be read, there is no row to pick and no segment to keep in
@@ -438,7 +448,13 @@ private extension MyBookingsView {
                     ActivityHubStartButtons()
                 }
                 .padding(.vertical, Spacing.s4)
+                // On a big screen all three are as wide as the buttons and stand in the middle of the page, off the
+                // Duo's fold, as the words do elsewhere.
+                .frame(maxWidth: 560)
+                .fixedSize(horizontal: false, vertical: true)
+                .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? emptyPageHeight : 0)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { emptyPageHeight = $0 }
         } else {
             nothingBooked
         }

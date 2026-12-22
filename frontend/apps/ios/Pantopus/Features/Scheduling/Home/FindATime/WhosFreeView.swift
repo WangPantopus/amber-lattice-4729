@@ -113,7 +113,8 @@ struct WhosFreeView: View {
                 Spacer()
             }
         }
-        .padding(.horizontal, Spacing.s3)
+        // Over the whole week its words start where the days do.
+        .padding(.horizontal, showsWholeWeek ? WideLayout.margin(in: width) : Spacing.s3)
         .padding(.vertical, Spacing.s2)
         .frame(maxWidth: .infinity)
         .background(Theme.Color.appSurface)
@@ -200,7 +201,7 @@ struct WhosFreeView: View {
                     footnote
                 }
             }
-            .padding(.horizontal, WideLayout.margin)
+            .padding(.horizontal, WideLayout.margin(in: width))
             .padding(.vertical, Spacing.s3)
         }
     }
@@ -211,7 +212,7 @@ struct WhosFreeView: View {
                 loadingTitle
                 WhosFreeWeekLoading()
             }
-            .padding(.horizontal, WideLayout.margin)
+            .padding(.horizontal, WideLayout.margin(in: width))
             .padding(.vertical, Spacing.s3)
         }
     }

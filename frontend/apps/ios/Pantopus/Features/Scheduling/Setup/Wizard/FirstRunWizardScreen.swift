@@ -5,9 +5,9 @@
 //  A2 "Set up booking" first-run wizard screen. Wraps `WizardShell` with the
 //  owner's identity and switches on `model.step` to render the StepRail + step
 //  body (claim handle · pick type · weekly hours · success hero). Success share
-//  presents the system share sheet via `systemShareSheet(item:)` (a popover on
-//  an iPad); dismissing it finishes the wizard. Matches
-//  `scheduling-setup-frames.jsx`.
+//  presents the system share sheet from the shell's Share link button
+//  (`mainButtonShares(item:)`: a popover at it on an iPad); dismissing it
+//  finishes the wizard. Matches `scheduling-setup-frames.jsx`.
 //
 
 import SwiftUI
@@ -30,12 +30,11 @@ struct FirstRunWizardScreen: View {
             content
         }
         .livePreview { FirstRunLivePreview(model: model) }
+        .mainButtonShares(item: shareBinding) { [$0.url] }
         .navigationBarBackButtonHidden(true)
         .onChange(of: model.isFinished) { _, finished in
             if finished { dismiss() }
         }
-        // Opened by the Share link button in the shell's bottom bar: on an iPad a popover over the screen.
-        .systemShareSheet(item: shareBinding) { [$0.url] }
     }
 
     private var shareBinding: Binding<ShareItem?> {

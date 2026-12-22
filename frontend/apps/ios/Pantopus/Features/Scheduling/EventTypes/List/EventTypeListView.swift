@@ -290,6 +290,10 @@ struct EventTypeListView: View {
                     .foregroundStyle(viewModel.owner.theme.accent)
                     .padding(.leading, Spacing.s1)
                     .padding(.top, 2)
+                if WideLayout.isBigScreen, let nothing = viewModel.nothingToReadContent {
+                    CalmEmptyState(empty: nothing)
+                        .padding(.top, Spacing.s10)
+                }
                 // As many across as fit on a big screen; one under another on phones.
                 SchedulingCardGrid(spacing: Spacing.s2) {
                     ForEach(viewModel.visibleTypes) { eventType in
@@ -533,7 +537,7 @@ private struct EventTypeRowCard: View {
             RoundedRectangle(cornerRadius: 14).stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .pointerCardHover(cornerRadius: 14)
+        .pointerRowHover(when: canEdit, cornerRadius: 14)
         .pantopusShadow(.sm)
         .opacity(isHidden ? 0.55 : 1)
         .contentShape(Rectangle())

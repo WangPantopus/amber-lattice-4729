@@ -217,12 +217,19 @@ enum PkgRowCardInset {
 
 extension View {
     /// A row that opens something, in a card that keeps `inset` each side of its rows: under an iPad's pointer the row
-    /// tints, and the arrow keys mark it, out to the card's edges.
-    func cardRowKeysAndPointer(inset: CGFloat, isKeyed: Bool = false) -> some View {
+    /// tints, and the arrow keys mark it, out to the card's edges. `opens` is false where this person's tap does nothing.
+    func cardRowKeysAndPointer(inset: CGFloat, isKeyed: Bool = false, opens: Bool = true) -> some View {
         padding(.horizontal, inset)
             .arrowKeyHighlight(isKeyed)
-            .pointerRowHover()
+            .pointerRowHover(when: opens)
             .padding(.horizontal, -inset)
+    }
+
+    /// `pointerRowHover` (or a card's, with its `cornerRadius`) only where a tap opens something: a row this person's
+    /// role may only read stays plain under the pointer.
+    @ViewBuilder
+    func pointerRowHover(when opens: Bool, cornerRadius: CGFloat = 0) -> some View {
+        if opens { pointerRowHover(cornerRadius: cornerRadius) } else { self }
     }
 }
 

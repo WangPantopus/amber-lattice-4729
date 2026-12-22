@@ -138,7 +138,8 @@ final class BookingsInboxViewModel {
         didLoad = true
         await loadEventNames()
         await loadSummary()
-        await fetch()
+        // Business Mode may have asked for the requests meanwhile ("1 booking request"): the list just read stays on screen.
+        await fetch(quietly: phase == .ready)
     }
 
     func refresh() async {
