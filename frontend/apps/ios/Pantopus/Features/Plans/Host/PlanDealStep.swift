@@ -110,6 +110,14 @@ private struct PlanDealGuestsReadUnderForm: View {
     }
 }
 
+extension PlanDealDraft {
+    /// The deal's one tag on the plan, once the server takes the deal as it stands; nil with none.
+    var tag: String? {
+        guard scope != .none, preview?.ok == true else { return nil }
+        return scope == .group ? "Group deal" : "Deal"
+    }
+}
+
 extension PlanComposerModel {
     /// D3: the business may carry a deal on this plan (host-as `can.deals`): the flow has four steps.
     var offersDeal: Bool {

@@ -56,6 +56,7 @@ struct PlaceRiskAtAGlance: View {
 struct PlaceRiskTopicCard: ViewModifier {
     let id: PlaceSectionID
     let marked: PlaceSectionID?
+    let read: AccessibilityFocusState<PlaceSectionID?>.Binding
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Not the topic's own ID, which its row in the list has too.
@@ -73,6 +74,7 @@ struct PlaceRiskTopicCard: ViewModifier {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+            .accessibilityFocused(read, equals: id)
             .id(Anchor(id: id))
     }
 }

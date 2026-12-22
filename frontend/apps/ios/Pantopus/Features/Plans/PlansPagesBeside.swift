@@ -115,6 +115,12 @@ final class PlansPagesBeside {
         stack.contains { $0.plan != plan && isUnsaved($0) } || (!keepsColumn && hasRoom && columnUnsaved)
     }
 
+    /// A page beside the plan holds changes that aren't saved. Not one of your posts being edited over it: the tab, tapped
+    /// again, asks about that one by itself, and only where something was changed.
+    var holdsUnsavedPage: Bool {
+        stack.contains { unsaved.contains($0.id) }
+    }
+
     /// The chat of `plan` is what shows, whatever was opened from it: back to its messages.
     func callChat() {
         chatCalls += 1

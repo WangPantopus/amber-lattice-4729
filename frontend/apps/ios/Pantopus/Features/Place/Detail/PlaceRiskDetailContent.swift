@@ -17,6 +17,8 @@ struct PlaceRiskDetailContent: View {
     @State private var fridge: PlaceFridgeCardViewModel?
     /// The topic gone to from "At a glance", its card marked for a moment.
     @State private var marked: PlaceSectionID?
+    /// VoiceOver goes to that card, too.
+    @AccessibilityFocusState private var read: PlaceSectionID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(intel: PlaceIntelligence, vm: PlaceDetailViewModel) {
@@ -95,13 +97,14 @@ struct PlaceRiskDetailContent: View {
     }
 
     private func topicCard(_ id: PlaceSectionID) -> PlaceRiskTopicCard {
-        PlaceRiskTopicCard(id: id, marked: marked)
+        PlaceRiskTopicCard(id: id, marked: marked, read: $read)
     }
 
     /// Brings a topic's card into view, as little as that takes, and marks it for a moment.
     private func show(_ id: PlaceSectionID, proxy: ScrollViewProxy) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(PlaceRiskTopicCard.Anchor(id: id)) }
         marked = id
+        read = id
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
             if marked == id { marked = nil }

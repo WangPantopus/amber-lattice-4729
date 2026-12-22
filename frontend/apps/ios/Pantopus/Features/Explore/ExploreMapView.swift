@@ -736,7 +736,7 @@ public struct ExploreMapView: View {
         }
     }
 
-    /// `followsPins`: beside the map, tapping a pin brings its row into view.
+    /// `beside`: beside the map, tapping a pin brings its row into view.
     private func expandedBody(_ loaded: ExploreMapLoaded, beside: Bool) -> some View {
         ScrollViewReader { proxy in
             entityList(loaded, beside: beside)

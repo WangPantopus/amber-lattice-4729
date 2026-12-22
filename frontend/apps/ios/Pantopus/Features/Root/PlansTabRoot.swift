@@ -417,6 +417,6 @@ private extension PlansTabRoot {
         let close: @MainActor () -> Void = {
             withAnimation(pages.hasRoom ? nil : PlansListStow.animation) { pages.close() }
         }
-        if agreed { close() } else { leavingChanges(for: plansPath, keeping: nil, close) }
+        if !agreed, pages.holdsUnsavedPage { rootTabs.heldSidebarPick = HeldSidebarPick(run: close) } else { close() }
     }
 }

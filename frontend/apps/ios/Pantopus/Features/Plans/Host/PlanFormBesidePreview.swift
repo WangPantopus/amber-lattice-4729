@@ -107,7 +107,7 @@ private struct PlanDetailsPreviewColumn: View {
                         PlanPrivatePreviewCard(model: model)
                     }
                 } else {
-                    PlanPreviewPanel(model: model)
+                    PlanPreviewPanel(model: model, dealTag: deal?.tag)
                 }
             }
             .padding(.horizontal, Spacing.s4)

@@ -233,7 +233,7 @@ struct SavedPlaceRootView: View {
         .padding(.vertical, Spacing.s4)
         .placeCard()
         // One place in VoiceOver's order: its parts and the facts' sections below count from the same number.
-        .accessibilityElement(children: .contain)
+        .modifier(PlaceSectionsReadTogether())
     }
 
     /// The facts, in the server's order; a glance row's tap scrolls to its card.

@@ -59,6 +59,8 @@ struct PlanPreviewScreen: View {
 /// preview step draws it, and on a big screen it sits beside the details form, following what is typed.
 struct PlanPreviewPanel: View {
     let model: PlanComposerModel
+    /// On the card itself, beside the deal's form (the deal step on a big screen).
+    var dealTag: String?
 
     var body: some View {
         // One column in a phone's width and beside the details form; the two halves side by side where both fit (the
@@ -66,7 +68,7 @@ struct PlanPreviewPanel: View {
         PlaceColumns {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 Text.planOverline(model.isBusiness ? "What guests see" : "What others see")
-                if model.isBusiness { PlanBusinessPreviewCard(model: model) } else { neighborsCard }
+                if model.isBusiness { PlanBusinessPreviewCard(model: model, dealTag: dealTag) } else { neighborsCard }
             }
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -110,7 +112,7 @@ struct PlanPreviewPanel: View {
             .placeColumn(.trailing, order: 1)
         }
         // The halves' reading order stays among themselves: what follows them (a failed post's words) is read after both.
-        .accessibilityElement(children: .contain)
+        .modifier(PlaceSectionsReadTogether())
     }
 
     /// A business's plan: what only people who are in see (its note, who's going and the chat).

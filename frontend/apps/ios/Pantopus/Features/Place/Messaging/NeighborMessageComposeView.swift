@@ -93,7 +93,7 @@ struct NeighborMessageComposeView: View {
                         PlaceDetailSectionLabel(text: "Good to know")
                         SafetyCard()
                     }
-                    .modifier(PlanSectionStaysInView(stays: true))
+                    .modifier(PlanSectionStaysInView(stays: true, above: PlaceDetailSectionLabel.topSpace))
                     .placeColumn(.trailing, order: 1)
                 }
                 .coordinateSpace(.named(PlanSectionStaysInView.page))
