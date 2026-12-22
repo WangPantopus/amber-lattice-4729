@@ -357,7 +357,7 @@ public final class BusinessOwnerViewModel {
                         liveInsights: .some(insights)
                     ))
                 case let .reviews(reviews):
-                    state = .loaded(current.withAdditionalContent(reviews: reviews.map(ownerReview)))
+                    state = .loaded(current.withAdditionalContent(reviews: reviews.map { Self.ownerReview($0) }))
                 case let .founding(offer):
                     state = .loaded(current.withFoundingOffer(defaults.bool(forKey: foundingDismissedKey) ? nil : offer))
                 case let .money(canView, foundingText):
@@ -383,7 +383,7 @@ extension BusinessOwnerViewModel {
         foundingOffer: OwnerFoundingOffer? = nil
     ) -> BusinessOwnerContent {
         let isLive = dashboard.profile?.isPublished ?? false
-        let mappedReviews = reviews.map(ownerReview)
+        let mappedReviews = reviews.map { Self.ownerReview($0) }
         let pending = mappedReviews.filter { $0.reply == nil }.count
         return BusinessOwnerContent(
             businessId: businessId,
@@ -429,7 +429,8 @@ extension BusinessOwnerViewModel {
         return OwnerProfileStrength(percent: percent, caption: caption, steps: steps)
     }
 
-    private func ownerReview(_ dto: BusinessOwnerReviewDTO) -> OwnerReviewItem {
+    /// Also Business Mode's Reviews tab's.
+    static func ownerReview(_ dto: BusinessOwnerReviewDTO) -> OwnerReviewItem {
         let meta = [relativeTimestamp(dto.createdAt), dto.gigTitle]
             .compactMap { $0?.isEmpty == false ? $0 : nil }
             .joined(separator: " · ")
@@ -448,18 +449,18 @@ extension BusinessOwnerViewModel {
     // MARK: - Formatting
 
     private func editedMeta(updatedAt: String?, isLive: Bool) -> String {
-        if let relative = relativeTimestamp(updatedAt), !relative.isEmpty {
+        if let relative = Self.relativeTimestamp(updatedAt), !relative.isEmpty {
             return "Edited \(relative)"
         }
         return isLive ? "Live" : "Draft"
     }
 
-    private func nonEmpty(_ value: String?) -> String? {
+    private static func nonEmpty(_ value: String?) -> String? {
         guard let value, !value.isEmpty else { return nil }
         return value
     }
 
-    private func relativeTimestamp(_ iso: String?) -> String? {
+    private static func relativeTimestamp(_ iso: String?) -> String? {
         guard let iso, !iso.isEmpty else { return nil }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

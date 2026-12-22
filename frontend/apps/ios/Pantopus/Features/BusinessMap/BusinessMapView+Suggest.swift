@@ -26,10 +26,12 @@ extension BusinessMapView {
             }
             card = .listing(ref)
             await map.start()
-        case let .nearby(words):
+        case let .nearby(words, filters):
+            apply(filters)
             await map.start()
             let words = words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let target = map.flyHome(wide: !words.isEmpty)
+            // What was asked for may be farther than the streets around home.
+            let target = map.flyHome(wide: !words.isEmpty || !filters.isEmpty)
             guard !words.isEmpty else { return }
             list.text = words
             if let target { list.search(onArrivalAt: target) } else { search() }

@@ -878,7 +878,7 @@ extension RootTabView {
     /// returns to Place. The person's own profile is the Profile tab's.
     private var navigationMenu: some View {
         // "Send a Christmas card" above Manage while cards are open (TABCARD).
-        let sendCard: (@MainActor () -> Void)? = cardDoors.isOpen ? sendChristmasCardFromMenu : nil
+        let sendCard: (@MainActor () -> Void)? = cardDoors.isOpen && !cardDoors.menuRowHidden ? sendChristmasCardFromMenu : nil
         return NavigationDrawerView(
             viewModel: drawerModel,
             isPresented: Binding(
@@ -898,6 +898,7 @@ extension RootTabView {
             },
             onSwitcherOpened: { Task { await drawerModel.loadSwitchTargets() } },
             onSendChristmasCard: sendCard,
+            personalPhoto: signedInUserPhoto,
             onOpenLivePage: openLivePage
         )
     }
@@ -1864,6 +1865,10 @@ extension RootTabView {
     /// The name the side menu shows; empty until the person has one.
     private var signedInUserName: String {
         if case let .signedIn(user) = auth.state { user.displayName ?? "" } else { "" }
+    }
+
+    private var signedInUserPhoto: URL? {
+        if case let .signedIn(user) = auth.state { user.avatarURL } else { nil }
     }
 
     /// A photo, video, link or words shared to Pantopus from another app's share sheet opens here: this tells the

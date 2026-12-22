@@ -734,6 +734,8 @@ public struct RowModel: Identifiable, Sendable {
 public enum SectionStyle: Sendable {
     case flat
     case card
+    /// `.flat`'s free-standing cards inside the page's margins, with room between them.
+    case inset
 }
 
 /// Optional grouping for the list body.

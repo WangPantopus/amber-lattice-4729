@@ -112,6 +112,10 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     private let scope: CustomerHubScope
     /// Drawn inside "Orders, bookings & rewards", whose title it keeps.
     private let inHub: Bool
+    /// The hub's cards keep the margins its other segments have.
+    private var rowStyle: SectionStyle {
+        inHub ? .inset : .flat
+    }
 
     /// - Parameters:
     ///   - scope: the whole list (with its filters) or the Active segment's.
@@ -237,7 +241,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     }
 
     private func show() {
-        let mine = DispatchRequestRows.section(requests)
+        let mine = DispatchRequestRows.section(requests, style: rowStyle)
         guard scope != .active else {
             showActive(mine)
             return
@@ -256,7 +260,8 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
             return
         }
         state = .loaded(
-            sections: [mine, RowSection(id: "transactions", rows: items.map(row)), claimReceiptSection].compactMap { $0 },
+            sections: [mine, RowSection(id: "transactions", rows: items.map(row), style: rowStyle), claimReceiptSection]
+                .compactMap { $0 },
             hasMore: cursor != nil
         )
     }
@@ -276,7 +281,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
                 template: .statusChip,
                 leading: .typeIcon(.receipt, background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
             )
-        ])
+        ], style: rowStyle)
     }
 }
 
@@ -294,10 +299,14 @@ extension CustomerHubViewModel {
         let waiting = Set(items.map(\.key))
         let later = comingUp.filter { !waiting.contains($0.key) && ($0.kind != "quote" || !compared.contains($0.itemId)) }
         let sections = [
-            pickups.isEmpty ? nil : RowSection(id: "pickups", header: "Pickup orders", rows: pickups.map(pickupRow)),
+            pickups.isEmpty ? nil : RowSection(
+                id: "pickups", header: "Pickup orders", rows: pickups.map(pickupRow), style: rowStyle
+            ),
             mine,
-            waits.isEmpty ? nil : RowSection(id: "transactions", header: "Waiting for you", rows: waits.map(row)),
-            later.isEmpty ? nil : RowSection(id: Self.comingUpId, header: "Coming up", rows: later.map(row))
+            waits.isEmpty ? nil : RowSection(
+                id: "transactions", header: "Waiting for you", rows: waits.map(row), style: rowStyle
+            ),
+            later.isEmpty ? nil : RowSection(id: Self.comingUpId, header: "Coming up", rows: later.map(row), style: rowStyle)
         ].compactMap { $0 }
         guard !sections.isEmpty else {
             state = .empty(.init(

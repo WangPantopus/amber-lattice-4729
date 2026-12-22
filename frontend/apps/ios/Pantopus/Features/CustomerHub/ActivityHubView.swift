@@ -129,6 +129,7 @@ struct ActivityHubView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .environment(\.activityHubStart, ActivityHubStart(explore: actions.explore, payOrRequest: actions.payOrRequest))
         .background(Theme.Color.appBg)
         .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -177,9 +178,13 @@ struct ActivityHubView: View {
         case .orders:
             MyOrdersView(onBack: actions.back, onOpen: actions.openOrder, embedded: true)
         case .bookings:
-            MyBookingsView(viewModel: bookings, embedded: true)
+            MyBookingsView(viewModel: bookings, embedded: true, onOpenPackages: actions.openPackages)
         case .receipts:
             CustomerHubView(viewModel: receipts)
+                // Its own note is centered in the list, under the filters.
+                .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
+                    if receipts.isQuiet { ActivityHubStartButtons().padding(.vertical, Spacing.s4) }
+                }
         case .rewards:
             RewardsView(onBack: actions.back, onOpenBusiness: actions.openBusiness, embedded: true)
         }

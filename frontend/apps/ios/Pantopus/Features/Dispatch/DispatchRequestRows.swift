@@ -40,9 +40,9 @@ enum DispatchRequestRows {
     }
 
     /// The section, or nil when there is nothing to list.
-    static func section(_ requests: [DispatchDTO]) -> RowSection? {
+    static func section(_ requests: [DispatchDTO], style: SectionStyle = .flat) -> RowSection? {
         guard !requests.isEmpty else { return nil }
-        return RowSection(id: "dispatch", header: "Your requests", rows: requests.map(row))
+        return RowSection(id: "dispatch", header: "Your requests", rows: requests.map(row), style: style)
     }
 
     private static func row(_ dispatch: DispatchDTO) -> RowModel {

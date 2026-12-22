@@ -173,15 +173,7 @@ struct BusinessCustomersTabRoot: View {
                     onOpenChat: { context.push(.chatConversation($0)) }
                 )
             case .reviews:
-                links([
-                    BusinessLink(
-                        icon: .star,
-                        title: "Reviews and replies",
-                        line: "Read every review and reply as the business",
-                        identifier: "reviews",
-                        route: .businessOwnerAt(businessId: context.businessId, opening: .reviews)
-                    )
-                ])
+                BusinessReviewsTab(context: context)
             case .loyalty:
                 links(loyaltyLinks)
             case .insights:

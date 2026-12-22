@@ -18,6 +18,18 @@ public enum PantopusButtonKind: Sendable {
     case destructive
 }
 
+private struct MainButtonKindKey: EnvironmentKey {
+    static let defaultValue = PantopusButtonKind.primary
+}
+
+public extension EnvironmentValues {
+    /// How a screen's main buttons and its lit chips are filled: `.business`, their violet, on Business Mode's tabs.
+    var mainButtonKind: PantopusButtonKind {
+        get { self[MainButtonKindKey.self] }
+        set { self[MainButtonKindKey.self] = newValue }
+    }
+}
+
 /// Internal core button. Feature code uses the typed wrappers below.
 @MainActor
 public struct PantopusButton: View {
@@ -106,6 +118,7 @@ public struct PrimaryButton: View {
     public var isLoading: Bool = false
     public var isEnabled: Bool = true
     public let action: () async -> Void
+    @Environment(\.mainButtonKind) private var kind
 
     public init(
         title: String,
@@ -122,7 +135,7 @@ public struct PrimaryButton: View {
     public var body: some View {
         PantopusButton(
             title: title,
-            kind: .primary,
+            kind: kind,
             isLoading: isLoading,
             isEnabled: isEnabled,
             action: action

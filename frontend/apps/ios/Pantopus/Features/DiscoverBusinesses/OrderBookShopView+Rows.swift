@@ -15,7 +15,7 @@ extension BusinessDiscoverySearchResponse.Item {
     private static let orderKinds: Set<String> = ["menu_item", "product"]
     private static let bookKinds: Set<String> = ["service", "class", "membership"]
     private static let orderWords = [
-        "food", "bakery", "baker", "cafe", "caf\u{00E9}", "coffee", "restaurant", "grocery", "catering", "deli", "pizza",
+        "food", "bakery", "baker", "cafe", "caf\u{00E9}", "coffee", "restaurant", "grocery", "catering", "pizza",
         "market", "goods", "retail", "shop", "store"
     ]
     private static let bookWords = [
@@ -38,7 +38,12 @@ extension BusinessDiscoverySearchResponse.Item {
 
     private var canOrder: Bool {
         (matchedItems ?? []).contains(where: \.isOrderable)
-            || !Self.orderKinds.isDisjoint(with: kinds) || saysOne(of: Self.orderWords)
+            || !Self.orderKinds.isDisjoint(with: kinds) || saysOne(of: Self.orderWords) || isDeli
+    }
+
+    /// As a whole word: "delivery" isn't one.
+    private var isDeli: Bool {
+        (categories + [businessType ?? ""]).contains { $0.lowercased().split { !$0.isLetter }.contains("deli") }
     }
 
     private var canBook: Bool {
@@ -168,7 +173,8 @@ extension OrderBookShopView {
             heading("More businesses nearby")
             ForEach(model.shownListings) { listing in listingRow(listing) }
             link(icon: .map, "See all on the map", identifier: "orderBookShop.seeAll") {
-                actions.openMap?(.nearby(words: model.searched))
+                // With neither words nor a chip, around home rather than where the map was left.
+                actions.openMap?(model.mapOpening(words: model.searched) ?? .nearby(words: nil))
             }
             Text(BusinessMapWords.sources)
                 .scaledFont(11)

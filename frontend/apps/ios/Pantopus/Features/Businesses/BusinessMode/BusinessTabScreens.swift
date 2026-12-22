@@ -107,6 +107,7 @@ struct BusinessSubTabHub<Content: View>: View {
     @State private var picked: Pick?
     /// The sub-tabs opened so far stay alive, so going back keeps where each was.
     @State private var opened: Set<BusinessSubTab> = []
+    @Environment(\.scenePhase) private var scenePhase
 
     private struct Pick: Equatable {
         let sub: BusinessSubTab
@@ -115,6 +116,18 @@ struct BusinessSubTabHub<Content: View>: View {
 
     private var shown: [BusinessSubTab] {
         context.access?.subTabs(of: tab) ?? []
+    }
+
+    /// What waits in a sub-tab, beside its name ("Orders 2"), the same numbers Home's banner says.
+    private func waiting(in sub: BusinessSubTab) -> Int? {
+        let store = ActiveNowStore.shared
+        let count = switch sub {
+        case .orders: store.newOrders(businessId: context.businessId)
+        case .bookings: store.asked(businessId: context.businessId).bookings
+        case .quotes: store.asked(businessId: context.businessId).quotes
+        default: 0
+        }
+        return count > 0 ? count : nil
     }
 
     private var current: BusinessSubTab? {
@@ -129,7 +142,7 @@ struct BusinessSubTabHub<Content: View>: View {
             BusinessTabHeader(tab: tab, title: title, businessName: context.businessName, onOpenPublicPage: context.openPublicPage)
             if shown.count > 1 {
                 TabStrip(
-                    tabs: shown.map { ListOfRowsTab(id: $0.rawValue, label: $0.label) },
+                    tabs: shown.map { ListOfRowsTab(id: $0.rawValue, label: $0.label, count: waiting(in: $0)) },
                     selected: Binding(
                         get: { current?.rawValue ?? "" },
                         set: { id in
@@ -166,8 +179,19 @@ struct BusinessSubTabHub<Content: View>: View {
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
+        // Its buttons and lit chips are violet too, not only the strip.
+        .environment(\.mainButtonKind, .business)
         .onChange(of: current, initial: true) { _, shown in
             if let shown { opened.insert(shown) }
+        }
+        // Read as the tab shows and at each sub-tab, so one just answered leaves the count.
+        .task(id: "\(current?.rawValue ?? "") \(scenePhase == .active)") {
+            guard tab == .businessOrders, scenePhase == .active, let access = context.access else { return }
+            await ActiveNowStore.shared.readAsked(
+                businessId: context.businessId,
+                bookings: access.allows(.bookings),
+                quotes: access.allows(.quotes)
+            )
         }
     }
 }

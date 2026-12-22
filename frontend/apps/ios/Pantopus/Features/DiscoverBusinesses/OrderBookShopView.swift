@@ -98,8 +98,8 @@ struct OrderBookShopView: View {
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             if let openMap = actions.openMap {
-                // What is typed goes with it.
-                Button { openMap(model.query.isEmpty ? nil : .nearby(words: model.query)) } label: {
+                // What is typed and picked goes with it.
+                Button { openMap(model.mapOpening(words: model.query)) } label: {
                     HStack(spacing: 5) {
                         Icon(.map, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryInk)
                         Text("Map")

@@ -42,6 +42,8 @@ final class ActiveNowStore {
     /// New orders by business: what every read and notice of a queue last said (`keep`).
     private var newOrdersByBusiness: [String: Int] = [:]
     private var businessNames: [String: String] = [:]
+    /// Booking requests and quotes asked, by business, as its Home and its Orders tab last read them.
+    private var askedByBusiness: [String: Asked] = [:]
     /// Punch-card rewards ready to use (the side menu's "Orders, bookings & rewards" badge).
     private(set) var rewardsReady = 0
 
@@ -111,6 +113,7 @@ final class ActiveNowStore {
         requestsWithQuotes = 0
         newOrdersByBusiness = [:]
         businessNames = [:]
+        askedByBusiness = [:]
         ordersReadAt = [:]
         rewardsReady = 0
         isKnown = false
@@ -183,6 +186,31 @@ extension ActiveNowStore {
             if Date().timeIntervalSince(ordersReadAt[businessId] ?? .distantPast) > 25 { await readOrders(businessId: businessId) }
             try? await Task.sleep(for: .seconds(30))
         }
+    }
+
+    /// What waits at a business besides its new orders.
+    struct Asked: Equatable {
+        var bookings = 0
+        var quotes = 0
+    }
+
+    func asked(businessId: String) -> Asked {
+        askedByBusiness[businessId] ?? Asked()
+    }
+
+    /// Booking requests and quotes asked, side by side, each only for someone who may answer it. Bookings that couldn't
+    /// be read keep what they last said.
+    func readAsked(businessId: String, bookings: Bool, quotes: Bool) async {
+        let read = generation
+        async let requests: [BookingDTO]? = await bookings
+            ? (try? BookingActions(owner: .business(id: businessId)).list(status: .pending, search: nil)) : []
+        async let invites = quotes ? DispatchInviteRows.load(businessId: businessId, filter: "sent", api: .shared).invites : []
+        let (pending, sent) = await (requests, invites)
+        guard read == generation, !Task.isCancelled else { return }
+        var now = asked(businessId: businessId)
+        if let pending { now.bookings = pending.count }
+        now.quotes = sent.count { $0.status == "sent" && $0.dispatchId != nil }
+        if askedByBusiness[businessId] != now { askedByBusiness[businessId] = now }
     }
 
     /// A notice about a business's orders (a new one, one called off): the counts already shown are read again.
