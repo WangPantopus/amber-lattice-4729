@@ -61,6 +61,10 @@ const MOST_CELLS = 49;
 const NEAR_CELLS_DEG = 0.5;
 const MAX_REMEMBERED = 200_000;
 const MAX_COMPARED_CELLS = 2_000;
+// A big city holds tens of thousands of elements: they are worked through in slices of this long, so other requests are
+// answered in between.
+const SLICE_MS = 12;
+const SLICE_CHECK_EVERY = 32;
 
 // Commercial storefront allowlist matching VENUES.SELECTORS (excludes parks, schools, worship, libraries,
 // government, transit, ATMs, natural landmarks and non-commercial venues).
@@ -85,7 +89,7 @@ let circuitOpenUntil = 0;
 
 // Where each storefront met so far is (`osm:n123` → its cell), so opening one finds it again without its place in the URL.
 const remembered = new Map();
-// One cell's elements, as the index keeps them → its storefronts.
+// One cell's elements, as the index keeps them → a promise of its storefronts.
 const storefronts = new WeakMap();
 // `${catalog release}|${venues file}|${cell}` → the storefronts the catalog doesn't have.
 const compared = new Map();
@@ -161,6 +165,32 @@ function metres(lat1, lng1, lat2, lng2) {
   const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2
     + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lng2 - lng1) * rad) / 2) ** 2;
   return Math.round(6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(a))));
+}
+
+/**
+ * `await turn()` inside a long loop gives way to other requests once this slice's time is up. Loops with the same `turn`
+ * share the time: a look's many cells hold the thread no longer than one.
+ */
+function slices() {
+  let started = performance.now();
+  let next = null;
+  return async () => {
+    while (performance.now() - started >= SLICE_MS) {
+      next = next || new Promise((resolve) => {
+        setImmediate(() => { started = performance.now(); next = null; resolve(); });
+      });
+      await next;
+    }
+  };
+}
+
+/** `list.some(visit)` in slices. */
+async function someInTurn(list, turn, visit) {
+  for (let i = 0; i < list.length; i += 1) {
+    if (i % SLICE_CHECK_EVERY === 0) await turn();
+    if (visit(list[i])) return true;
+  }
+  return false;
 }
 
 /**
@@ -266,35 +296,46 @@ function sameInGrid(grid, candidate, maxDistanceM = DEDUPE_DISTANCE_M) {
 }
 
 /** Collapse OSM node + building-way duplicates for the same storefront (within 80 m + namesAgree). `same`: the ids left out. */
-function dedupeOsmSelf(candidates) {
+async function dedupeOsmSelf(candidates, turn) {
   const richness = (c) => (c.street ? 2 : 0) + (c.opening_hours_raw ? 2 : 0) + (c.city ? 1 : 0);
   const sorted = [...candidates].sort((a, b) => richness(b) - richness(a));
   const kept = [];
   const grid = new Map();
-  for (const cand of sorted) {
+  await someInTurn(sorted, turn, (cand) => {
     const named = told(cand);
     const twin = sameInGrid(grid, named, SAME_OSM_DISTANCE_M);
-    if (twin) { twin.store.same.push(cand.id); continue; }
+    if (twin) { twin.store.same.push(cand.id); return; }
     cand.same = [];
     kept.push(cand);
     const key = `${Math.floor(cand.lat / GRID_DEG)}:${Math.floor(cand.lng / GRID_DEG)}`;
     if (!grid.has(key)) grid.set(key, []);
     grid.get(key).push({ ...named, store: cand });
-  }
+  });
   return kept;
+}
+
+// Whoever asked for them, the cells are made into storefronts in one line.
+const cellTurn = slices();
+
+async function toStorefronts(elements, cell) {
+  const found = [];
+  await someInTurn(elements, cellTurn, (el) => {
+    const store = toCommercialStorefront(el);
+    if (store) found.push(store);
+  });
+  const stores = await dedupeOsmSelf(found, cellTurn);
+  for (const store of stores) rememberCell(store.id, cell);
+  return stores;
 }
 
 /** Every commercial storefront of one map cell, one for each; null when the index can't be read just now. */
 async function storefrontsIn(cell) {
   const elements = await venues.venuesIndex.elementsInArea(cell);
   if (!elements) return null;
-  let stores = storefronts.get(elements);
-  if (!stores) {
-    stores = dedupeOsmSelf(elements.map(toCommercialStorefront).filter(Boolean));
-    for (const store of stores) rememberCell(store.id, cell);
-    storefronts.set(elements, stores);
+  if (!storefronts.has(elements)) {
+    storefronts.set(elements, toStorefronts(elements, cell).catch((err) => { storefronts.delete(elements); throw err; }));
   }
-  return stores;
+  return storefronts.get(elements);
 }
 
 // Cells wait here to be compared with the catalog, one at a time: a dense one takes a second, and it takes it from the
@@ -334,21 +375,21 @@ function compare(cell, stores, { look, away }) {
  * One map cell's storefronts that the catalog doesn't have (osmTwins.js), compared once and kept. Null when the cell
  * can't be read. Throws when it couldn't be compared.
  * `wanted`: what a search could show; a cell with none of those needs no comparing for it. `look` and `away`: whose turn
- * it is (compareNext). `onRead` is called once the index gave the cell.
+ * it is (compareNext). `onRead` is called once the index gave the cell. `turn`: the look's slices.
  */
-async function newStorefrontsIn(cell, { wanted = null, look = 0, away = 0, onRead = null } = {}) {
+async function newStorefrontsIn(cell, { wanted = null, look = 0, away = 0, onRead = null, turn = slices() } = {}) {
   const map = catalog.mapHandle();
   const stores = await storefrontsIn(cell);
   if (stores && onRead) onRead();
   if (!stores || !map || !stores.length) return stores;
   const key = `${map.release || 'none'}|${venues.indexStatus().data}|${cell}`;
+  if (wanted && !compared.has(key) && !await someInTurn(stores, turn, wanted)) return [];
   const known = compared.get(key);
   if (known) {
     compared.delete(key);
     compared.set(key, known);
     return known;
   }
-  if (wanted && !stores.some(wanted)) return [];
   const waiting = line.find((item) => item.cell === cell && item.look < look);
   if (waiting) Object.assign(waiting, { look, away });
   if (!comparing.has(key)) {
@@ -419,10 +460,11 @@ function cellsOf(view, center) {
  * The storefronts in a view that the catalog doesn't have, within the 100 ms deadline (or `waitMs`, when that is longer)
  * and behind the 2-minute circuit breaker. Never throws. `complete` is false when some cells weren't ready; `pending` says
  * that those are being read now, for the next ask.
- * @param {{ center?: object, wanted?: (store) => boolean, waitMs?: number }} [how]  `wanted`: newStorefrontsIn
+ * @param {{ center?: object, wanted?: (store) => boolean, waitMs?: number, turn?: () => Promise<void> }} [how]
+ *   `wanted`: newStorefrontsIn; `turn`: slices
  * @returns {Promise<{ stores: object[], complete: boolean, pending: boolean }>}
  */
-async function readBounded(view, mode, { center = null, wanted = null, waitMs = 0 } = {}) {
+async function readBounded(view, mode, { center = null, wanted = null, waitMs = 0, turn = slices() } = {}) {
   if (!isEnabled() || !view || !catalog.mapHandle()) return { stores: [], complete: true, pending: false };
   if (Date.now() < circuitOpenUntil) {
     metrics.observeBusinessMapOsmFallback(mode, 'circuit_open', 0);
@@ -437,7 +479,7 @@ async function readBounded(view, mode, { center = null, wanted = null, waitMs = 
   let timer;
   looks += 1;
   const look = looks;
-  const all = Promise.all(cells.map((cell, away) => newStorefrontsIn(cell, { wanted, look, away, onRead: () => { read += 1; } }).then((list) => {
+  const all = Promise.all(cells.map((cell, away) => newStorefrontsIn(cell, { wanted, look, away, turn, onRead: () => { read += 1; } }).then((list) => {
     if (!list) { failed = failed || new Error('The venues index could not be read'); return; }
     for (const store of list) stores.push(store);
   }, (err) => { failed = err; })));
@@ -508,21 +550,21 @@ function addedSince(ex, store) {
 }
 
 /** The storefronts of a view as they are to be shown: hidden ones left out, corrected ones as corrected. */
-function shown(stores, { view, groups: wantedGroups, ex, keep = null }) {
+async function shown(stores, { view, groups: wantedGroups, ex, keep = null, turn }) {
   const taken = buildSpatialIndex(takenNear(ex, view));
   const out = [];
-  for (const store of stores) {
+  await someInTurn(stores, turn, (store) => {
     // The same shop is often there twice, as a point and as its building: hiding one hides both.
-    if (ex && [store.id, ...store.same].some((id) => exclusions.hides(ex, id))) continue;
+    if (ex && [store.id, ...store.same].some((id) => exclusions.hides(ex, id))) return;
     const ov = ex?.overrides?.get(store.id) || null;
     const effective = ov ? applyOverrideToOsm(store, ov) : store;
-    if (effective.lat < view.south || effective.lat > view.north || effective.lng < view.west || effective.lng > view.east) continue;
-    if (wantedGroups && !wantedGroups.includes(effective.group)) continue;
-    if (keep && !keep(effective)) continue;
+    if (effective.lat < view.south || effective.lat > view.north || effective.lng < view.west || effective.lng > view.east) return;
+    if (wantedGroups && !wantedGroups.includes(effective.group)) return;
+    if (keep && !keep(effective)) return;
     const own = ov ? { name: effective.name, ...effective.at } : store;
-    if (ex && (sameInGrid(taken, own) || addedSince(ex, own))) continue;
+    if (ex && (sameInGrid(taken, own) || addedSince(ex, own))) return;
     out.push(effective);
-  }
+  });
   return out;
 }
 
@@ -534,14 +576,14 @@ async function fallbackPinsForMap({
   view, groups: wantedGroups = null, openNow = false, markers = [], ex = null, now = new Date(), maxAdd = 400,
 }) {
   if (!view || maxAdd <= 0) return { pins: [], pending: false };
-  const { stores, pending } = await readBounded(view, 'pins');
+  const turn = slices();
+  const { stores, pending } = await readBounded(view, 'pins', { turn });
   const grid = buildSpatialIndex(markers);
   const out = [];
-  for (const store of shown(stores, { view, groups: wantedGroups, ex })) {
-    if (out.length >= maxAdd) break;
-    if (store.serves_area || sameInGrid(grid, store)) continue;
+  await someInTurn(await shown(stores, { view, groups: wantedGroups, ex, turn }), turn, (store) => {
+    if (store.serves_area || sameInGrid(grid, store)) return false;
     const open = store.hours ? openState(store.hours, store.lat, store.lng, now).open_now : null;
-    if (openNow && open !== true) continue;
+    if (openNow && open !== true) return false;
     out.push({
       id: store.id,
       name: store.name,
@@ -552,7 +594,8 @@ async function fallbackPinsForMap({
       open_now: open,
       brand: null,
     });
-  }
+    return out.length >= maxAdd;
+  });
   return { pins: out, pending };
 }
 
@@ -570,9 +613,11 @@ async function rowsForLists({ view, center = null, terms = [], street = false, g
     : null;
   // One that was corrected may hold the words now.
   const wanted = keep && ((store) => keep(store) || Boolean(ex?.overrides?.has(store.id)));
-  const { stores, complete, pending } = await readBounded(view, 'search', { center, wanted, waitMs });
-  return {
-    rows: shown(stores, { view, groups: wantedGroups, ex, keep }).map((store) => ({
+  const turn = slices();
+  const { stores, complete, pending } = await readBounded(view, 'search', { center, wanted, waitMs, turn });
+  const rows = [];
+  await someInTurn(await shown(stores, { view, groups: wantedGroups, ex, keep, turn }), turn, (store) => {
+    rows.push({
       row: {
         pantopus_id: store.id,
         name: store.name,
@@ -589,10 +634,9 @@ async function rowsForLists({ view, center = null, terms = [], street = false, g
         confidence: 0.5,
       },
       group: store.group,
-    })),
-    complete,
-    pending,
-  };
+    });
+  });
+  return { rows, complete, pending };
 }
 
 /** A cell and the eight around it. */
