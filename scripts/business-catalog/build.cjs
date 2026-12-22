@@ -346,6 +346,13 @@ async function main() {
     db,
     settings: { temp_directory: path.join(opts.work, 'duck-tmp'), ...extraSettings },
   });
+  // A long step, with its time in the log: the whole country takes hours, and the job it runs in has a limit.
+  const step = async (what, sql, extraSettings) => {
+    const began = Date.now();
+    const out = await run(sql, extraSettings);
+    log(`${what} in ${Math.round((Date.now() - began) / 1000)} s`);
+    return out;
+  };
   const scope = opts.states || 'US';
   const today = new Date().toISOString().slice(0, 10);
   log(`business catalog ${opts.month}, scope ${JSON.stringify(scope)}`);
@@ -799,7 +806,7 @@ async function main() {
   //    - Home-like place listings move their point to the middle of their ZIP's storefronts.
   //    - Registry-only phones are flagged (phone_is_registry) so /find masks them and fillBlanks never publishes them.
   //    - Emails stay in businesses.parquet, never in the search file; private_people is never stored at all.
-  await run(`
+  await step('listings: shaped', `
     CREATE VIEW shaped AS SELECT g.* EXCLUDE (source_date),
       coalesce(addr.source_date, g.source_date) AS source_date,
       addr.is_frozen_msft AS addr_frozen_msft,
@@ -854,8 +861,12 @@ async function main() {
   const prevIds = previous && previous.ids ? `read_parquet(${literal(previous.ids)})`
     : '(SELECT NULL::VARCHAR AS source_key, NULL::VARCHAR AS pantopus_id, NULL::VARCHAR AS first_seen, NULL::VARCHAR AS last_seen, NULL::VARCHAR AS was_pantopus_id WHERE false)';
   const prevMonth = previous ? previous.report.month : null;
-  await run(`
-    CREATE TABLE prev_ids AS SELECT source_key, pantopus_id, first_seen, last_seen, was_pantopus_id FROM ${prevIds};
+  // Which ids were in the last build itself. A month can have several builds, so the month an id was last seen in doesn't
+  // say; a list from before the `live` column has no other build of its month behind it.
+  const knowsLive = previous?.ids && rowsOf(await run(`SELECT count(*) AS n FROM (DESCRIBE SELECT * FROM ${prevIds}) WHERE column_name = 'live'`))[0].n > 0;
+  const wasLive = knowsLive ? 'live' : `(last_seen = ${literal(prevMonth || '')} AND source_key NOT LIKE 'biz:%')`;
+  await step('ids: given', `
+    CREATE TABLE prev_ids AS SELECT source_key, pantopus_id, first_seen, last_seen, was_pantopus_id, ${wasLive} AS live FROM ${prevIds};
     CREATE TABLE keys AS SELECT g, min_skey, unnest(skeys) AS skey FROM shown;
     CREATE TABLE cand AS SELECT k.g, any_value(k.min_skey) AS min_skey, p.pantopus_id AS pid, count(*) AS n,
         min(p.first_seen) AS fs
@@ -865,8 +876,10 @@ async function main() {
     DROP TABLE cand;
     CREATE TABLE kept_pid AS SELECT g, first(pid ORDER BY fs, pid) AS pid FROM won GROUP BY g;
     CREATE TABLE taken AS SELECT DISTINCT pantopus_id AS pid FROM prev_ids;
+    -- A part that came off a business gets an id of its own. It carries the time of the build before, since a month can
+    -- have several builds and the same business can come apart in two of them.
     CREATE TABLE gid AS SELECT s.g, coalesce(k.pid, CASE WHEN t.pid IS NULL THEN m.mint
-        ELSE 'biz_' || substr(md5(s.min_skey || '|' || ${literal(opts.month)} || '|split'), 1, 20) END) AS pantopus_id
+        ELSE 'biz_' || substr(md5(s.min_skey || '|' || ${literal(`${opts.month}|split|${previous?.report.built_at || ''}`)}), 1, 20) END) AS pantopus_id
       FROM (SELECT g, min_skey FROM shown) s
       LEFT JOIN kept_pid k USING (g)
       CROSS JOIN LATERAL (SELECT 'biz_' || substr(md5(s.min_skey || '|' || ${literal(opts.month)}), 1, 20) AS mint) m
@@ -881,23 +894,26 @@ async function main() {
       SELECT substr(p.source_key, 5) AS old_id, coalesce(a.pantopus_id, p.pantopus_id) AS pantopus_id
         FROM prev_ids p LEFT JOIN new_alias a ON a.old_id = p.pantopus_id
         WHERE p.source_key LIKE 'biz:%';
+    -- One large join at a time. With a last build to match, these joins together don't fit the runner's memory.
+    CREATE TABLE key_ids AS SELECT k.skey, gid.pantopus_id FROM keys k JOIN gid USING (g);
     CREATE TABLE ids AS
-      SELECT k.skey AS source_key, gid.pantopus_id,
+      SELECT k.skey AS source_key, k.pantopus_id,
         coalesce(p.first_seen, ${literal(opts.month)}) AS first_seen, ${literal(opts.month)} AS last_seen,
-        CASE WHEN p.pantopus_id IS DISTINCT FROM gid.pantopus_id THEN p.pantopus_id END AS was_pantopus_id
-        FROM keys k JOIN gid USING (g) LEFT JOIN prev_ids p ON p.source_key = k.skey
-      UNION ALL
-      SELECT p.source_key, p.pantopus_id, p.first_seen, p.last_seen, p.was_pantopus_id
-        FROM prev_ids p ANTI JOIN keys k ON k.skey = p.source_key
-        WHERE p.source_key NOT LIKE 'biz:%'
-      UNION ALL
-      SELECT 'biz:' || old_id, pantopus_id, ${literal(opts.month)}, ${literal(opts.month)}, NULL FROM alias;
+        CASE WHEN p.pantopus_id IS DISTINCT FROM k.pantopus_id THEN p.pantopus_id END AS was_pantopus_id, TRUE AS live
+        FROM key_ids k LEFT JOIN prev_ids p ON p.source_key = k.skey;
+    INSERT INTO ids
+      SELECT p.source_key, p.pantopus_id, p.first_seen, p.last_seen, p.was_pantopus_id, FALSE
+        FROM prev_ids p ANTI JOIN key_ids k ON k.skey = p.source_key
+        WHERE p.source_key NOT LIKE 'biz:%';
+    INSERT INTO ids
+      SELECT 'biz:' || old_id, pantopus_id, ${literal(opts.month)}, ${literal(opts.month)}, NULL, FALSE FROM alias;
+    DROP TABLE key_ids;
   `, { threads: 2 });
-  const idCounts = rowsOf(await run(`
+  const idCounts = rowsOf(await step('ids: counted', `
     SELECT
-      (SELECT count(DISTINCT pantopus_id) FROM prev_ids WHERE last_seen = ${literal(prevMonth || '')} AND source_key NOT LIKE 'biz:%') AS previous_live,
+      (SELECT count(DISTINCT pantopus_id) FROM prev_ids WHERE live) AS previous_live,
       (SELECT count(*) FROM (
-        SELECT DISTINCT pantopus_id FROM prev_ids WHERE last_seen = ${literal(prevMonth || '')} AND source_key NOT LIKE 'biz:%'
+        SELECT DISTINCT pantopus_id FROM prev_ids WHERE live
         EXCEPT SELECT pantopus_id FROM gid
         EXCEPT SELECT old_id FROM alias)) AS vanished,
       (SELECT count(*) FROM gid WHERE pantopus_id NOT IN (SELECT pantopus_id FROM prev_ids)) AS new_ids,
@@ -926,7 +942,7 @@ async function main() {
     return oneSpelling.reduce((sql, [from, to]) => `regexp_replace(${sql}, '${from}', '${to}', 'g')`,
       `CASE WHEN ${oneCase(street)} THEN ${words} ELSE trim(${street}) END`);
   };
-  await run(`
+  await step('listings: written out in full', `
     CREATE TABLE towns AS SELECT state, upper(city) AS town, first(city ORDER BY n DESC, city) AS city
       FROM (SELECT state, city, count(*) AS n FROM shown WHERE has_place_listing AND city IS NOT NULL AND NOT ${oneCase('city')} GROUP BY ALL)
       GROUP BY ALL;
@@ -954,7 +970,11 @@ async function main() {
       {street: s.street_raw, lat: s.lat_raw, lng: s.lng_raw, emails: s.emails} AS private
       FROM shown s JOIN gid USING (g) LEFT JOIN towns t ON t.state = s.state AND t.town = upper(s.city);
     DROP TABLE shown; DROP TABLE gid; DROP TABLE new_alias; DROP TABLE towns;
+  `, { threads: 2 });
+  await step('businesses.parquet', `
     COPY (SELECT * FROM final ORDER BY state, zipcode, pantopus_id) TO ${literal(path.join(buildDir, 'businesses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
+  `, { threads: 2 });
+  await step('ids.parquet and flagged_addresses.parquet', `
     COPY (SELECT * FROM ids ORDER BY source_key) TO ${literal(path.join(buildDir, 'ids.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     COPY (
       SELECT pantopus_id, name, state, city, zipcode, street, lat, lng, website, website_domain,
@@ -964,6 +984,8 @@ async function main() {
       ORDER BY state, zipcode, pantopus_id
     ) TO ${literal(path.join(buildDir, 'flagged_addresses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     DROP TABLE keys; DROP TABLE ids; DROP TABLE prev_ids;
+  `, { threads: 2 });
+  await step('listings: what each counts as', `
     CREATE TABLE final_classified AS
       WITH base AS (
         SELECT pantopus_id, state, city, zipcode, lat, lng,
@@ -995,7 +1017,7 @@ async function main() {
         (coalesce(r.ps_rank, 1) > 1 AND b.is_practitioner) AS is_extra_practitioner
       FROM base b LEFT JOIN ps_ranked r USING (pantopus_id);
   `, { threads: 2 });
-  const counts = rowsOf(await run(`
+  const counts = rowsOf(await step('listings: counted', `
     SELECT count(*) AS businesses, count(*) FILTER (WHERE home_like) AS home_like,
       count(*) FILTER (WHERE hours_json IS NOT NULL) AS with_hours, count(*) FILTER (WHERE phone_e164 IS NOT NULL) AS with_phone,
       count(*) FILTER (WHERE website_domain IS NOT NULL) AS with_domain, count(*) FILTER (WHERE open_status = 'closed') AS closed,
@@ -1116,7 +1138,7 @@ async function main() {
   const defaultCatExpr = caseSql('source', DEFAULT_REG_CATEGORY);
   const cleanWebsite = cleanWebsiteSql('website', 'website_domain');
   const compactSocials = compactSocialsSql('socials');
-  await run(`
+  await step('search file: rows numbered', `
     CREATE TABLE numbered AS SELECT
       row_number() OVER (PARTITION BY ${inCatalog} ORDER BY geohash6, state, pantopus_id) AS rid, *
       FROM (SELECT *, ${gh} AS geohash6 FROM final);
@@ -1177,9 +1199,9 @@ async function main() {
       trim(${foldSql('city')} || CASE WHEN state IS NULL THEN '' ELSE ' us' || lower(state) END),
       nullif(${foldSql(extraBrand)}, ''), ${foldSql('category')}
       FROM numbered WHERE ${whereClause} AND NOT is_individual;`;
-  await run(exportPartSql(sqliteFile, stageFile, inCatalog), { threads: 2 });
+  await step('search file: places written', exportPartSql(sqliteFile, stageFile, inCatalog), { threads: 2 });
   if (hasRegistryOnly) {
-    await run(exportPartSql(regSqliteFile, regStageFile, `NOT ${inCatalog}`), { threads: 2 });
+    await step('registries file: rows written', exportPartSql(regSqliteFile, regStageFile, `NOT ${inCatalog}`), { threads: 2 });
   }
   log(`search file: rows written in ${((Date.now() - fill) / 1000).toFixed(1)} s`);
   log(`working database: ${(fs.statSync(db).size / 1e9).toFixed(2)} GB, deleted`);

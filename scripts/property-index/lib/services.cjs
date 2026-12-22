@@ -45,7 +45,8 @@ const ROUGHLY = { feet: { maxAllowableOffset: '300', geometryPrecision: '0' }, d
  * A layer's rows in object ID order, so paging stays fast however large the layer is.
  * @param {string} url       The layer, ending in its number
  * @param {string[]} fields  The columns to ask for
- * @param {object} [options] { where, oid: the layer's object ID column, pageSize, optional: columns some layers don't have,
+ * @param {object} [options] { where (null to ask by object ID alone, for a server whose firewall turns away a filter in brackets),
+ *   oid: the layer's object ID column, pageSize, optional: columns some layers don't have,
  *   centroids: a coordinate system's code (one in feet, or 4326 for longitude and latitude), for each row's shape's middle in it as `centroid`
  *     ([x, y], or null),
  *   outlines: the server doesn't work middles out, so they're the middles of roughly drawn outlines' boxes,
@@ -63,7 +64,7 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
   }
   for (;;) {
     const query = new URLSearchParams({
-      where: `(${where}) AND ${oid} > ${last}`, outFields: [oid, ...columns].join(','), returnGeometry: 'false', orderByFields: oid,
+      where: where ? `(${where}) AND ${oid} > ${last}` : `${oid} > ${last}`, outFields: [oid, ...columns].join(','), returnGeometry: 'false', orderByFields: oid,
       resultRecordCount: String(pageSize), f: 'json', ...(factor ? { maxRecordCountFactor: String(factor) } : {}), ...(standard ? { resultType: 'standard' } : {}), ...(centroids ? { outSR: centroids } : {}),
       ...(centroids && (outlines ? { returnGeometry: 'true', ...ROUGHLY[centroids === '4326' ? 'degrees' : 'feet'] } : { returnCentroid: 'true' })),
     });
