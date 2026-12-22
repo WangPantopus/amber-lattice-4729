@@ -25,8 +25,7 @@ struct MomentsFieldGuide: View {
     /// Two across where the sheet holds two phone-wide columns (the page sheet from My Atlas on an iPad); one across
     /// everywhere else, as on a phone.
     private var across: Int {
-        let columns = width - 2 * Spacing.s4 + 2 * WideLayout.margin
-        return WideLayout.splits(width: columns, dynamicTypeSize: dynamicTypeSize) ? 2 : 1
+        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize) ? 2 : 1
     }
 
     var body: some View {

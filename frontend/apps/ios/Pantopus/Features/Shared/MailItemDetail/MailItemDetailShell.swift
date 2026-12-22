@@ -132,10 +132,14 @@ public struct MailItemDetailShell<
                     oneColumn
                 }
             }
-            // Where the reading column is narrower than the piece beside its panel (the open Duo's), the page asks it
-            // for the screen's width from there. An iPad's column holds both already.
+            // On the open Duo, whose column has the fold in it, the page asks for the screen's width from the width that
+            // holds the piece beside its panel. An iPad's column holds both already.
             .readableColumnWidens(
-                from: hasSidePanel && columnWidth < Self.sidePanelMinimumWidth ? Self.sidePanelMinimumWidth : .infinity
+                from: hasSidePanel ? WideLayout.columnsWidenFrom(
+                    Self.sidePanelMinimumWidth,
+                    columnWidth: columnWidth,
+                    dynamicTypeSize: dynamicTypeSize
+                ) : .infinity
             )
         } else {
             oneColumn
@@ -197,9 +201,9 @@ public struct MailItemDetailShell<
 
     // MARK: - iPad side panel
 
-    /// The narrowest page that holds the piece's column beside the panel.
+    /// The narrowest page that holds the piece's column beside the panel: the width that holds two columns anywhere.
     private static var sidePanelMinimumWidth: CGFloat {
-        760
+        WideLayout.minimumScreenWidth
     }
 
     /// The panel's width, its margins included: a phone's content width, a little more on a big page.
