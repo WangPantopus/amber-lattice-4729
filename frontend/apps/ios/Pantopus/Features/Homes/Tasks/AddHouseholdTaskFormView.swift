@@ -161,6 +161,8 @@ public struct AddHouseholdTaskFormView: View {
                     }
                 }
                 .tint(Theme.Color.primaryInk)
+                .keepsTypedWords(holdsPickedDay)
+                .closesOnEscape("Cancel", enabled: !holdsPickedDay) { showDueDatePicker = false }
                 // The card's height on an iPad: the calendar and its bar, whether or not the stack passes its content's
                 // height through. Phones keep their detents.
                 .cardIdealHeight(470)
@@ -173,6 +175,11 @@ public struct AddHouseholdTaskFormView: View {
                 presentDueDatePicker()
             }
         }
+    }
+
+    /// Another day than the sheet opened with, not set yet.
+    private var holdsPickedDay: Bool {
+        selectedDueDate != dueDatePickerSelection
     }
 
     func presentDueDatePicker() {
