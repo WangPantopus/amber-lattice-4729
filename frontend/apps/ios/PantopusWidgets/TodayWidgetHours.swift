@@ -28,7 +28,8 @@ extension TodayWidgetSnapshot {
                 lowF: weather.lowF,
                 windMph: hour.windMph,
                 windDirection: weather.windDirection,
-                hours: weather.hours
+                hours: weather.hours,
+                days: weather.days
             ),
             sun: sun,
             air: air,
@@ -51,7 +52,7 @@ struct TodayWidgetHours: View {
 
     var body: some View {
         // The line for rain only when some hour has a real chance of it, and then every hour keeps its place.
-        let showsRain = hours.contains { chance($0) != nil }
+        let showsRain = hours.contains { Self.chance($0.precipChance) != nil }
         HStack(alignment: .top, spacing: 0) {
             ForEach(Array(hours.enumerated()), id: \.element.start) { index, hour in
                 if index > 0 { Spacer(minLength: 2) }
@@ -67,7 +68,7 @@ struct TodayWidgetHours: View {
             Text(name(hour))
                 .font(.system(size: 11 * type, weight: .medium))
                 .foregroundStyle(.secondary)
-            Image(systemName: symbol(hour))
+            Image(systemName: Self.symbol(hour.condition, night: isNight(hour)))
                 .font(.system(size: 14 * type, weight: .medium))
                 .foregroundStyle(.primary)
                 .frame(height: 18 * type)
@@ -76,7 +77,7 @@ struct TodayWidgetHours: View {
                 .monospacedDigit()
                 .foregroundStyle(.primary)
             if showsRain {
-                Text(chance(hour) ?? " ")
+                Text(Self.chance(hour.precipChance) ?? " ")
                     .font(.system(size: 11 * type, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(GigWidgetPalette.brand)
@@ -94,19 +95,23 @@ struct TodayWidgetHours: View {
     }
 
     /// "40%", only from 10%, as in the app.
-    private func chance(_ hour: TodayWidgetSnapshot.Hour) -> String? {
-        hour.precipChance >= 10 ? "\(Int(hour.precipChance.rounded()))%" : nil
+    static func chance(_ percent: Double) -> String? {
+        percent >= 10 ? "\(Int(percent.rounded()))%" : nil
     }
 
     private func spoken(_ hour: TodayWidgetSnapshot.Hour) -> String {
-        let words = [name(hour), "\(Int(hour.tempF.rounded())) degrees", hour.label, chance(hour).map { "\($0) chance of rain or snow" }]
+        let chance = Self.chance(hour.precipChance).map { "\($0) chance of rain or snow" }
+        let words = [name(hour), "\(Int(hour.tempF.rounded())) degrees", hour.label, chance]
         return words.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    private func symbol(_ hour: TodayWidgetSnapshot.Hour) -> String {
-        let moment = SkyMoment.at(hour.start, sunrise: sun?.sunrise, sunset: sun?.sunset, calendar: TodayWidgetDates.calendar)
-        let night = moment.phase == .night
-        return switch WeatherConditionCode(rawValue: hour.condition) ?? .unknown {
+    private func isNight(_ hour: TodayWidgetSnapshot.Hour) -> Bool {
+        SkyMoment.at(hour.start, sunrise: sun?.sunrise, sunset: sun?.sunset, calendar: TodayWidgetDates.calendar).phase == .night
+    }
+
+    /// `condition`: a `WeatherConditionCode` raw value.
+    static func symbol(_ condition: String, night: Bool) -> String {
+        switch WeatherConditionCode(rawValue: condition) ?? .unknown {
         case .clear: night ? "moon.stars" : "sun.max"
         case .partlyCloudy: night ? "cloud.moon" : "cloud.sun"
         case .cloudy, .unknown: "cloud"

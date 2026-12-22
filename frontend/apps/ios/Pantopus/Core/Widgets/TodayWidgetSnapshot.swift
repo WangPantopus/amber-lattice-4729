@@ -46,8 +46,10 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
         /// trees lean too; nil in older snapshots.
         public let windMph: Double?
         public let windDirection: String?
-        /// The forecast from the hour the Today tab loaded in, for the big sizes on an iPad; nil in older snapshots.
+        /// The forecast from the hour the Today tab loaded in, and from that day, for the big sizes on an iPad; nil in older
+        /// snapshots.
         public let hours: [Hour]?
+        public let days: [Day]?
 
         public init(
             tempF: Double,
@@ -57,7 +59,8 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
             lowF: Double?,
             windMph: Double? = nil,
             windDirection: String? = nil,
-            hours: [Hour]? = nil
+            hours: [Hour]? = nil,
+            days: [Day]? = nil
         ) {
             self.tempF = tempF
             self.condition = condition
@@ -67,6 +70,7 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
             self.windMph = windMph
             self.windDirection = windDirection
             self.hours = hours.map { Array($0.prefix(TodayWidgetSnapshotContract.maxHours)) }
+            self.days = days.map { Array($0.prefix(TodayWidgetSnapshotContract.maxDays)) }
         }
     }
 
@@ -88,6 +92,28 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
             self.label = label
             self.precipChance = precipChance
             self.windMph = windMph
+        }
+    }
+
+    /// One day of the forecast.
+    public struct Day: Codable, Sendable, Equatable {
+        /// YYYY-MM-DD, the home's local date.
+        public let date: String
+        /// `WeatherConditionCode` raw value, and its word ("Partly cloudy").
+        public let condition: String
+        public let label: String
+        public let highF: Double
+        public let lowF: Double
+        /// 0–100.
+        public let precipChance: Double
+
+        public init(date: String, condition: String, label: String, highF: Double, lowF: Double, precipChance: Double) {
+            self.date = date
+            self.condition = condition
+            self.label = label
+            self.highF = highF
+            self.lowF = lowF
+            self.precipChance = precipChance
         }
     }
 
@@ -149,6 +175,7 @@ public enum TodayWidgetSnapshotContract {
     public static let maxDates = 20
     /// As long as a snapshot is fresh, and the hours a widget shows after that.
     public static let maxHours = 16
+    public static let maxDays = 7
 
     public static func encode(_ snapshot: TodayWidgetSnapshot) -> Data? {
         let encoder = JSONEncoder()

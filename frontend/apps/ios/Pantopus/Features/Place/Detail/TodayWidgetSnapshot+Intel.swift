@@ -47,6 +47,16 @@ extension TodayWidgetSnapshot {
                             precipChance: $0.hour.precipChance,
                             windMph: $0.hour.windMph
                         )
+                    },
+                    days: $0.daily.map {
+                        Day(
+                            date: String($0.date.prefix(10)),
+                            condition: $0.conditionCode.rawValue,
+                            label: SkyScrub.label($0.conditionCode),
+                            highF: $0.highF,
+                            lowF: $0.lowF,
+                            precipChance: $0.precipChance
+                        )
                     }
                 )
             },

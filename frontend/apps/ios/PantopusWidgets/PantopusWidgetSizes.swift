@@ -78,10 +78,10 @@ struct WidgetFittingRows<Item: Identifiable, Row: View>: View {
         }
     }
 
-    /// The least height that shows all of them, in columns that together are this wide.
-    func wholeHeight(width: CGFloat) -> CGFloat {
+    /// The height that shows all of them, in columns that together are this wide: the least, or with this gap between rows.
+    func wholeHeight(width: CGFloat, gap: CGFloat? = nil) -> CGFloat {
         let lines = lines(width)
-        return lines.reduce(0) { $0 + $1.height } + (CGFloat(lines.count) - 0.5) * gaps.lowerBound
+        return lines.reduce(0) { $0 + $1.height } + (CGFloat(lines.count) - 0.5) * (gap ?? gaps.lowerBound)
     }
 
     /// One row across every column, as tall as its tallest item.

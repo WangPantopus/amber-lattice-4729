@@ -8,7 +8,8 @@
 //  low, sunrise and sunset, the air, the hours ahead, and the next dates at
 //  the address as a list. Large stacks the sky over the list and has the
 //  hours only where all the dates still fit under them; extra-large puts
-//  sky and list side by side. Same snapshot, same tap
+//  sky and list side by side. Where few dates are coming up, the days ahead
+//  take the room they leave. Same snapshot, same tap
 //  (`pantopus://today?src=widget`).
 //
 
@@ -104,23 +105,28 @@ struct TodayWidgetBig: View {
     private func details(_ line: TodayWidgetLine, width: CGFloat) -> some View {
         let room = width - 2 * Self.margin
         let hours = TodayWidgetHours.ahead(snapshot, at: date, width: room)
-        let all = TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows)
+        let days = hours.isEmpty ? [] : TodayWidgetDays.ahead(snapshot, at: date)
         // The list goes on after the dates the sky names, and says them again only where nothing else would stand here.
         let next = TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows, after: line.dates)
-        let dates = dates(next.isEmpty && hours.isEmpty ? all : next)
-        // Extra-large has the room for the hours; large only while no date has to make way for them.
+        let rows = next.isEmpty && hours.isEmpty ? TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows) : next
+        let whole = dates(rows).wholeHeight(width: room)
+        let roomy = dates(rows).wholeHeight(width: room, gap: 10)
+        // The days ahead take only what every date leaves. Extra-large has the room for the hours; large only while no date
+        // has to make way for them.
         return ViewThatFits(in: .vertical) {
-            if !hours.isEmpty { details(hours: hours, dates: dates, least: wide ? 0 : dates.wholeHeight(width: room)) }
-            details(hours: [], dates: dates, least: 0)
+            if !days.isEmpty { details(hours: hours, days: days, dates: rows, height: roomy...roomy) }
+            if !hours.isEmpty { details(hours: hours, dates: rows, height: (wide ? 0 : whole)...(.infinity)) }
+            details(dates: rows)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// `least`: the height the dates must have.
+    /// `height`: what the list of dates may take.
     private func details(
-        hours: [TodayWidgetSnapshot.Hour],
-        dates: WidgetFittingRows<TodayWidgetDates.Row, some View>,
-        least: CGFloat
+        hours: [TodayWidgetSnapshot.Hour] = [],
+        days: [TodayWidgetSnapshot.Day] = [],
+        dates rows: [TodayWidgetDates.Row],
+        height: ClosedRange<CGFloat> = 0...(.infinity)
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // Its full height first: squeezed by the dates below, the values would shrink.
@@ -130,9 +136,14 @@ struct TodayWidgetBig: View {
                     .padding(.top, 12)
                     .padding(.bottom, 2)
             }
-            if !dates.items.isEmpty {
+            if !days.isEmpty {
+                self.days(days)
+                    .frame(minHeight: self.days(Array(days.prefix(TodayWidgetDays.fewest))).wholeHeight(width: 0))
+                    .padding(.top, 4)
+            }
+            if !rows.isEmpty {
                 comingUp
-                dates.frame(minHeight: least)
+                dates(rows).frame(minHeight: height.lowerBound, maxHeight: height.upperBound)
             } else if hasNoDates {
                 comingUp
                 // Never "nothing on the calendar": a calendar that couldn't be read, or an address with no Home yet, has no
@@ -175,6 +186,17 @@ struct TodayWidgetBig: View {
         )
     }
 
+    /// As many of the days ahead as fit.
+    private func days(_ days: [TodayWidgetSnapshot.Day]) -> WidgetFittingRows<TodayWidgetSnapshot.Day, some View> {
+        let height = TodayWidgetDayRow.height(type: type)
+        return WidgetFittingRows(
+            items: days,
+            gaps: 6...16,
+            height: { _, _ in height },
+            row: { day, gap, _ in TodayWidgetDayRow(day: day, date: date, type: type).padding(.vertical, gap / 2) }
+        )
+    }
+
     /// High and low, sunrise and sunset, the air: whichever the snapshot has. In one row when all three fit at full
     /// size, the air in its word alone if need be ("Moderate" on an iPad mini, where each row costs a date); else the air
     /// ("142 · Unhealthy for Sensitive Groups") gets a row of its own; else one fact a row.
@@ -202,10 +224,7 @@ struct TodayWidgetBig: View {
     }
 
     @ViewBuilder private var weatherFacts: some View {
-        // The day's own: past midnight they were yesterday's.
-        if let high = snapshot.weather?.highF.map({ Int($0.rounded()) }),
-           let low = snapshot.weather?.lowF.map({ Int($0.rounded()) }),
-           TodayWidgetDates.calendar.isDate(snapshot.generatedAt, inSameDayAs: date) {
+        if let (high, low) = TodayWidgetDays.range(snapshot, at: date) {
             TodayWidgetFact(title: "High · Low", value: "\(high)° · \(low)°", spoken: "High \(high)°, low \(low)°", type: type)
         }
         if let (rise, set) = sunTimes {
@@ -372,6 +391,12 @@ enum TodayWidgetDates {
         format.dateFormat = "yyyy-MM-dd"
         return format
     }()
+
+    /// "Tomorrow", then the weekday alone ("Fri"): a day of the forecast.
+    static func weekday(_ key: String, at now: Date) -> String {
+        let tomorrow = SkyNote.dayKey(calendar.date(byAdding: .day, value: 1, to: now) ?? now, calendar: calendar)
+        return key == tomorrow ? "Tomorrow" : parser.date(from: key)?.formatted(.dateTime.weekday(.abbreviated)) ?? key
+    }
 
     /// `named`: dates already said above the list, which it leaves out.
     static func upcoming(
