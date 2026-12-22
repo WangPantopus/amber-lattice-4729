@@ -24,7 +24,8 @@ public enum ReinventedEndpoints {
         circle: String? = nil,
         filters: [String: String]? = nil,
         box: ReinventedMapBox? = nil,
-        noPlace: Bool = false
+        noPlace: Bool = false,
+        first: String? = nil
     ) -> Endpoint {
         var query = ["reach": reach, "limit": "20"]
         // The filters (CONTRACT 10a: kinds, when, from, state, since) instead of the chip; with none on, today's chip.
@@ -47,6 +48,8 @@ public enum ReinventedEndpoints {
         }
         // Posts and Moments without a place, after the placed ones (CONTRACT 11b).
         if noPlace { query["no_place"] = "1" }
+        // The reader's own new post or Moment, at the top wherever it is (founder, 2026-12-21).
+        if let first { query["first"] = first }
         if let cursor { query["cursor"] = cursor }
         return Endpoint(method: .get, path: "/api/reinvented/list", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
     }

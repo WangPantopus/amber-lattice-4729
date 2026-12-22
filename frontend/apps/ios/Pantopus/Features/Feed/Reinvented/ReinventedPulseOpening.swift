@@ -58,8 +58,10 @@ extension ReinventedPulseModel {
     /// the screen stays where it is when the new list holds it; any other new list starts at its top.
     func arrive(_ page: ReinventedListResponse, revision: Int) async {
         let same = place.shown?.list == listKey
-        if same, place.shown?.box == box { return show(page, appending: false, revision: revision) }
-        let moved = same && place.shown?.box != nil && box != nil
+        let toTop = place.startsAtTop
+        place.startsAtTop = false
+        if same, place.shown?.box == box, !toTop { return show(page, appending: false, revision: revision) }
+        let moved = same && !toTop && place.shown?.box != nil && box != nil
         if moved {
             place.arriving += 1
             await place.rest()

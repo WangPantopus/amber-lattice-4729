@@ -24,6 +24,12 @@ final class ReinventedListPlace {
 
     /// Where the person was as the first page of the rows shown was read: their later pages are measured from there too.
     var point: CLLocationCoordinate2D?
+    /// The person's new post, asked for at the top of the list it is in until they pull to refresh or change the list.
+    var first: ReinventedOwnFirst?
+    /// The next first page starts at its top, whatever it replaces: a new post leads it.
+    var startsAtTop = false
+    /// The app changes the When itself (posting): the new post still leads.
+    var appChangesTime = false
     /// The server no longer knows a next page's place in the list; and when the list was last read again for that.
     var pageRefused = false
     var readAgain = Date.distantPast

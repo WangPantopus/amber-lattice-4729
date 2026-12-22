@@ -230,8 +230,9 @@ final class ReinventedPulseModel {
         await refresh()
     }
 
-    func pick(reach: String, miles: Int, circle: ReinventedCirclePick? = nil) async {
+    func pick(reach: String, miles: Int, circle: ReinventedCirclePick? = nil, first: ReinventedOwnFirst? = nil) async {
         guard reach != self.reach || miles != self.miles || circle != self.circle else { return }
+        place.first = first
         self.reach = reach
         self.miles = miles
         self.circle = reach == "close" ? circle : nil
@@ -297,7 +298,8 @@ final class ReinventedPulseModel {
             circle: reach == "close" ? circle?.id : nil,
             filters: filters,
             box: box,
-            noPlace: noPlace
+            noPlace: noPlace,
+            first: place.first.flatMap { $0.reach == reach ? $0.id : nil }
         )
     }
 
