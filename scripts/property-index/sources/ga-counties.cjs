@@ -5,7 +5,9 @@
 //   Carroll (Carrollton, Villa Rica): the county's parcels on the City of Carrollton's account, with market value
 //   Walton (Monroe, Loganville): the county's parcels on the City of Monroe's account, with market value
 //   Bulloch (Statesboro), Spalding (Griffin): each county's own parcels
-//   No limit on use is stated on the last four or on their counties' own pages
+//   Franklin (Carnesville, Lavonia), Greene (Greensboro, Lake Oconee), Morgan (Madison), Brantley (Nahunta) and Dade (Trenton): each county's own parcels, the last four with market value
+//   Ben Hill (Fitzgerald): the county's parcels as the Southern Georgia Regional Commission posts them for its public map
+//   No limit on use is stated on any but Muscogee's or on their counties' own pages
 // Address, ZIP and lot, measured from the map in Muscogee and Spalding. Columns that say whether a home has its owner's homestead exemption are never asked for.
 
 const path = require('node:path');
@@ -55,5 +57,35 @@ module.exports = severalLayers('ga-counties', [
     fips: '13255', state: 'GA', name: 'Spalding County', publisher: 'Spalding County', dataset: 'parcels',
     layer: 'https://services5.arcgis.com/IBG8fFojdkoiHAvQ/arcgis/rest/services/Parcels_Public_View/FeatureServer/1', zones: () => censusZones('302'), areas: '2240', least: 18000,
     number: 'PARCEL_ID', line: 'ADDRESS',
+  }),
+  mapped({
+    fips: '13119', state: 'GA', name: 'Franklin County', publisher: 'Franklin County', dataset: 'parcels',
+    layer: 'https://services8.arcgis.com/oGAV08hWyOdwvXPY/arcgis/rest/services/Franklin_County_Interactive_Map_Parcel_with_Addresses/FeatureServer/0', read: { oid: 'ObjectId_2' }, zones: () => censusZones('305', '306'), least: 12000,
+    number: ['TaxMap', 'ParcelNo'], line: 'Address', acres: { columns: ['Acreage'], of: (row) => /^\s*(\d*\.?\d+)\s*AC/i.exec(row.Acreage || '')?.[1] || null },
+  }),
+  mapped({
+    fips: '13133', state: 'GA', name: 'Greene County', publisher: 'Greene County', dataset: 'parcels',
+    layer: 'https://services7.arcgis.com/QbbsWI5nIfBp4cMB/arcgis/rest/services/Parcel_Regions_w_WinGAP_view/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('306', '300', '308'), least: 12000, slow: true,
+    number: 'Parcel_No', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], market: 'curr_val', acres: 'totalacres',
+  }),
+  mapped({
+    fips: '13211', state: 'GA', name: 'Morgan County', publisher: 'Morgan County', dataset: 'parcels',
+    layer: 'https://services9.arcgis.com/mr2xH531NAL4tt7e/arcgis/rest/services/OpenGov_basemap/FeatureServer/1', zones: () => censusZones('306', '300', '310'), least: 8000,
+    number: 'Parcel_No', line: 'Location_A', city: 'Location_C', zip: 'Location_Z', market: 'CURR_VAL', acres: 'TOTALACRES',
+  }),
+  mapped({
+    fips: '13025', state: 'GA', name: 'Brantley County', publisher: 'Brantley County', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/86pyA5PND5NdokIc/arcgis/rest/services/Brantley_Parcels_view/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('315'), least: 4000, slow: true,
+    number: 'Parcel_No', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', market: 'curr_val', acres: 'totalacres',
+  }),
+  mapped({
+    fips: '13017', state: 'GA', name: 'Ben Hill County', publisher: 'Ben Hill County and the Southern Georgia Regional Commission', dataset: 'parcels',
+    layer: 'https://services5.arcgis.com/HA2thkMWRBDb77XN/arcgis/rest/services/BH_Property/FeatureServer/1', read: { oid: 'OBJECTID_12' }, zones: () => censusZones('317'), least: 5500, slow: true,
+    number: 'PARCEL_NO', id: 'SKEY', line: ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], unit: 'UNIT', zip: 'ZIP', acres: 'TOTALACRES',
+  }),
+  mapped({
+    fips: '13083', state: 'GA', name: 'Dade County', publisher: 'Dade County', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/9rZSWj5rVGcJbHoU/arcgis/rest/services/EPL_Map/FeatureServer/4', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('307'), least: 5500, slow: true,
+    number: 'PARCEL_NO', line: 'SITUS', market: 'CURR_VAL', acres: 'TOTALACRES',
   }),
 ]);

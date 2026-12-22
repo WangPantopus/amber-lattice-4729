@@ -18,32 +18,6 @@
       ],
       "port": 18151,
       "url": "http://127.0.0.1:18151"
-    },
-    {
-      "name": "record-samples",
-      "runtimeExecutable": "node",
-      "runtimeArgs": [
-        "/private/tmp/claude-501/s/107346850915/scratchpad/pi/local/samples14.cjs"
-      ],
-      "port": 18973
-    },
-    {
-      "name": "record-api",
-      "runtimeExecutable": "/bin/zsh",
-      "runtimeArgs": [
-        "-c",
-        "cd /Users/yp/amber-lattice-4729/.claude/worktrees/jovial-chaum-247fce/backend && exec node --env-file=/private/tmp/claude-501/s/107346850915/scratchpad/pi/local/after.env --require /private/tmp/claude-501/s/107346850915/scratchpad/pi/local/preload14.cjs app.js"
-      ],
-      "port": 18971
-    },
-    {
-      "name": "record-web",
-      "runtimeExecutable": "/bin/zsh",
-      "runtimeArgs": [
-        "-c",
-        "cd /Users/yp/amber-lattice-4729/.claude/worktrees/jovial-chaum-247fce/frontend/apps/web && NEXT_PUBLIC_API_URL=http://record.localhost:18971 NEXT_PUBLIC_APP_URL=http://record.localhost:18972 NEXT_TELEMETRY_DISABLED=1 exec ./node_modules/.bin/next dev -p 18972"
-      ],
-      "port": 18972
     }
   ]
 }

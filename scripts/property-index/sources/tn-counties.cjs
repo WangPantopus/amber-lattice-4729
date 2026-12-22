@@ -15,7 +15,9 @@ const { positive, put, word } = require('../lib/values.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
-const { slowly } = require('../lib/one-layer.cjs');
+const { slowly, severalLayers } = require('../lib/one-layer.cjs');
+const { mapped } = require('../lib/mapped-layer.cjs');
+const { censusZones } = require('../lib/zip-zones.cjs');
 const { placeRecords } = require('../lib/address-places.cjs');
 const { log } = require('../lib/log.cjs');
 
@@ -227,6 +229,23 @@ async function countyRelease(work, fips, today) {
   };
 }
 
+/** "MAIN ST 123": the number ends the line. A road's own number standing alone ("HWY 66") is no house's. */
+const numberLast = (column) => ({ columns: [column], of: (row) => siteLine({ ADDRESS: row[column] }) || '' });
+// Two counties whose layers aren't from the shared system, on their towns' accounts: Chester's from a table of the county's own, Hardin's with nothing but addresses, whose lots are measured on the map.
+// The Comptroller says any company may use Hardin's parcels; it doesn't keep Chester's, and no limit on use is stated on them or on the county's own pages.
+const OTHERS = severalLayers('tn-counties', [
+  mapped({
+    fips: '47023', state: 'TN', name: 'Chester County', publisher: 'Chester County and the City of Henderson', dataset: 'parcels and assessments',
+    layer: 'https://services5.arcgis.com/MIyIwJK6ULSfzkuo/arcgis/rest/services/CHESTER_COUNTY_DATA/FeatureServer/3', zones: () => censusZones('383'), least: 6000, slow: true,
+    number: 'GISLINK', line: numberLast('PROPADDR'), market: 'APRVAL', land: 'LNDVALMKT', building: 'IMPVAL', drawnAcres: 'CALC_ACRE',
+  }),
+  mapped({
+    fips: '47071', state: 'TN', name: 'Hardin County', publisher: 'Hardin County and the City of Savannah', dataset: 'parcels',
+    layer: 'https://services8.arcgis.com/QuuhNNKD3xQ6RqEv/arcgis/rest/services/Hardin_Parcels_(Public)/FeatureServer/12', zones: () => censusZones('383', '384'), areas: '2274', least: 12000, slow: true,
+    number: 'ID', line: numberLast('ADDRESS'),
+  }),
+]);
+
 async function* build({ work, today }) {
   const only = (process.env.PROPERTY_INDEX_ONLY || '').split(',').filter(Boolean);
   const wanted = Object.keys(COUNTIES).filter((fips) => !only.length || only.includes(fips));
@@ -243,7 +262,15 @@ async function* build({ work, today }) {
     }
     if (county) yield county;
   }
+  let rest = null;
+  try {
+    yield* OTHERS.build({ work, today });
+  } catch (err) {
+    if (err.constructor !== Error) throw err;
+    rest = err;
+  }
   if (failed.length) throw new Error(`${failed.length} of ${wanted.length} counties weren't built: ${failed.join(', ')}`);
+  if (rest) throw rest;
 }
 
 module.exports = {
