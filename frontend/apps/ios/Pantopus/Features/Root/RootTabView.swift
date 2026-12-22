@@ -720,7 +720,7 @@ public struct RootTabView: View {
         // Paying a business or booking with one opens over whatever is on screen.
         case .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking, .claimReceipt:
             _ = router.consume()
-            CheckoutLinks.present(pending)
+            CheckoutLinks.present(pending, in: model.sceneID)
         case .resetPassword, .verifyEmail, .unknown:
             _ = router.consume()
         }
@@ -853,7 +853,7 @@ private extension RootTabView {
     /// other screen, a checkout that is open steps aside first: its window is above the tabs.
     func isInThisBuild(_ pending: DeepLinkRouter.Destination) -> Bool {
         guard !pending.isAvailableAtLaunch else {
-            if !CheckoutLinks.isCheckout(pending) { CheckoutWindow.shared.stepAside() }
+            if !CheckoutLinks.isCheckout(pending) { CheckoutWindow.shared.stepAside(in: model.sceneID) }
             return true
         }
         _ = router.consume()

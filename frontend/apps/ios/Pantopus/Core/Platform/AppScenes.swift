@@ -56,14 +56,20 @@ final class AppScenes {
                 AppScenes.shared.lookAgain()
             }
         })
-        followFocus()
+        followUse()
     }
 
-    /// VoiceOver, Switch Control and a keyboard press buttons without a touch: the window their focus goes to is the one
-    /// in use. Where the app has one window nothing is added.
-    private func followFocus() {
+    /// Use the tabs' own touches don't tell of. A window the app puts over its screens (a checkout, the password prompt,
+    /// the lock, a tip) is touched on its own. VoiceOver, Switch Control and a keyboard press buttons without a touch:
+    /// the window their focus goes to is the one in use. Where the app has one window nothing is added.
+    private func followUse() {
         guard UIApplication.shared.supportsMultipleScenes else { return }
         let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UIWindow.didBecomeVisibleNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                if let window = note.object as? UIWindow, window.isMadeByApp { AppSceneProbe.follow(window) }
+            }
+        })
         observers.append(center.addObserver(forName: UIAccessibility.elementFocusedNotification, object: nil, queue: .main) { note in
             MainActor.assumeIsolated {
                 AppScenes.shared.use(Self.windowScene(of: note.userInfo?[UIAccessibility.focusedElementUserInfoKey]))
@@ -347,6 +353,13 @@ private extension DeepLinkRouter.Destination {
     }
 }
 
+private extension UIWindow {
+    /// Not one of the system's (the keyboard's).
+    var isMadeByApp: Bool {
+        type(of: self) == UIWindow.self || Bundle(for: type(of: self)) == .main
+    }
+}
+
 extension UIWindowScene {
     /// Up in front of the person, or about to be.
     var isOnScreen: Bool {
@@ -365,8 +378,8 @@ extension EnvironmentValues {
 
 extension View {
     /// Put once on a window's root: carries the window's scene id down (`\.appSceneID`), and tells `AppScenes` when
-    /// the person touches this window, so "the window in use" follows them between windows side by side (`followFocus`
-    /// does it for those who don't touch the screen).
+    /// the person touches this window, so "the window in use" follows them between windows side by side (`followUse`
+    /// does it for the app's other windows, and for those who don't touch the screen).
     func carriesAppScene() -> some View {
         modifier(CarriesAppScene())
     }
@@ -408,10 +421,13 @@ private struct AppSceneProbe: UIViewRepresentable {
             // Not in the middle of SwiftUI's own update, which put this view in the window.
             Task { [weak self] in self?.onScene?(id) }
             // One window (every iPhone): nothing to follow, nothing added.
-            guard UIApplication.shared.supportsMultipleScenes,
-                  !(window.gestureRecognizers ?? []).contains(where: { $0 is UseTouch }) else { return }
-            window.addGestureRecognizer(UseTouch())
+            if UIApplication.shared.supportsMultipleScenes { AppSceneProbe.follow(window) }
         }
+    }
+
+    static func follow(_ window: UIWindow) {
+        guard !(window.gestureRecognizers ?? []).contains(where: { $0 is UseTouch }) else { return }
+        window.addGestureRecognizer(UseTouch())
     }
 
     /// Notes the window a touch or a click starts in, then fails at once: it never takes a touch or delays one.
