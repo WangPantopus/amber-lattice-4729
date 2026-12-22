@@ -125,7 +125,10 @@ public struct UniversalSearchView: View {
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .focused($fieldFocused)
-            .onSubmit { fieldFocused = false }
+            .onSubmit {
+                viewModel.keepSearch()
+                fieldFocused = false
+            }
             .onKeyPress(.downArrow) { goToResults() }
             .onChange(of: fieldFocused) { _, isTyping in
                 if isTyping { keyRow = nil }
@@ -205,11 +208,15 @@ public struct UniversalSearchView: View {
     @ViewBuilder private var phaseBody: some View {
         switch viewModel.state {
         case .idle:
-            promptSection(
-                identifier: "universalSearchIdle",
-                headline: "Search Pantopus",
-                subcopy: Self.idleSubcopy
-            )
+            if WideLayout.isBigScreen {
+                beforeTyping
+            } else {
+                promptSection(
+                    identifier: "universalSearchIdle",
+                    headline: "Search Pantopus",
+                    subcopy: Self.idleSubcopy
+                )
+            }
         case .loading:
             shimmerSection
         case let .loaded(sections):
@@ -343,6 +350,7 @@ public struct UniversalSearchView: View {
 private extension UniversalSearchView {
     func open(_ destination: UniversalSearchDestination) {
         fieldFocused = false
+        viewModel.keepSearch()
         // A business found here: its page views say Search (Wave F).
         if case let .business(businessId) = destination {
             BusinessPageOpenSource.mark(.search, businessKey: businessId)
@@ -353,6 +361,7 @@ private extension UniversalSearchView {
     /// The business's page, at this item.
     func open(_ item: BusinessItemSearchResponse.Item) {
         fieldFocused = false
+        viewModel.keepSearch()
         BusinessPageOpenSource.mark(.globalSearch, businessKey: item.business.id)
         StorefrontOpening.want(.item(item.id), businessId: item.business.id)
         onOpen(.business(businessId: item.business.id))
@@ -405,9 +414,27 @@ private extension UniversalSearchView {
     }
 }
 
-// MARK: - Loading
+// MARK: - Before typing, and loading
 
 private extension UniversalSearchView {
+    var beforeTyping: some View {
+        UniversalSearchBefore(
+            recents: viewModel.recentSearches,
+            activeTab: viewModel.activeTab,
+            onRecent: { words in
+                fieldFocused = false
+                viewModel.query = words
+                viewModel.onQueryChanged()
+            },
+            onClearRecents: { viewModel.clearRecentSearches() },
+            onKind: { tab in
+                viewModel.selectTab(tab)
+                fieldFocused = true
+            },
+            onBrowseNearbyBusinesses: onBrowseNearbyBusinesses
+        )
+    }
+
     var shimmerSection: some View {
         ScrollView {
             Group {
@@ -450,38 +477,6 @@ private extension UniversalSearchView {
                 )
             }
         }
-    }
-}
-
-// MARK: - Words
-
-private extension UniversalSearchView {
-    /// Launch cuts #4 / #1 / #6: the field prompt names only the sources
-    /// still searched ("Search people…" with all three hidden).
-    static var searchPrompt: String {
-        let names = [
-            LaunchFeatures.openGigs ? "tasks" : nil,
-            "people",
-            LaunchFeatures.beacon ? "Beacons" : nil,
-            LaunchFeatures.businessDirectory ? "businesses" : nil
-        ].compactMap { $0 }
-        return "Search \(names.joined(separator: ", "))…"
-    }
-
-    /// Launch cuts #4 / #1 / #6: the idle copy names only the sources still
-    /// searched ("Find people and homes nearby." with all three hidden).
-    static var idleSubcopy: String {
-        let names = [
-            LaunchFeatures.openGigs ? "tasks" : nil,
-            "people",
-            LaunchFeatures.beacon ? "Beacons" : nil,
-            LaunchFeatures.businessDirectory ? "businesses" : nil,
-            "homes"
-        ].compactMap { $0 }
-        let list = names.count > 2
-            ? names.dropLast().joined(separator: ", ") + ", and " + names[names.count - 1]
-            : names.joined(separator: " and ")
-        return "Find \(list) nearby."
     }
 }
 
