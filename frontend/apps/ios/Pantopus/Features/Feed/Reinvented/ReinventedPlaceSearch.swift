@@ -34,6 +34,16 @@ final class ReinventedSearchedPlace {
     }
 
     static let shared = ReinventedSearchedPlace()
+    private static var byWindow: [String: ReinventedSearchedPlace] = [:]
+
+    /// One per window of the app (`\.appSceneID`): the first has the shared one, so with one window there is only that.
+    static func of(window id: String?) -> ReinventedSearchedPlace {
+        guard let id else { return shared }
+        if let known = byWindow[id] { return known }
+        let place = byWindow.isEmpty ? shared : ReinventedSearchedPlace()
+        byWindow[id] = place
+        return place
+    }
 
     private(set) var place: Place?
     /// The part of the map the list last read while the map showed: at full height the list keeps reading it.
@@ -69,9 +79,11 @@ final class ReinventedSearchedPlace {
     }
 
     /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
-    func signedOut() {
-        clear()
-        away = nil
+    static func signedOut() {
+        for place in [shared] + byWindow.values {
+            place.clear()
+            place.away = nil
+        }
     }
 
     /// The map came to rest with `open` showing and the list following `shown` (`open` grown to its pins): a searched
@@ -303,7 +315,7 @@ extension ReinventedPulseView {
                 width: geo.size.width + inset.leading + inset.trailing,
                 height: geo.size.height + inset.top + inset.bottom
             )
-            let window = ReinventedPulseWindowPlace.shared.frame?.offsetBy(dx: inset.leading, dy: inset.top)
+            let window = map.listWindow.frame?.offsetBy(dx: inset.leading, dy: inset.top)
             return ReinventedMapBox(ReinventedPulseWindowArea.shown(region, screen: screen, besides: window, pins: pins))
         }
         // The map is drawn under the status bar and the tab bar too: what shows is between the top line and the sheet.
@@ -332,7 +344,7 @@ extension ReinventedPulseView {
     func pickPlace(_ label: String, _ coordinate: CLLocationCoordinate2D, isAddress: Bool = false) {
         ReinventedMapAsk.shared.clear()
         withAnimation(.snappy(duration: 0.2)) { lensOpen = false }
-        let searched = ReinventedSearchedPlace.shared
+        let searched = map.searched
         searched.set(label, at: coordinate)
         if model.reach != "around" { Task { await model.pick(reach: "around", miles: model.miles) } }
         if !wide, height == .full { setHeight(.half) }
@@ -341,7 +353,7 @@ extension ReinventedPulseView {
 
     /// ✕ on the place's pill: it goes, and the map flies back to where the person is.
     func clearPlace() {
-        ReinventedSearchedPlace.shared.clear()
+        map.searched.clear()
         if !wide, height == .full { setHeight(.half) }
         map.goToPhone()
     }
@@ -349,7 +361,7 @@ extension ReinventedPulseView {
     /// The area the list follows: the part of the map not under the top line or the sheet, while the sheet rests at peek
     /// or half; in My Atlas or away from Around me, nil: the reach's whole list.
     func follow(in geo: GeometryProxy, sideBySide: Bool) {
-        let searched = ReinventedSearchedPlace.shared
+        let searched = map.searched
         let open = openArea(in: geo, sideBySide: sideBySide)
         if let open { searched.lastOpen = open }
         searched.halfOpen = openArea(in: geo, sideBySide: sideBySide, rest: .half)
@@ -370,7 +382,7 @@ extension ReinventedPulseView {
     /// "Back to where I am", at the top of a full list that kept another part of the map (2026-12-04); nil anywhere
     /// else. The sheet steps down to half and the map flies back to the person's own place, as Pulse opened.
     var backToOwnPlace: (() -> Void)? {
-        let searched = ReinventedSearchedPlace.shared
+        let searched = map.searched
         guard !wide, height == .full, searched.place == nil, searched.away != nil else { return nil }
         return {
             guard let own = ReinventedSearchedPlace.ownPlace else { return }

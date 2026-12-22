@@ -223,7 +223,7 @@ struct BookingLandingView: View {
             .padding(.top, Spacing.s2)
             Spacer(minLength: Spacing.s0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .overlay(alignment: .topLeading) { backButton }
     }

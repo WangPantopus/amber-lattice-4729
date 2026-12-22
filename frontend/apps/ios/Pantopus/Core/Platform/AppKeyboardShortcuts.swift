@@ -199,7 +199,8 @@ extension View {
 
     /// A key that does `action` with no button to show: an unseen button, so it does not show or speak (the visible
     /// controls do the same for touch and VoiceOver). It shows in the list held ⌘ shows under `title`. It rests while
-    /// the app is locked, while its screen isn't showing, and while a sheet, a cover or the side menu is over it.
+    /// the app is locked, while its screen isn't showing, and while a sheet, a cover or the side menu is over it: under
+    /// the menu, Esc closes the menu.
     func unseenShortcut(
         _ title: String,
         _ shortcut: KeyboardShortcut,
@@ -251,7 +252,12 @@ private struct UnseenShortcut: ViewModifier {
                 KeyPlaceProbe(place: place)
                 Button(title) {
                     // The key may have been pressed just as the app locked.
-                    guard place.isInUse, !place.isUnderMenu(of: tabs), !AppLockManager.shared.isLocked else { return }
+                    guard place.isInUse, !AppLockManager.shared.isLocked else { return }
+                    guard !place.isUnderMenu(of: tabs) else {
+                        // Esc is the menu's then, but of two buttons with one key SwiftUI presses the first it finds.
+                        if shortcut.key.character == KeyEquivalent.escape.character { tabs?.showsNavigationMenu = false }
+                        return
+                    }
                     AppScenes.shared.use(place.view?.window?.windowScene)
                     action(place)
                 }

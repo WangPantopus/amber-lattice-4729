@@ -18,11 +18,16 @@ struct CouponScanConfirmView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // On a wide sheet the offer and the receipt's subtotal sit side by side; elsewhere one under the other.
+            WideColumns {
                 offerCard
+                    .placeColumn(.leading, order: 0)
                 subtotalCard
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
         }
         footer
     }
@@ -142,6 +147,7 @@ struct CouponScanConfirmView: View {
                 .disabled(viewModel.isRedeeming)
                 .accessibilityIdentifier("couponScan.cancel")
         }
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
@@ -196,6 +202,7 @@ struct CouponScanResultView: View {
                 GhostButton(title: "Done") { onDone() }
                     .accessibilityIdentifier("couponScan.done")
             }
+            .padBottomActionWidth()
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
