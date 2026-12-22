@@ -38,6 +38,8 @@ final class OrderBookShopModel {
     private(set) var failed = false
     /// There is nowhere to look: no home, and this phone's location isn't shared.
     private(set) var needsPlace = false
+    /// "Use my location" was allowed, but the phone couldn't say where it is.
+    private(set) var noFix = false
     /// The person's earlier orders that can be ordered again, one per business (at most three).
     private(set) var orderAgain: [StorefrontOrderDTO] = []
     /// The person's punch cards with something on them.
@@ -145,7 +147,12 @@ final class OrderBookShopModel {
             ReinventedLocationOff.shared.said = true
             return
         }
-        here = found ?? Self.lastKnownPlace()
+        guard let place = found ?? Self.lastKnownPlace() else {
+            noFix = true
+            return
+        }
+        noFix = false
+        here = place
         await search()
     }
 
@@ -184,6 +191,23 @@ final class OrderBookShopModel {
             }
         }
         loading = false
+        show(found, items: matched, withPlaces: withPlaces, for: text)
+        // The first look at an area can come back before its places are found: they are asked for once more.
+        guard withPlaces, listings.isEmpty, case .answer = found else { return }
+        try? await Task.sleep(for: .milliseconds(600))
+        guard read == reads, !Task.isCancelled else { return }
+        let again: BusinessMapSearchResponse? = try? await client.request(endpoint)
+        guard read == reads, !Task.isCancelled, let again else { return }
+        listings = again.listings
+    }
+
+    /// What was read for `text`, on the page.
+    private func show(
+        _ found: Found,
+        items matched: [BusinessItemSearchResponse.Item]?,
+        withPlaces: Bool,
+        for text: String
+    ) {
         let sameWords = searched == text
         searched = text
         if let matched { items = matched } else if !sameWords { items = [] }

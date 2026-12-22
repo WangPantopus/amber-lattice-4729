@@ -1277,8 +1277,10 @@ private struct CreateOrAskHost: ViewModifier {
 // MARK: - The tabs
 
 extension RootTabView {
-    /// "Set up a home" from Today, Pulse or Nearby (or "Set my Home" after a post): the Place tab starts adding one.
+    /// "Set up a home" from Today, Pulse or Nearby (or "Set my Home" after a post), and the menu's "Add your home": the
+    /// Place tab starts adding one. Back before it is added returns to the tab it was asked on.
     func startAddingHome() {
+        model.comesBackHere()
         model.selected = .place
         addHomeRequest = UUID()
     }

@@ -15,9 +15,11 @@ extension BusinessDiscoverySearchResponse.Item {
     private static let orderKinds: Set<String> = ["menu_item", "product"]
     private static let bookKinds: Set<String> = ["service", "class", "membership"]
     private static let orderWords = [
-        "food", "bakery", "baker", "cafe", "caf\u{00E9}", "coffee", "restaurant", "grocery", "catering", "deli", "pizza",
-        "market", "goods", "retail", "shop", "store"
+        "food", "bakery", "baker", "cafe", "caf\u{00E9}", "coffee", "restaurant", "grocery", "catering", "pizza",
+        "goods", "retail", "shop", "store"
     ]
+    /// Whole words only: "Delivery", "Remodeling" and "Marketing" hold them too.
+    private static let orderShops: Set<String> = ["deli", "delis", "market", "markets", "supermarket", "supermarkets"]
     private static let bookWords = [
         "beauty", "salon", "barber", "hair", "nail", "fitness", "gym", "yoga", "massage", "spa", "tutor", "lesson",
         "photograph", "pet", "groom", "child", "clean", "personal"
@@ -38,7 +40,13 @@ extension BusinessDiscoverySearchResponse.Item {
 
     private var canOrder: Bool {
         (matchedItems ?? []).contains(where: \.isOrderable)
-            || !Self.orderKinds.isDisjoint(with: kinds) || saysOne(of: Self.orderWords)
+            || !Self.orderKinds.isDisjoint(with: kinds) || saysOne(of: Self.orderWords) || isShop
+    }
+
+    private var isShop: Bool {
+        (categories + [businessType ?? ""]).contains { kind in
+            !Self.orderShops.isDisjoint(with: kind.lowercased().split { !$0.isLetter }.map(String.init))
+        }
     }
 
     private var canBook: Bool {
@@ -183,7 +191,8 @@ extension OrderBookShopView {
             EmptyState(
                 icon: .mapPin,
                 headline: "Where should we look?",
-                subcopy: "Use your location, or add your home, to see shops and services near you.",
+                subcopy: model.noFix ? "We couldn\u{2019}t find where you are. Try again, or add your home."
+                    : "Use your location, or add your home, to see shops and services near you.",
                 cta: EmptyState.CTA(title: "Use my location") { await model.useMyLocation() }
             )
             link(icon: .home, "Add your home", identifier: "orderBookShop.addHome") { actions.addHome() }

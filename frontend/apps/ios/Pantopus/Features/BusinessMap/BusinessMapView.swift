@@ -349,7 +349,7 @@ struct BusinessMapView: View {
     /// The map rested on another area: the list follows it (not zoomed out, where there is no list to read).
     private func followMap() {
         guard let box = map.restedBox else { return }
-        list.mapRested(on: box)
+        list.mapRested(on: box, byHand: map.position.positionedByUser)
         guard map.mode == .pins || map.mode == .pantopusOnly else { return }
         list.follow(box, filters: map.filters)
     }

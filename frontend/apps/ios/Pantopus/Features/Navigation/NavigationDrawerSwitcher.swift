@@ -71,16 +71,14 @@ extension NavigationDrawerViewModel {
 
     private static let foodWords = ["food", "baker", "cafe", "caf\u{00E9}", "coffee", "restaurant", "catering", "pizza", "bistro"]
     private static let foodShops: Set<String> = ["deli", "delis", "delicatessen", "delicatessens"]
-    private static let kitchenTrades = ["bath", "remodel", "cabinet", "design", "addition"]
 
-    /// Its categories name food it sells. "Deli" counts only as a whole word (never "delivery"), and a kitchen only away
-    /// from the trades that build one.
+    /// Its categories name food it sells, by the words of web and Android. "Deli" counts only as a whole word ("Delivery"
+    /// and "Remodeling" hold it too).
     static func sellsFood(_ kinds: [String]) -> Bool {
         kinds.contains { kind in
             let text = kind.lowercased()
-            if foodWords.contains(where: text.contains) { return true }
-            if !foodShops.isDisjoint(with: text.split { !$0.isLetter }.map(String.init)) { return true }
-            return text.contains("kitchen") && !kitchenTrades.contains(where: text.contains)
+            return foodWords.contains(where: text.contains)
+                || !foodShops.isDisjoint(with: text.split { !$0.isLetter }.map(String.init))
         }
     }
 }

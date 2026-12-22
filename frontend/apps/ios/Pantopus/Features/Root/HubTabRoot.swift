@@ -1447,7 +1447,7 @@ public struct HubTabRoot: View {
             accessFailed: business.accessFailed,
             retryAccess: { [rootTabs] in rootTabs.businessAccessRetry = UUID() },
             push: { path.append($0) },
-            asked: businessAsked,
+            asked: businessAsked?.businessId == business.id ? businessAsked : nil,
             shareText: business.shareText
         )
         // The page as people see it, once it is published.
@@ -1483,7 +1483,8 @@ public struct HubTabRoot: View {
         guard case let .business(tab) = mode, navigationReady, rootTabs.selected == tab,
               let request = rootTabs.businessRequest, request.tab == tab, request.businessId == businessId else { return }
         rootTabs.businessRequest = nil
-        businessAsked = request
+        // A setup row names no sub-tab: the one on screen stays under it.
+        if request.subTab != nil || request.orderId != nil { businessAsked = request }
         path.removeAll { _ in true }
         for route in request.routes {
             path.append(route)
@@ -4790,8 +4791,12 @@ public struct HubTabRoot: View {
 
     private func showPlace(homeId: String, group: PlaceDetailGroup?, openable: Bool) {
         guard openable else { return pushPlace(homeId: homeId, group: group) }
+        let back = rootTabs.comingPlaceReturn
         openPlaceRoot(homeId: homeId)
-        if let group { path.append(.placeDetail(homeId: homeId, group: group)) }
+        guard let group else { return }
+        // Opened from a "Needs you" row, the page goes back to it.
+        rootTabs.placeReturn = back
+        path.append(.placeDetail(homeId: homeId, group: group))
     }
 
     private func pushPlace(homeId: String, group: PlaceDetailGroup?) {
@@ -4805,11 +4810,13 @@ public struct HubTabRoot: View {
     /// A bare Place link: the root, with the named section page on top of the
     /// root's Home once there is one.
     private func openPlaceRoot(slug: String?) {
+        let back = rootTabs.comingPlaceReturn
         openPlaceRoot(homeId: nil)
         guard let group = slug.flatMap(PlaceDetailGroup.init(rawValue:)) else { return }
         Task {
             if case .home = placeRoot {} else { await resolvePlaceRoot() }
             if case let .home(homeId) = placeRoot, path.isEmpty {
+                rootTabs.placeReturn = back
                 path.append(.placeDetail(homeId: homeId, group: group))
             }
         }
@@ -4828,6 +4835,8 @@ public struct HubTabRoot: View {
                 placeRootNeedsFreshList = true
             }
         }
+        // Taken down on purpose: nobody pressed Back.
+        rootTabs.forgetPlaceReturn()
         path.removeAll { _ in true }
         Task { await resolvePlaceRoot() }
     }
