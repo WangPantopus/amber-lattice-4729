@@ -10,6 +10,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.ai.AIComposerDraft
+import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.api.models.moments.BusinessMomentDailyCapDto
 import app.pantopus.android.data.api.models.moments.BusinessMomentLocationDto
 import app.pantopus.android.data.api.models.moments.BusinessMomentOptionDto
@@ -471,12 +473,31 @@ class MomentsComposeViewModel
         private val choices = context.getSharedPreferences(CHOICES_PREFS, Context.MODE_PRIVATE)
         private val accountId: String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
+        /**
+         * Opened from a draft the assistant wrote ("Open in Moments" in the Pantopus AI thread): the text card's words
+         * and background, or a photo's caption, with the draft's "How long" and "Who sees it". Everything else, and
+         * Post, is the person's, as on any Moment.
+         */
+        private val draft: AIComposerDraft.Moment? =
+            AIComposerDrafts.take(savedState.get<String>(AIComposerDrafts.KEY)) as? AIComposerDraft.Moment
+
+        /** What the caption starts as: a photo draft's words until one posts with them (a Retake keeps them), else empty. */
+        private var startingCaption: String = draft?.caption?.take(MAX_CAPTION).orEmpty()
+
         private val _state =
             MutableStateFlow(
                 MomentsComposeUiState(
                     step = if (savedState.get<String>(MomentsRoutes.MODE_KEY) == "text") ComposeStep.Text else ComposeStep.Camera,
-                    hours = choices.getInt("$accountId.hours", DEFAULT_HOURS).takeIf { it in ALLOWED_HOURS } ?: DEFAULT_HOURS,
-                    audience = choices.getString("$accountId.audience", null).takeIf { it in ALLOWED_AUDIENCES } ?: "nearby",
+                    text = draft?.text?.take(MAX_TEXT).orEmpty(),
+                    background = draft?.background?.let(MomentCardBackground::fromWire) ?: MomentCardBackground.Teal,
+                    hours =
+                        draft?.hours?.takeIf { it in ALLOWED_HOURS }
+                            ?: choices.getInt("$accountId.hours", DEFAULT_HOURS).takeIf { it in ALLOWED_HOURS }
+                            ?: DEFAULT_HOURS,
+                    audience =
+                        draft?.audience?.takeIf { it in ALLOWED_AUDIENCES }
+                            ?: choices.getString("$accountId.audience", null).takeIf { it in ALLOWED_AUDIENCES }
+                            ?: "nearby",
                     showHeight = choices.getBoolean("$accountId.showHeight", false),
                     showWeather = choices.getBoolean("$accountId.showWeather", true),
                 ),
@@ -682,7 +703,7 @@ class MomentsComposeViewModel
                     takenAt = takenAt,
                     shot = shot,
                     step = ComposeStep.Review,
-                    caption = "",
+                    caption = startingCaption,
                     notice = null,
                     videoParts = 1,
                 )
@@ -879,6 +900,7 @@ class MomentsComposeViewModel
          * opened is passed over), or with none left the composer closes.
          */
         private fun postedOne() {
+            startingCaption = ""
             viewModelScope.launch {
                 requestId = java.util.UUID.randomUUID().toString()
                 while (waiting.isNotEmpty()) {
@@ -949,7 +971,7 @@ class MomentsComposeViewModel
                         pinsAtPlace = it.pinsAtPlaceFor(pin),
                         takenAt = takenAt,
                         step = ComposeStep.Review,
-                        caption = "",
+                        caption = startingCaption,
                         notice = null,
                         videoParts = 1,
                     )
