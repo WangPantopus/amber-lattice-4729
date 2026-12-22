@@ -44,7 +44,7 @@ struct SharedThing: View {
     let thing: ShareThing
     /// The first photo, or the first video's first frame, once it is copied.
     let picture: UIImage?
-    /// The first one is a video.
+    /// `picture` is a video's.
     let isVideo: Bool
     let height: CGFloat
 
@@ -71,12 +71,12 @@ struct SharedThing: View {
         .accessibilityIdentifier("shareIn.thing")
     }
 
-    /// Whole, and never larger than its own pixels.
+    /// Whole, and never larger than its own pixels. What is drawn on it goes by the picture, so the most it may take comes
+    /// last: that frame is as wide as the sheet has room for.
     private func photo(_ picture: UIImage) -> some View {
         Image(uiImage: picture)
             .resizable()
             .scaledToFit()
-            .frame(maxWidth: picture.size.width, maxHeight: picture.size.height)
             .clipShape(Self.corner)
             .overlay(Self.corner.stroke(ShareColor.line, lineWidth: 0.5))
             .overlay {
@@ -102,6 +102,7 @@ struct SharedThing: View {
                 }
             }
             .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+            .frame(maxWidth: picture.size.width, maxHeight: picture.size.height)
     }
 
     /// A page: its site above, its title below. Without a title, the site alone.

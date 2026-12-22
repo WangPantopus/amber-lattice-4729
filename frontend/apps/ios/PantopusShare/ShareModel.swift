@@ -42,8 +42,8 @@ final class ShareModel {
     private var hasPhoto = false
     private var photos = 0
     private var videos = 0
-    /// The first photo or video is a video.
-    private(set) var startsWithVideo = false
+    /// `thumbnail` is a video's first frame.
+    private(set) var showsVideo = false
     private var expectsLink = false
     private var expectsWords = false
 
@@ -109,7 +109,6 @@ final class ShareModel {
             .prefix(ShareInbox.mostFiles)
         videos = media.count(where: Self.isVideo)
         photos = media.count - videos
-        startsWithVideo = media.first.map(Self.isVideo) ?? false
         expectsLink = providers.contains { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
         expectsWords = providers.contains { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }
     }
@@ -127,7 +126,10 @@ final class ShareModel {
                     guard files.count < ShareInbox.mostFiles else { continue }
                     let name = try await Self.copyFile(of: provider, type: .movie, into: folder.url, index: files.count)
                     files.append(ShareInFile(kind: .video, name: name))
-                    if thumbnail == nil { thumbnail = await Self.frame(of: folder.url.appendingPathComponent(name)) }
+                    if thumbnail == nil {
+                        thumbnail = await Self.frame(of: folder.url.appendingPathComponent(name))
+                        showsVideo = thumbnail != nil
+                    }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                     guard files.count < ShareInbox.mostFiles else { continue }
                     let name = try await Self.copyImage(of: provider, into: folder.url, index: files.count)

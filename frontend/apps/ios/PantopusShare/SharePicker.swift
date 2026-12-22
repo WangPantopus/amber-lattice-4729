@@ -103,7 +103,7 @@ struct SharePicker: View {
             let plan = ShareSheetPlan(count: model.destinations.count, box: box.size, fold: fold, tallest: thing?.tallest)
             ZStack(alignment: .topLeading) {
                 if let thing, let area = plan.thing {
-                    SharedThing(thing: thing, picture: model.thumbnail, isVideo: model.startsWithVideo, height: area.height)
+                    SharedThing(thing: thing, picture: model.thumbnail, isVideo: model.showsVideo, height: area.height)
                         .frame(width: area.width, height: area.height)
                         .offset(x: area.minX, y: area.minY)
                 }
