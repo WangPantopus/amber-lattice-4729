@@ -28,11 +28,18 @@ extension View {
     }
 
     /// The highlight for an icon or a few words drawn without a frame of their own (a small ✕, "Void link"): the platter
-    /// goes `outset` past them on every side, and the layout stays as it was. Put it before their `hitArea`.
+    /// goes `outset` past them on every side, all of it takes the click, and the layout stays as it was. Put it in the
+    /// button's label, before a `hitArea` that reaches at least as far. Phones, which have no pointer, get nothing.
+    @ViewBuilder
     func pointerHighlight(outset: CGFloat) -> some View {
-        padding(outset)
-            .pointerHighlight(cornerRadius: Radii.md)
-            .padding(-outset)
+        if WideLayout.isPad {
+            padding(outset)
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
+                .padding(-outset)
+        } else {
+            self
+        }
     }
 
     /// A small filled control or tile (a solid button, a photo tile, an icon tile) lifts a little under the pointer,
@@ -43,6 +50,12 @@ extension View {
         modifier(PointerEffect(effect: .lift, cornerRadius: cornerRadius))
     }
 
+    /// One of a pair or a row of choices (List | Map, a timer): it lifts while it is the chosen, filled one, and takes the
+    /// highlight otherwise. Only the effect changes when it is picked, never the view.
+    func pointerControl(filled: Bool, cornerRadius: CGFloat = Radii.lg) -> some View {
+        modifier(PointerEffect(effect: filled ? .lift : .highlight, cornerRadius: cornerRadius))
+    }
+
     /// A list row tints while the pointer is over it (the whole row, edge to edge of the row's frame), the way rows
     /// do in iPad apps; the pointer stays a dot. The tint is laid over the row, so a row with its own background shows
     /// it too. Put it after the row's padding, frame and background.
@@ -51,11 +64,18 @@ extension View {
     }
 
     /// The tint for a row whose card keeps a margin around it: it goes `outset` past the row on each side, so the row's
-    /// words don't touch the tint's edge. The layout stays as it was.
+    /// words don't touch the tint's edge, and all of it takes the click. The layout stays as it was. Put it in the row's
+    /// label. Phones, which have no pointer, get nothing.
+    @ViewBuilder
     func pointerRowHover(outset: CGFloat) -> some View {
-        padding(.horizontal, outset)
-            .pointerRowHover(cornerRadius: Radii.md)
-            .padding(.horizontal, -outset)
+        if WideLayout.isPad {
+            padding(.horizontal, outset)
+                .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
+                .padding(.horizontal, -outset)
+        } else {
+            self
+        }
     }
 
     /// A card (a post, a listing, a plan) tints while the pointer is over it, the pointer still showing so the card's

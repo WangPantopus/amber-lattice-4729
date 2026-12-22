@@ -132,7 +132,7 @@ public struct PlacePickerSheet: View {
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Spacing.s2) {
+                    ListKeySections(spacing: Spacing.s2) {
                         listArea
                     }
                     .padding(.horizontal, Spacing.s4)

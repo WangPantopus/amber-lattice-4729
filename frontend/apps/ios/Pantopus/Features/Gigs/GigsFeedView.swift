@@ -611,29 +611,10 @@ public struct GigsFeedView: View {
         ScrollView {
             LazyVStack(spacing: Spacing.s2) {
                 ForEach(rows) { row in
-                    switch row {
-                    case let .gig(content, _):
-                        Button {
-                            onOpenGig(content.id)
-                        } label: {
-                            GigRow(content: content)
-                                .pointerCardHover(cornerRadius: Radii.xl)
-                        }
-                        .buttonStyle(.plain)
+                    feedRow(row)
                         .listKeyHighlight(row.id, cornerRadius: Radii.xl)
-                        .contextMenu { rowMenu(content) }
-                        .accessibilityIdentifier("gigsRow_\(content.id)")
-                    case let .supportTrain(content, _):
-                        Button {
-                            onOpenSupportTrain(content.id)
-                        } label: {
-                            SupportTrainFeedRow(content: content)
-                                .pointerCardHover(cornerRadius: Radii.xl)
-                        }
-                        .buttonStyle(.plain)
-                        .listKeyHighlight(row.id, cornerRadius: Radii.xl)
-                        .accessibilityIdentifier("gigsSupportTrainRow_\(content.id)")
-                    }
+                        // As the last one shows, so ↓ goes on into the next page.
+                        .onAppear { if row.id == rows.last?.id { Task { await viewModel.loadMore() } } }
                 }
                 if viewModel.hasMore {
                     loadMoreFooter
@@ -650,6 +631,30 @@ public struct GigsFeedView: View {
             case let .gig(content, _): onOpenGig(content.id)
             case let .supportTrain(content, _): onOpenSupportTrain(content.id)
             }
+        }
+    }
+
+    @ViewBuilder private func feedRow(_ row: GigsFeedRow) -> some View {
+        switch row {
+        case let .gig(content, _):
+            Button {
+                onOpenGig(content.id)
+            } label: {
+                GigRow(content: content)
+                    .pointerCardHover(cornerRadius: Radii.xl)
+            }
+            .buttonStyle(.plain)
+            .contextMenu { rowMenu(content) }
+            .accessibilityIdentifier("gigsRow_\(content.id)")
+        case let .supportTrain(content, _):
+            Button {
+                onOpenSupportTrain(content.id)
+            } label: {
+                SupportTrainFeedRow(content: content)
+                    .pointerCardHover(cornerRadius: Radii.xl)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("gigsSupportTrainRow_\(content.id)")
         }
     }
 

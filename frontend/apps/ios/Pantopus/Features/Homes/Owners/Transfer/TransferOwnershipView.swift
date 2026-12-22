@@ -93,6 +93,7 @@ public struct TransferOwnershipView: View {
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
             }
             .background(viewModel.isReadyToCommit ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))

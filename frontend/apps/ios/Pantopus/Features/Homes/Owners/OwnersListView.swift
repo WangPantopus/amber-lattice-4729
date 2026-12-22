@@ -134,6 +134,7 @@ public struct OwnersListView: View {
                             .foregroundStyle(Theme.Color.warning)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .background(Theme.Color.warningBg)
                 .overlay(
