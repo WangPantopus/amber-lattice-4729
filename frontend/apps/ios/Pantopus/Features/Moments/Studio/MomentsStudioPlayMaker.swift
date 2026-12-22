@@ -81,6 +81,7 @@ struct MomentsStudioPlayMaker: View {
             }
         }
         .onAppear(perform: takeSuggestion)
+        .studioToolHolds(making != nil && !(words + options + [movingText]).allSatisfy(\.isEmpty))
     }
 
     /// Illuminate's suggestion opened this maker (CONTRACT 7i): its kind, filled only with what the caption says.

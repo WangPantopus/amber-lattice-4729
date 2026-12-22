@@ -189,6 +189,8 @@ public struct EditBidSheetView: View {
             Task { await submit() }
         }
         .closesOnEscape(enabled: isUntouched && !submitting, perform: onCancel)
+        // Nor does a tap beside the sheet drop what is typed, on a big screen.
+        .keepsTypedWords(!isUntouched)
         .accessibilityIdentifier("edit-bid-sheet")
         .onAppear { failure?.clear() }
         .presentationDetentsFittingContentOnIPad(MailPadLayout.sheetDetents(contentHeight: contentHeight))
@@ -325,14 +327,6 @@ public struct EditBidSheetView: View {
         parsedAmount() != nil
     }
 
-    /// Nothing typed yet: Esc closes the sheet only then.
-    private var isUntouched: Bool {
-        amount == openedAmount
-            && message == target.initialMessage ?? ""
-            && eta == target.initialProposedTime ?? ""
-            && terms == target.initialTerms ?? ""
-    }
-
     private func parsedAmount() -> Double? {
         let trimmed = amount.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, let value = Double(trimmed), value > 0 else { return nil }
@@ -427,6 +421,16 @@ public struct EditBidSheetView: View {
                 )
                 .accessibilityIdentifier(identifier)
         }
+    }
+}
+
+private extension EditBidSheetView {
+    /// Nothing typed yet: Esc, or a tap beside the sheet on a big screen, closes it only then.
+    var isUntouched: Bool {
+        amount == openedAmount
+            && message == target.initialMessage ?? ""
+            && eta == target.initialProposedTime ?? ""
+            && terms == target.initialTerms ?? ""
     }
 }
 

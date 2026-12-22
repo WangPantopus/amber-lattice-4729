@@ -83,6 +83,7 @@ struct HomeMemberRemovalView: View {
             .shortPageCard(isOn: isPage)
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape(enabled: !isPage) { onClose(nil) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeMemberRemoval")
         .task { visible = true

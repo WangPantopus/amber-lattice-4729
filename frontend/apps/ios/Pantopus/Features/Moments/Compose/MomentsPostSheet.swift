@@ -38,6 +38,7 @@ struct MomentsPostStage: View {
             case .table: tableStage
             }
         }
+        .mailClosesOnEscape(model.retakeWord, dropsWords: model.retakeDropsPictures) { model.askRetake() }
         // A fold can take the stage away and bring it back: the looping video carries on.
         .onAppear { player?.play() }
         .onDisappear { player?.pause() }
@@ -465,11 +466,13 @@ struct MomentsPostSheet: View {
 }
 
 private extension MomentsPostSheet {
+    func submit() {
+        Keyboard.close()
+        Task { if await model.post() { onPosted() } }
+    }
+
     var postButton: some View {
-        Button {
-            Keyboard.close()
-            Task { if await model.post() { onPosted() } }
-        } label: {
+        Button(action: submit) {
             ZStack {
                 Text(model.postLabel)
                     .font(.system(size: 16, weight: .bold))
@@ -485,6 +488,7 @@ private extension MomentsPostSheet {
         }
         .buttonStyle(.plain)
         .disabled(!model.canPost)
+        .sendsOnCommandReturn("Post", enabled: model.canPost, isSending: model.isPosting, perform: submit)
         .accessibilityIdentifier("moments.post.submit")
     }
 }

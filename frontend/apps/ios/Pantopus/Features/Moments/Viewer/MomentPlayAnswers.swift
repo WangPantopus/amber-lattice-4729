@@ -126,6 +126,7 @@ struct MomentPlayAnswersList: View {
         }
         .background(Theme.Color.appBg.ignoresSafeArea())
         .task { await load(reset: true) }
+        .closesOnEscape("Done", perform: onClose)
         .accessibilityIdentifier("moments.play.answers")
     }
 

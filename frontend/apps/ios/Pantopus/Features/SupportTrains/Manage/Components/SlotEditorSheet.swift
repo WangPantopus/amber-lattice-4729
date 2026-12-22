@@ -82,6 +82,8 @@ public struct SlotEditorSheet: View {
         .accessibilityIdentifier("slotEditorSheet")
         .sendsOnCommandReturn(editor.isEditing ? "Save date" : "Add date", enabled: canSave) { onSave(editor) }
         .closesOnEscape(enabled: !isSubmitting && editor == opened, perform: onCancel)
+        // Not to be closed by hand while it saves, nor by a tap beside it on a big screen once something is changed.
+        .keepsTypedWords(editor != opened, isBusy: isSubmitting)
         // A card as wide as the calendar and the form beside it in the middle of an iPad window, as tall as both on the
         // open Duo; a full sheet on a phone, as before.
         .presentationSizingPageFittedOnIPad(

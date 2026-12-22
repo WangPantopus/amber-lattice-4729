@@ -53,6 +53,7 @@ private struct MomentsStudioToolSheet<Panel: View>: ViewModifier {
                 onDismiss: { if !isPresented { onDismiss?() } },
                 content: {
                     panel()
+                        .modifier(MomentsStudioToolKeys { isPresented = false })
                         .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
                         .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
                         .environment(\.colorScheme, .dark)
@@ -93,6 +94,12 @@ extension View {
     func studioPanelClosable(_ closable: Bool) -> some View {
         preference(key: MomentsStudioPanelClosableKey.self, value: closable)
     }
+
+    /// For a tool's view: closing would lose what it holds and ask nothing (words typed into a form that isn't on the
+    /// picture yet, a recording going on). Escape leaves the tool open then; its X and a swipe down close it as before.
+    func studioToolHolds(_ holds: Bool) -> some View {
+        preference(key: MomentsStudioToolHoldsKey.self, value: holds)
+    }
 }
 
 private struct MomentsStudioPanelClosableKey: PreferenceKey {
@@ -100,6 +107,29 @@ private struct MomentsStudioPanelClosableKey: PreferenceKey {
 
     static func reduce(value: inout Bool, nextValue: () -> Bool) {
         value = value && nextValue()
+    }
+}
+
+private struct MomentsStudioToolHoldsKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+/// An open tool's Escape, sheet or panel: it leaves a text box first, then closes the tool, as its X or Done does. It
+/// rests while the tool can't be closed, and while closing would lose something (`studioToolHolds`).
+private struct MomentsStudioToolKeys: ViewModifier {
+    let close: () -> Void
+    @State private var closable = true
+    @State private var holds = false
+
+    func body(content: Content) -> some View {
+        content
+            .onPreferenceChange(MomentsStudioPanelClosableKey.self) { closable = $0 }
+            .onPreferenceChange(MomentsStudioToolHoldsKey.self) { holds = $0 }
+            .mailClosesOnEscape(dropsWords: holds || !closable) { close() }
     }
 }
 
@@ -135,6 +165,7 @@ private struct MomentsStudioPanelFrame<Panel: View>: View {
                     .padding(.top, Spacing.s1)
                 }
                 panel()
+                    .modifier(MomentsStudioToolKeys(close: onClose))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .onPreferenceChange(MomentsStudioPanelClosableKey.self) { closable = $0 }
             }

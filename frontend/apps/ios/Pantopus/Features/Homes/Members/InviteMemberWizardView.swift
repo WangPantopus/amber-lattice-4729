@@ -60,6 +60,7 @@ struct InviteMemberWizardView: View {
             }.padding(Spacing.s5).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appBg)
+        .mailClosesOnEscape(dropsWords: model.pending == nil && !(model.email.isEmpty && model.message.isEmpty)) { onClose(nil) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inviteMemberWizard")
         .task { visible = true
@@ -171,6 +172,7 @@ struct InviteMemberWizardView: View {
                 .accessibilityIdentifier("inviteMember_message")
                 .typesInFieldOnTap(reach: Spacing.s2)
             control("Review invitation", "homeInvitationSenderPrepare") { await model.prepare() }
+                .sendsOnCommandReturn("Review invitation", isSending: model.isWorking) { Task { await model.prepare() } }
         }
     }
 
@@ -196,13 +198,20 @@ struct InviteMemberWizardView: View {
                 }
             }
             Text(confirmationMessage).foregroundStyle(Theme.Color.appTextSecondary)
-            Button(submitLabel) {
-                confirmation = Confirmation(token: context.token, requestId: nil, lifetime: model.generation)
-            }.frame(minHeight: 44).disabled(!model.canSubmit).accessibilityIdentifier("homeInvitationSenderSubmit")
+            Button(submitLabel) { asksToSubmit(context) }
+                .frame(minHeight: 44)
+                .disabled(!model.canSubmit)
+                // It asks once more before anything is sent; withdrawing one has no key.
+                .sendsOnCommandReturn(submitLabel, enabled: model.canSubmit && model.target.action != .withdraw) { asksToSubmit(context) }
+                .accessibilityIdentifier("homeInvitationSenderSubmit")
             if model.target.action == .create {
                 Button("Edit invitation") { model.edit() }.frame(minHeight: 44).accessibilityIdentifier("homeInvitationSenderEdit")
             }
         }
+    }
+
+    private func asksToSubmit(_ context: HomeInvitationSenderContext) {
+        confirmation = Confirmation(token: context.token, requestId: nil, lifetime: model.generation)
     }
 
     private func recovery(_ original: PendingHomeInvitationSender) -> some View {

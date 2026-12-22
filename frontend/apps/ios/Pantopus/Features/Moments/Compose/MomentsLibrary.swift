@@ -180,6 +180,10 @@ struct MomentsLibraryScreen: View {
         }
         .task { await open() }
         .sheet(isPresented: albumsOpen(popover: false)) { albumsList }
+        // Escape is Select's Cancel, then Close. With some picked it rests: both would drop them.
+        .closesOnEscape(selecting ? "Cancel" : "Close", enabled: picked.isEmpty && opening == nil && !readingPost) {
+            if selecting { switchSelecting() } else { onClose() }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.library")
     }
@@ -245,21 +249,23 @@ struct MomentsLibraryScreen: View {
 
     /// "Select" / "Cancel", across from Close: several at once, each its own Moment.
     private var selectButton: some View {
-        Button(selecting ? "Cancel" : "Select") {
-            if duo.pose.isWide { place.keep(tiles: picksBeside ? nil : duo.libraryTiles) }
-            selecting.toggle()
-            picked = []
-        }
-        .font(.system(size: 15, weight: .semibold))
-        .foregroundStyle(.white)
-        .frame(minWidth: 44, minHeight: 44)
-        .pointerHighlight(cornerRadius: Radii.md)
-        .contentShape(Rectangle())
-        .buttonStyle(.plain)
-        .opacity(assets?.isEmpty == false ? 1 : 0)
-        .disabled(assets?.isEmpty != false || opening != nil)
-        .accessibilityLabel(selecting ? "Cancel selecting" : "Select several")
-        .accessibilityIdentifier("moments.library.select")
+        Button(selecting ? "Cancel" : "Select", action: switchSelecting)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(minWidth: 44, minHeight: 44)
+            .pointerHighlight(cornerRadius: Radii.md)
+            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .opacity(assets?.isEmpty == false ? 1 : 0)
+            .disabled(assets?.isEmpty != false || opening != nil)
+            .accessibilityLabel(selecting ? "Cancel selecting" : "Select several")
+            .accessibilityIdentifier("moments.library.select")
+    }
+
+    private func switchSelecting() {
+        if duo.pose.isWide { place.keep(tiles: picksBeside ? nil : duo.libraryTiles) }
+        selecting.toggle()
+        picked = []
     }
 
     /// The picked ones go on as Moments, in the order picked (Next).

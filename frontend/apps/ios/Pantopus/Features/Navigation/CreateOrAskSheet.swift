@@ -104,6 +104,7 @@ struct CreateOrAskSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.Color.appBg)
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
         .accessibilityIdentifier("createOrAsk")
     }

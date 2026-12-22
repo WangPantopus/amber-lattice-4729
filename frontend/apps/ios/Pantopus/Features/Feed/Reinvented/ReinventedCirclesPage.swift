@@ -9,6 +9,14 @@
 
 import SwiftUI
 
+extension ReinventedCircleRoute {
+    /// The circle it opens; nil for what isn't one circle.
+    var circleId: String? {
+        guard case let .circle(id) = self else { return nil }
+        return id
+    }
+}
+
 struct ReinventedCirclesPage: View {
     @Binding var path: [ReinventedCircleRoute]
     /// What is open beside the circles. Another row, New circle and Back ask before they throw away a half-made circle, a new

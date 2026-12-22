@@ -87,9 +87,14 @@ public struct LeaveReviewSheetView: View {
         }
         .background(Theme.Color.appBg)
         .sendsOnCommandReturn("Submit Review", enabled: canSubmit && !submitting) { Task { await submit() } }
-        // Esc closes the sheet only while nothing is chosen or typed.
-        .closesOnEscape(enabled: rating == 0 && comment.isEmpty, perform: onCancel)
+        // Esc, or a tap beside the sheet on a big screen, closes it only while nothing is chosen or typed.
+        .closesOnEscape(enabled: isUntouched, perform: onCancel)
+        .keepsTypedWords(!isUntouched)
         .accessibilityIdentifier("leave-review-sheet")
+    }
+
+    private var isUntouched: Bool {
+        rating == 0 && comment.isEmpty
     }
 
     // MARK: - Sections

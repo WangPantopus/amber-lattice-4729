@@ -252,13 +252,18 @@ struct CardTableSignPad: View {
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MailPaper.cardPaper(nil).ignoresSafeArea())
-        // Not over a name just signed: Close drops it.
-        .closesOnEscape(enabled: strokes == initial.map(CardTableSignature.points) ?? []) { dismiss() }
+        // Not over a name just signed: Close drops it. A tap beside the pad on a big screen doesn't either.
+        .closesOnEscape(enabled: isUntouched) { dismiss() }
+        .keepsTypedWords(!isUntouched)
         .onAppear {
             guard !loaded else { return }
             loaded = true
             if let initial { strokes = CardTableSignature.points(initial) }
         }
+    }
+
+    private var isUntouched: Bool {
+        strokes == initial.map(CardTableSignature.points) ?? []
     }
 
     /// "Keep this signature for my next cards" and, while one is saved, "Forget my saved signature".

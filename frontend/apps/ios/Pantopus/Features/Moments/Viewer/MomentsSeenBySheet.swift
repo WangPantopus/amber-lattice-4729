@@ -86,6 +86,8 @@ struct MomentsSeenBySheet: View {
         } message: {
             Text("It leaves the map for everyone.")
         }
+        // Beside the Moment the viewer's Escape closes it (`MomentsViewerKeys`).
+        .dismissesOnEscape(enabled: onClose == nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.seenBy")
     }

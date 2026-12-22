@@ -159,6 +159,11 @@ struct MomentMailItForm: View {
         (moment.caption ?? moment.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Something was written, or someone chosen, that isn't mailed yet.
+    private var holdsWords: Bool {
+        sent == nil && (to != nil || words != Self.firstWords(of: moment))
+    }
+
     /// The postcard's width beside the form: what a phone-wide column for the form leaves of the sheet. nil on phones, in
     /// a sheet without that room, and at accessibility text sizes.
     private var postcardWidth: CGFloat? {
@@ -183,6 +188,7 @@ struct MomentMailItForm: View {
         // On a big screen a tap beside the sheet doesn't drop changed words, nor hide what becomes of the letter; Cancel does.
         .keepsTypedWords(sent == nil && (busy || words != Self.firstWords(of: moment)))
         .onAppear { MomentMailItPrompt.shared.shown = true }
+        .mailClosesOnEscape("Cancel", dropsWords: busy || holdsWords, perform: onDone)
         .accessibilityIdentifier("together.mailIt")
     }
 

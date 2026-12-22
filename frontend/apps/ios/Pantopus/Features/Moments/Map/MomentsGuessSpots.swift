@@ -145,6 +145,7 @@ struct MomentsGuessSpotsList: View {
                     .padding(.vertical, Spacing.s2)
             }
         }
+        .dismissesOnEscape()
     }
 
     private func dailySubtitle(_ daily: MomentDailySpotDTO) -> String {
