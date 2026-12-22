@@ -50,6 +50,7 @@ struct PlanListBesideProfile<People: View>: View {
             .environment(\.planPersonBeside, person)
             .frame(width: person != nil && hasRoom ? list : nil)
             .allowsHitTesting(!isCovered)
+            .keysRest(while: isCovered)
             .accessibilityHidden(isCovered)
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             // In one place, beside the list or over it, so a turn or a narrower window makes nothing in it anew.

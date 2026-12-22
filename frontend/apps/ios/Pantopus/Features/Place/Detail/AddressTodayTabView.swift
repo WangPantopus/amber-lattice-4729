@@ -225,6 +225,7 @@ struct AddressTodayTabView: View {
             atHome
                 .opacity(showsAround ? 0 : 1)
                 .allowsHitTesting(!showsAround)
+                .keysRest(while: showsAround)
                 .accessibilityHidden(showsAround)
             if showsAround, let page = aroundYou.page {
                 Group {
