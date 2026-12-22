@@ -36,7 +36,8 @@ struct SearchListKeyPlace<Result: Hashable>: ViewModifier {
 }
 
 extension View {
-    /// Once, as the screen opens with a keyboard attached. Not on the way back to it, nor for one attached later.
+    /// Once, as the screen opens on an iPad or a Duo with a keyboard attached. Not on the way back to it, nor for one
+    /// attached later.
     func onOpeningWithKeyboard(perform: @escaping @MainActor () -> Void) -> some View {
         modifier(OpeningWithKeyboard(perform: perform))
     }
@@ -53,15 +54,19 @@ private struct OpeningWithKeyboard: ViewModifier {
     @State private var isOpening = true
 
     func body(content: Content) -> some View {
-        content
-            .onAppear { performIfAttached() }
-            .onDisappear { isOpening = false }
-            // The first time the app asks for the attached keyboard, the answer comes a moment later, as this.
-            .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in performIfAttached() }
-            .task {
-                try? await Task.sleep(for: .seconds(2))
-                isOpening = false
-            }
+        if WideLayout.mayBeBigScreen {
+            content
+                .onAppear { performIfAttached() }
+                .onDisappear { isOpening = false }
+                // The first time the app asks for the attached keyboard, the answer comes a moment later, as this.
+                .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in performIfAttached() }
+                .task {
+                    try? await Task.sleep(for: .seconds(2))
+                    isOpening = false
+                }
+        } else {
+            content
+        }
     }
 
     private func performIfAttached() {

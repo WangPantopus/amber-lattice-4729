@@ -181,7 +181,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         // A search that lists before typing leaves the cursor until the field is tapped, so the keyboard doesn't cover
         // the list; with one attached nothing covers it, and typing starts at once.
         .onOpeningWithKeyboard {
-            guard listsBeforeTyping, query.isEmpty, openedResult == nil, !focusedOnOpen else { return }
+            guard WideLayout.isBigScreen, listsBeforeTyping, query.isEmpty, openedResult == nil, !focusedOnOpen else { return }
             focusedOnOpen = true
             tookCursorOverList = true
             fieldFocused = true
