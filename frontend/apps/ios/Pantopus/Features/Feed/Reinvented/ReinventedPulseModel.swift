@@ -183,9 +183,10 @@ final class ReinventedPulseModel {
         }
         box = next
         if let hit = kept[keepKey] {
-            // An area seen before: its kept rows at once, refreshed quietly behind them (no dimming).
+            // An area seen before: its kept rows at once, refreshed quietly behind them (no dimming). They are older than
+            // what was done on the cards since, which stays over them.
             reading?.cancel()
-            await arrive(hit, revision: cards.actionRevision)
+            await arrive(hit, revision: -1)
             guard !Task.isCancelled else { return }
         } else {
             stale = !items.isEmpty
@@ -373,7 +374,7 @@ final class ReinventedPulseModel {
         self.cursor = page.nextCursor
         end = page.nextCursor == nil ? "That's everything for now." : nil
         pause = page.pause
-        showPosts(revision: revision)
+        showPosts(revision: appending ? -1 : revision)
         load = .loaded
     }
 
@@ -401,7 +402,8 @@ final class ReinventedPulseModel {
         cursor = page.nextCursor
         end = page.end
         pause = nil
-        showPosts(revision: revision)
+        // The rows above a next page were read before it: a reaction or "1 answer" given on one of them stays.
+        showPosts(revision: appending ? -1 : revision)
         load = page.needsPlace && items.isEmpty ? .needsPlace : .loaded
     }
 
