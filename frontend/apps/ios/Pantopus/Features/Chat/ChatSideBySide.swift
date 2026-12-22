@@ -42,6 +42,7 @@ extension EnvironmentValues {
 /// read. With no conversations yet, the list beside it shows the empty state and New message.
 struct ChatConversationPlaceholder: View {
     let listIsEmpty: Bool
+    var emptyNote = "When you message someone, the chat opens here."
 
     var body: some View {
         VStack(spacing: 14) {
@@ -54,7 +55,7 @@ struct ChatConversationPlaceholder: View {
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
             }
-            Text(listIsEmpty ? "When you message someone, the chat opens here." : "Choose a chat on the left to read it here.")
+            Text(listIsEmpty ? emptyNote : "Choose a chat on the left to read it here.")
                 .font(.system(size: 13.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)

@@ -32,6 +32,8 @@ struct ProSectionBlock<Content: View>: View {
             }
             .padding(.horizontal, Spacing.s4)
         }
+        // On a big screen the sections flow into two columns, as `FormFieldGroup`s do.
+        .formColumnGroup()
     }
 }
 
