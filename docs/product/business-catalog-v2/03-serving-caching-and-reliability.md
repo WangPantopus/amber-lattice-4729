@@ -111,7 +111,7 @@ Every key incorporates `catalog.release` + `ex.version` so monthly swaps and adm
 - **Fast autoscaling boot:** Support parallel S3 range download in `watcher.js` (or AZ-local pre-warmed EBS snapshot) so a brand-new API instance boots serving the catalog in **<60 s**.
 
 ### 5.2 Local SSD Mirror for OSM `venues.bin` (Eliminate GitHub Releases SPOF)
-- Mirror `venues-manifest.json` and `venues-<date>.bin` into `BUSINESS_CATALOG_BUCKET` (`venues/current.json`, `venues/<YYYY-MM>/venues.bin.gz`).
+- Mirror `venues-manifest.json` and `venues-<date>.bin` into `BUSINESS_CATALOG_BUCKET` (`search/venues/current.json`, `search/venues/<YYYY-MM-DD>/venues-<YYYYMMDD>.bin.gz`; under `search/`, the only part the servers' key may read).
 - Extend `watcher.js` to download, verify SHA-256, decompress, and atomically swap `venues.bin` onto local disk beside `catalog.sqlite`.
 - Update `placesIndex.js` so when `LOCAL_VENUES_PATH` (or `watcher.js`'s live local file) is available, `readRange(offset, length)` reads directly from local SSD via `FileHandle.read()` (**<0.5 ms**, 99.99% availability), keeping HTTPS S3/GitHub strictly as a dev/fallback path.
 

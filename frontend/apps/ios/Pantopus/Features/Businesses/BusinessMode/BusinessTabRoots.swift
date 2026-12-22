@@ -79,7 +79,12 @@ struct BusinessCatalogTabRoot: View {
     @State private var registers: PosConnectionsModel?
 
     var body: some View {
-        BusinessSubTabHub(tab: .businessCatalog, title: title, context: context) { sub in
+        BusinessSubTabHub(
+            tab: .businessCatalog,
+            title: title,
+            context: context,
+            without: registers?.state == .notHere ? [.registers] : []
+        ) { sub in
             switch sub {
             case .items:
                 BusinessCatalogView(
@@ -105,12 +110,16 @@ struct BusinessCatalogTabRoot: View {
                     }
                 }
                 .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-                .task {
-                    if registers == nil { registers = PosConnectionsModel(businessId: context.businessId) }
-                }
             default:
                 EmptyView()
             }
+        }
+        // Asked when the tab opens, until they are listed: a server without registers doesn't offer the sub-tab.
+        .task(id: context.access?.allows(.registers)) {
+            guard context.access?.allows(.registers) == true else { return }
+            let model = registers ?? PosConnectionsModel(businessId: context.businessId)
+            registers = model
+            if model.state != .loaded { await model.load() }
         }
     }
 

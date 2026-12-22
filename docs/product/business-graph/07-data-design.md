@@ -626,8 +626,9 @@ large enough, or on any machine with 20 GB free.
   reused. Everything outside the build (a claimed page, a saved search, a
   link) holds the Pantopus id or a source id, never a row number.
 - **`ids.parquet` is the memory.** It lists every source id ever seen
-  (Overture id, licence number, state business number) with its Pantopus id.
-  Each build starts from last month's list.
+  (Overture id, licence number, state business number) with its Pantopus id,
+  and whether it was in the last build itself (a month can have several).
+  Each build starts from the last build's list.
 - **A known source id keeps its Pantopus id.** Measured: 99.96% of
   Washington's Overture ids survived a month.
 - **A source id that disappears is not deleted.** Its business is kept and
