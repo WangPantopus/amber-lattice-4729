@@ -236,6 +236,7 @@ struct DispatchApproveSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
         .interactiveDismissDisabled(model.working != nil)
         .accessibilityIdentifier("dispatch.approve")
     }
@@ -325,6 +326,9 @@ struct DispatchAccessSheet: View {
     @State private var problem: String?
     @FocusState private var typing: Bool
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 540
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -373,7 +377,8 @@ struct DispatchAccessSheet: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .onAppear {
             if let raw = model.dispatch?.access?.kind, let known = DispatchAccessKind(rawValue: raw) { kind = known }
             note = model.dispatch?.access?.instructions ?? ""

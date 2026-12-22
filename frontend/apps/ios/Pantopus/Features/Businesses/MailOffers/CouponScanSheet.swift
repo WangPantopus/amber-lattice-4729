@@ -72,6 +72,7 @@ struct CouponScanSheet: View {
         .task { await requestCameraIfNeeded() }
         .onChange(of: viewModel.codeText) { _, _ in viewModel.tidyCode() }
         .onChange(of: viewModel.subtotalText) { _, _ in viewModel.subtotalChanged() }
+        .presentationSizingPageOnIPad()
     }
 
     private var header: some View {

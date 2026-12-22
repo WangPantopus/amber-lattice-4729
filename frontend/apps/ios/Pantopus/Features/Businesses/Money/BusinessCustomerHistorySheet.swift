@@ -57,8 +57,12 @@ struct BusinessCustomerHistorySheet: View {
         access?.canView == true
     }
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
+
     var body: some View {
         page
+            .frame(idealHeight: cardHeight)
             .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .accessibilityIdentifier("customerHistory.sheet")
             .task { await viewModel.load() }

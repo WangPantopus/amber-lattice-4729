@@ -35,6 +35,10 @@ struct BusinessPaymentDetailSheet: View {
         self.onChanged = onChanged
     }
 
+    /// The iPad card's height at the default text size: the figures with the refund form under them, or alone.
+    @ScaledMetric(relativeTo: .body) private var refundHeight: CGFloat = 700
+    @ScaledMetric(relativeTo: .body) private var figuresHeight: CGFloat = 440
+
     var body: some View {
         NavigationStack {
             content
@@ -51,6 +55,7 @@ struct BusinessPaymentDetailSheet: View {
                 }
                 .overlay(alignment: .bottom) { toastOverlay }
         }
+        .frame(idealHeight: viewModel.canRefund ? refundHeight : figuresHeight)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .interactiveDismissDisabled(viewModel.isRefunding)
         .accessibilityIdentifier("moneyPayment.sheet")
