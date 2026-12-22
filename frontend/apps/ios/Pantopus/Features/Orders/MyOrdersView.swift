@@ -32,11 +32,12 @@ final class MyOrdersViewModel {
         orders.filter(\.status.isOpen)
     }
 
-    /// The one to follow now: ready to pick up, else the soonest to be. One without a time yet is as soon as possible, so
-    /// it comes before one booked for later; of two alike, the newest.
+    /// The one to follow now: ready to pick up, else the soonest to be. One the business hasn't given a time yet counts as
+    /// half an hour away: after one about to be ready, before one booked for later. Of two alike, the newest.
     var next: StorefrontOrderDTO? {
-        active.first { $0.status == .ready } ?? active
-            .map { (order: $0, due: StorefrontTime.date($0.readyByAt ?? $0.scheduledForAt) ?? .distantPast) }
+        let soon = Date(timeIntervalSinceNow: 30 * 60)
+        return active.first { $0.status == .ready } ?? active
+            .map { (order: $0, due: StorefrontTime.date($0.readyByAt ?? $0.scheduledForAt) ?? soon) }
             .min { $0.due < $1.due }?.order
     }
 
