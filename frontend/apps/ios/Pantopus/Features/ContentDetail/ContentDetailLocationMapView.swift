@@ -108,8 +108,8 @@ struct ContentDetailLocationMapView: View {
         .accessibilityIdentifier("contentDetailLocationMapExpanded")
     }
 
-    /// What the map shows, over its corner on a big screen. An approximate spot has no address and no directions, as on
-    /// the page.
+    /// What the map shows, over its corner on a big screen. An approximate spot has no directions; neither has an address,
+    /// as on the page: a task's pickup address is not its pin's.
     private var placeCard: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             HStack(alignment: .top, spacing: Spacing.s3) {
@@ -119,8 +119,7 @@ struct ContentDetailLocationMapView: View {
                         .pantopusTextStyle(.body)
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.appText)
-                    Text(map.isApproximate ? "The circle covers about 500 m around the actual location." : map.address ?? map.category
-                        .label)
+                    Text(map.isApproximate ? "The circle covers about 500 m around the actual location." : map.category.label)
                         .pantopusTextStyle(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -135,7 +134,7 @@ struct ContentDetailLocationMapView: View {
                     cardButton("Directions", icon: .navigation, identifier: "contentDetailLocationMapDirections") {
                         BusinessMapOpen.directions(
                             to: CLLocationCoordinate2D(latitude: map.latitude, longitude: map.longitude),
-                            name: map.address ?? "Task location"
+                            name: "Task location"
                         )
                     }
                 }

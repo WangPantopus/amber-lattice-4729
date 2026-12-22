@@ -95,6 +95,7 @@ public struct PlacePickerSheet: View {
                 if mapBeside {
                     PlacePickerMap(
                         places: viewModel.listedPlaces.filter(placeFilter),
+                        subject: viewModel.listSubject,
                         center: viewModel.anchorPoint.map { .init(latitude: $0.latitude, longitude: $0.longitude) },
                         selectedId: $pinnedId
                     ) { onSelect(PostPlaceTag(place: $0)) }
@@ -423,6 +424,8 @@ public struct PlacePickerSheet: View {
             onSelect(PostPlaceTag(place: place))
         }
         .accessibilityIdentifier(identifier)
+        // Its own mark, for the list to go to it when its pin is tapped.
+        .id(place.id)
     }
 
     private var divider: some View {

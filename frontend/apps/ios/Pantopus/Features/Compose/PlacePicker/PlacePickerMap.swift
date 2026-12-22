@@ -11,6 +11,8 @@ import SwiftUI
 
 struct PlacePickerMap: View {
     let places: [GeoPlace]
+    /// What they are of: the words searched, the chip they are around.
+    let subject: String
     let center: CLLocationCoordinate2D?
     @Binding var selectedId: String?
     let onAdd: (GeoPlace) -> Void
@@ -18,7 +20,7 @@ struct PlacePickerMap: View {
     var body: some View {
         PlacesBesideMap(
             places: places.map { place in
-                PlacesBesideMap.Place(
+                PinnedPlace(
                     id: place.id,
                     name: place.name,
                     latitude: place.center.lat,
@@ -26,13 +28,17 @@ struct PlacePickerMap: View {
                     icon: PlacePickerSheet.icon(for: place)
                 )
             },
+            subject: subject,
             selectedId: selected?.id,
-            center: center
-        ) { selectedId = $0 }
-            .overlay(alignment: .bottom) {
+            center: center,
+            emptyNote: "The places in the list show on a map here.",
+            onTap: { selectedId = $0 },
+            card: {
                 if let selected { card(selected).padding(Spacing.s3) }
             }
-            .accessibilityIdentifier("placePickerMap")
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("placePickerMap")
     }
 
     private var selected: GeoPlace? {
