@@ -169,6 +169,22 @@ private enum AppLaunchOnce {
     }
 }
 
+/// What follows a sign-in happens once, however many windows hear of it: the first to ask does it.
+@MainActor
+private enum SignInOnce {
+    private static var claimed = false
+
+    static func claim() -> Bool {
+        guard !claimed else { return false }
+        claimed = true
+        return true
+    }
+
+    static func signedOut() {
+        claimed = false
+    }
+}
+
 #if DEBUG
 private extension ProcessInfo {
     /// True when the process was launched by a UI test that wants a
@@ -222,8 +238,10 @@ struct RootView: View {
                     ContinueAsView(hint: hint, sessionEndReason: auth.sessionEndReason)
                         .readableColumn()
                         .id(hint.userId)
-                case .signedIn:
+                case let .signedIn(user):
+                    // One person's tabs are never the next one's: a window that is away may not draw the moment between.
                     RootTabsWhenOrdered()
+                        .id(user.id)
                 }
             }
             // While covered the subtree takes no touches and drops out of the
@@ -264,6 +282,7 @@ struct RootView: View {
                 // Dismissing the reason banner must not dismiss the form.
                 showsSessionLogin = true
             }
+            if case .signedIn = new {} else { SignInOnce.signedOut() }
             // Workstream 1.4 — one-shot replay of a deferred content deep
             // link into DeepLinkRouter so RootTabView / tab roots navigate.
             if becameSignedIn(from: previous, to: new) {
@@ -273,6 +292,8 @@ struct RootView: View {
                 InstallLinkPaste.retire()
                 // Signing in or up (not a session restored at launch) may also open a plan invitation.
                 let freshSignIn = if case .signedOut = previous { true } else { false }
+                // Once for the app: with a window more, the second one would open an invitation over the first one's link.
+                guard SignInOnce.claim() else { return }
                 Task { @MainActor in
                     replayDeferredDeepLinkIfNeeded(freshSignIn: freshSignIn)
                 }
