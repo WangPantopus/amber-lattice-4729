@@ -139,10 +139,7 @@ public struct InboxTabRoot: View {
             let viewerId = currentUserId
             Task { @MainActor in
                 let destination = await Self.linkedConversation(roomId: id, viewerId: viewerId)
-                let wentBack = path.openLinked(
-                    destination, sideBySide: isSideBySide, holdsUnsent: conversationModels.holdsUnsent(in:)
-                )
-                if wentBack { completeConversationArrival(destination) }
+                if path.openLinked(destination, sideBySide: isSideBySide, conversationModels) { completeConversationArrival(destination) }
             }
         case let .assistant(nudgeId, conversationId, launch):
             _ = router.consume()

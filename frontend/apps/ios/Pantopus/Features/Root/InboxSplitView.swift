@@ -93,13 +93,13 @@ extension RouteStack where Route == InboxRoute {
     mutating func openLinked(
         _ destination: InboxConversationDestination,
         sideBySide: Bool,
-        holdsUnsent: ([InboxRoute]) -> Bool
+        _ models: InboxConversationModels
     ) -> Bool {
         let there = routes.lastIndex { route in
             if case let .conversation(open) = route { return open.mode == destination.mode }
             return false
         }
-        guard !sideBySide, let there, AppScenes.windowScenes.count > 1, !holdsUnsent(Array(routes[(there + 1)...])) else {
+        guard !sideBySide, let there, AppScenes.windowScenes.count > 1, !models.holdsUnsent(in: Array(routes[(there + 1)...])) else {
             open(.conversation(destination), sideBySide: sideBySide)
             return false
         }
