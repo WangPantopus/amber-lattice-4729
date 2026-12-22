@@ -116,6 +116,7 @@ public struct MailDetailView: View {
                 }
             case let .error(message):
                 errorLayout(message)
+                    .readsWaysToVerify(homeId: viewModel.needsProof && onVerifyHome != nil ? viewModel.proofHomeId : nil)
             }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
