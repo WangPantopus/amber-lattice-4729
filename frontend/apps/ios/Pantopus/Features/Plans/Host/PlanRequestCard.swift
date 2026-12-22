@@ -93,25 +93,54 @@ struct PlanRequestCard: View {
         }
     }
 
-    /// Who is asking: photo, name, verified, the facts and their party.
+    /// Who is asking: photo, name, verified, the facts and their party. In a narrow column of a big screen the party goes
+    /// under the facts, and "Verified" under a name it has no room beside: no name breaks inside a word.
     private var who: some View {
-        HStack(spacing: Spacing.s3) {
+        Group {
+            if WideLayout.isBigScreen {
+                ViewThatFits(in: .horizontal) {
+                    row(factsRoom: 160)
+                    row(partyUnderFacts: true)
+                }
+            } else {
+                row()
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(factsRoom: CGFloat? = nil, partyUnderFacts: Bool = false) -> some View {
+        HStack(alignment: partyUnderFacts ? .top : .center, spacing: Spacing.s3) {
             PlanAvatar(name: request.user.displayName, url: request.user.avatarUrl)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Spacing.s2) {
-                    Text(request.user.displayName).planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
-                    if request.user.verifiedAddress { PlanVerifiedLabel(text: "Verified") }
+                if partyUnderFacts {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Spacing.s2) { nameAndVerified }
+                        VStack(alignment: .leading, spacing: 2) { nameAndVerified }
+                    }
+                } else {
+                    HStack(spacing: Spacing.s2) { nameAndVerified }
                 }
                 Text(facts)
                     .planFont(.small)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(idealWidth: factsRoom, alignment: .leading)
+                if partyUnderFacts { partyChip.padding(.top, Spacing.s1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // The word carries the state (board P2); VoiceOver hears just the word.
-            StatusChip(party, variant: .neutral).accessibilityLabel(party)
+            if !partyUnderFacts { partyChip }
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var nameAndVerified: some View {
+        Text(request.user.displayName).planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
+        if request.user.verifiedAddress { PlanVerifiedLabel(text: "Verified") }
+    }
+
+    /// The word carries the state (board P2); VoiceOver hears just the word.
+    private var partyChip: some View {
+        StatusChip(party, variant: .neutral).accessibilityLabel(party)
     }
 
     /// "About 1 mi away · joined 2 plans · 1 mutual connection".

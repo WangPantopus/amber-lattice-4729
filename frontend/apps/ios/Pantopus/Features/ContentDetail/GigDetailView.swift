@@ -827,6 +827,8 @@ public struct GigDetailView: View {
         .presentationBackground(Theme.Color.appSurface)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tip.amount")
+        // The amount is empty again when the sheet opens.
+        .keepsTypedWords(!viewModel.hasTipOriginal && !tipCustomAmountText.isEmpty)
         // Esc is "Not now", never "Cancel tip", and no key sends a tip.
         .closesOnEscape("Not Now", enabled: tipSheetClosesByKey) { showTipSheet = false }
         .task {

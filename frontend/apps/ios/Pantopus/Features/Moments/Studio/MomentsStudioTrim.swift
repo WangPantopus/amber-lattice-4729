@@ -109,16 +109,22 @@ extension MomentsComposerModel {
     }
 }
 
+/// The part of the video picked in Trim, before it is cut.
+struct MomentsStudioTrimPick {
+    var start = 0.0
+    var end = 1.0
+    /// The original video's length, read when the sheet opens (nil until then).
+    var seconds: Double?
+}
+
 /// The Studio's Trim sheet: where the part starts and ends, and cutting it.
 struct MomentsStudioTrimSheet: View {
     let model: MomentsComposerModel
+    /// Held outside this view (`MomentsStudioBegun`), so a fold keeps it.
+    @Binding var pick: MomentsStudioTrimPick
     let onDone: () -> Void
-    @State private var start = 0.0
-    @State private var end = 1.0
     @State private var making = false
     @State private var failed = false
-    /// The original video's length, read when the sheet opens (nil until then).
-    @State private var seconds: Double?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -130,10 +136,10 @@ struct MomentsStudioTrimSheet: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let seconds, seconds > MomentsTrimMaker.shortest {
-                slider("Starts at", value: $start, in: 0...(seconds - MomentsTrimMaker.shortest), id: "moments.studio.trim.start")
-                slider("Ends at", value: $end, in: MomentsTrimMaker.shortest...seconds, id: "moments.studio.trim.end")
-                Text("\(String(format: "%.1f", max(end - start, 0))) s of \(String(format: "%.1f", seconds)) s")
+            if let seconds = pick.seconds, seconds > MomentsTrimMaker.shortest {
+                slider("Starts at", value: $pick.start, in: 0...(seconds - MomentsTrimMaker.shortest), id: "moments.studio.trim.start")
+                slider("Ends at", value: $pick.end, in: MomentsTrimMaker.shortest...seconds, id: "moments.studio.trim.end")
+                Text("\(String(format: "%.1f", max(pick.end - pick.start, 0))) s of \(String(format: "%.1f", seconds)) s")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 if failed {
@@ -149,9 +155,9 @@ struct MomentsStudioTrimSheet: View {
                         }
                     }
                     button(making ? "Trimming…" : "Trim", primary: true, id: "moments.studio.trim.make") { cut() }
-                        .disabled(making || end - start < MomentsTrimMaker.shortest - 0.01)
+                        .disabled(making || pick.end - pick.start < MomentsTrimMaker.shortest - 0.01)
                 }
-            } else if seconds != nil {
+            } else if pick.seconds != nil {
                 Text("This video is too short to trim.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -160,21 +166,24 @@ struct MomentsStudioTrimSheet: View {
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .task { await begin() }
-        .onChange(of: start) { _, value in if end < value + MomentsTrimMaker.shortest { end = value + MomentsTrimMaker.shortest } }
-        .onChange(of: end) { _, value in
-            if start > value - MomentsTrimMaker.shortest { start = max(0, value - MomentsTrimMaker.shortest) }
+        .onChange(of: pick.start) { _, value in
+            if pick.end < value + MomentsTrimMaker.shortest { pick.end = value + MomentsTrimMaker.shortest }
+        }
+        .onChange(of: pick.end) { _, value in
+            if pick.start > value - MomentsTrimMaker.shortest { pick.start = max(0, value - MomentsTrimMaker.shortest) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio.trim")
     }
 
     private func begin() async {
-        guard let source = await model.trimSource() else { return }
-        seconds = source.video.seconds
+        // Read already: a fold made this view again, and the sliders stay where they were put.
+        guard pick.seconds == nil, let source = await model.trimSource(), !Task.isCancelled, pick.seconds == nil else { return }
+        pick.seconds = source.video.seconds
         if let trim = model.studioTrim {
-            (start, end) = (trim.start, trim.end)
+            (pick.start, pick.end) = (trim.start, trim.end)
         } else {
-            (start, end) = (0, source.video.seconds)
+            (pick.start, pick.end) = (0, source.video.seconds)
         }
     }
 
@@ -182,7 +191,7 @@ struct MomentsStudioTrimSheet: View {
         making = true
         failed = false
         Task {
-            let made = await model.makeTrim(start: start, end: end)
+            let made = await model.makeTrim(start: pick.start, end: pick.end)
             making = false
             if made { onDone() } else { failed = true }
         }

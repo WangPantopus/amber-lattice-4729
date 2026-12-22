@@ -131,7 +131,6 @@ public struct ManageTrainView: View {
                 onSave: { edited in Task { await viewModel.saveSlot(edited) } },
                 onCancel: { viewModel.dismissSlotEditor() }
             )
-            .interactiveDismissDisabled(viewModel.isSubmitting)
             .alert("Something went wrong", isPresented: Binding(
                 get: { viewModel.actionError != nil },
                 set: { if !$0 { viewModel.acknowledgeActionError() } }

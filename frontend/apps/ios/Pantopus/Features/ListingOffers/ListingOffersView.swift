@@ -191,7 +191,13 @@ private struct CounterOfferSheet: View {
             if amountText.isEmpty { amountText = suggestedText }
         }
         .sendsOnCommandReturn("Send Counter", enabled: canSend, perform: send)
-        .closesOnEscape("Cancel", enabled: messageText.isEmpty && [suggestedText, ""].contains(amountText), perform: cancel)
+        .keepsTypedWords(!closesFreely)
+        .closesOnEscape("Cancel", enabled: closesFreely, perform: cancel)
+    }
+
+    /// Nothing typed yet: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        messageText.isEmpty && [suggestedText, ""].contains(amountText)
     }
 
     /// The amount it opens with.

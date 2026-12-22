@@ -55,6 +55,7 @@ struct HomeTaskGigView: View {
                 }
             }
         }
+        .keepsTypedWords(holdsWords)
         .mailClosesOnEscape(dropsWords: holdsWords) {
             model.suspend()
             dismiss()
@@ -69,7 +70,8 @@ struct HomeTaskGigView: View {
 
     /// Something is filled in that isn't on its way yet: what was sent is kept, and Close doesn't lose it.
     private var holdsWords: Bool {
-        model.pending == nil && [model.title, model.description, model.budget, model.addressText].contains { !$0.isEmpty }
+        guard model.isCurrent, model.pending == nil, model.state?.gigId == nil else { return false }
+        return [model.title, model.description, model.budget, model.addressText].contains { !$0.isEmpty }
     }
 
     private var publicationForm: some View {

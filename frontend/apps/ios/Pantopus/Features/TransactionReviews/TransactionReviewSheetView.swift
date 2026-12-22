@@ -126,8 +126,9 @@ public struct TransactionReviewSheetView: View {
         }
         .background(Theme.Color.appBg)
         .sendsOnCommandReturn("Submit Review", enabled: !submitted && canSubmit && !submitting) { Task { await submit() } }
-        // Done once it is sent; before that only while nothing is chosen or typed.
+        // Done once it is sent; before that only while nothing is chosen or typed. A tap beside the sheet on a big screen too.
         .closesOnEscape(enabled: submitted || isUntouched, perform: onClose)
+        .keepsTypedWords(!submitted && !isUntouched)
         .accessibilityIdentifier("txnReview.sheet")
     }
 

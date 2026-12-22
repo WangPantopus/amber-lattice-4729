@@ -28,6 +28,7 @@ struct HomeTaskRecurrenceView: View {
                         }
                     }
             }
+            .keepsTypedWords(model.holdsUnsavedPicks)
             .mailClosesOnEscape(dropsWords: model.holdsUnsavedPicks) {
                 model.suspend()
                 dismiss()

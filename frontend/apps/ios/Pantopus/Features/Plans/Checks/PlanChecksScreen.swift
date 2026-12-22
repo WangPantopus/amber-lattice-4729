@@ -281,13 +281,28 @@ struct PlanChecksRow: View {
         }
     }
 
+    /// The name and who brought them. In a narrow column of a big screen the chip goes under a name it has no room beside,
+    /// so neither breaks inside a word.
+    @ViewBuilder private var nameLine: some View {
+        if WideLayout.isBigScreen {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.s2) { nameAndBrought }
+                VStack(alignment: .leading, spacing: 2) { nameAndBrought }
+            }
+        } else {
+            HStack(spacing: Spacing.s2) { nameAndBrought }
+        }
+    }
+
+    @ViewBuilder private var nameAndBrought: some View {
+        name
+        if let brought = row.broughtByText { broughtChip(brought) }
+    }
+
     @ViewBuilder private var stacked: some View {
         initial
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: Spacing.s2) {
-                name
-                if let brought = row.broughtByText { broughtChip(brought) }
-            }
+            nameLine
             checkLine
         }
         .frame(maxWidth: .infinity, alignment: .leading)
