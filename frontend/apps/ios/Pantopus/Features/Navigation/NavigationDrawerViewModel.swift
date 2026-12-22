@@ -118,6 +118,8 @@ final class NavigationDrawerViewModel {
     /// The signed-in account, whose picked Home or Business is kept on the device.
     private var account: String?
     private let defaults: UserDefaults
+    /// This launch stays in Personal; the next one tries the business kept on the device again.
+    private var isPersonalForNow = false
 
     init(context: NavigationDrawerContext, defaults: UserDefaults = .standard) {
         self.context = context
@@ -125,9 +127,11 @@ final class NavigationDrawerViewModel {
         if case let .personal(name) = context { personalName = name }
     }
 
-    func updateContext(_ context: NavigationDrawerContext) {
-        self.context = context
-        if case let .personal(name) = context { personalName = name }
+    /// Personal for this launch only: the kept business was read too late, its read failed, or its own link opened a screen
+    /// before the person's businesses were known. A Home the menu is on stays.
+    func stayPersonalForNow() {
+        isPersonalForNow = true
+        if case .business = context { context = .personal(name: personalName) }
     }
 
     /// The person's name changed (sign-in, an edit): the Personal pill follows it.
@@ -153,6 +157,7 @@ final class NavigationDrawerViewModel {
         case .addHome, .addBusiness:
             return
         }
+        isPersonalForNow = false
         saveContext()
     }
 
@@ -180,6 +185,7 @@ final class NavigationDrawerViewModel {
         ordersByBusiness = [:]
         isSwitcherOpen = false
         isMoreOpen = false
+        isPersonalForNow = false
         hasActiveSupportTrain = false
         context = .personal(name: personalName)
     }
@@ -283,6 +289,7 @@ extension NavigationDrawerViewModel {
             }
         } else if kind == "business", businessesLoaded {
             if let target = businesses.first(where: { $0.id == id }) {
+                guard !isPersonalForNow else { return }
                 context = .business(id: target.id, title: target.title, subtitle: target.subtitle)
             } else {
                 context = .personal(name: personalName)

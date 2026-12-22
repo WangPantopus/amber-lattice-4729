@@ -607,7 +607,9 @@ const kindOf = (cardOrDesign) => {
 // give a card another strip (an occasion's) and no app changes. A Christmas card without one has no `strip` on its
 // reads and is drawn as ever.
 const STRIP_LIMIT = 40;
-const defaultStrip = (kind, year) => (kind === THANK_YOU ? thankYouStrip(year) : kind.strip ? `${kind.strip}, ${year}` : String(year));
+// An occasion for any day ("HAPPY BIRTHDAY") has no year of its own to print.
+const defaultStrip = (kind, year) => (kind === THANK_YOU ? thankYouStrip(year)
+  : kind.strip ? (kind.year ? `${kind.strip}, ${year}` : kind.strip) : String(year));
 function stripOf(card) {
   const own = typeof card?.strip === 'string' ? card.strip.replace(/\s+/g, ' ').trim() : '';
   if (own) return [...own].slice(0, STRIP_LIMIT).join('');
@@ -731,8 +733,11 @@ function occasionDesign(occasion, id) {
 /** The public list's `occasions` (GET /cards/designs): each with its pictures, and whether it can be sent by `timeZone`. */
 function occasionsPublic(timeZone, now = new Date()) {
   return cardOccasions.occasions().map((occasion) => {
-    const { kind, slug, name, plural, entry, envelope, year, opens_on, closes_on, sealed_day } = occasion;
-    return { kind, slug, name, plural, entry, envelope, year, strip: defaultStrip(occasion, year), opens_on, closes_on, sealed_day,
+    const { kind, slug, name, plural, entry, envelope, opens_on, closes_on, sealed_day, sealed_hour } = occasion;
+    const year = occasion.year || DateTime.fromJSDate(now, { zone: timeZone }).year;
+    return { kind, slug, name, plural, entry, envelope, year, strip: defaultStrip(occasion, year), opens_on, closes_on, sealed_day, sealed_hour,
+      // How many days ahead its sender may choose the day it opens, and whether it can carry their new address.
+      ...(occasion.pick_days ? { pick_days: occasion.pick_days } : {}), ...(occasion.address ? { address: true } : {}),
       open: cardOccasions.sendingWindow(occasion, timeZone, now) === 'open',
       designs: occasion.designs.map((row) => occasionDesign(occasion, row.id))
         .map((design) => ({ id: design.id, number: design.number, caption: design.caption, paper: design.paper, table: design.table, mood: design.mood, credit: listedCredit(design) })) };
@@ -851,24 +856,25 @@ function isByLink(mail) {
 }
 
 /** What a send asked for, as one digest: the same request ID with other content asks for another card. */
-function requestDigest({ design, message, arrival, toUserId, toEmail, signature = null, media = null, travel = false, toName = null, front = null, occasion = null, sealed = false }) {
+function requestDigest({ design, message, arrival, toUserId, toEmail, signature = null, media = null, travel = false, toName = null, front = null, occasion = null, sealed = false, opensDay = null, address = null }) {
   // A signed card's strokes count too, and a card's own photo and voice (their ids and the photo's description),
   // whether it travels (card_travel), and the name on a link's envelope; a card without them has the digest it always had.
   const parts = [design, message, arrival, toUserId || null, toEmail || null, ...(signature ? [signature] : []),
     ...(media ? [{ media }] : []), ...(travel ? [{ travel: true }] : []), ...(toName ? [{ to_name: toName }] : []),
     // A photo card's frame and line; a card without them has the digest it always had. An occasion's card, its
-    // occasion and whether it's sealed until the day.
-    ...(front ? [{ front }] : []), ...(occasion ? [{ occasion, sealed }] : [])];
+    // occasion, whether it's sealed until the day, the day its sender chose and the new address on it.
+    ...(front ? [{ front }] : []),
+    ...(occasion ? [{ occasion, sealed, ...(opensDay ? { opensDay } : {}), ...(address ? { address } : {}) }] : [])];
   return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
 /**
- * When this card's seal lifts (an ISO string), or null when it has none. One sealed until a day begins (`sealed_day`, an
- * occasion's) opens at midnight where its reader is, so with their time zone it is that midnight; without one, its
- * sender's (`sealed_until`), as for every other card.
+ * When this card's seal lifts (an ISO string), or null when it has none. One sealed until a day (`sealed_day`, an
+ * occasion's) opens on that day at its hour (`sealed_hour`; midnight on a card from before there was one) where its reader
+ * is, so with their time zone it is that moment; without one, its sender's (`sealed_until`), as for every other card.
  */
 function sealLifts(card, timeZone = null) {
-  return (card?.sealed_day && timeZone && cardOccasions.dayBegins(card.sealed_day, timeZone)) || card?.sealed_until || null;
+  return (card?.sealed_day && timeZone && cardOccasions.dayOpens(card.sealed_day, timeZone, card.sealed_hour || 0)) || card?.sealed_until || null;
 }
 
 /** Whether this card is still sealed for a reader in this time zone: its note stays on the server until it lifts. */
@@ -906,6 +912,12 @@ function cleanSignature(raw) {
   const signature = { w: SIGNATURE_BOX.w, h: SIGNATURE_BOX.h, strokes: strokes.map((stroke) => [...stroke]) };
   if (Buffer.byteLength(JSON.stringify(signature)) > SIGNATURE_MAX_BYTES) return { refusal: 'CARD_SIGNATURE_TOO_LONG' };
   return { signature };
+}
+
+/** The new address a "We've moved" card's private stored copy keeps (cardOccasions `address`), or null: never in the Mail row. */
+function newAddressOf(payload) {
+  const address = payload?.body?.payload?.new_address;
+  return typeof address === 'string' && address ? address : null;
 }
 
 /** The signature kept in a card's private stored copy (the payload mailObjects.readPayload answers), or null. */
@@ -1503,7 +1515,7 @@ module.exports = {
   PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, photoCardMood, frontOf, designOf, joinedFor,
   THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
   kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,
-  occasionDesign, occasionsPublic, isWebOnly, sealLifts,
+  occasionDesign, occasionsPublic, isWebOnly, sealLifts, newAddressOf,
   EVERYDAY_PHOTO_CARD, EVERYDAY_PHOTO, isEverydayPhotoDesign, everydayPhotoOpen, everydayPhotoControls, everydayPhotoPublic,
   kindOf, tagOf, stripOf,
   SIGNATURE_BOX, SIGNATURE_MAX_BYTES, cleanSignature, signatureOf, mediaOf, mediaView,

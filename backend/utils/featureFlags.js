@@ -126,7 +126,7 @@ function cardGuestSendEnabled(env = process.env) {
 }
 
 // Cards for other days than Christmas (founder, December 22, 2026; services/cardOccasions, docs/product/
-// new-year-card-2026-12-22), the New Year card first: their pages under /cards and making one there. They are made as
+// any-day-cards-2026-12-22): their pages under /cards and making one there. They are made as
 // a card without an account is, so they count only while that is on, and CARD_OCCASIONS=0 is their own emergency off:
 // no pages and no new ones, while cards already made keep opening.
 function cardOccasionsEnabled(env = process.env) {

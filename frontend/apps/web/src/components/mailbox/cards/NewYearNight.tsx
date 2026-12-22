@@ -8,44 +8,17 @@
 // saved to a mailbox.
 // ============================================================
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
 import type { EscrowedMailView } from '@pantopus/api';
-import { firstNameOf, TABLE_ART } from './cardArt';
+import { firstNameOf, looseName, TABLE_ART } from './cardArt';
+import { some, useStale, useTimeLeft } from './dayClock';
 import { startFireworks } from './fireworks';
 import { useDarkPage } from './useDarkPage';
 import styles from './NewYearNight.module.css';
 
 type Letter = EscrowedMailView['mail'];
-/** Read again when someone comes back to the page after this long: the card may have been taken back. */
-const STALE_MS = 10 * 60_000;
-
-/** This device's time until `until`, second by second; null when there's nothing to wait for. `drift`: how far the
- *  server's clock is ahead of this one, so a phone set a few minutes wrong still opens it on time. */
-function useTimeLeft(until: string | null, drift: number): number | null {
-  const target = until ? Date.parse(until) - drift : null;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (target === null) return undefined;
-    let timer = 0;
-    const tick = () => {
-      window.clearTimeout(timer);
-      const at = Date.now();
-      setNow(at);
-      if (target > at) timer = window.setTimeout(tick, (target - at) % 1000 || 1000);
-    };
-    // A phone that slept through the ticks catches up as it wakes.
-    const wake = () => { if (document.visibilityState === 'visible') tick(); };
-    tick();
-    document.addEventListener('visibilitychange', wake);
-    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', wake); };
-  }, [target]);
-  return target === null ? null : Math.max(0, target - now);
-}
-
-const some = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-
 function TimeLeft({ left }: { left: number }) {
   const total = Math.ceil(left / 1000);
   // The last minute, as a crowd counts it.
@@ -99,19 +72,10 @@ export default function NewYearNight({ letter, readAt = 0, reminderHref, opening
   const sky = useRef<HTMLCanvasElement>(null);
   useEffect(() => (open && sky.current ? startFireworks(sky.current, { welcome: struck }) : undefined), [open, struck]);
 
-  const stale = useRef(onStale);
-  stale.current = onStale;
-  useEffect(() => {
-    if (!waiting || !readAt || !until) return undefined;
-    // Not once midnight has passed: then the page is about to say so, and opening the card asks the server anyway.
-    const back = () => {
-      if (document.visibilityState === 'visible' && Date.now() - readAt > STALE_MS && Date.parse(until) - drift > Date.now()) stale.current?.();
-    };
-    document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
-  }, [waiting, readAt, until, drift]);
+  useStale(waiting, readAt, until, drift, onStale);
 
-  const first = firstNameOf(letter?.senderName);
+  const sender = looseName(letter?.senderName);
+  const first = looseName(firstNameOf(letter?.senderName));
   const to = card?.to_name?.trim() || 'you';
   const minutes = left === null ? 0 : Math.ceil(left / 60_000);
   const when = waiting && until ? opensWhen(until, Date.now() + drift) : '';
@@ -137,7 +101,7 @@ export default function NewYearNight({ letter, readAt = 0, reminderHref, opening
         {letter ? (
           <div className={styles.words}>
             <h1>{cheering ? 'Happy New Year!' : `A New Year card for ${to}`}</h1>
-            <p>From {letter.senderName}</p>
+            <p>From {sender}</p>
           </div>
         ) : null}
         {open && onOpen
@@ -181,7 +145,7 @@ export default function NewYearNight({ letter, readAt = 0, reminderHref, opening
       <div className={styles.pavement}>
         {letter ? (
           <p data-testid="cardLinkUnsigned">
-            Its sender signed it {letter.senderName}. We haven’t checked who that is. If you don’t know them,{' '}
+            Its sender signed it {sender}. We haven’t checked who that is. If you don’t know them,{' '}
             <button type="button" className={styles.textButton} onClick={onReport} disabled={reporting} data-testid="cardLinkReport">report this card</button>.
           </p>
         ) : null}

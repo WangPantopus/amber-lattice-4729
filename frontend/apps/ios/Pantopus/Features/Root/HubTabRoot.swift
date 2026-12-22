@@ -580,6 +580,9 @@ public enum HubRoute: Hashable {
     /// The business's inbox, from the side menu's Inbox row (the owner screen
     /// draws the same view in place).
     case businessInbox(businessId: String, section: BusinessInboxSection = .messages)
+    /// Business Mode's Mail & Offers, a screen of its own over Loyalty & Offers or Insights (the owner view draws the
+    /// same one in place).
+    case businessMailOffers(businessId: String)
     /// A18.5 — "View as" identity preview. `pantopus://identity/preview`.
     case viewAs
     /// A18.4 — Persistent "waiting for approval" room.
@@ -1373,7 +1376,7 @@ public struct HubTabRoot: View {
              .supportTrainDetail, .manageTrain, .discoverHub, .chatConversation, .todayDetail,
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
-             .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .viewAs,
+             .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
@@ -1438,7 +1441,17 @@ public struct HubTabRoot: View {
                 case .businessMoney: BusinessMoneyTabRoot(context: context)
                 case .businessCustomers: BusinessCustomersTabRoot(context: context)
                 default:
-                    businessOwnerScreen(businessId: business.id, push: { path.append($0) }, home: businessHomeActions(business))
+                    BusinessHomeRoot(
+                        businessId: business.id,
+                        onOpenPayouts: { path.append(.businessPaymentsOwner(businessId: business.id)) },
+                        home: { show in
+                            businessOwnerScreen(
+                                businessId: business.id,
+                                push: { path.append($0) },
+                                home: businessHomeActions(business, show: show)
+                            )
+                        }
+                    )
                 }
             }
             .id(business.id)
@@ -1464,8 +1477,12 @@ public struct HubTabRoot: View {
         return context
     }
 
-    /// Home's command center buttons (spec 3.2 tab 1): each into the tab that does it, where the person may.
-    private func businessHomeActions(_ business: BusinessModeState) -> BusinessHomeActions {
+    /// Home's command center buttons (spec 3.2 tab 1), each where the person may: what waits and the stock open the tab
+    /// that has them; a payment, an invoice and a quote open their own sheet over Home (`show`).
+    private func businessHomeActions(
+        _ business: BusinessModeState,
+        show: @escaping @MainActor (BusinessHomeSheet) -> Void
+    ) -> BusinessHomeActions {
         let access = business.access
         let tabs = rootTabs
         func open(_ sub: BusinessSubTab, waiting: Bool = false) -> (@MainActor () -> Void)? {
@@ -1473,14 +1490,24 @@ public struct HubTabRoot: View {
             let action: @MainActor () -> Void = { tabs.openBusinessTab(sub.tab, subTab: sub, waiting: waiting) }
             return action
         }
+        func sheet(_ which: BusinessHomeSheet) -> (@MainActor () -> Void)? {
+            { show(which) }
+        }
+        // While the Money hub is off, its tab holds the invoices, with their own way to send one.
+        let hubIsOn = access?.allows(.money) == true
+        let bills = access?.business("finance.manage") == true
+        let quotes = access?.business("quotes.manage") == true && access?.allows(.quotes) == true
+        let takesPayment = hubIsOn && (bills || access?.payLinksOn == true)
+        var sendInvoice: (@MainActor () -> Void)?
+        if bills { sendInvoice = hubIsOn ? sheet(quotes ? .invoiceOrQuote : .invoice) : open(.invoices) }
         return BusinessHomeActions(
             openOrders: open(.orders, waiting: true),
             openBookingRequests: open(.bookings, waiting: true),
             openQuoteRequests: open(.quotes, waiting: true),
-            takePayment: open(.money) ?? open(.invoices),
+            takePayment: takesPayment ? sheet(.takePayment) : open(.money) ?? open(.invoices),
             openInbox: open(.inbox),
             markSoldOut: open(.items),
-            sendInvoice: open(.money) ?? open(.invoices),
+            sendInvoice: sendInvoice,
             openQuotes: open(.quotes)
         )
     }
@@ -4336,7 +4363,9 @@ public struct HubTabRoot: View {
                 // Pay & Wallet's To pay rows: the invoice or request, to pay it.
                 onOpenInvoice: { id in Task { @MainActor in push(.invoiceDetail(invoiceId: id)) } },
                 // Pay → "A business": Order, book & shop.
-                onOpenOrderBookShop: { Task { @MainActor in push(.orderBookShop) } }
+                onOpenOrderBookShop: { Task { @MainActor in push(.orderBookShop) } },
+                onOpenPaymentMethods: { Task { @MainActor in push(.paymentsSettings) } },
+                onOpenReceipts: { Task { @MainActor in push(.activityHub(segment: .receipts)) } }
             )
         case .walletActivityList:
             WalletActivityListView(
@@ -4447,6 +4476,15 @@ public struct HubTabRoot: View {
             businessOwnerScreen(businessId: businessId, push: push)
         case let .businessOwnerAt(businessId, opening):
             businessOwnerScreen(businessId: businessId, opening: opening, push: push)
+        case let .businessMailOffers(businessId):
+            MailCampaignsView(
+                businessId: businessId,
+                businessName: rootTabs.businessMode?.name ?? "",
+                canManage: rootTabs.businessMode?.access?.business("ads.manage") == true,
+                isVerified: rootTabs.businessMode?.isVerified == true,
+                onBack: pop
+            )
+            .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         case let .businessTeam(businessId):
             BusinessTeamView(businessId: businessId) { push(.publicProfile(userId: $0)) }
         case let .businessPaymentsOwner(businessId):

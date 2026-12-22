@@ -57,6 +57,8 @@ public struct BusinessModeState: Equatable {
     /// Its page is published, so "View public page" has one to show; nil when that isn't known.
     var isPublished: Bool?
     var username: String?
+    /// Pantopus has verified it: it may send mail (Mail & Offers).
+    var isVerified = false
 
     /// "Share your page link" on an empty Insights, as the dashboard says it: the public page once it is live, else the
     /// app's own address.

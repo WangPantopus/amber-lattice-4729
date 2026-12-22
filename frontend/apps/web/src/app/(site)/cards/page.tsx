@@ -1,6 +1,7 @@
 // ============================================================
-// /cards — every Christmas card, where a shared picture's slip sends people
-// ("Send one at pantopus.com/cards"). Public and indexable. Hidden unless
+// /cards — the cards there are to send, where a shared picture's slip sends people
+// ("Send one at pantopus.com/cards"): a stamp for each other day (cardOccasions), then every Christmas card while they
+// can be sent. Public and indexable. Hidden unless
 // Christmas cards are on (the server's /api/mailbox/cards/designs answers 404 otherwise). ?ref= is the invite
 // code of whoever shared it, kept for sign-up.
 // ============================================================
@@ -9,14 +10,15 @@ import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { SITE_URL } from '@/lib/site/jsonLd';
-import { PublicCardsPage, PublicCardsTrouble, PublicShelvesPage } from '@/components/mailbox/cards/PublicCards';
+import { PublicAnyDayPage, PublicCardsPage, PublicCardsTrouble, PublicShelvesPage } from '@/components/mailbox/cards/PublicCards';
 import CardsGoal from '@/components/mailbox/cards/CardsGoal';
-import { beforeDayPacific } from '@/components/mailbox/cards/cardOccasions';
-import { OccasionBand } from '@/components/mailbox/cards/OccasionCards';
+import { todayPacific } from '@/components/mailbox/cards/cardOccasions';
+import { OccasionStamps } from '@/components/mailbox/cards/OccasionCards';
 import { launchFeatures } from '@/lib/featureFlags';
 import { cardsStoreLink, fetchCardJourneyGoal, fetchPublicCardDesigns, getStoreDownloadCta, goalWorthShowing, openOccasions, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
+import type { PublicCardDesigns } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
-import { cardListLd, cardTrailLd, cardsInPageOrder, cardsJsonLd } from './_lib/structuredData';
+import { cardListLd, cardTrailLd, cardsInPageOrder, cardsJsonLd, occasionListLd } from './_lib/structuredData';
 
 // Rendered on every request. A build or a first visit that met the server with
 // cards off (or down) would otherwise be saved as a fixed "not found" page, and
@@ -30,10 +32,32 @@ const DESCRIPTION = 'Pick a card and send it to someone. It arrives with their m
 const DESCRIPTION_IMPROVED = 'Pick a card, write a note, and share by link or email. They open it on a real table right in their browser — free, no account needed.';
 const PAGE_TITLE = 'Digital Christmas cards and ecards to send online | Pantopus';
 const IMAGE = { url: '/holiday-cards/share/christmas-2026-08-link.jpg', width: 1200, height: 630, alt: 'A Christmas card lying on its open envelope' };
+// Once Christmas cards are over (the server's `open: false`), the page is the other days' alone.
+const ANY_DAY = {
+  page: 'Free cards to write and send online: birthday, thank you | Pantopus',
+  title: 'Cards you write, and they open by hand',
+  description: 'Birthday, thank-you, Valentine’s and “We’ve moved” cards to write and send by link. They open like real mail, in any browser. Free, with no account and no app.',
+  image: { url: '/holiday-cards/share/birthday-link.jpg', width: 1200, height: 630, alt: 'An envelope with a birthday cake stamp, beside a blue front door with balloons on it' },
+};
+
+/** Christmas cards are over, and there are others to make. */
+const anyDayOnly = (data: PublicCardDesigns | null) => launchFeatures.cardTable && data?.open === false && openOccasions(data).length > 0;
 
 export async function generateMetadata(): Promise<Metadata> {
   // The same answer the page draws, kept a minute (fetchPublicCardDesigns).
   const { data } = await fetchPublicCardDesigns();
+  if (anyDayOnly(data)) {
+    const { page, title, description, image } = ANY_DAY;
+    return {
+      metadataBase: new URL(SITE_URL),
+      title: { absolute: page },
+      description,
+      alternates: { canonical: '/cards' },
+      robots: { index: true, follow: true },
+      openGraph: { type: 'website', url: '/cards', siteName: 'Pantopus', title, description, images: [image] },
+      twitter: { card: 'summary_large_image', title, description, images: [image.url] },
+    };
+  }
   const cards = data?.designs?.length ?? 0;
   const collections = data && publicShelvesOn(data) ? (data.collections ?? []).length : 0;
   const socialDescription = data?.improved === true ? DESCRIPTION_IMPROVED : DESCRIPTION;
@@ -66,9 +90,19 @@ export default async function AllCardsPage({ searchParams }: { searchParams: Pro
   // while the card round is on, only from 10 states (goalWorthShowing).
   const goalShown = goal.data && goalWorthShowing(goal.data, data.improved === true, goal.data.travelling > 0)
     ? <CardsGoal goal={goal.data} /> : null;
-  // The next day's cards (New Year's), made on their own page: a line at the top leads there.
-  const [occasion] = launchFeatures.cardTable ? openOccasions(data) : [];
-  const next = occasion ? <OccasionBand occasion={occasion} inviteCode={inviteCode} before={beforeDayPacific(occasion.sealed_day)} /> : null;
+  // The other days' cards, each made on its own page: a stamp at the top leads there.
+  const occasions = launchFeatures.cardTable ? openOccasions(data) : [];
+  if (anyDayOnly(data)) {
+    const more = openThankYou(data);
+    return (
+      <>
+        <PublicAnyDayPage stamps={<OccasionStamps occasions={occasions} inviteCode={inviteCode} today={todayPacific()} title="h1" />} designs={more.designs} collections={more.collections} inviteCode={inviteCode} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(occasionListLd(occasions)) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([], 'Cards')) }} />
+      </>
+    );
+  }
+  const next = occasions.length ? <OccasionStamps occasions={occasions} inviteCode={inviteCode} today={todayPacific()} /> : null;
   const shelves = publicShelvesOn(data);
   // Thank-you cards (Wave 5): while the server lists a thank-you collection as open, it is the last shelf, after every
   // Christmas collection, and its cards and page are linked from here. The Christmas catalog and its order are untouched.

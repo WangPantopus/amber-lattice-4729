@@ -137,11 +137,14 @@ struct MyOrdersView: View {
             .frame(maxHeight: .infinity)
         case .loaded where viewModel.orders.isEmpty:
             ScrollView {
-                EmptyState(
-                    icon: .shoppingBag,
-                    headline: "No orders yet",
-                    subcopy: "Order ahead from a business's page, then follow it here until you pick it up."
-                )
+                VStack(spacing: Spacing.s2) {
+                    EmptyState(
+                        icon: .shoppingBag,
+                        headline: "No orders yet",
+                        subcopy: "Order ahead from a business's page, then follow it here until you pick it up."
+                    )
+                    ActivityHubStartButtons()
+                }
                 .padding(.top, Spacing.s16)
             }
             .refreshable { await viewModel.load() }

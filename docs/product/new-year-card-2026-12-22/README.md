@@ -10,7 +10,7 @@ December 22, 2026. The founder asked for cards for every occasion, not just Chri
 
 **Midnight.** The number turns into the year, the fireworks start and the card can be opened, on the table every card opens on. With less motion asked for, the fireworks hang still. A reader who comes later finds it ready to open.
 
-**The way in.** A line at the top of `/cards`, and a row under "Send a Christmas card" on the website's Mail screen.
+**The way in.** Its stamp at the top of `/cards`, and a row under "Send a Christmas card" on the website's Mail screen while the day is near (changed with the [cards for any day](../any-day-cards-2026-12-22/README.md)).
 
 The pictures are three museum paintings the Christmas cards have too, each with a line of its own for the day, and two drawn for this and labelled "Picture made with AI". The envelope has its own stamp and postmark, since the usual postmark says Christmas. A postmark now prints the year a card was mailed: a New Year card is mailed in December for the year it brings in.
 

@@ -125,7 +125,7 @@ struct PayWalletToPayCard: View {
     private func row(_ invoice: BusinessInvoiceDTO) -> some View {
         Button { onOpenInvoice(invoice.id) } label: {
             HStack(spacing: Spacing.s3) {
-                Icon(.receiptText, size: 18, strokeWidth: 2, color: Theme.Color.warningStrong)
+                Icon(.receiptText, size: 18, strokeWidth: 2, color: Theme.Color.warning)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(invoice.toPayTitle)
                         .scaledFont(14, weight: .semibold)
