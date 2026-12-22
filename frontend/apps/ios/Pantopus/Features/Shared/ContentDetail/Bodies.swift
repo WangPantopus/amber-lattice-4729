@@ -177,6 +177,7 @@ public struct GridTabsBody<Overview: View>: View {
                                     .padding(.trailing, Spacing.s1)
                             }
                         }
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                     .frame(minHeight: 76)
@@ -203,6 +204,7 @@ public struct GridTabsBody<Overview: View>: View {
                                     .frame(height: 2)
                             }
                             .frame(minHeight: 44)
+                            .pointerHighlightsWords()
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(tab.label)

@@ -3,8 +3,9 @@
 /**
  * Bounded L1 in-process cache + single-flight coalescing for the business map (serving spec §4).
  *
- * Implements a small CacheStore interface (get / set / del / clear / stats) so an external L2 tier (Redis / Valkey)
- * can later be plugged behind the same methods without changing map.js, reads.js, search.js or listing.js.
+ * With several API servers, `fill` asks a cache they share before working a value out (./sharedCache.js). The keys are
+ * the same on every server: change the `v1` in one when its value's shape changes, since two releases share the values
+ * during a deploy.
  *
  * Every surface has bounded entry count (and optional weight/row budget) and explicit TTL:
  *   - cards: 10,000 entries, 15 min TTL (base card + OSM hours + official lines; never caches open_now / open_line)
@@ -14,6 +15,7 @@
 
 const metrics = require('../../utils/metrics');
 const { createSingleFlight } = require('../../utils/singleFlight');
+const sharedCache = require('./sharedCache');
 
 const CARD_TTL_MS = 15 * 60 * 1000;
 const CELLS_TTL_MS = 15 * 60 * 1000;
@@ -135,6 +137,35 @@ const flights = {
   search: createSingleFlight(),
 };
 
+const stores = { card: cards, cells, pins, search };
+const weigh = { pins: (cell) => cell.totalRows || 1, search: (found) => found.entries.length || 1 };
+
+// What the servers share. Not a big reading: its own file is quicker for a server than reading so much JSON back. And
+// not the card of a claimed business, which follows that business at once, or of one with no address to show.
+const SHARE_MOST_ROWS = 1000;
+const shareable = {
+  card: (card) => !card.claimedBusinessId && !card.baseListing.serves_area,
+  cells: () => true,
+  pins: (cell) => weigh.pins(cell) <= SHARE_MOST_ROWS,
+  search: (found) => weigh.search(found) <= SHARE_MOST_ROWS,
+};
+
+/**
+ * A value its store doesn't have: from the shared cache, else worked out, once however many ask for it at the same time,
+ * and kept. `as` names the value where the store's key doesn't say which state it is of (a card's correction and claim).
+ */
+function fill(surface, key, work, as = key) {
+  const store = stores[surface];
+  const weightOf = weigh[surface] || (() => 1);
+  return flights[surface].run(as, async () => {
+    const shared = await sharedCache.get(surface, as);
+    const value = shared ? shared.value : await work();
+    store.set(key, value, { weight: weightOf(value), ttlMs: shared ? shared.leftMs : store.defaultTtlMs });
+    if (!shared && shareable[surface](value)) sharedCache.set(as, value, store.defaultTtlMs);
+    return value;
+  }, { onCoalesced: () => store.noteCoalesced() });
+}
+
 function groupsKey(groups) {
   return Array.isArray(groups) && groups.length ? [...groups].sort().join(',') : '*';
 }
@@ -195,6 +226,7 @@ module.exports = {
   pins,
   search,
   flights,
+  fill,
   CARD_TTL_MS,
   CELLS_TTL_MS,
   PINS_TTL_MS,

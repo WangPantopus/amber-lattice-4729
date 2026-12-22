@@ -225,9 +225,9 @@ struct BusinessCustomerMetaEditor: View {
         return tags != saved.tags || note.trimmingCharacters(in: .whitespacesAndNewlines) != (saved.privateNote ?? "")
     }
 
-    /// Something here isn't saved, a tag typed and not added included.
+    /// Something here isn't saved, a tag typed and not added included. Nothing is until the fields are filled.
     private var holdsTyping: Bool {
-        isDirty || !typedTag.trimmingCharacters(in: .whitespaces).isEmpty
+        loadedFor != nil && (isDirty || !typedTag.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 
     private func takeSaved() {

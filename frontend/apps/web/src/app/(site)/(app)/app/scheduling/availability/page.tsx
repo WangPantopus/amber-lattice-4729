@@ -7,7 +7,7 @@
 // SchedulingOwner only selects the route base, never owner params.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import * as api from "@pantopus/api";
 import { getAuthToken } from "@pantopus/api";
 import type { AvailabilitySchedule, AvailabilityRule } from "@pantopus/types";
@@ -29,7 +29,7 @@ import {
 } from "@/components/scheduling/availability/serialize";
 
 export default function AvailabilityListPage() {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const owner = useSchedulingOwner();
 
   const [schedules, setSchedules] = useState<AvailabilitySchedule[]>([]);

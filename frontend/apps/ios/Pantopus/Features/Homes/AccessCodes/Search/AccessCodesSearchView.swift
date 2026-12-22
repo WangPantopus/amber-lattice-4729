@@ -59,6 +59,14 @@ struct AccessCodesSearchView: View {
             },
             onCancel: { viewModel.cancel() }
         )
+        // Nothing on the code's page changes it: Edit pushes, and the codes are read again on the way back.
+        .opensBeside(
+            placeholder: "Pick a code to see it here.",
+            // Refused: there is no code to keep open.
+            searchFailed: viewModel.errorMessage != nil && !viewModel.accessDenied,
+            onItemChanged: {},
+            { code in AnyView(AccessCodePage(viewModel: viewModel, codeId: code.id)) }
+        )
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("accessCodesSearch")
         .sensitiveScreen()

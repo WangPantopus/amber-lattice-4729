@@ -964,7 +964,7 @@ router.get('/search', verifyToken, async (req, res) => {
             const near = cat.rowsInView(mapH.handle, box150, { most: 40 });
             return near.rows.some((r) => namesAgree(store.name, r.row.name));
           } : null;
-          const osmExtra = await osmFallback.fallbackListingsForSearch({
+          const addStores = () => osmFallback.fallbackListingsForSearch({
             q: queryWords,
             view,
             center: { lat: centerLat, lng: centerLon },
@@ -976,6 +976,8 @@ router.get('/search', verifyToken, async (req, res) => {
             isCatalogDup,
             maxAdd: pageSize,
           });
+          // It gives way to other requests between its checks, so the file they read stays open until it is done.
+          const osmExtra = await (mapH ? cat.withReader(mapH.handle, addStores) : addStores());
           if (osmExtra.length) {
             const merged = [...(listingsPart.listings || []), ...osmExtra]
               .sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity))

@@ -145,6 +145,7 @@ struct WhosFreeView: View {
                     FindATimeSecondaryButton(title: "Try next week", icon: .chevronRight) {
                         viewModel.setViewMode(.week)
                     }
+                    .padBottomActionWidth()
                 } else {
                     footnote
                 }
@@ -153,6 +154,7 @@ struct WhosFreeView: View {
         }
         .popover(item: $selection) { selected in
             popoverCard(selected)
+                .dismissesOnEscape()
                 .presentationCompactAdaptation(.popover)
         }
     }

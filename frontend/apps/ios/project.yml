@@ -414,6 +414,8 @@ targets:
         buildPhase: resources
       # Shared contract: the extension writes the share, the app reads it.
       - path: Pantopus/Core/ShareIn/ShareInbox.swift
+      # Off the half-folded iPhone Duo's fold, as the app's own placeholders.
+      - path: Pantopus/Core/Design/Components/CenteredClearOfFold.swift
     entitlements:
       path: PantopusShare/PantopusShare.entitlements
       properties:

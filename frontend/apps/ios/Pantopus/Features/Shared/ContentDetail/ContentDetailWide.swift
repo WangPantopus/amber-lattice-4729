@@ -12,8 +12,10 @@ import SwiftUI
 
 /// The widths of a detail page's panel beside its body.
 enum ContentDetailBeside {
-    /// The narrowest page that holds the panel beside a body a phone wide.
-    static let minimumWidth: CGFloat = 760
+    /// The narrowest page that holds the panel beside a body a phone wide: the width that holds two columns anywhere.
+    @MainActor static var minimumWidth: CGFloat {
+        WideLayout.minimumScreenWidth
+    }
 
     /// The body's widest beside the panel: Apple's reading width, centred in the rest of a wide window.
     static let bodyReadingWidth: CGFloat = 672

@@ -28,9 +28,11 @@ import { primaryHomeQuery } from '@/lib/primaryHome';
 import { myHomesQuery } from '@/lib/myHomes';
 import { showsMyHomesCopy, useAfterRecheck } from '@/lib/householdCopy';
 import { HomePermissionsProvider, useHomePermissions } from '@/components/home/useHomePermissions';
-import { businessSectionForPath, businessSectionHref } from '@/components/business/workspaceTabs';
+import { businessSectionForPath, businessSectionHref, schedulingBusinessId } from '@/components/business/workspaceTabs';
 import { useWorkspaceTabs } from '@/components/business/useWorkspaceTabs';
 import BusinessTabBar from '@/components/business/BusinessTabBar';
+import { businessAccessQuery } from '@/components/business/useBusinessData';
+import { isRefusal } from '@/lib/optionalRead';
 import { useConversationEvents } from '@/lib/conversationEvents';
 import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
@@ -81,7 +83,7 @@ import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
 import { doorwayHref } from '@/lib/doorway';
-import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
+import { useChristmasMail, useMenuCardRow, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
 import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
@@ -311,7 +313,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isHomeContext = !!homeId;
 
   const bizMatch = pathname.match(/^\/app\/business(?:es)?\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i);
-  const businessId = bizMatch?.[1] || null;
+  const addressedBusinessId = bizMatch?.[1] || schedulingBusinessId(pathname, searchParams);
+  // The address of a business this person isn't on: the page says so, inside their own menu and bar. The menu's own read.
+  const seat = useQuery({ ...businessAccessQuery(addressedBusinessId ?? ''), enabled: !!addressedBusinessId });
+  const businessId = seat.isError && isRefusal(seat.error) ? null : addressedBusinessId;
   const isBusinessContext = !!businessId;
   const showMobileTabs = isMobile && !isBusinessContext && !hidesMobileTabs(pathname);
   // Inside a business on a phone, its own bar: the five pillars (navigation simplification, spec 3.4).
@@ -620,11 +625,16 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <button onClick={() => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: !mobileOpen })} className="shrink-0 p-[8px] hover-bg-app rounded-lg transition mr-[8px]" aria-label="Toggle menu" aria-expanded={mobileOpen} aria-controls="mobile-navigation" data-testid="shell.menu">
               {mobileOpen ? <X className="w-[20px] h-[20px] text-app-muted" /> : <Menu className="w-[20px] h-[20px] text-app-muted" />}
             </button>
-            {/* min-w-0 lets the wordmark truncate before the buttons move; mr-auto, not flex-1, keeps its tap
+            {/* min-w-0 lets the wordmark give way before the buttons move; mr-auto, not flex-1, keeps its tap
              *  target to the logo and name, so a tap on the empty bar does not open Place. */}
             <button onClick={() => router.push('/app/place')} className="mr-auto flex min-w-0 items-center gap-[8px]" aria-label="Pantopus, go to Place">
               <PantopusMark size={24} className="shrink-0" />
-              <span className="truncate text-[18px] leading-[28px] font-semibold text-app">Pantopus</span>
+              {/* The whole word or none of it: without room for it (a phone's Today and Pulse, with Create or ask beside
+               *  Messages) it wraps under the empty first item, where it is cut away. */}
+              <span className="flex h-[28px] min-w-0 flex-wrap overflow-hidden" aria-hidden>
+                <span className="h-full" />
+                <span className="whitespace-nowrap text-[18px] leading-[28px] font-semibold text-app">Pantopus</span>
+              </span>
             </button>
           </>
         )}
@@ -694,7 +704,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           onFocus={() => { if (mapScreen && showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true }); }}
           onBlur={(e) => { if (hoverExpanded && !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: false }); }}
         >
-          <RailOpen.Provider value={railOpen}>
+          <MenuPlace.Provider value={railOpen ? 'over' : 'docked'}>
           {/* ── Brand ── */}
           <div className="h-14 flex items-center gap-3 flex-shrink-0 border-b border-app overflow-hidden" style={sidebarHeaderPadStyle}>
             {showLabels ? (
@@ -718,20 +728,20 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           </div>
 
           {/* ── Navigation ── */}
-          <nav className="flex-1 overflow-y-auto overflow-x-hidden py-2" style={sidebarNavPadStyle}>
+          <MenuScroll style={sidebarNavPadStyle}>
             {isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : (
               <>
                 {/* The tabs keep their place and order on desktop; DO · ACTIVITY · MY PLACES · More follow (spec 2.2). */}
-                <PersonalSidebarContent currentPath={pathname} showLabels={showLabels} chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => {}} />
+                <PersonalSidebarContent part="top" currentPath={pathname} showLabels={showLabels} chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => {}} />
                 <PersonalMenuSections rows={menuRows} showLabels={showLabels} phone={false} onNavigate={() => {}} />
               </>
             )}
-          </nav>
+          </MenuScroll>
 
           {/* ── Bottom Section ── */}
           <div className="border-t border-app flex-shrink-0">
             {/* A Home's or a business's menu keeps the person's own shortcuts here (their Personal menu has them above). */}
-            {!isPersonalContext && <ContextShortcuts rows={menuRows} showLabels={showLabels} onNavigate={() => {}} />}
+            {!isPersonalContext && <ContextShortcuts rows={menuRows} showLabels={showLabels} fold={isBusinessContext} onNavigate={() => {}} />}
 
             {/* Settings | Help (spec 2.2 footer, R7): Help stays one tap from the menu. */}
             <MenuFooter showLabels={showLabels} settingsActive={isSettingsRoute} onNavigate={() => {}} />
@@ -756,7 +766,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
               </button>
             )}
           </div>
-          </RailOpen.Provider>
+          </MenuPlace.Provider>
         </aside>
       )}
 
@@ -776,16 +786,16 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             </div>
 
             {/* Nav. Personal: the bottom bar's tabs are not repeated here (NAV-3); they show only on a page that hides the bar. */}
-            <nav className="flex-1 overflow-y-auto px-2 py-2">{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} showPillars={!showBusinessTabs} setupAlwaysOpen /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : (
+            <MenuScroll style={MOBILE_NAV_PAD}>{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} showPillars={!showBusinessTabs} setupAlwaysOpen /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : (
               <>
                 {!showMobileTabs && <PersonalSidebarContent part="tabs" currentPath={pathname} showLabels chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={closeMobileMenu} />}
                 <PersonalMenuSections rows={menuRows} showLabels phone onNavigate={closeMobileMenu} />
               </>
-            )}</nav>
+            )}</MenuScroll>
 
             {/* Bottom */}
             <div className="border-t border-app px-2 py-1">
-              {!isPersonalContext && <ContextShortcuts rows={menuRows} showLabels onNavigate={closeMobileMenu} />}
+              {!isPersonalContext && <ContextShortcuts rows={menuRows} showLabels fold={isBusinessContext} onNavigate={closeMobileMenu} />}
               <MenuFooter showLabels settingsActive={isSettingsRoute} onNavigate={closeMobileMenu} />
               <button
                 onClick={() => {
@@ -955,14 +965,39 @@ export default function AppShell({ children, publicPage = false }: {
   );
 }
 
+const MOBILE_NAV_PAD = { padding: '8px' };
+
+/** The menu's rows, fading out at the bottom while there are more below (navigation simplification). */
+function MenuScroll({ style, children }: { style: React.CSSProperties; children: React.ReactNode }) {
+  const box = useRef<HTMLElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    if (!box.current || !end.current || typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver((seen) => setMore(!seen[seen.length - 1].isIntersecting), { root: box.current });
+    watch.observe(end.current);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div className="relative min-h-0 flex-1">
+      <nav ref={box} className="absolute inset-0 overflow-y-auto overflow-x-hidden" style={style}>
+        {children}
+        <div ref={end} className="h-px" aria-hidden />
+      </nav>
+      {more && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-app-surface to-transparent" aria-hidden data-testid="menu-more-below" />}
+    </div>
+  );
+}
+
 /* ─────────────────────────────────────────────────────────────
  * Personal Sidebar Content
  * ───────────────────────────────────────────────────────────── */
 export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, mailUnread = 0, onNavigate, part = 'all' }: {
   currentPath: string; showLabels: boolean; chatUnread: number; mailUnread?: number; onNavigate: () => void;
-  /** `all`: every entry in its order (the desktop sidebar). `tabs`: the bottom bar's tabs (Place … Mail), for a phone page
-   *  that hides the bar. `extras`: Messages, Scheduling, Audience and My Beacon, for the phone menu's More group. */
-  part?: 'all' | 'tabs' | 'extras';
+  /** `top`: the tabs in their order, the seasonal card and Messages (the desktop sidebar). `tabs`: the bottom bar's tabs
+   *  (Place … Mail), for a phone page that hides the bar. `extras`: Scheduling, Audience and My Beacon, for the More group;
+   *  `phoneExtras`: Messages before them, for the phone menu's. `all`: every entry. */
+  part?: 'all' | 'top' | 'tabs' | 'extras' | 'phoneExtras';
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -974,7 +1009,7 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   const startsWith = (prefix: string) => currentPath.startsWith(prefix);
   // Christmas cards (TABCARD): the red envelope on Mail and "Send a Christmas card" under it, while cards are open.
   const christmasMail = useChristmasMail();
-  const cardsOpen = useCardsOpenInChrome();
+  const cardRow = useMenuCardRow();
   const plansOn = useFeatureFlagState('plans').enabled;
   const momentsOn = useMomentsAccess().data?.enabled;
   const newMoments = useMomentBadge(!!momentsOn);
@@ -1043,8 +1078,9 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
     });
   }, [router, queryClient]);
 
-  const tabs = part !== 'extras';
-  const extras = part !== 'tabs';
+  const desktop = part === 'all' || part === 'top';
+  const tabs = desktop || part === 'tabs';
+  const extras = part !== 'top' && part !== 'tabs';
   return (
     <div className="space-y-0.5">
       {/* The tabs (wedge Phase 1.5): Place · Today · Pulse · Messages —
@@ -1061,14 +1097,24 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
       <SidebarItem icon={NavIcons.pulse} label="Pulse" active={startsWith('/app/feed') || startsWith('/app/beacons') || startsWith('/app/gigs') || startsWith('/app/marketplace')} onClick={() => go('/app/feed')} onPrefetch={prefetchNearby} showLabel={showLabels} testId="sidebar-nearby" />
       {momentsOn && !reinventedOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments', { kind: 'full' })} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
       {plansOn && <SidebarItem icon={NavIcons.plans} label="Plans" active={startsWith('/app/plans')} onClick={() => go('/app/plans')} onPrefetch={() => router.prefetch('/app/plans', { kind: 'full' })} showLabel={showLabels} testId="sidebar-plans" />}
-      {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(cardsOpen && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
+      {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(desktop && cardRow && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
       {/* While Christmas cards are open (Mail's "Send a Christmas card" row shows), the send flow is one step away,
           right under Mail (TABCARD 2d, founder 2026-11-13). */}
       </>}
       {/* The phone menu shows the card under the switcher instead (components/nav/MenuExtras SeasonalPromo). */}
-      {part === 'all' && cardsOpen ? <SidebarItem icon={NavIcons.christmasMail} label={cardsOpen} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" /> : null}
+      {desktop && cardRow ? (
+        <div className="relative">
+          <SidebarItem icon={NavIcons.christmasMail} label={cardRow.label} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" />
+          {showLabels && (
+            <button type="button" onClick={cardRow.hide} aria-label="Hide until next season" title="Hide until next season"
+              className="absolute right-0.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-app-muted transition hover-bg-app hover:text-app">
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
+        </div>
+      ) : null}
+      {(desktop || part === 'phoneExtras') && <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />}
       {extras && <>
-      <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />
       {/* Discover (the business map while `business_map` is on) is DO → "Order, book & shop" now (spec 2.2). */}
       {/* Launch cut #5 (Public scheduling): the Scheduling entry is hidden. */}
       {webFeatureFlags.scheduling && launchFeatures.publicScheduling ? <SidebarItem icon={NavIcons.scheduling} label="Scheduling" active={startsWith('/app/scheduling')} onClick={() => go('/app/scheduling')} onPrefetch={prefetchScheduling} showLabel={showLabels} testId="sidebar-scheduling" /> : null}
@@ -1099,12 +1145,15 @@ type PersonalMenuRows = {
   mailUnread: number;
 };
 
-/** True inside the narrow sidebar while it is open over the page: its rows are where they were closed, not a pixel lower. */
-const RailOpen = createContext(false);
+/**
+ * Where the menu's rows are drawn. `docked`: the wide sidebar beside the page, a little tighter so a 1080 px high window
+ * holds it. `over`: the narrow sidebar while it is open over the page, its rows where they were closed, not a pixel lower.
+ */
+const MenuPlace = createContext<'phone' | 'docked' | 'over'>('phone');
 
 function SidebarSectionLabel({ label, showLabel }: { label: string; showLabel: boolean }) {
-  const railOpen = useContext(RailOpen);
-  if (showLabel && !railOpen) return <div className="px-4 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-app-muted" role="presentation">{label}</div>;
+  const place = useContext(MenuPlace);
+  if (showLabel && place !== 'over') return <div className={`px-4 text-[11px] font-semibold uppercase tracking-wider text-app-muted ${place === 'docked' ? 'pb-0.5 pt-2.5' : 'pb-1 pt-4'}`} role="presentation">{label}</div>;
   // The narrow sidebar: a line while it is closed, the name in the same room while it is open.
   return (
     <div className="mx-2 flex h-[17px] items-center">
@@ -1132,7 +1181,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
   const onHomes = currentPath === '/app/homes' || currentPath === '/app/homes/new';
   const onBusinesses = currentPath === '/app/businesses' || currentPath === '/app/businesses/new' || currentPath === '/app/business/new';
   // More (R3): what the spec doesn't name keeps its gate, collapsed until opened or until one of its pages is open.
-  const extrasOpen = phone && (currentPath.startsWith('/app/chat') || currentPath.startsWith('/app/scheduling') || currentPath.startsWith('/app/audience') || currentPath.startsWith('/app/persona'));
+  const extrasOpen = (phone && currentPath.startsWith('/app/chat')) || currentPath.startsWith('/app/scheduling') || currentPath.startsWith('/app/audience') || currentPath.startsWith('/app/persona');
   const inMore = rows.isMyPostsRoute || rows.isIdentityRoute || extrasOpen;
   const [moreOpen, setMoreOpen] = useState(inMore);
   useEffect(() => { if (inMore) setMoreOpen(true); }, [inMore]);
@@ -1158,9 +1207,9 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
         accessory={showLabels ? <ChevronDown className={`h-4 w-4 shrink-0 transition ${moreOpen ? 'rotate-180' : ''}`} aria-hidden /> : undefined} testId="menu-more" />
       {moreOpen && (
         <div className="space-y-0.5" data-testid="menu-more-group">
-          {/* On a phone, what the desktop sidebar lists with the tabs: Messages (also the top bar's 💬), and the entries of
-              features behind launch cuts, each under its own gate. */}
-          {phone && <PersonalSidebarContent part="extras" currentPath={currentPath} showLabels={showLabels} chatUnread={rows.chatUnread} mailUnread={rows.mailUnread} onNavigate={onNavigate} />}
+          {/* The entries of features behind launch cuts, each under its own gate; on a phone, Messages first (also the top
+              bar's 💬), which the desktop sidebar lists with the tabs. */}
+          <PersonalSidebarContent part={phone ? 'phoneExtras' : 'extras'} currentPath={currentPath} showLabels={showLabels} chatUnread={rows.chatUnread} mailUnread={rows.mailUnread} onNavigate={onNavigate} />
           {/* Your posts and the ones you saved (the my-x screens left the main nav; native: drawer "My Pulse", You → "My posts") */}
           <SidebarItem icon={NavIcons.myPulse} label="My posts" active={rows.isMyPostsRoute} onClick={() => go('/app/my-pulse')} showLabel={showLabels} testId="sidebar-my-posts" />
           {rows.showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={rows.isIdentityRoute} onClick={() => { router.push('/app/identity'); onNavigate(); }} showLabel={showLabels} />}
@@ -1170,20 +1219,31 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
   );
 }
 
-/** A Home's or a business's menu: the person's own entries, below its rows (the Personal menu has them in its sections). */
-function ContextShortcuts({ rows, showLabels, onNavigate }: { rows: PersonalMenuRows; showLabels: boolean; onNavigate: () => void }) {
+/**
+ * A Home's or a business's menu: the person's own entries, below its rows (the Personal menu has them in its sections).
+ * In a business they are one row, `Personal`, until it is opened, so the whole of Business setup shows above them.
+ */
+function ContextShortcuts({ rows, showLabels, fold, onNavigate }: { rows: PersonalMenuRows; showLabels: boolean; fold: boolean; onNavigate: () => void }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const go = (path: string) => {
     router.push(path);
     onNavigate();
   };
+  const waiting = rows.activityCount + rows.toPayCount;
   return (
     <>
+      {fold && (
+        <SidebarItem icon={UserRound} label="Personal" onClick={() => setOpen((was) => !was)} showLabel={showLabels} expanded={open} count={open ? undefined : waiting} countLabel="active or to pay"
+          accessory={showLabels ? <ChevronDown className={`h-4 w-4 shrink-0 transition ${open ? 'rotate-180' : ''}`} aria-hidden /> : undefined} testId="menu-personal-group" />
+      )}
+      {(!fold || open) && <>
       <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="sidebar-activity" />
       <SidebarItem icon={Wallet} label="Pay & Wallet" active={rows.currentPath === '/app/wallet'} onClick={() => go('/app/wallet')} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="sidebar-pay-wallet" />
       {rows.showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={rows.isIdentityRoute} onClick={() => go('/app/identity')} showLabel={showLabels} />}
       <SidebarItem icon={NavIcons.connections} label="Connections" active={rows.isConnectionsRoute} onClick={() => go('/app/connections')} showLabel={showLabels} />
       <SidebarItem icon={NavIcons.myPulse} label="My posts" active={rows.isMyPostsRoute} onClick={() => go('/app/my-pulse')} showLabel={showLabels} />
+      </>}
     </>
   );
 }
@@ -1195,7 +1255,8 @@ function MenuFooter({ showLabels, settingsActive, onNavigate }: { showLabels: bo
     router.push(path);
     onNavigate();
   };
-  const railOpen = useContext(RailOpen);
+  const place = useContext(MenuPlace);
+  const railOpen = place === 'over';
   if (!showLabels || railOpen) {
     return (
       <>
@@ -1204,7 +1265,7 @@ function MenuFooter({ showLabels, settingsActive, onNavigate }: { showLabels: bo
       </>
     );
   }
-  const half = 'flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition';
+  const half = `flex flex-1 items-center justify-center gap-2 rounded-lg px-3 ${place === 'docked' ? 'py-2' : 'py-2.5'} text-sm font-medium transition`;
   return (
     <div className="flex items-stretch gap-1 px-2 py-1" data-testid="menu-footer">
       <button type="button" onClick={() => go('/app/profile/settings')} aria-current={settingsActive ? 'page' : undefined} data-testid="menu-settings"
@@ -1383,10 +1444,14 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
       setSetupChoice(null);
     }
   }, [storageKey]);
-  const railOpen = useContext(RailOpen);
-  const setupOpen = setupAlwaysOpen || !showLabels || railOpen || activeIsSetup || (setupChoice ?? setupDone === false);
+  const place = useContext(MenuPlace);
+  const railOpen = place === 'over';
+  // Folded while one of its pages is open: until another of them is.
+  const [foldedOn, setFoldedOn] = useState<string | null>(null);
+  const setupOpen = setupAlwaysOpen || !showLabels || railOpen || (activeIsSetup ? foldedOn !== active : setupChoice ?? setupDone === false);
   const toggleSetup = () => {
     const next = !setupOpen;
+    setFoldedOn(next ? null : active);
     setSetupChoice(next);
     try { localStorage.setItem(storageKey, next ? '1' : '0'); } catch { /* the choice lasts for this page */ }
   };
@@ -1479,13 +1544,14 @@ function SidebarItem({
           : 'bg-blue-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-200 border-l-[3px] border-primary-600 dark:border-primary-400';
 
   const inactiveClasses = 'text-app-muted hover-bg-app border-l-[3px] border-transparent';
-  const railOpen = useContext(RailOpen);
+  const place = useContext(MenuPlace);
+  const railOpen = place === 'over';
   const ariaLabel = count != null && count > 0 ? `${label}, ${count} ${countLabel}` : undefined;
 
   if (!showLabel) {
     // Icon-only mode
     return (
-      <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center justify-center py-2.5 rounded-lg transition relative group ${active ? activeClasses : inactiveClasses}`} title={label} aria-label={ariaLabel ?? label} aria-expanded={expanded} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
+      <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center justify-center py-2.5 rounded-lg transition relative group ${active ? activeClasses : inactiveClasses}`} title={label} aria-label={ariaLabel ?? label} aria-expanded={expanded} aria-current={active ? 'page' : undefined} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
         <Icon className="w-5 h-5 flex-shrink-0" />
         {accessory ? <span className="absolute bottom-0.5 right-0.5">{accessory}</span> : null}
         {count != null && count > 0 && <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 text-[9px] font-bold rounded-full flex items-center justify-center bg-red-600 text-white">{count > 99 ? '99+' : count}</span>}
@@ -1497,7 +1563,7 @@ function SidebarItem({
 
   // Full mode with label
   return (
-    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 ${railOpen ? 'h-10' : 'py-2.5'} rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
+    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 ${railOpen ? 'h-10' : place === 'docked' ? 'py-2' : 'py-2.5'} rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} aria-current={active ? 'page' : undefined} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
       <Icon className="w-5 h-5 flex-shrink-0" />
       <span className={`flex-1 text-left ${wrap ? `break-words ${railOpen ? 'text-[13px] leading-[15px]' : 'leading-snug'}` : 'truncate'}`}>{label}</span>
       {accessory}

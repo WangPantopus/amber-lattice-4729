@@ -13,10 +13,11 @@ import SwiftUI
 /// The viewer's keys, unseen, behind it: the whole screen, a card beside the Moments map, or the new Pulse's window.
 struct MomentsViewerKeys: View {
     let session: MomentsWatchSession
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         if WideLayout.mayBeBigScreen {
-            let isTyping = TextEditingState.shared.isEditing
+            let isTyping = TextEditingState.shared.isEditing(in: sceneID)
             Color.clear
                 .frame(width: 1, height: 1)
                 .closesOnEscape {

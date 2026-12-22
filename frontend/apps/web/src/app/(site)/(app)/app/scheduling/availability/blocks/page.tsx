@@ -6,7 +6,7 @@
 // and delete are optimistic-then-refetch within the session.
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import * as api from "@pantopus/api";
 import { getAuthToken } from "@pantopus/api";
 import type { AvailabilityBlock } from "@pantopus/types";
@@ -51,7 +51,7 @@ function repeatLabel(rule: string | null): string | null {
 }
 
 export default function BlockOffPage() {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const owner = useSchedulingOwner();
   const [creating, setCreating] = useState(false);
   const [blocks, setBlocks] = useState<AvailabilityBlock[]>([]);

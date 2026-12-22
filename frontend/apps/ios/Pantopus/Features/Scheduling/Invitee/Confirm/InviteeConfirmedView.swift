@@ -25,6 +25,7 @@ struct InviteeConfirmedView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationBarBackButtonHidden(true)
             .navigationBarTitleDisplayMode(.inline)
@@ -51,7 +52,7 @@ struct InviteeConfirmedView: View {
     private var content: some View {
         switch viewModel.state {
         case .loading:
-            loadingState
+            InviteeConfirmedLoading()
         case .loaded:
             loadedScroll
         case let .error(message):
@@ -80,7 +81,7 @@ struct InviteeConfirmedView: View {
                     manageNote.schedulingSection(.leading, order: 5, alignment: .center)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s2)
         }
         // Its own task: a redraw cancels the pull's, and with it the read.
@@ -286,7 +287,7 @@ struct InviteeConfirmedView: View {
     // MARK: - Dock
 
     private var dock: some View {
-        ConfirmFooter {
+        ConfirmFooter(underTrailingColumn: true, pageMargin: Spacing.s4) {
             if viewModel.stage == .booked {
                 ConfirmPrimaryButton(label: "Add to calendar", icon: .calendarPlus, accent: viewModel.accent) {
                     showAddToCalendar = true
@@ -313,18 +314,6 @@ struct InviteeConfirmedView: View {
     }
 
     // MARK: - States
-
-    private var loadingState: some View {
-        VStack(spacing: Spacing.s4) {
-            Spacer()
-            Shimmer(width: 104, height: 104, cornerRadius: Radii.pill)
-            Shimmer(width: 160, height: 18)
-            Shimmer(height: 120, cornerRadius: Radii.xl).padding(.horizontal, Spacing.s4)
-            Spacer()
-        }
-        .centeredClearOfFold()
-        .accessibilityLabel("Loading confirmation")
-    }
 
     private func errorState(_ message: String) -> some View {
         VStack {

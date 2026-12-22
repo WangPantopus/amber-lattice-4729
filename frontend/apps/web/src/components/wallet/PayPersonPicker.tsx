@@ -74,7 +74,7 @@ export default function PayPersonPicker({ mode, onClose }: { mode: PayMode; onCl
             </Link>
           )}
           {connections.isPending ? (
-            <div className="flex justify-center py-8" aria-label="Loading"><div className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" /></div>
+            <div role="status" className="flex justify-center py-8" aria-label="Loading"><div className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" /></div>
           ) : connections.isError ? (
             <p className="px-2 py-6 text-center text-sm text-app-text-secondary" role="alert">
               Your connections didn’t load. <button type="button" className="font-semibold underline" onClick={() => void connections.refetch()}>Try again</button>

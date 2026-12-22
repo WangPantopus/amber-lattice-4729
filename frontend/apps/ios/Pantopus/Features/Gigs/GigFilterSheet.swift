@@ -716,6 +716,7 @@ public struct GigFilterSheet: View {
                 }
                 .frame(minHeight: 36)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(!canSave)
@@ -731,6 +732,7 @@ public struct GigFilterSheet: View {
                     .underline()
                     .frame(minHeight: 36)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Saved searches")

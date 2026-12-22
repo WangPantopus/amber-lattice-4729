@@ -58,10 +58,7 @@ public struct PulsePostDetailView: View {
         onOpenPost: (@MainActor (String) -> Void)? = nil,
         onContentLoaded: @escaping @MainActor () -> Void = {}
     ) {
-        _viewModel = State(initialValue: viewModel ?? PulsePostDetailViewModel(
-            postId: postId,
-            currentUserId: currentUserId
-        ))
+        _viewModel = State(initialValue: viewModel ?? UnsentReplies.shared.page(postId: postId, viewerId: currentUserId))
         self.onBack = onBack
         self.onOpenProfile = onOpenProfile
         self.onEdit = onEdit
@@ -168,6 +165,7 @@ public struct PulsePostDetailView: View {
             isVisible = false
             showsShareSheet = false
             viewModel.screens.screenDidDisappear()
+            UnsentReplies.shared.left(viewModel)
         }
         .task(id: canPollReplies) {
             guard canPollReplies else { return }
@@ -378,6 +376,7 @@ extension PulsePostDetailView {
             .frame(height: 30)
             .background(Capsule().fill(selected ? tint : Theme.Color.appSurfaceSunken))
             .overlay(Capsule().stroke(selected ? tint : Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -467,6 +466,7 @@ extension PulsePostDetailView {
                 .frame(height: 26)
                 .background(Capsule().fill(selected ? Theme.Color.businessBg : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
     }

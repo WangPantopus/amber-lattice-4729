@@ -608,12 +608,7 @@ extension GigComposeViewModel {
         guard let attachment = attachments.first(where: { $0.id == attachmentId }) else { return }
         do {
             let response = try await uploader.uploadFile(
-                MultipartFile(
-                    fieldName: "file",
-                    filename: "gig-\(attachmentId.prefix(6)).jpg",
-                    mimeType: "image/jpeg",
-                    data: attachment.imageData
-                ),
+                .photo(attachment.imageData, name: "gig-\(attachmentId.prefix(6))"),
                 formFields: ["file_type": "gig_photo"]
             )
             guard let index = attachments.firstIndex(where: { $0.id == attachmentId }) else { return }

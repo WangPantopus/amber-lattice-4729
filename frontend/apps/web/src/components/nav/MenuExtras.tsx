@@ -1,10 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, ChevronRight, Store, X } from 'lucide-react';
 import { NavIcons } from '@/lib/icons';
-import { useCardsOpenInChrome } from '@/components/mailbox/cards/cardDoors';
+import { useMenuCardRow } from '@/components/mailbox/cards/cardDoors';
 import { activeSummaryParts, useActiveSummary } from '@/components/activity/useActiveSummary';
 import { activityHref } from '@/lib/activityHub';
 import { pickBusiness, useBusinessPendingOrders, useMyBusinessList } from './ownerBusinesses';
@@ -72,32 +71,18 @@ export function ActiveNowPill({ collapsed = false, low = false, onNavigate, enab
   );
 }
 
-const PROMO_HIDDEN = 'pantopus-menu-card-promo-hidden';
-
-/** The seasonal card ("Send a Christmas card") on the phone menu: compact, under the switcher, dismissible for the visit. */
+/** The seasonal card ("Send a Christmas card") on the phone menu: compact, under the switcher; its ✕ lasts the season. */
 export function SeasonalPromo({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
-  const label = useCardsOpenInChrome();
-  const [hidden, setHidden] = useState(true);
-  useEffect(() => {
-    try {
-      setHidden(window.sessionStorage.getItem(PROMO_HIDDEN) === '1');
-    } catch {
-      setHidden(false);
-    }
-  }, []);
-  if (!label || hidden) return null;
-  const hide = () => {
-    setHidden(true);
-    try { window.sessionStorage.setItem(PROMO_HIDDEN, '1'); } catch { /* the promo just comes back next time */ }
-  };
+  const row = useMenuCardRow();
+  if (!row) return null;
   return (
     <div className="mt-2 flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 pr-1 dark:border-red-500/30 dark:bg-red-500/10" data-testid="navDrawer.item.send-a-christmas-card">
       <button type="button" onClick={() => { router.push('/app/mailbox/cards'); onNavigate?.(); }} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm font-semibold text-red-800 dark:text-red-200">
         <NavIcons.christmasMail className="h-4 w-4 shrink-0" aria-hidden />
-        <span className="truncate">{label}</span>
+        <span className="truncate">{row.label}</span>
       </button>
-      <button type="button" onClick={hide} aria-label={`Hide ${label} for now`} className="rounded-lg p-1.5 text-red-700/70 hover:bg-red-100 hover:text-red-800 dark:text-red-200/70 dark:hover:bg-red-500/20">
+      <button type="button" onClick={row.hide} aria-label="Hide until next season" title="Hide until next season" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-700/70 hover:bg-red-100 hover:text-red-800 dark:text-red-200/70 dark:hover:bg-red-500/20">
         <X className="h-3.5 w-3.5" aria-hidden />
       </button>
     </div>

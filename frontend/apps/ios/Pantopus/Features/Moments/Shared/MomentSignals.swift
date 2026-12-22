@@ -102,6 +102,7 @@ struct MomentsQuickSignals: View {
                                 .fill(Color.white.opacity(isChosen ? 0.22 : 0))
                         )
                         .contentShape(Rectangle())
+                        .pointerCardHover(cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
                     .frame(maxWidth: .infinity)

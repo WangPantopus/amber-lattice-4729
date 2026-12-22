@@ -56,7 +56,7 @@ struct OrderTrackerView: View {
                 onClose: { model.reviewClosed($0, posted: false) }
             )
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("orderTracker")
     }
 
@@ -78,7 +78,7 @@ struct OrderTrackerView: View {
             message(
                 icon: .receipt,
                 headline: "We couldn't find this order",
-                text: "It may belong to another account. Your own orders are under My orders in the menu."
+                text: "It may belong to another account. Your own orders are in the menu, in Orders, bookings & rewards."
             )
         case let .failed(text):
             message(icon: .alertCircle, headline: "Couldn't load this order", text: text)
@@ -127,7 +127,7 @@ struct OrderTrackerView: View {
                 .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize) ? .infinity : 640)
+            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .refreshable { await model.read() }

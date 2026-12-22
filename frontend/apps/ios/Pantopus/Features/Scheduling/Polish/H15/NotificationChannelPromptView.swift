@@ -40,6 +40,7 @@ struct NotificationChannelPromptView: View {
             ctaDock
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape(enabled: showsCloseButton) { viewModel.dismiss() }
         .accessibilityIdentifier("scheduling.notificationPrompt.\(content.id)")
     }
 

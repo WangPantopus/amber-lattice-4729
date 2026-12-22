@@ -172,7 +172,7 @@ struct ClaimReceiptView: View {
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityIdentifier("claimReceipt.saved")
-            words("It's in Orders & receipts, in the side menu.")
+            words("It's in Orders, bookings & rewards, under Receipts.")
             PaidInvoiceReviewSection(offer: viewModel.review) { await viewModel.postReview() }
                 .padding(.horizontal, -Spacing.s5)
             if let link = answer.link {

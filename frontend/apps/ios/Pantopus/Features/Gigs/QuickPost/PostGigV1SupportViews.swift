@@ -143,6 +143,7 @@ struct PostGigV1PhotosGrid: View {
                             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                 .stroke(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
                         )
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Add photo")
@@ -201,6 +202,7 @@ struct PostGigV1PhotoTile: View {
                     .clipShape(Circle())
                     // Dark under white words in dark mode too (appText is near white there).
                     .environment(\.colorScheme, .light)
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .padding(5)
@@ -228,6 +230,7 @@ struct PostGigV1PhotoTile: View {
                                 .foregroundStyle(Theme.Color.error)
                         }
                     )
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("postGigV1_retryPhoto_\(photo.id)")
@@ -266,52 +269,72 @@ struct PostGigV1PhotoTile: View {
 struct PostGigV1CancellationPolicyField: View {
     let selected: PostGigV1CancellationPolicy
     let onSelect: (PostGigV1CancellationPolicy) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             PostGigV1FieldLabel("Cancellation policy", required: false)
-            ForEach(PostGigV1CancellationPolicy.allCases) { policy in
-                Button {
-                    onSelect(policy)
-                } label: {
+            // All three on one line where the form is wide enough for them; under each other anywhere else.
+            ViewThatFits(in: .horizontal) {
+                if WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize {
                     HStack(alignment: .top, spacing: Spacing.s2) {
-                        Circle()
-                            .stroke(
-                                policy == selected ? Theme.Color.primary600 : Theme.Color.appBorderStrong,
-                                lineWidth: policy == selected ? 5 : 1.5
-                            )
-                            .frame(width: 18, height: 18)
-                            .padding(.top, 2)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(policy.label)
-                                .pantopusTextStyle(.caption)
-                                .fontWeight(policy == selected ? .semibold : .medium)
-                                .foregroundStyle(Theme.Color.appText)
-                            Text(policy.blurb)
-                                .font(.system(size: 11, weight: .regular))
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                                .multilineTextAlignment(.leading)
-                        }
-                        Spacer(minLength: Spacing.s0)
+                        policyCards(oneHeight: true).frame(minWidth: 180, idealWidth: 180, maxWidth: .infinity)
                     }
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.vertical, Spacing.s2)
-                    .background(policy == selected ? Theme.Color.primary50 : Theme.Color.appSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                            .stroke(
-                                policy == selected ? Theme.Color.primary600 : Theme.Color.appBorder,
-                                lineWidth: 1
-                            )
-                    )
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(policy == selected ? [.isSelected] : [])
-                .accessibilityIdentifier("postGigV1_cancellationPolicy_\(policy.rawValue)")
+                VStack(alignment: .leading, spacing: Spacing.s2) { policyCards(oneHeight: false) }
             }
         }
+    }
+
+    private func policyCards(oneHeight: Bool) -> some View {
+        ForEach(PostGigV1CancellationPolicy.allCases) { policy in
+            policyCard(policy, oneHeight: oneHeight)
+        }
+    }
+
+    private func policyCard(_ policy: PostGigV1CancellationPolicy, oneHeight: Bool) -> some View {
+        Button {
+            onSelect(policy)
+        } label: {
+            HStack(alignment: .top, spacing: Spacing.s2) {
+                Circle()
+                    .stroke(
+                        policy == selected ? Theme.Color.primary600 : Theme.Color.appBorderStrong,
+                        lineWidth: policy == selected ? 5 : 1.5
+                    )
+                    .frame(width: 18, height: 18)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(policy.label)
+                        .pantopusTextStyle(.caption)
+                        .fontWeight(policy == selected ? .semibold : .medium)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(policy.blurb)
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: Spacing.s0)
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal, Spacing.s3)
+            .padding(.vertical, Spacing.s2)
+            .frame(maxHeight: oneHeight ? .infinity : nil, alignment: .top)
+            .background(policy == selected ? Theme.Color.primary50 : Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                    .stroke(
+                        policy == selected ? Theme.Color.primary600 : Theme.Color.appBorder,
+                        lineWidth: 1
+                    )
+            )
+            .pointerCardHover(cornerRadius: Radii.md)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(policy == selected ? [.isSelected] : [])
+        .accessibilityIdentifier("postGigV1_cancellationPolicy_\(policy.rawValue)")
     }
 }
 
@@ -425,6 +448,7 @@ struct PostGigV1ItemsField: View {
                     .frame(minHeight: 44)
                     .background(Theme.Color.primary50)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("postGigV1_addItem")
@@ -445,30 +469,36 @@ struct PostGigV1ItemsField: View {
                 } label: {
                     Icon(.x, size: 14, strokeWidth: 2.4, color: Theme.Color.error)
                         .frame(width: 28, height: 28)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove item")
                 .accessibilityIdentifier("postGigV1_removeItem_\(item.id)")
             }
-            field("Name", text: item.name, identifier: "postGigV1_itemName_\(item.id)") { value in
-                var copy = item
-                copy.name = value
-                onUpdate(copy)
+            // The words need more room than the budget and the store, which share a line in a form of two columns too.
+            FittingColumns(minimum: 220, spacing: Spacing.s2) {
+                field("Name", text: item.name, identifier: "postGigV1_itemName_\(item.id)") { value in
+                    var copy = item
+                    copy.name = value
+                    onUpdate(copy)
+                }
+                field("Notes", text: item.notes, identifier: "postGigV1_itemNotes_\(item.id)") { value in
+                    var copy = item
+                    copy.notes = value
+                    onUpdate(copy)
+                }
             }
-            field("Notes", text: item.notes, identifier: "postGigV1_itemNotes_\(item.id)") { value in
-                var copy = item
-                copy.notes = value
-                onUpdate(copy)
-            }
-            field("Budget cap", text: item.budgetCap, identifier: "postGigV1_itemBudget_\(item.id)") { value in
-                var copy = item
-                copy.budgetCap = value
-                onUpdate(copy)
-            }
-            field("Preferred store", text: item.preferredStore, identifier: "postGigV1_itemStore_\(item.id)") { value in
-                var copy = item
-                copy.preferredStore = value
-                onUpdate(copy)
+            FittingColumns(minimum: 136, spacing: Spacing.s2) {
+                field("Budget cap", text: item.budgetCap, identifier: "postGigV1_itemBudget_\(item.id)") { value in
+                    var copy = item
+                    copy.budgetCap = value
+                    onUpdate(copy)
+                }
+                field("Preferred store", text: item.preferredStore, identifier: "postGigV1_itemStore_\(item.id)") { value in
+                    var copy = item
+                    copy.preferredStore = value
+                    onUpdate(copy)
+                }
             }
         }
         .padding(Spacing.s3)
@@ -566,6 +596,7 @@ struct PostGigV1EmptyView: View {
                     .frame(minHeight: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .accessibilityIdentifier("postGigV1_emptyStart")
         }

@@ -3,9 +3,10 @@
 // Keep the retained invoice, package and payment tools reachable while
 // hiding navigation to scheduling features outside the current launch scope.
 
-import type { ReactNode } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import Link from "@/components/scheduling/OwnerLink";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { isLaunchCutPath } from "@/lib/featureFlags";
 import {
@@ -32,6 +33,8 @@ import {
   SchedulingOwnerProvider,
   useSchedulingOwner,
 } from "@/components/scheduling/SchedulingOwnerProvider";
+import { ownerFromQuery } from "@/components/scheduling/bookings/owners";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
 import {
   pillarTokens,
   pillarForOwner,
@@ -41,6 +44,8 @@ interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
+  /** What a business's team member needs for this page to be of any use; the server refuses its changes without it. */
+  needs?: "bookings.manage" | "catalog.edit" | "finance.view" | "owner";
 }
 
 interface NavSection {
@@ -55,7 +60,7 @@ const SECTIONS: NavSection[] = [
     title: "Overview",
     items: [
       { href: BASE, label: "Hub", icon: LayoutDashboard },
-      { href: `${BASE}/booking-page`, label: "Booking page", icon: Link2 },
+      { href: `${BASE}/booking-page`, label: "Booking page", icon: Link2, needs: "bookings.manage" },
       {
         href: `${BASE}/event-types`,
         label: "Event types",
@@ -81,16 +86,16 @@ const SECTIONS: NavSection[] = [
     title: "Business",
     items: [
       { href: `${BASE}/business`, label: "Business", icon: Briefcase },
-      { href: `${BASE}/payments`, label: "Payments", icon: CreditCard },
-      { href: `${BASE}/packages`, label: "Packages", icon: Package },
-      { href: `${BASE}/invoices`, label: "Invoices", icon: FileText },
+      { href: `${BASE}/payments`, label: "Payments", icon: CreditCard, needs: "owner" },
+      { href: `${BASE}/packages`, label: "Packages", icon: Package, needs: "catalog.edit" },
+      { href: `${BASE}/invoices`, label: "Invoices", icon: FileText, needs: "finance.view" },
       { href: `${BASE}/my-packages`, label: "My packages", icon: Boxes },
     ],
   },
   {
     title: "Automation",
     items: [
-      { href: `${BASE}/reminders`, label: "Reminders", icon: Bell },
+      { href: `${BASE}/reminders`, label: "Reminders", icon: Bell, needs: "bookings.manage" },
       // Workflows and Templates stay hidden until something sends them:
       // nothing runs a saved workflow or sends a template yet.
       { href: `${BASE}/insights`, label: "Insights", icon: BarChart3 },
@@ -112,6 +117,8 @@ const SECTIONS: NavSection[] = [
 function isActive(pathname: string | null, href: string): boolean {
   if (!pathname) return false;
   if (href === BASE) return pathname === BASE;
+  // Search is a row of its own under Bookings' address: only one of the two is the page.
+  if (href === `${BASE}/bookings` && pathname.startsWith(`${BASE}/bookings/search`)) return false;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -119,6 +126,18 @@ function SchedulingNav() {
   const pathname = usePathname();
   const owner = useSchedulingOwner();
   const tk = pillarTokens(pillarForOwner(owner.ownerType));
+  const businessId = owner.ownerType === "business" ? owner.ownerId ?? "" : "";
+  const { data: access } = useQuery({ ...businessAccessQuery(businessId), enabled: !!businessId });
+  const may = (item: NavItem) =>
+    !item.needs || !businessId || !access || access.isOwner || (item.needs !== "owner" && access.permissions.includes(item.needs));
+  // On a phone the rows are one strip: it shows the page you are on, however far along that is.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = strip.current, here = row?.querySelector('[aria-current="page"]');
+    if (!row || !here || row.scrollWidth <= row.clientWidth) return;
+    const a = row.getBoundingClientRect(), b = here.getBoundingClientRect();
+    row.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
+  }, [pathname, access]);
 
   return (
     <nav aria-label="Scheduling" className="lg:w-60 lg:shrink-0">
@@ -127,8 +146,8 @@ function SchedulingNav() {
       </div>
 
       {/* Mobile: horizontal scroll. Desktop: stacked sections. */}
-      <div className="-mx-1 flex gap-1 overflow-x-auto pb-2 lg:mx-0 lg:flex-col lg:gap-0 lg:overflow-visible lg:pb-0">
-        {SECTIONS.map((section) => ({ ...section, items: section.items.filter((item) => !isLaunchCutPath(item.href)) }))
+      <div ref={strip} className="-mx-1 flex gap-1 overflow-x-auto pb-2 lg:mx-0 lg:flex-col lg:gap-0 lg:overflow-visible lg:pb-0">
+        {SECTIONS.map((section) => ({ ...section, items: section.items.filter((item) => !isLaunchCutPath(item.href) && may(item)) }))
           .filter((section) => section.items.length > 0)
           .map((section) => (
           <div key={section.title} className="contents lg:block lg:mb-4">
@@ -167,8 +186,16 @@ export default function SchedulingLayout({
 }: {
   children: ReactNode;
 }) {
+  // Whose pages these are: the business (or home) the address names, else the person's own.
+  const params = useSearchParams();
+  const ot = params?.get("ot") ?? null;
+  const oid = params?.get("oid") ?? null;
+  const owner = useMemo(
+    () => ownerFromQuery((key) => (key === "ot" ? ot : oid)),
+    [ot, oid],
+  );
   return (
-    <SchedulingOwnerProvider>
+    <SchedulingOwnerProvider owner={owner}>
       <div className="mx-auto max-w-6xl px-4 py-6 lg:flex lg:gap-8">
         <SchedulingNav />
         <div className="min-w-0 flex-1">{children}</div>

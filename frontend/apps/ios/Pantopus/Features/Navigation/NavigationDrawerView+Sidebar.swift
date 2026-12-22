@@ -47,6 +47,11 @@ enum NavigationDrawerClearing {
     }
 }
 
+extension Notification.Name {
+    /// Whether a business (its id) takes orders, or how, was changed here: orders paused, the ordering settings saved.
+    static let businessOrderingChanged = Notification.Name("businessOrderingChanged")
+}
+
 extension NavigationDrawerView {
     /// The menu as part of the window: its surface to the top and bottom edges, a line between it and the tabs.
     var sidebar: some View {
@@ -60,7 +65,13 @@ extension NavigationDrawerView {
                         .ignoresSafeArea(edges: .vertical)
                 }
                 .ignoresSafeArea(edges: .bottom)
+                // Another Home or Business picked: its rights, and whether it takes orders now, as when the menu opens.
                 .task(id: viewModel.accessKey) { await viewModel.loadAccess() }
+                .task(id: viewModel.accessKey) { await viewModel.loadOrdersNow() }
+                // Orders paused or taken again right beside it: a menu that slides over reads that at its next opening.
+                .onReceive(NotificationCenter.default.publisher(for: .businessOrderingChanged).receive(on: DispatchQueue.main)) { _ in
+                    Task { await viewModel.loadOrdersNow() }
+                }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("navSidebar")
@@ -73,7 +84,8 @@ extension NavigationDrawerView {
 
     // MARK: Business Mode's sub-tabs
 
-    /// "ORDERS" over Orders · Bookings · Quotes · Inbox, the one on screen in the business's violet.
+    /// "ORDERS" over Orders · Bookings · Quotes · Inbox, each with what waits in it, the one on screen in the business's
+    /// violet.
     func businessSubTabRows(_ section: BusinessSidebarSection) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             Text(section.title.uppercased())
@@ -85,7 +97,7 @@ extension NavigationDrawerView {
                 .padding(.bottom, Spacing.s2)
                 .accessibilityAddTraits(.isHeader)
             ForEach(section.shown, id: \.self) { subTab in
-                subTabRow(subTab, isCurrent: subTab == section.current)
+                subTabRow(subTab, isCurrent: subTab == section.current, waiting: section.waiting[subTab] ?? 0)
             }
         }
         .accessibilityElement(children: .contain)
@@ -93,7 +105,7 @@ extension NavigationDrawerView {
     }
 
     /// As the menu's own rows.
-    private func subTabRow(_ subTab: BusinessSubTab, isCurrent: Bool) -> some View {
+    private func subTabRow(_ subTab: BusinessSubTab, isCurrent: Bool, waiting: Int) -> some View {
         Button {
             clearing(.businessTab) { onBusinessSubTab?(subTab) }
         } label: {
@@ -103,6 +115,7 @@ extension NavigationDrawerView {
                     .font(.system(size: 14.5, weight: isCurrent ? .bold : .medium))
                     .foregroundStyle(isCurrent ? Theme.Color.business : Theme.Color.appText)
                 Spacer(minLength: Spacing.s2)
+                if waiting > 0 { BusinessWaitingCount(count: waiting) }
             }
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 46)
@@ -114,6 +127,9 @@ extension NavigationDrawerView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // The label alone, as the other rows' (their count is the value).
+        .accessibilityLabel(subTab.label)
+        .accessibilityValue(waiting > 0 ? "\(waiting)" : "")
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .accessibilityIdentifier("navSidebar.subTab.\(subTab.rawValue)")
     }

@@ -5,7 +5,7 @@
 //  "Pulse, reinvented" phase 5 piece B and phase 6 (PHASE-5 §2 B, PHASE-6 §2 A2; CONTRACT 10a), as the web's
 //  (`filters.tsx`): the filters of the new Pulse, the same on the list and the map. What (kinds, several at once),
 //  When (the map's time row: one setting for both), From (everyone or connections only), Posted to (all, or posted to
-//  connections only: founder, 2026-11-30) and State (unanswered Asks,
+//  connections only: founder, 2026-11-30) and State (unanswered questions,
 //  plans with room, new since your last visit). The choice is kept on this phone for this person, with the time they
 //  last opened Pulse here ("new since your last visit" sends it as `since`). A Heads-up is a post like any other: What and
 //  the time narrow it too (founder, 2026-11-30). The list sends the map's time row as `time`, so it lists what the map
@@ -155,14 +155,14 @@ final class ReinventedPulseFilterStore {
         return query.isEmpty ? nil : query
     }
 
-    /// The one plain line that says what is on: "Ask · Tonight".
+    /// The one plain line that says what is on: "Questions · Tonight".
     func words(time: String) -> String {
         var parts: [String] = []
         if !filters.kinds.isEmpty { parts.append(filters.kinds.map(Self.kindTitle).joined(separator: ", ")) }
         if time != ReinventedMapModel.defaultTime { parts.append(ReinventedMapModel.times.first { $0.key == time }?.title ?? time) }
         if filters.from == "connections" { parts.append("Connections only") }
         if filters.shared == "connections" { parts.append("Posted to connections") }
-        if filters.state.contains("unanswered") { parts.append("Unanswered Asks") }
+        if filters.state.contains("unanswered") { parts.append("Unanswered questions") }
         if filters.state.contains("room") { parts.append("Plans with room") }
         if filters.fresh { parts.append("New since your last visit") }
         return parts.joined(separator: " · ")
@@ -174,8 +174,8 @@ final class ReinventedPulseFilterStore {
         case "posts": "Posts"
         case "learn": "Learn"
         case "spots": "Spots"
-        case "ask": "Ask"
-        case "plans": "Plans"
+        case "ask": "Questions"
+        case "plans": "Events & plans"
         case "sports": "Sports"
         default: kind.capitalized
         }
@@ -336,7 +336,7 @@ struct ReinventedPulseFiltersSheet: View {
                     )
                 }
                 group("State") {
-                    toggle("Unanswered Asks", on: picked.state.contains("unanswered"), id: "unanswered") {
+                    toggle("Unanswered questions", on: picked.state.contains("unanswered"), id: "unanswered") {
                         picked.state = flip(picked.state, "unanswered")
                     }
                     toggle("Plans with room", on: picked.state.contains("room"), id: "room") {
@@ -409,6 +409,7 @@ struct ReinventedPulseFiltersSheet: View {
                         .frame(height: 28)
                         .background(Capsule().fill(lit ? Theme.Color.primarySolid : Theme.Color.appSurface))
                         .overlay(Capsule().stroke(lit ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -437,6 +438,7 @@ struct ReinventedPulseFiltersSheet: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

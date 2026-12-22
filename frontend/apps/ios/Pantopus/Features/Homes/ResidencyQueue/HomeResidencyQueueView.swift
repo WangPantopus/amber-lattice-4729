@@ -51,16 +51,36 @@ struct HomeResidencyQueueView: View {
                 )
                 .accessibilityIdentifier("homeClaimReview_residencyEmpty")
             } else {
-                ForEach(page.claims) { claim in
-                    HomeClaimResidencyCard(
-                        item: claim,
-                        isBusy: false,
-                        onApprove: { review(claim.id, action: .approve) },
-                        onReject: { review(claim.id, action: .reject) }
-                    )
+                if page.claims.count > 1 {
+                    // Where the page holds two columns, the requests sit side by side, each in turn, as ownership
+                    // claims do; one column (phones, narrow windows) is the list as before.
+                    WideColumns {
+                        ForEach(Array(page.claims.enumerated()), id: \.element.id) { index, claim in
+                            card(claim)
+                                .padding(.top, index == 0 ? 0 : Spacing.s3)
+                                .placeColumn(
+                                    index.isMultiple(of: 2) ? .leading : .trailing,
+                                    order: index,
+                                    trimsTop: index == 0 ? 0 : Spacing.s3
+                                )
+                        }
+                    }
+                    // Its own group for VoiceOver, so what follows is read after all of it.
+                    .accessibilityElement(children: .contain)
+                } else {
+                    ForEach(page.claims) { card($0) }
                 }
             }
         }
+    }
+
+    private func card(_ claim: HomeResidencyQueueClaim) -> some View {
+        HomeClaimResidencyCard(
+            item: claim,
+            isBusy: false,
+            onApprove: { review(claim.id, action: .approve) },
+            onReject: { review(claim.id, action: .reject) }
+        )
     }
 
     private func review(_ claimId: String, action: HomeResidencyDecision) {

@@ -477,7 +477,7 @@ private final class PulseDetailModels {
     func model(postId: String, userId: String) -> PulsePostDetailViewModel {
         if self.userId != userId { retain(routes: [], userId: userId) }
         if let model = models[postId] { return model }
-        let model = PulsePostDetailViewModel(postId: postId, currentUserId: userId.isEmpty ? nil : userId)
+        let model = UnsentReplies.shared.page(postId: postId, viewerId: userId.isEmpty ? nil : userId)
         models[postId] = model
         return model
     }
@@ -555,7 +555,9 @@ private final class PulseDetailModels {
             return postId
         })
         models = self.userId == userId ? models.filter { postIds.contains($0.key) } : [:]
-        composeSessions = self.userId == userId ? composeSessions.filter { routes.contains($0.key) } : [:]
+        let open = self.userId == userId ? composeSessions.filter { routes.contains($0.key) } : [:]
+        composeSessions.filter { open[$0.key] == nil }.values.forEach { $0.closed() }
+        composeSessions = open
         conversations = self.userId == userId
             ? conversations.filter { routes.contains(.chatConversation($0.key)) }
             : [:]

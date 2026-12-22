@@ -17,13 +17,17 @@ public struct PrivacyView: View {
     @State private var neighbors = NeighborsSeeYouViewModel()
     /// Edit profile, opened from that row.
     @State private var showsEditor = false
+    /// Settings' "Delete account" opens the screen at its last part, Delete account.
+    private let startsAtDelete: Bool
     private let onBack: @MainActor () -> Void
 
     public init(
         viewModel: PrivacySettingsViewModel,
+        startsAtDelete: Bool = false,
         onBack: @escaping @MainActor () -> Void
     ) {
         _viewModel = State(initialValue: viewModel)
+        self.startsAtDelete = startsAtDelete
         self.onBack = onBack
     }
 
@@ -38,6 +42,7 @@ public struct PrivacyView: View {
             })
         )
         .accessibilityIdentifier("privacySettings")
+        .defaultScrollAnchor(startsAtDelete ? .bottom : nil)
         .task {
             neighbors.onToast = { [weak viewModel] toast in viewModel?.toast = toast }
             await neighbors.load()

@@ -395,6 +395,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
         } else {
             rowBody
                 .contentShape(Rectangle())
+                .pointerRowHover()
                 .onTapGesture {
                     handleTap(rowId: row.id, control: activeControl, destructive: row.destructive, toggleEnabled: row.toggleEnabled)
                 }
@@ -511,6 +512,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                                 Capsule()
                                     .stroke(isActive ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
                             )
+                            .pointerLift(cornerRadius: Radii.pill)
                             // The capsule stays 29 pt tall; the tap area is the 44 pt minimum.
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
@@ -599,6 +601,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("groupedListRetry")

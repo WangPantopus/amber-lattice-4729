@@ -28,12 +28,22 @@ struct DocumentSearchView: View {
             isLoading: viewModel.isLoading,
             emptyState: viewModel.emptyState,
             row: { dto in
-                RowView(row: viewModel.rowModel(for: dto))
+                ListRowCard(row: viewModel.rowModel(for: dto))
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, Spacing.s1)
             },
             onCancel: { viewModel.onCancel() }
         )
+        .opensBeside(placeholder: "Pick a document to see it here.", onItemChanged: { await viewModel.reload() }, { dto in
+            AnyView(OpenedBesideList { list in
+                DocumentDetailView(
+                    homeId: viewModel.homeId,
+                    documentId: dto.id,
+                    onBack: { list.close() },
+                    onChanged: { Task { @MainActor in list.itemChanged() } }
+                )
+            })
+        })
         // The shell paints its own header (back chevron + field); hide the
         // system bar so there's no double chrome.
         .toolbar(.hidden, for: .navigationBar)

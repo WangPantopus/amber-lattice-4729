@@ -21,6 +21,15 @@ struct AddressStep: View {
             HeadlineBlock("Where do you live?")
             SubcopyBlock("Enter your address. We'll check the address before you choose how to join or set up your Home.")
         }
+        WideColumns {
+            search.placeColumn(.leading, order: 1)
+            AddHomeResultsMap(viewModel: viewModel, onPick: pick)
+                .placeColumn(.trailing, order: 2)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var search: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             AddHomeSearchField(
                 query: searchBinding,
@@ -45,10 +54,7 @@ struct AddressStep: View {
                 }
             }
             ForEach(viewModel.searchResults) { suggestion in
-                Button {
-                    endTyping()
-                    viewModel.selectSearchResult(suggestion)
-                } label: {
+                Button { pick(suggestion) } label: {
                     VStack(alignment: .leading, spacing: Spacing.s1) {
                         Text(suggestion.primaryText).font(Theme.Font.body)
                         Text(suggestion.secondaryText ?? suggestion.label).pantopusTextStyle(.small)
@@ -89,6 +95,11 @@ struct AddressStep: View {
                 manualField("ZIP code", .zip, viewModel.form.address.zipCode)
             }
         }
+    }
+
+    private func pick(_ suggestion: GeoSuggestion) {
+        endTyping()
+        viewModel.selectSearchResult(suggestion)
     }
 
     private static let manualStreetId = "addHome.manualStreetWithSuggestions"
@@ -177,32 +188,6 @@ private struct AddHomeSearchField: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("addHomeSearchField")
-    }
-}
-
-private struct UseCurrentLocationPill: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Spacing.s2) {
-                Icon(.mapPin, size: 16, color: Theme.Color.primaryInkStrong)
-                Text("Use current location")
-                    .pantopusTextStyle(.small)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Theme.Color.primaryInkStrong)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Theme.Color.primary50)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.pill, style: .continuous)
-                    .stroke(Theme.Color.primary100, lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Use current location")
-        .accessibilityIdentifier("addHome_useCurrentLocation")
     }
 }
 
@@ -471,24 +456,5 @@ private struct ManualFallbackRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Add address manually")
         .accessibilityIdentifier("addHome_manualFallback")
-    }
-}
-
-private struct ManualAddressButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Spacing.s1) {
-                Icon(.plus, size: 14, color: Theme.Color.primaryInk)
-                Text("Add address manually")
-                    .pantopusTextStyle(.small)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Theme.Color.primaryInk)
-            }
-            .padding(.vertical, Spacing.s1)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("addHome_addAddressManually")
     }
 }

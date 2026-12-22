@@ -67,6 +67,15 @@ struct PulseCardActions: Equatable {
     var isSending = false
     var isSolved = false
     var isKeptOpen = false
+    /// The viewer's own reaction, save and repost, as the card shows them. One that couldn't be sent puts them back.
+    var own = Own()
+
+    struct Own: Equatable {
+        var hasReacted = false
+        var reactions: PostReactions?
+        var isSaved = false
+        var isReposted = false
+    }
 }
 
 /// One card's values after the viewer's own taps, ahead of the next read.
@@ -779,11 +788,18 @@ public final class PulseFeedViewModel {
     /// What was done to a post on its card here, for the same post open beside the list (`FeedBesidePost`).
     func cardActions(on postId: String) -> PulseCardActions {
         let value = overrides[postId]
+        let item = loadedItems.first { $0.id == postId }
         return PulseCardActions(
-            isTakenOff: !goneOnOwnPage.contains(postId) && loadedItems.contains { $0.id == postId && !isVisible($0) },
+            isTakenOff: !goneOnOwnPage.contains(postId) && item.map { !isVisible($0) } == true,
             isSending: !pendingActions[postId, default: []].isEmpty,
             isSolved: value?.isSolved == true,
-            isKeptOpen: value?.keptOpen == true
+            isKeptOpen: value?.keptOpen == true,
+            own: PulseCardActions.Own(
+                hasReacted: value?.hasReacted ?? item?.userHasLiked ?? false,
+                reactions: value?.reactions ?? item?.emojiReactions,
+                isSaved: value?.isSaved ?? item?.userHasSaved ?? false,
+                isReposted: value?.isReposted ?? item?.userHasReposted ?? false
+            )
         )
     }
 
@@ -1656,6 +1672,8 @@ public final class PulseFeedViewModel {
         content.story = PulseStory(aroundYou: post.aroundYou, source: post.source, text: post.content)
         content.conversation = live.commentCount > 0 ? PulseConversation(post.conversation) : nil
         content.madeUp = madeUp
+        content.postKind = ReinventedPostKind(post)
+        if isSolved { content.postKind.isSolved = true } // "Mark solved" tapped here, before the next read
         return content
     }
 

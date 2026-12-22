@@ -276,7 +276,7 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
   if (byCell5 && byCell5.size > 0) {
     const candidates = byCell5.size <= 64
       ? [...byCell5.values()].flat()
-      : catalog.cellsCovering(view, 5).flatMap((c5) => byCell5.get(c5) || []);
+      : exclusions.indexedCellsIn(byCell5, view).flatMap((c5) => byCell5.get(c5));
     for (const ov of candidates) {
       if (seenIds.has(ov.pantopus_id) || exclusions.hides(ex, ov.pantopus_id)) continue;
       const found = catalog.rawByIdInHandle(handle, ov.pantopus_id);
@@ -304,7 +304,7 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
   if (subsByCell5 && subsByCell5.size > 0 && !openNow) {
     const candidates = subsByCell5.size <= 64
       ? [...subsByCell5.values()].flat()
-      : catalog.cellsCovering(view, 5).flatMap((c5) => subsByCell5.get(c5) || []);
+      : exclusions.indexedCellsIn(subsByCell5, view).flatMap((c5) => subsByCell5.get(c5));
     for (const sub of candidates) {
       if (seenIds.has(sub.pantopus_id) || exclusions.hides(ex, sub.pantopus_id)) continue;
       const group = sub.category_group || 'other';

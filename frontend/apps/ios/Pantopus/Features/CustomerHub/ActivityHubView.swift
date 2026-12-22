@@ -81,6 +81,10 @@ struct ActivityHubView: View {
     @State private var bookings: MyBookingsViewModel
     /// Read on each opening, so Rewards follows the server.
     @State private var rewardsOffer = RewardsOffer.shared
+    /// The hub is on screen, not under one pushed over it.
+    @State private var isShown = false
+    /// Something changed elsewhere in the hub since Receipts was read.
+    @State private var receiptsAreOld = false
     @Environment(AuthManager.self) private var auth
     private let actions: ActivityHubActions
 
@@ -99,20 +103,37 @@ struct ActivityHubView: View {
             onOpenLink: actions.openLink,
             onOpenBooking: actions.openBooking,
             onOpenPackages: actions.openPackages,
-            onOpenOrder: actions.openOrder
+            onOpenOrder: actions.openOrder,
+            onOpenScheduling: actions.openScheduling
         ))
         _receipts = State(initialValue: CustomerHubViewModel(
             scope: .everything(start: receiptsStart),
             inHub: true,
             onOpenLink: actions.openLink,
             onOpenBooking: actions.openBooking,
-            onOpenPackages: actions.openPackages
+            onOpenPackages: actions.openPackages,
+            onOpenScheduling: actions.openScheduling
         ))
         _bookings = State(initialValue: MyBookingsViewModel(push: actions.openScheduling, client: SchedulingClient.shared))
         self.actions = actions
     }
 
     var body: some View {
+        hub
+            // Each arrival has every segment read itself again.
+            .onAppear {
+                isShown = true
+                receiptsAreOld = false
+            }
+            .onDisappear { isShown = false }
+            .onCustomerHubChanged { followChange() }
+            // What only its own segment hears: a booking moved or cancelled beside Bookings.
+            .onChange(of: listedBookings) { before, _ in
+                if selected == .bookings, !before.isEmpty { tellSegments() }
+            }
+    }
+
+    private var hub: some View {
         VStack(spacing: Spacing.s0) {
             TabStrip(tabs: tabs, selected: selection)
                 .besideFold()
@@ -133,10 +154,13 @@ struct ActivityHubView: View {
                         .allowsHitTesting(segment == selected)
                         .keysRest(while: segment != selected)
                         .accessibilityHidden(segment != selected)
+                        // A conversation open beside a segment's list is left while another segment shows.
+                        .environment(\.isHiddenSubTab, segment != selected)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .environment(\.activityHubStart, ActivityHubStart(explore: actions.explore, payOrRequest: actions.payOrRequest))
         .background(Theme.Color.appBg)
         // The segments' columns are their own, above.
         .readableColumnWidens(from: 0)
@@ -144,9 +168,40 @@ struct ActivityHubView: View {
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("activityHub")
         .task { await rewardsOffer.refresh(account: signedInUserID) }
-        .onChange(of: active.isQuiet) { _, quiet in
-            if quiet { Task { await openOnOrdersIfOnlyPast() } }
+        // The first time everything answered: the last order picked up later never moves the person off this segment.
+        .onChange(of: active.hasSettled) { _, settled in
+            if settled, active.isQuiet { Task { await openOnOrdersIfOnlyPast() } }
         }
+        // An item opened beside Active: they are using it, so it stays when its last row goes.
+        .onChange(of: active.itemsOpen) { _, open in if open > 0 { chosen = true } }
+    }
+
+    // MARK: - One segment's change in the others
+
+    private var listedBookings: [BookingDTO] {
+        bookings.toPay + (bookings.upcomingGroups + bookings.pastGroups).flatMap(\.bookings)
+    }
+
+    /// On a big screen an item is paid or cancelled beside its list, and nobody comes back to the other segments, which
+    /// would read them again. Active, whose number is in the strip, and Bookings follow at once; Receipts when it is
+    /// picked, so it keeps its place until then. (A list with an item open beside it hears it from there.) On a Duo it
+    /// may be folded by then, with the item still open.
+    private func followChange() {
+        guard WideLayout.mayBeBigScreen, isShown else { return }
+        if opened.contains(.active), active.itemsOpen == 0 { Task { await active.refresh() } }
+        if opened.contains(.bookings), selected != .bookings {
+            Task {
+                await bookings.reread()
+                // The booking open beside them may be the one that changed: its page is made anew.
+                bookings.opened?.changes += 1
+            }
+        }
+        receiptsAreOld = opened.contains(.receipts) && selected != .receipts && receipts.itemsOpen == 0
+    }
+
+    private func tellSegments() {
+        guard WideLayout.mayBeBigScreen else { return }
+        NotificationCenter.default.post(name: .customerHubItemChanged, object: nil)
     }
 
     private var signedInUserID: String? {
@@ -168,6 +223,10 @@ struct ActivityHubView: View {
                 chosen = true
                 opened.insert(segment)
                 selected = segment
+                if segment == .receipts, receiptsAreOld {
+                    receiptsAreOld = false
+                    Task { await receipts.refresh() }
+                }
             }
         )
     }
@@ -186,9 +245,13 @@ struct ActivityHubView: View {
         case .orders:
             MyOrdersView(onBack: actions.back, onOpen: actions.openOrder, embedded: true)
         case .bookings:
-            MyBookingsView(viewModel: bookings, embedded: true)
+            MyBookingsView(viewModel: bookings, embedded: true, onOpenPackages: actions.openPackages)
         case .receipts:
             CustomerHubView(viewModel: receipts)
+                // Its own note is centered in the list, under the filters.
+                .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
+                    if receipts.isQuiet { ActivityHubStartButtons().padding(.vertical, Spacing.s4) }
+                }
         case .rewards:
             RewardsView(onBack: actions.back, onOpenBusiness: actions.openBusiness, embedded: true)
         }

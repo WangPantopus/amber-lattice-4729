@@ -46,6 +46,7 @@ import app.pantopus.android.ui.screens.compose.placepicker.PostPlaceTag
 import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCopy
 import app.pantopus.android.ui.screens.feed.pulse.PulseQuotedCard
+import app.pantopus.android.ui.screens.feed.pulse.pulseKindName
 import app.pantopus.android.ui.screens.feed.pulse.pulseQuotedPreview
 import app.pantopus.android.ui.screens.shared.form.FormAggregate
 import app.pantopus.android.ui.screens.shared.form.FormFieldState
@@ -617,6 +618,12 @@ class PulseComposeViewModel
         val isFlowMode: Boolean get() = postingTarget != null
 
         val flowPurpose: PulseComposePurpose? get() = composePurpose
+
+        /** An edited post's kind: it can be one the composer never makes (`general`, `announcement`). */
+        private var editedKindName: String? = null
+
+        /** What the new Pulse calls the kind being written or edited. */
+        val kindName: String get() = editedKindName ?: pulseKindName(draftPostType)
 
         val flowTargetLabel: String?
             get() =
@@ -1747,6 +1754,7 @@ class PulseComposeViewModel
                     PenNameDto(id = id, name = author?.displayName.orEmpty(), avatarUrl = author?.avatarUrl)
                 }
             composePurpose = PulseComposePurpose.entries.firstOrNull { it.postType == post.postType }
+            editedKindName = pulseKindName(post.postType, post.isPlanPost)
             val intent = composePurpose?.legacyIntent ?: PulseComposeIntent.fromFeedIntent(PulseIntent.fromPostType(post.postType))
             if (composePurpose == PulseComposePurpose.HeadsUp) {
                 _safetyAlertKind.value = post.safetyAlertKind?.let(PulseSafetyAlertKind::fromKey)

@@ -28,6 +28,7 @@ struct LocalOfferDetailView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appSceneID) private var sceneID
     /// The saved copy in the Vault, for an offer that is no longer there to open.
     private let onOpenSavedCopy: (@MainActor () -> Void)?
     /// Told when paying or booking with the coupon starts and ends.
@@ -83,15 +84,15 @@ struct LocalOfferDetailView: View {
         .sheet(item: $viewModel.checkout, onDismiss: { Task { await viewModel.reread() } }, content: { target in
             CounterPaySheet(target: target)
         })
-        .sheet(item: $viewModel.booking) { start in
+        .sheet(item: $viewModel.booking, onDismiss: { viewModel.bookingClosed() }, content: { start in
             // The business's own booking flow; the coupon rides along (`BookingCoupon`) and comes off at payment.
-            ServiceBookingFlow(start: start) { viewModel.bookingClosed() }
+            ServiceBookingFlow(start: start) { viewModel.booking = nil }
                 // Its steps (a calendar, times, details, payment) in a page-sized sheet on an iPad, not a tall narrow
                 // card; phones keep their sheet.
                 .presentationSizingPageOnIPad()
-        }
-        .onChange(of: DeepLinkRouter.shared.pending) { _, link in
-            // What a link opens would be under the storefront: it makes way.
+        })
+        .onChange(of: DeepLinkRouter.shared.pending(in: sceneID)) { _, link in
+            // What a link opens here would be under the storefront: it makes way.
             if link != nil { viewModel.storefront = nil }
         }
         .fullScreenCover(item: $viewModel.storefront, onDismiss: { Task { await viewModel.reread() } }, content: { shop in

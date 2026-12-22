@@ -57,7 +57,7 @@ final class ReinventedPostWindowModel {
         guard wide else { return false }
         clear()
         post = id
-        postModel = PulsePostDetailViewModel(postId: id, currentUserId: ReinventedPostWindowHost.viewerId)
+        postModel = UnsentReplies.shared.page(postId: id, viewerId: ReinventedPostWindowHost.viewerId)
         return true
     }
 

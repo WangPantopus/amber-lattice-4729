@@ -16,13 +16,16 @@ import { ScopePills } from './ScopePills';
 import { EmptyState, NoHomeBanner, WorkedNearbyBanner, NoLocationBanner } from './DiscoverBanners';
 import { UnifiedResultCard, UnifiedResultSkeleton } from './UnifiedResultCard';
 import type { SearchScope, UnifiedResult } from './discoverTypes';
-import { searchableKindsLabel } from './discoverTypes';
+import { isSearchScopeAvailable, searchableKindsLabel } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
-import ItemResults, { ItemResult, ResultKinds } from '@/components/storefront/ItemResults';
+import ItemResults, { ItemResult, ResultKinds, useFirstItems } from '@/components/storefront/ItemResults';
 import { useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
-import { DOORWAY_INTENTS, fitsIntent, type DoorwayIntent } from './doorwayIntents';
+import { DOORWAY_INTENTS, fitsIntent, itemFitsIntent, type DoorwayIntent } from './doorwayIntents';
 import DoorwayShortcuts from './DoorwayShortcuts';
-import NearbyPlaces, { placesReach, useNearbyPlaces } from './NearbyPlaces';
+import NearbyPlaces, { onlyBusinessesFit, placesReach, useNearbyPlaces } from './NearbyPlaces';
+
+/** How many things show over the businesses. */
+const FIRST_ITEMS = 4;
 
 interface DiscoverListViewProps {
   // Search
@@ -146,8 +149,14 @@ export default function DiscoverListView({
   const intentLabel = DOORWAY_INTENTS.find((option) => option.key === intent)?.label ?? '';
   const nearby = useNearbyPlaces({ on: businessMapOn && showBusinessUI && !homeLoading, center, words: debouncedQuery, intent, filters });
   const { places } = nearby;
+  // The things the words match come first, then the businesses (spec 2.1b); all of them are in the Items nearby tab. None
+  // on top while a filter is on that says nothing about a thing (Verified only, a category): they may not fit it.
+  const itemsFit = !onlyBusinessesFit(filters) && filters.categories.length === 0;
+  const thing = useFirstItems({ words: debouncedQuery, point: center, radiusMiles: filters.radiusMiles }, showBusinessUI && !homeLoading && !noLocation && itemsFit);
+  const firstItems = thing.items.filter((item) => itemFitsIntent(item, intent) && (!filters.openNow || item.business.open_now === true)).slice(0, FIRST_ITEMS);
+  const reading = showLoading || (thing.waiting && !error);
   // With no business on Pantopus to show either, places that couldn't be read are a failure, never "No results found".
-  const nearbyFailed = !error && !showLoading && results.length === 0 && places.length === 0 && nearby.failed;
+  const nearbyFailed = !error && !showLoading && results.length === 0 && firstItems.length === 0 && places.length === 0 && nearby.failed;
   const failure = error ?? (nearbyFailed ? "Couldn't load businesses nearby. Try again." : null);
   const itemsKnown = showBusinessUI && query.trim().length >= 2 && !showLoading && !error && results.some((result) => Array.isArray(result.matched_items));
   const showItems = asItems && itemsKnown;
@@ -310,15 +319,30 @@ export default function DiscoverListView({
                 {itemsKnown && <ResultKinds items={showItems} onChange={setAsItems} />}
                 {showItems && <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} radiusMiles={filters.radiusMiles} /></div>}
                 <div className={showItems ? 'hidden' : undefined}>
+                {/* Things to buy or book first */}
+                {!reading && !error && firstItems.length > 0 && (
+                  <section className="mb-5" aria-labelledby="doorway-items-title" data-testid="doorway-items">
+                    <div className="mb-2 flex min-h-[28px] items-center justify-between gap-3">
+                      <h2 id="doorway-items-title" className="text-sm font-semibold text-app-strong">Items nearby</h2>
+                      {itemsKnown && thing.total > firstItems.length && (
+                        <button type="button" onClick={() => setAsItems(true)} className="min-h-[28px] text-xs font-semibold text-primary-600 hover:underline">See all {thing.total}</button>
+                      )}
+                    </div>
+                    <ul className="overflow-hidden rounded-2xl border border-app bg-surface [&>li:last-child>a]:border-b-0">
+                      {firstItems.map((item) => <ItemResult key={item.id} item={item} />)}
+                    </ul>
+                  </section>
+                )}
+
                 {/* Result count */}
-                {!showLoading && !error && results.length > 0 && (
+                {!reading && !error && results.length > 0 && (
                   <p className="text-xs text-app-muted mb-3">
                     {intent
                       ? `${shownResults.length} of ${results.length} shown fit “${intentLabel}”`
                       : `${totalCount} business${totalCount !== 1 ? 'es' : ''} found`}
                   </p>
                 )}
-                {!showLoading && !error && results.length > 0 && shownResults.length === 0 && (
+                {!reading && !error && results.length > 0 && shownResults.length === 0 && (
                   <div className="mb-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm text-app-secondary" data-testid="doorway-intent-none">
                     None of these businesses show “{intentLabel}” yet.{' '}
                     <button type="button" onClick={() => setIntent(null)} className="font-semibold text-primary-600 hover:underline">Show all</button>
@@ -344,7 +368,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Loading skeletons (while there may still be places nearby, "No results" waits for them) */}
-                {(showLoading || (nearby.reading && !error && results.length === 0)) && (
+                {(reading || (nearby.reading && !error && results.length === 0 && firstItems.length === 0)) && (
                   <div className="space-y-3">
                     {Array.from({ length: 6 }).map((_, i) => (
                       <BusinessResultCardSkeleton key={i} />
@@ -353,7 +377,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Results */}
-                {!showLoading && !error && results.length > 0 && (
+                {!reading && !error && results.length > 0 && (
                   <div className="space-y-3">
                     {shownResults.map((result) => (
                       <BusinessResultCard
@@ -367,7 +391,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Empty state */}
-                {!showLoading && !failure && results.length === 0 && !nearby.reading && places.length === 0 && (
+                {!reading && !failure && results.length === 0 && firstItems.length === 0 && !nearby.reading && places.length === 0 && (
                   <EmptyState
                     category={filters.categories.length === 1 ? filters.categories[0] : undefined}
                     scope={scope}
@@ -388,15 +412,22 @@ export default function DiscoverListView({
                 <div ref={sentinelRef} className="h-px" />
 
                 {/* End of results */}
-                {!hasMore && !showLoading && results.length > 0 && places.length === 0 && (
+                {!hasMore && !reading && results.length > 0 && places.length === 0 && (
                   <p className="text-center text-xs text-app-muted py-6">
                     You&apos;ve seen all {totalCount} results
                   </p>
                 )}
 
                 {/* The nearest places not on Pantopus, after all that are */}
-                {!hasMore && !showLoading && <NearbyPlaces places={places} words={debouncedQuery} intent={intent} openNow={filters.openNow} />}
+                {!hasMore && !reading && <NearbyPlaces places={places} farther={nearby.farther} words={debouncedQuery} intent={intent} openNow={filters.openNow} />}
                 </div>
+                {/* Last, and quiet: the search across everything, with the words that are here */}
+                {!hasMore && !reading && !nearby.reading && isSearchScopeAvailable('local_profiles') && (
+                  <button type="button" onClick={() => setScope('all')} data-testid="doorway-everything"
+                    className="mt-4 inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-primary-600 hover:underline">
+                    <Search className="h-4 w-4" aria-hidden="true" /> Search people and more
+                  </button>
+                )}
               </div>
             </div>
           </DiscoveryErrorBoundary>

@@ -162,10 +162,12 @@ final class StoryReaderModel {
         }
     }
 
-    /// The reader was let go (another story opened): a read or a wait still out stops.
+    /// The reader was let go (another story opened): a read or a wait still out stops. A half-typed reply waits for the
+    /// story to be opened again.
     func stop() {
         loadTask?.cancel()
         loadTask = nil
+        if let talk { UnsentReplies.shared.closed(talk) }
     }
 
     /// Reads the story, then waits (`wait=1`) up to `maxWaits` times for a brief still being written. `readsFirst` false
@@ -247,7 +249,7 @@ final class StoryReaderModel {
         if let post = story.post {
             store.seed(post, for: PostsEndpoints.detail(id: post.id))
         }
-        let model = PulsePostDetailViewModel(postId: postId, currentUserId: viewerId, client: api)
+        let model = UnsentReplies.shared.page(postId: postId, viewerId: viewerId, client: api)
         talk = model
         Task { await model.load() }
     }

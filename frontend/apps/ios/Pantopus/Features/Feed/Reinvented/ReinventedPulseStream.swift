@@ -141,7 +141,7 @@ struct ReinventedTileCue: Equatable {
         case .poll: Self(icon: .barChart3, label: "Poll")
         case .guess: Self(icon: .helpCircle, label: "Guess")
         case .slider: Self(icon: .slidersHorizontal, label: "Rate")
-        case .question: Self(icon: .messageSquareText, label: "Ask")
+        case .question: Self(icon: .messageSquareText, label: "Question")
         case .beforeAfter: Self(icon: .layers, label: "Before / After")
         case .board: Self(icon: .sparkles, label: "Join in")
         default: Self(icon: .sparkles, label: "Play")

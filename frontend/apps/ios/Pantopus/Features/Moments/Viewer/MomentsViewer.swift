@@ -141,8 +141,7 @@ struct MomentsViewer: View {
             .onChange(of: session.showsReactions) { _, open in model.replying = open || replyFocused }
             // `initial`: a screen built again by a fold starts with nothing covering the Moment.
             .onChange(of: covered, initial: true) { _, isCovered in model.covered = isCovered }
-            // A reply half-typed for one person is never left in the next person's box.
-            .onChange(of: model.brief?.id) { _, _ in session.replyText = "" }
+            .modifier(MomentsReplyWaits(session: session))
             // Another watching in the same place starts where a viewer rests, not where the last one was left.
             .onChange(of: session.id) { _, _ in motion = MomentsViewerMotion() }
             // Another app, a call or the notification shade: it waits, and picks up where it was.
@@ -217,7 +216,7 @@ struct MomentsViewer: View {
         showsMenu || showsReport || showsBlock || confirmsDelete || session.profile != nil || session.isPaying
             || session.buying != nil
             || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table) || editing != nil
-            || model.guessCovers
+            || model.guessCovers || session.isUnderStudio
     }
 }
 

@@ -181,6 +181,7 @@ struct BallotPrimaryButton: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .fill(Theme.Color.primarySolid)
                 )
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }

@@ -20,3 +20,20 @@ public extension View {
             .padding(.vertical, -vertical)
     }
 }
+
+extension View {
+    /// The iPad pointer's highlight for a button that is only words, or an icon and words ("Reply", "Try again"): the
+    /// platter keeps a little clear of the words, and the layout stays as it was. Put it after the button's frame.
+    func pointerHighlightsWords() -> some View {
+        padding(.horizontal, 6)
+            .pointerHighlight(cornerRadius: Radii.md)
+            .padding(.horizontal, -6)
+    }
+
+    /// `pointerLift` only where a tap does something: a tile whose screen gave it no action stays flat under the
+    /// pointer.
+    @ViewBuilder
+    func pointerLift(cornerRadius: CGFloat, when tappable: Bool) -> some View {
+        if tappable { pointerLift(cornerRadius: cornerRadius) } else { self }
+    }
+}

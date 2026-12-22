@@ -13,6 +13,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - name: Keep the local Supabase ports out of the ephemeral range
+        # 54320-54329 lie inside Linux's ephemeral range (32768-60999). On 2026-10-06 an outgoing connection held
+        # 54322 and both start attempts failed with "address already in use". Keep this step first: a reservation
+        # only stops new connections from taking these ports, so one opened before it keeps its port.
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
       - uses: actions/setup-node@v5
@@ -24,19 +29,27 @@ jobs:
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: ${{ inputs.cli-version }}
-      - name: Keep the local Supabase ports out of the ephemeral range
-        # 54320-54329 lie inside Linux's ephemeral range (32768-60999). On 2026-10-06 an outgoing connection held
-        # 54322 and both start attempts failed with "address already in use".
-        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - name: Replay from an empty database
         # ghcr.io can refuse the Supabase images ("toomanyrequests"; GitHub incident on 2026-09-23 failed every
         # replay for over an hour). Retry once with the same images from the public ECR mirror; the later steps
         # (supabase test db, supabase stop) then use that registry too.
+        # GitHub's runner agent connects out before the first step, so its connections can still hold a reserved
+        # port. Before each attempt, list what is on these ports and close what isn't a listener. "state connected"
+        # includes TIME-WAIT, which also blocks the port and which ss -K skips by default.
         run: |
+          free_supabase_ports() {
+            local ports='( sport >= :54320 and sport <= :54329 )'
+            echo "Sockets on local ports 54320-54329:"
+            sudo ss -tanp "$ports" || true
+            echo "Connections closed on those ports:"
+            sudo ss -K -tn state connected "$ports" || true
+          }
+          free_supabase_ports
           if ! supabase db start; then
             echo "::warning::supabase db start failed; retrying with the public ECR image registry"
             supabase stop --no-backup || true
             echo "SUPABASE_INTERNAL_IMAGE_REGISTRY=public.ecr.aws" >> "$GITHUB_ENV"
+            free_supabase_ports
             SUPABASE_INTERNAL_IMAGE_REGISTRY=public.ecr.aws supabase db start
           fi
       - name: Reject invalid database functions

@@ -39,6 +39,9 @@ struct StoryTalkSection: View {
             if focused { onWriting() }
         }
         .task { await giveKeyboardBack() }
+        // An open story's box is left alone when a reply went (`UnsentReplies.went`), as an open post's is.
+        .onAppear { talk.screens.screenDidAppear() }
+        .onDisappear { talk.screens.screenDidDisappear() }
         .confirmationDialog(
             "Delete this reply?",
             isPresented: Binding(get: { commentPendingDelete != nil }, set: { if !$0 { commentPendingDelete = nil } }),
@@ -259,8 +262,10 @@ struct StoryTalkSection: View {
             onReport: report
         )
     }
+}
 
-    private func composer(_ ink: ReaderInk) -> some View {
+private extension StoryTalkSection {
+    func composer(_ ink: ReaderInk) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if let target = talk.replyTarget {
                 HStack(spacing: Spacing.s2) {
@@ -331,7 +336,7 @@ struct StoryTalkSection: View {
         }
     }
 
-    private var canSend: Bool {
+    var canSend: Bool {
         !talk.isSendingComment && !talk.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }

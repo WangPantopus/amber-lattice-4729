@@ -420,6 +420,12 @@ public final class PulseComposeViewModel {
     var postLayers: ReinventedPostLayers?
     /// The post went out without them because the switch had gone off: the toast says so.
     @ObservationIgnored private var postLayersLeftOff = false
+    /// Opened from the new Pulse's +: the post leads its list there, which says that it went out.
+    @ObservationIgnored var fromPulse = false
+    /// What is counted about it; nil unless the new Pulse's + started it.
+    @ObservationIgnored var making: ReinventedMaking?
+    /// Why the last press on Post was refused; nil when it wasn't (a question first, or the post was saved).
+    @ObservationIgnored private var refusal: ReinventedMaking.Refusal?
     /// The new post this composer made whose attachments still have to go up (their upload failed, and Post is tapped
     /// again as an edit of it): the try that finishes it is announced as the new post it is.
     @ObservationIgnored private var createdAwaitingMedia: PulsePostCreated?
@@ -439,6 +445,11 @@ public final class PulseComposeViewModel {
     /// Edit-mode prefill state. `.ready` for create mode and after a
     /// successful fetch.
     public private(set) var prefillState: PulseComposePrefillState
+
+    /// What a post already saved has that an edit doesn't send, for the preview beside the fields; nil for a new post.
+    private(set) var savedPost: PulseComposePostFacts?
+    /// The name and photo other people see on the person's posts, for the preview; nil until read.
+    private(set) var publicProfile: OwnLocalProfileResponse.Profile?
 
     /// Selector + identity baselines. Updated to the prefilled values
     /// after a successful edit-mode fetch so `isDirty` compares against
@@ -968,6 +979,8 @@ public final class PulseComposeViewModel {
     // MARK: - Submit
 
     private func retainSavedPost(_ postId: String, visibility savedVisibility: String?) {
+        // An edit's request names neither the place nor the quote the post went out with: the preview keeps them.
+        if savedPost == nil { savedPost = previewFacts(for: buildRequest()) }
         editingPostId = postId
         if let savedVisibility, let value = PulseComposeVisibility(rawValue: savedVisibility) {
             visibility = value
@@ -996,12 +1009,20 @@ public final class PulseComposeViewModel {
 
     /// Send the create or update body. Returns true on success.
     @discardableResult
-    public func submit() async -> Bool { // swiftlint:disable:this cyclomatic_complexity
+    public func submit() async -> Bool {
         if isSubmitting { return false }
+        refusal = .server
+        let sent = await send()
+        if sent { making?.sent(from: .form) } else if let refusal { making?.refused(refusal, in: .form) }
+        return sent
+    }
+
+    private func send() async -> Bool { // swiftlint:disable:this cyclomatic_complexity
         // Earlier answers still on their way would only arrive behind the post.
         earlierAnswersTask?.cancel()
         earlierAnswersQuery = ""
         if let invalidField = validateAll() {
+            refusal = invalidField.refusal
             shakeTrigger &+= 1
             toast = ToastMessage(text: "Fix the highlighted field.", kind: .error)
             Analytics.track(.formPulseComposeValidationError(
@@ -1020,7 +1041,12 @@ public final class PulseComposeViewModel {
         }
         // A live posting restriction refuses the draft; AI-suggested words wait for "Post this?"; the check before
         // posting may hold it for Edit or Post anyway.
-        guard !isBlockedByPrecheck(), !needsAIConfirmation(), await !needsSecondLook() else { return false }
+        guard !isBlockedByPrecheck() else { return false }
+        guard !needsAIConfirmation() else {
+            refusal = nil
+            return false
+        }
+        guard await !needsSecondLook() else { return false }
         state = .submitting
         if editingPostId == nil {
             await refreshGPSFixIfNeeded()
@@ -1089,8 +1115,10 @@ public final class PulseComposeViewModel {
                             postId: postId,
                             toConnections: postedToConnections,
                             latitude: createdLatitude,
-                            longitude: createdLongitude
+                            longitude: createdLongitude,
+                            fromPulse: fromPulse
                         )
+                        making?.sent(from: .form)
                     }
                     toast = ToastMessage(
                         text: wasEditing
@@ -1116,6 +1144,8 @@ public final class PulseComposeViewModel {
                     kind: .success
                 )
             }
+            // Pulse says it once it is in front: one line, not two.
+            if fromPulse, !postLayersLeftOff { toast = nil }
             shouldDismiss = true
             // A post whose attachments needed a second try is new all the same: told as an edit, one for connections
             // stayed off the list on screen, as if it hadn't posted.
@@ -1124,7 +1154,8 @@ public final class PulseComposeViewModel {
                     postId: postId,
                     toConnections: postedToConnections,
                     latitude: createdLatitude,
-                    longitude: createdLongitude
+                    longitude: createdLongitude,
+                    fromPulse: fromPulse
                 ) : createdAwaitingMedia
             if let created {
                 // A new post: the new Pulse opens the list it is in and says where it went.
@@ -1137,6 +1168,7 @@ public final class PulseComposeViewModel {
         } catch {
             // No made-up name yet: the name screen opens and the post goes out once a name is taken.
             if opensPenNameSetup(for: error) {
+                refusal = nil
                 state = .idle
                 return false
             }
@@ -1171,9 +1203,18 @@ public final class PulseComposeViewModel {
         }
     }
 
+    /// Reads the name and photo other people see on the person's posts (their Local Profile), for the preview. The
+    /// account's own name stays private, so the preview says "You" until this answers. A saved post carries its own.
+    func loadPublicProfile() async {
+        guard publicProfile == nil, !isEditing else { return }
+        let own: OwnLocalProfileResponse? = try? await api.request(LocalProfileEndpoints.me)
+        if let own { publicProfile = own.profile }
+    }
+
     /// Seed every field + selector from the saved post. Re-baselines so
     /// the form starts in a non-dirty pose.
     private func apply(prefill post: PostDetailDTO) {
+        savedPost = PulseComposePostFacts(saved: post)
         if let penNameId = post.penNameId, let author = post.author ?? post.creator {
             editedPenName = PenNameDTO(id: penNameId, name: author.displayName, avatarURL: author.profilePictureURL)
         }
@@ -1756,7 +1797,7 @@ public final class PulseComposeViewModel {
     /// Where a Place post would go: the tagged place when there is one
     /// (it wins in `buildRequest`), else a place target's own point. Nil
     /// when the draft isn't going to a place.
-    private func eligibilityPoint() -> (latitude: Double, longitude: Double)? {
+    func eligibilityPoint() -> (latitude: Double, longitude: Double)? {
         guard !isEditing, businessAuthorId == nil, effectiveAudience == "nearby" else { return nil }
         if postingTarget.map({ !$0.isPlaceTarget }) == true { return nil }
         if let tag = selectedPlaceTag { return (tag.latitude, tag.longitude) }

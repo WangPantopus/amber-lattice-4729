@@ -19,6 +19,8 @@ import SwiftUI
 
 public struct TransferOwnershipView: View {
     @State private var viewModel: TransferOwnershipViewModel
+    /// The screen's width, for the confirmation as a card in its middle (`confirmsInCard`).
+    @State private var screenWidth: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
 
     public init(viewModel: TransferOwnershipViewModel) {
@@ -39,6 +41,7 @@ public struct TransferOwnershipView: View {
                 content: { TransferOwnershipContent(viewModel: viewModel) },
                 stickyBottom: { AnyView(stickyCTA) }
             )
+            .livePreview { TransferOwnershipPreview(viewModel: viewModel) }
             .accessibilityIdentifier("transferOwnershipForm")
             .hidesTabBar()
 
@@ -47,6 +50,7 @@ public struct TransferOwnershipView: View {
                     .transition(.opacity)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
         .task { await viewModel.load() }
         .pantopusAnimation(.componentState, value: viewModel.sheetPhase)
         .overlay(alignment: .bottom) {
@@ -117,6 +121,12 @@ public struct TransferOwnershipView: View {
         }
     }
 
+    /// The final confirmation is a card in the middle of a big screen rather than a tray across its bottom; a narrow
+    /// window keeps the phone's tray (the open Duo upright is 669 pt).
+    private var confirmsInCard: Bool {
+        WideLayout.isBigScreen && screenWidth >= 600
+    }
+
     private var sheetOverlay: some View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
@@ -125,37 +135,61 @@ public struct TransferOwnershipView: View {
                     viewModel.dismissConfirmSheet()
                 }
                 .accessibilityHidden(true)
-            VStack(spacing: Spacing.s0) {
-                if let message = viewModel.biometricErrorMessage {
-                    HStack(spacing: 6) {
-                        Icon(.alertCircle, size: 14, color: Theme.Color.error)
-                        Text(message)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Theme.Color.error)
-                    }
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.vertical, Spacing.s2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.Color.errorBg)
-                    .accessibilityIdentifier("faceIDConfirmError")
+            if confirmsInCard {
+                ViewThatFits(in: .vertical) {
+                    confirmCard
+                    ScrollView { confirmCard }
                 }
-                FaceIDConfirmSheet(
-                    parties: viewModel.confirmSheetParties,
-                    recipientName: viewModel.recipientEmail,
-                    homeAddress: viewModel.homeAddress,
-                    coOwnerNames: viewModel.coOwnerNames,
-                    biometryLabel: viewModel.biometryLabel,
-                    isAuthenticating: viewModel.sheetPhase == .authenticating,
-                    onCancel: viewModel.dismissConfirmSheet
-                ) {
-                    Task { await viewModel.authenticateAndCommit() }
-                }
+                .centeredClearOfFold()
+                // Half folded like a book it stays on its side of the crease.
+                .besideFold()
+                .transition(.scale(scale: 0.96).combined(with: .opacity))
+            } else {
+                confirmTray(isCard: false)
+                    .background(Theme.Color.appSurface)
+                    .frame(maxWidth: .infinity)
+                    .transition(.move(edge: .bottom))
             }
-            .background(Theme.Color.appSurface)
-            .frame(maxWidth: .infinity)
-            .transition(.move(edge: .bottom))
         }
-        .ignoresSafeArea(edges: .bottom)
+        .ignoresSafeArea(edges: confirmsInCard ? [] : .bottom)
+    }
+
+    private var confirmCard: some View {
+        confirmTray(isCard: true)
+            .frame(maxWidth: 480)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
+            .shadow(color: Color.black.opacity(0.18), radius: 24, y: 8)
+            .padding(Spacing.s6)
+    }
+
+    private func confirmTray(isCard: Bool) -> some View {
+        VStack(spacing: Spacing.s0) {
+            if let message = viewModel.biometricErrorMessage {
+                HStack(spacing: 6) {
+                    Icon(.alertCircle, size: 14, color: Theme.Color.error)
+                    Text(message)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.Color.error)
+                }
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, Spacing.s2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.Color.errorBg)
+                .accessibilityIdentifier("faceIDConfirmError")
+            }
+            FaceIDConfirmSheet(
+                parties: viewModel.confirmSheetParties,
+                recipientName: viewModel.recipientEmail,
+                homeAddress: viewModel.homeAddress,
+                coOwnerNames: viewModel.coOwnerNames,
+                biometryLabel: viewModel.biometryLabel,
+                isAuthenticating: viewModel.sheetPhase == .authenticating,
+                isCard: isCard,
+                onCancel: viewModel.dismissConfirmSheet
+            ) {
+                Task { await viewModel.authenticateAndCommit() }
+            }
+        }
     }
 }
 

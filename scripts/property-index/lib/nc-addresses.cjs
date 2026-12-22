@@ -10,22 +10,11 @@ const { execFileSync } = require('node:child_process');
 const { parse, city } = require('../../../backend/services/propertyRecords/addressKey');
 const { download } = require('./tables.cjs');
 const { catalog, tableRows } = require('./fgdb.cjs');
+const { placeFinder, fillPlaces } = require('./address-places.cjs');
 
 const BUCKET = 'https://dit-cgia-gis-data.s3.amazonaws.com';
-// The state plane's code, for a layer asked where its parcels are in it.
+// The state plane's code, for a layer asked where its parcels are in it. The list and the parcels share it, in feet.
 const STATE_PLANE_FEET = '2264';
-// The list and the parcels share the state plane, in feet. Addresses are kept in squares an eighth of a mile wide and looked for up to five miles away.
-const SQUARE = 660;
-const SQUARES_AWAY = 40;
-const MILE = 5280;
-// Two listings of one line nearer than this are one place listed twice (Camden's draft list has 568, all but five within 50 feet). Farther apart
-// they're two places.
-const ONE_PLACE = 500;
-
-// How the server matches a line to a record (identity.js onStreet): the number without the zeros some counties pad it with (Carteret's "000123"), the
-// street's name, and its direction and type the same or one side not saying.
-const lineKey = ({ number, name }) => `${String(number ?? '').replace(/^0+(?=\d)/, '')}|${name}`;
-const sameStreet = (a, b) => ['pre', 'suffix', 'post'].every((part) => !a[part] || !b[part] || a[part] === b[part]);
 
 /** The county's newest list, unzipped. `name` is the county's as the bucket writes it: BEAUFORT, NEWHANOVER. */
 function newestList(work, name) {
@@ -47,16 +36,15 @@ function newestList(work, name) {
  * @returns {{ street: (line: string) => string, placeOf: (address: object, point: [number, number]|null) => ({ zip: string, city: string }|null) }}
  *   street: a county's line as people write it, without the town some end it with ("123 MAIN ST DUNN" in Harnett and Anson, "... CANTON NC 28716"
  *     in Haywood) or its start said twice ("123 MAIN 123 MAIN ST" in Hyde)
- *   placeOf: a parsed address's ZIP and town: its own on the list when that stands within a mile of its parcel's point, else the nearest address's
+ *   placeOf: a parsed address's ZIP and town, from its parcel's point (address-places.cjs)
  */
 function addressList(work, county) {
   const dir = newestList(work, county.toUpperCase().replace(/[^A-Z]/g, ''));
   const gdb = path.join(dir, fs.readdirSync(dir).find((entry) => entry.endsWith('.gdb')));
   const table = [...catalog(gdb).keys()].find((name) => !name.startsWith('GDB_'));
-  const squares = new Map();
+  const listed = [];
   const towns = new Set();
   const streets = new Set();
-  const lines = new Map();
   for (const row of tableRows(gdb, table, ['St_Address', 'Post_Code', 'Post_Comm', 'Long', 'Lat'])) {
     const { Long: x, Lat: y } = row;
     const zip = /^\d{5}/.exec(row.Post_Code || '')?.[0];
@@ -65,14 +53,10 @@ function addressList(work, county) {
     towns.add(town);
     const { number, name, pre, suffix, post } = parse(row.St_Address || '') || {};
     if (name) streets.add(name);
-    const listed = { x, y, zip, city: town, pre, suffix, post };
-    for (const [map, key] of [[squares, `${Math.floor(x / SQUARE)},${Math.floor(y / SQUARE)}`], [lines, lineKey({ number, name })]]) {
-      if (!map.has(key)) map.set(key, []);
-      map.get(key).push(listed);
-    }
+    listed.push({ x, y, zip, city: town, number, name, pre, suffix, post });
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  if (!squares.size) throw new Error(`The state's list for ${county} has no ZIP codes`);
+  if (!listed.length) throw new Error(`The state's list for ${county} has no ZIP codes`);
 
   const town = `\\s+(?:${[...towns].sort((a, b) => b.length - a.length).map((name) => name.replace(/ /g, '[ -]+')).join('|')})`;
   const [townAtEnd, townStateZip] = [new RegExp(`${town}$`, 'i'), new RegExp(`${town},?\\s+NC,?\\s+\\d{5}(?:-\\d{4})?$`, 'i')];
@@ -82,45 +66,8 @@ function addressList(work, county) {
     const bare = line.replace(townAtEnd, '');
     return bare !== line && streets.has(parse(bare)?.name) && !streets.has(parse(line)?.name) ? bare : line;
   };
-  const feet = (listed, [x, y]) => Math.hypot(listed.x - x, listed.y - y);
-  const nearest = (point) => {
-    const [column, row] = point.map((value) => Math.floor(value / SQUARE));
-    let best = null;
-    // Outward a ring of squares at a time: once an address is nearer than the next ring can be, it's the nearest.
-    for (let ring = 0; ring <= SQUARES_AWAY && !(best && feet(best, point) <= (ring - 1) * SQUARE); ring += 1) {
-      for (let across = -ring; across <= ring; across += 1) {
-        for (let up = -ring; up <= ring; up += Math.abs(across) === ring ? 1 : 2 * ring) {
-          for (const listed of squares.get(`${column + across},${row + up}`) || []) if (!best || feet(listed, point) < feet(best, point)) best = listed;
-        }
-      }
-    }
-    return best;
-  };
-  const placeOf = (address, point) => {
-    if (!point) return null;
-    const same = (lines.get(lineKey(address)) || []).filter((listed) => sameStreet(listed, address)).sort((a, b) => feet(a, point) - feet(b, point));
-    const own = same.length && feet(same[0], point) < MILE ? same[0] : nearest(point);
-    if (!own) return null;
-    // The same line somewhere else in the same town, under another ZIP (around Hickory, 221 times): only the ZIP tells them apart, and a town would
-    // answer for either (identity.js inZip).
-    const twice = same.some((listed) => listed.city === own.city && listed.zip !== own.zip && feet(listed, [own.x, own.y]) > ONE_PLACE);
-    return { zip: own.zip, city: twice ? '' : own.city };
-  };
+  const { placeOf } = placeFinder(listed);
   return { street, placeOf };
-}
-
-/**
- * Gives the records with no ZIP the places found for them (`places`, by record id), once condoBuildings has run: a condo building's id is made from
- * its address, and must stay what it was. The building takes its first unit's place.
- */
-function fillPlaces(records, places) {
-  for (const { id, parent } of records) if (parent && !places.has(parent)) places.set(parent, places.get(id));
-  // A file with no ZIP that names a town names a township or a municipality (Jackson, Alamance), not the town people write: both come from the list.
-  for (const { id, address } of records) {
-    const place = places.get(id);
-    if (place && !address.zip) Object.assign(address, place);
-    else if (place && !address.city) address.city = place.city;
-  }
 }
 
 module.exports = { addressList, fillPlaces, STATE_PLANE_FEET };

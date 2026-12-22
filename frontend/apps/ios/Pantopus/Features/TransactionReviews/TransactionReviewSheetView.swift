@@ -125,6 +125,9 @@ public struct TransactionReviewSheetView: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
+        .sendsOnCommandReturn("Submit Review", enabled: !submitted && canSubmit && !submitting) { Task { await submit() } }
+        // Done once it is sent; before that only while nothing is chosen or typed.
+        .closesOnEscape(enabled: submitted || isUntouched, perform: onClose)
         .accessibilityIdentifier("txnReview.sheet")
     }
 
@@ -199,21 +202,24 @@ public struct TransactionReviewSheetView: View {
             Text("Rate the details (optional)")
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            subRatingRow(
-                title: "Communication",
-                rating: communication,
-                tag: "txnReview.subRating.communication"
-            ) { communication = $0 }
-            subRatingRow(
-                title: "Item accuracy",
-                rating: accuracy,
-                tag: "txnReview.subRating.accuracy"
-            ) { accuracy = $0 }
-            subRatingRow(
-                title: "Punctuality",
-                rating: punctuality,
-                tag: "txnReview.subRating.punctuality"
-            ) { punctuality = $0 }
+            // Two across where two rows of stars fit: five stars of 44 pt with their gaps, from a card 540 pt wide.
+            FittingColumns(minimum: 252, spacing: Spacing.s3, columnSpacing: Spacing.s1) {
+                subRatingRow(
+                    title: "Communication",
+                    rating: communication,
+                    tag: "txnReview.subRating.communication"
+                ) { communication = $0 }
+                subRatingRow(
+                    title: "Item accuracy",
+                    rating: accuracy,
+                    tag: "txnReview.subRating.accuracy"
+                ) { accuracy = $0 }
+                subRatingRow(
+                    title: "Punctuality",
+                    rating: punctuality,
+                    tag: "txnReview.subRating.punctuality"
+                ) { punctuality = $0 }
+            }
         }
     }
 
@@ -286,6 +292,7 @@ public struct TransactionReviewSheetView: View {
                         RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(submitting)
@@ -310,6 +317,7 @@ public struct TransactionReviewSheetView: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .fill(canSubmit ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(!canSubmit || submitting)
@@ -321,6 +329,10 @@ public struct TransactionReviewSheetView: View {
 
     private var canSubmit: Bool {
         rating >= 1 && rating <= 5 && !duplicate
+    }
+
+    private var isUntouched: Bool {
+        rating == 0 && communication == 0 && accuracy == 0 && punctuality == 0 && comment.isEmpty
     }
 
     private func submit() async {
@@ -371,6 +383,7 @@ private struct TxnReviewStarRow: View {
                         color: isSelected ? Theme.Color.warning : Theme.Color.appBorderStrong
                     )
                     .frame(minWidth: 44, minHeight: 44)
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(star) star\(star == 1 ? "" : "s")")
@@ -409,6 +422,7 @@ private struct TxnReviewSubmittedView: View {
                         RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                             .fill(Theme.Color.primarySolid)
                     )
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("txnReview.done")

@@ -42,9 +42,16 @@ struct ClaimUploadStepContent: View {
     var documentOptions: [ClaimDocumentOption] = []
     var selectedDocumentType: String?
     var submitError: String?
+    /// The files picked so far, shown under the step on a big screen too narrow for the wizard's own preview beside it.
+    var pickedFiles: [ClaimSlotFile] = []
+    /// Opens a slot's file over the whole screen.
+    var onOpen: (ClaimEvidenceSlot) -> Void = { _ in }
     var onPick: (String) -> Void = { _ in }
     var onRemove: (String) -> Void = { _ in }
     var onSelectDocumentType: (String) -> Void = { _ in }
+
+    /// The wizard shows the files beside the step already.
+    @Environment(\.livePreviewIsShown) private var showsPreviewBeside
 
     private var attachedCount: Int {
         slots.filter(\.state.isAttached).count
@@ -55,53 +62,83 @@ struct ClaimUploadStepContent: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            ClaimHomeChip(label: homeLabel)
+        // Where the step holds two columns: what to send on the left, the file picked and who sees it on the right. One
+        // column (phones, narrow windows) keeps this order and spacing.
+        WideColumns { columns }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+    }
 
-            HeadlineBlock(headline, subtitle: subtitle)
-
-            InfoBanner(text: infoText)
-
-            if !documentOptions.isEmpty {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    Text("1. Select document type", style: .overline, font: .system(size: overlineSize, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    ClaimDocumentTypePicker(
-                        options: documentOptions,
-                        selected: selectedDocumentType,
-                        onSelect: onSelectDocumentType
-                    )
-                }
-            }
-
-            if documentOptions.isEmpty || selectedDocumentType != nil {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    Text(uploadSectionLabel, style: .overline, font: .system(size: overlineSize, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    ForEach(slots) { slot in
-                        UploadSlot(
-                            id: slot.id,
-                            label: slot.label,
-                            required: slot.required,
-                            hint: slot.hint,
-                            state: slot.state,
-                            onPick: { onPick(slot.id) },
-                            onRemove: { onRemove(slot.id) }
-                        )
-                    }
-                }
-            }
-
-            Text("Documents stay pending until a reviewer inspects them. Claim approval is a separate decision.")
-                .font(.footnote)
-
-            if let submitError {
-                ClaimUploadErrorBanner(message: submitError)
-            }
-
-            EncryptionFooter()
+    @ViewBuilder private var columns: some View {
+        ClaimHomeChip(label: homeLabel)
+            .placeColumn(.leading, order: 0)
+        HeadlineBlock(headline, subtitle: subtitle)
+            .padding(.top, Spacing.s4)
+            .placeColumn(.leading, order: 1)
+        InfoBanner(text: infoText)
+            .padding(.top, Spacing.s4)
+            .placeColumn(.leading, order: 2)
+        if !documentOptions.isEmpty {
+            documentTypes
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 3)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        if documentOptions.isEmpty || selectedDocumentType != nil {
+            uploadSlots
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 4)
+        }
+        Text("Documents stay pending until a reviewer inspects them. Claim approval is a separate decision.")
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, Spacing.s4)
+            .placeColumn(.trailing, order: 5, trimsTop: Spacing.s4)
+        // Above the picked file's page, which is tall: what went wrong stays near the file and the button.
+        if let submitError {
+            ClaimUploadErrorBanner(message: submitError)
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 6, trimsTop: Spacing.s4)
+        }
+        if WideLayout.isBigScreen, !showsPreviewBeside {
+            ForEach(Array(pickedFiles.enumerated()), id: \.element.id) { index, picked in
+                ClaimFilePreview(file: picked.file) { onOpen(picked.slot) }
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 7 + index, trimsTop: Spacing.s4)
+            }
+        }
+        EncryptionFooter()
+            .padding(.top, Spacing.s4)
+            .placeColumn(.trailing, order: 20, trimsTop: Spacing.s4)
+    }
+
+    private var documentTypes: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Text("1. Select document type", style: .overline, font: .system(size: overlineSize, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            ClaimDocumentTypePicker(
+                options: documentOptions,
+                selected: selectedDocumentType,
+                onSelect: onSelectDocumentType
+            )
+        }
+    }
+
+    private var uploadSlots: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Text(uploadSectionLabel, style: .overline, font: .system(size: overlineSize, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            ForEach(slots) { slot in
+                UploadSlot(
+                    id: slot.id,
+                    label: slot.label,
+                    required: slot.required,
+                    hint: slot.hint,
+                    state: slot.state,
+                    onPick: { onPick(slot.id) },
+                    onRemove: { onRemove(slot.id) }
+                )
+            }
+        }
     }
 
     private var headline: String {
@@ -162,6 +199,8 @@ private struct InfoBanner: View {
 
 struct ClaimUploadStep: View {
     @Bindable var viewModel: ClaimOwnershipWizardViewModel
+    /// Opens a slot's file over the whole screen.
+    let onOpenFile: (ClaimEvidenceSlot) -> Void
     @State private var pickerSlot: ClaimEvidenceSlot?
     @State private var showPicker = false
 
@@ -201,6 +240,8 @@ struct ClaimUploadStep: View {
             documentOptions: viewModel.documentOptions,
             selectedDocumentType: viewModel.selectedDocumentType,
             submitError: viewModel.startLoadError == nil ? viewModel.submitError : nil,
+            pickedFiles: viewModel.pickedFiles,
+            onOpen: onOpenFile,
             onPick: { id in
                 if viewModel.canPick, let slot = ClaimEvidenceSlot(rawValue: id) { pickerSlot = slot
                     showPicker = true

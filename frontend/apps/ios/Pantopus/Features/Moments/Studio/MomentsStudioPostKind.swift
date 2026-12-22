@@ -39,7 +39,7 @@ enum StudioPostKind: String, CaseIterable, Identifiable {
         case .alert: "Heads-up"
         case .lostFound: "Lost and found"
         case .recommendation: "Spot"
-        case .localUpdate: "Learning"
+        case .localUpdate: "Update"
         case .event: "Event"
         case .localWin: "Local win"
         }
@@ -68,7 +68,7 @@ enum StudioPostKind: String, CaseIterable, Identifiable {
         }
     }
 
-    /// A Spot, Learning or Event may also go to Explore (CONTRACT 6d, 6f); the others stay tied to the place.
+    /// A Spot, Update or Event may also go to Explore (CONTRACT 6d, 6f); the others stay tied to the place.
     var mayGoToExplore: Bool {
         self == .recommendation || self == .localUpdate || self == .event
     }

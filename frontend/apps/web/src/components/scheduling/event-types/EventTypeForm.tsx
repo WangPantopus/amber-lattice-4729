@@ -7,7 +7,8 @@
 // Intake questions (B3) open as a local sheet here and persist on their own.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import {
   Bell,
@@ -68,7 +69,7 @@ const LIST_PATH = "/app/scheduling/event-types";
 
 export default function EventTypeForm({ id }: { id: string }) {
   const isNew = id === "new";
-  const router = useRouter();
+  const router = useOwnerRouter();
   const searchParams = useSearchParams();
   const owner = useSchedulingOwner();
   const pillar = pillarForOwner(owner.ownerType);
@@ -616,8 +617,8 @@ export default function EventTypeForm({ id }: { id: string }) {
         )}
       </div>
 
-      {/* Sticky save bar */}
-      <div className="sticky bottom-[var(--fab-lift,0px)] z-10 -mx-4 mt-4 border-t border-app-border bg-app-bg/95 px-4 py-3 backdrop-blur">
+      {/* Sticky save bar, as the hub's: flush on the phone's tab bar, with room for the round + at its right end. */}
+      <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] z-10 -mx-4 mt-4 border-t border-app-border bg-app-bg/95 py-3 pl-4 pr-20 backdrop-blur">
         <button
           type="button"
           onClick={handleSave}

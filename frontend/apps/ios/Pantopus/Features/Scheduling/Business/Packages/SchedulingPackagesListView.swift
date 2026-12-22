@@ -24,16 +24,20 @@ struct SchedulingPackagesListView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             PkgTopBar(title: "Packages", onBack: { dismiss() }, trailing: {
-                if model.phase != .comingSoon {
+                if model.phase != .comingSoon, model.canEdit {
                     PkgTopBarIconButton(icon: .plus, accessibilityLabel: "Create a package") { model.createPackage() }
                 }
             })
             content
-                .keepsWideColumnsWidth()
         }
+        .cardGridScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
+        // Command-N, as the top bar's + while it is there.
+        .offersKeys(create: model.phase != .comingSoon && model.canEdit
+            ? AppCommandAction(title: "New Package") { model.createPackage() }
+            : nil)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.packages.list")
     }
@@ -58,16 +62,21 @@ struct SchedulingPackagesListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 filterSegment
-                if model.filter == .active { intro }
+                if model.canEdit {
+                    if model.filter == .active { intro }
+                } else {
+                    GatedLockBanner(text: "Your role can't change packages. Ask the owner.")
+                        .overColumnsReadingWidth()
+                }
                 if let actionError = model.actionError {
                     PkgNote(tone: .error, icon: .alertTriangle, text: actionError)
-                        .overLeadingColumn()
+                        .overColumnsReadingWidth()
                         .accessibilityIdentifier("packagesListActionError")
                 }
                 stateForFilter
                 Color.clear.frame(height: Spacing.s8)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
@@ -77,7 +86,7 @@ struct SchedulingPackagesListView: View {
     private var stateForFilter: some View {
         if model.visiblePackages.isEmpty {
             if model.filter == .active {
-                if model.showsPayoutsGate {
+                if model.showsPayoutsGate, model.canEdit {
                     payoutsGate
                 } else {
                     emptyActive
@@ -93,6 +102,7 @@ struct SchedulingPackagesListView: View {
                     soldLabel: model.soldLabel(for: package),
                     accent: model.accent,
                     accentBg: model.theme.accentBg,
+                    canEdit: model.canEdit,
                     onTap: { model.openPackage(package) },
                     onArchive: { Task { await model.archive(package) } },
                     onRestore: { Task { await model.restore(package) } }
@@ -116,7 +126,7 @@ struct SchedulingPackagesListView: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Spacing.s1)
-            .overLeadingColumn()
+            .overColumnsReadingWidth()
     }
 
     // MARK: Empty / gate
@@ -126,11 +136,11 @@ struct SchedulingPackagesListView: View {
             icon: .layers,
             headline: "Sell a package of sessions",
             subcopy: "Bundle sessions so regulars can prepay and rebook fast.",
-            cta: EmptyState.CTA(title: "Create a package") { await MainActor.run { model.createPackage() } },
+            cta: model.canEdit ? EmptyState.CTA(title: "Create a package") { await MainActor.run { model.createPackage() } } : nil,
             tint: model.theme.accentBg,
             accent: model.accent
         )
-        // The list keeps the open Duo's whole width; the note and its button keep the reading width, centered.
+        // The list keeps the whole window; the note and its button keep the reading width, centered.
         .readableWidth()
         .frame(maxWidth: .infinity)
         .padding(.top, Spacing.s10)
@@ -221,7 +231,7 @@ struct SchedulingPackagesListView: View {
                     .padding(.vertical, 13)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
     }
@@ -229,18 +239,16 @@ struct SchedulingPackagesListView: View {
 
 // MARK: - Cards
 
-/// The packages: the rows of one card on phones; on a big screen a card each, two across where the window holds two
-/// phone-wide columns.
+/// The packages: the rows of one card on phones; on a big screen a card each, as many across as fit.
 private struct PackageCards<Item: Identifiable, Row: View>: View {
     let items: [Item]
     @ViewBuilder let row: (Item) -> Row
 
     var body: some View {
         if WideLayout.isBigScreen {
-            WideColumns {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            SchedulingCardGrid(spacing: Spacing.s3) {
+                ForEach(items) { item in
                     PkgRowCard { row(item) }
-                        .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s3)
                 }
             }
         } else {
@@ -271,6 +279,7 @@ private struct PackagePill: View {
     let soldLabel: String?
     let accent: Color
     let accentBg: Color
+    let canEdit: Bool
     let onTap: () -> Void
     let onArchive: () -> Void
     let onRestore: () -> Void
@@ -313,12 +322,13 @@ private struct PackagePill: View {
                 .padding(.top, 3)
             }
             Spacer(minLength: Spacing.s2)
-            trailing
+            if canEdit { trailing }
         }
         .padding(.vertical, 12)
+        .cardRowKeysAndPointer(inset: PkgRowCardInset.side)
         .opacity(isArchived ? 0.6 : 1)
         .contentShape(Rectangle())
-        .onTapGesture { if !isArchived { onTap() } }
+        .onTapGesture { if !isArchived, canEdit { onTap() } }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
     }
@@ -347,7 +357,7 @@ private struct PackagePill: View {
                 }
                 }
             } label: {
-                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted).frame(width: 32, height: 32)
+                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted).frame(width: 32, height: 32).pointerHighlight()
             }
             .accessibilityLabel("More actions for \(package.name)")
         }

@@ -14,8 +14,8 @@ import { modeWords, priceLine } from './itemParts';
  */
 export default function MyThings({ enabled, onRows }: {
   enabled: boolean;
-  /** How many it draws (0 while none), so the page can leave out its own "nothing yet" line. */
-  onRows?: (count: number) => void;
+  /** How many it draws (0: none; null: still reading), so the page can leave out its own "nothing yet" line. */
+  onRows?: (count: number | null) => void;
 }) {
   const on = useDispatchOn(enabled);
   const list = useQuery({
@@ -31,10 +31,10 @@ export default function MyThings({ enabled, onRows }: {
     retry: false,
   });
   const rows = (list.data ?? []).filter((d) => d?.id);
-  const drawn = on ? rows.length : 0;
+  const drawn = !on ? 0 : list.isPending ? null : rows.length;
   useEffect(() => {
     onRows?.(drawn);
-    return () => onRows?.(0);
+    return () => onRows?.(null);
   }, [drawn, onRows]);
   if (!on || rows.length === 0) return null;
   return (

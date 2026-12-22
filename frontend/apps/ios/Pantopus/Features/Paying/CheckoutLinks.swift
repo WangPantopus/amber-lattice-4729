@@ -40,19 +40,35 @@ enum CheckoutLinks {
         let shown = Shown()
         let close: @MainActor () -> Void = {
             if let controller = shown.controller { CheckoutWindow.shared.close(controller) }
+            shown.releaseCoupon()
             onClosed?()
         }
-        guard let screen = screen(for: destination, onClose: close) else { return }
+        guard let screen = screen(for: destination, shown: shown, onClose: close) else { return }
         // A payment is never swiped away half done; each of these has its own Close.
         let controller = UIHostingController(rootView: screen.dismissesKeyboardOnTapOutside())
         shown.controller = controller
-        if !CheckoutWindow.shared.show(controller, leave: close) { onClosed?() }
+        if !CheckoutWindow.shared.show(controller, leave: close) { close() }
     }
 
-    /// The screen a Close belongs to.
+    /// The screen a Close belongs to, and the coupon riding along with its booking.
     @MainActor
     private final class Shown {
         weak var controller: UIViewController?
+        var coupon: BookingCoupon.Attached?
+
+        /// The booking closed, by its own Close or to make way for a tapped notification: the coupon stops riding along,
+        /// and one a checkout still holds is let go. A used one stays used; the server knows which.
+        func releaseCoupon() {
+            guard let coupon else { return }
+            self.coupon = nil
+            BookingCoupon.shared.clear(coupon)
+            Task {
+                _ = try? await APIClient.shared.request(
+                    MailOffersEndpoints.release(deliveryId: coupon.deliveryId),
+                    as: OfferReleaseResponse.self
+                )
+            }
+        }
     }
 
     /// The same page on the web, for a link into a feature this build doesn't have. From inside the app the system opens
@@ -78,6 +94,7 @@ enum CheckoutLinks {
 
     private static func screen(
         for destination: DeepLinkRouter.Destination,
+        shown: Shown,
         onClose: @escaping @MainActor () -> Void
     ) -> AnyView? {
         switch destination {
@@ -89,7 +106,7 @@ enum CheckoutLinks {
             return AnyView(ServiceBookingFlow(start: .page(slug: slug), onClose: onClose))
         case let .bookService(slug, service, coupon, slot):
             if let slot { BookingSlotAsk.want(slot, slug: slug, eventTypeSlug: service) }
-            if let coupon {
+            shown.coupon = coupon.map { coupon in
                 BookingCoupon.shared.attach(BookingCoupon.Attached(
                     pageSlug: slug,
                     eventTypeSlug: service,
@@ -99,10 +116,7 @@ enum CheckoutLinks {
                 ))
             }
             let start = ServiceBookingStart.service(BusinessServiceBooking(pageSlug: slug, eventTypeSlug: service, payText: nil))
-            return AnyView(ServiceBookingFlow(start: start) {
-                onClose()
-                if let coupon { releaseCoupon(coupon) }
-            })
+            return AnyView(ServiceBookingFlow(start: start, onClose: onClose))
         case let .bookOnce(token):
             return AnyView(ServiceBookingFlow(start: .once(token: token), onClose: onClose))
         case let .manageBooking(token):
@@ -114,20 +128,8 @@ enum CheckoutLinks {
         }
     }
 
-    /// The booking flow closed: the coupon stops riding along, and one a checkout still holds is let go. A used one
-    /// stays used; the server knows which.
-    private static func releaseCoupon(_ coupon: DeepLinkRouter.LinkCoupon) {
-        BookingCoupon.shared.clear()
-        Task {
-            _ = try? await APIClient.shared.request(
-                MailOffersEndpoints.release(deliveryId: coupon.deliveryId),
-                as: OfferReleaseResponse.self
-            )
-        }
-    }
-
     /// One of our own addresses: the app's scheme, pantopus.com, or this build's web site.
-    private static func isOurs(_ url: URL) -> Bool {
+    static func isOurs(_ url: URL) -> Bool {
         if url.scheme?.lowercased() == "pantopus" { return true }
         guard ExternalLink.isWeb(url), let host = url.host?.lowercased() else { return false }
         let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host

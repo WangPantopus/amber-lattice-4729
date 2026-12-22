@@ -2,10 +2,14 @@
 
 package app.pantopus.android.ui.screens.mailbox.cards.table
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.IntentSender
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +32,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -200,11 +205,51 @@ internal fun shareLink(
     fromFirst: String,
     /** A thank-you card's name (cards-next Wave 5); null: "Christmas card", letter for letter as before. */
     cardName: String? = null,
+    /** Called once a place for the link was picked, never when the person backs out of the share sheet. */
+    onSent: (() -> Unit)? = null,
 ) {
     val send =
         Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, "A ${cardName ?: "Christmas card"} for you from $fromFirst: $link")
         }
-    context.startActivity(Intent.createChooser(send, "Send your link"))
+    context.startActivity(
+        if (onSent == null) {
+            Intent.createChooser(send, "Send your link")
+        } else {
+            Intent.createChooser(send, "Send your link", LinkPicked.sender(context.applicationContext, onSent))
+        },
+    )
+}
+
+/** Hears from the share sheet that a place for the link was picked. One at a time: a new share replaces the last one. */
+private object LinkPicked {
+    private var waiting: BroadcastReceiver? = null
+
+    fun sender(
+        app: Context,
+        onPicked: () -> Unit,
+    ): IntentSender {
+        val action = "${app.packageName}.CARD_LINK_PICKED"
+        stop(app)
+        val receiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(
+                    context: Context,
+                    intent: Intent,
+                ) {
+                    stop(app)
+                    onPicked()
+                }
+            }
+        waiting = receiver
+        ContextCompat.registerReceiver(app, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getBroadcast(app, 0, Intent(action).setPackage(app.packageName), flags).intentSender
+    }
+
+    private fun stop(app: Context) {
+        waiting?.let { runCatching { app.unregisterReceiver(it) } }
+        waiting = null
+    }
 }

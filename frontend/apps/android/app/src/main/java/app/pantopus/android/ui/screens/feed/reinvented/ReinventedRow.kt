@@ -11,7 +11,6 @@ import app.pantopus.android.data.api.models.reinvented.shownRetake
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
-import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.profile.ProfilePostCardActions
 import java.time.Instant
@@ -107,21 +106,9 @@ private fun ReinventedListItemDto.repeatsPiece(seen: MutableSet<String>): Boolea
     return !seen.add(key)
 }
 
-/** The status line over a post that stays, from the kinds today's Pulse has; null for the rest. */
-internal fun reinventedStatus(card: PulsePostCardContent): String? =
-    when (card.intent) {
-        PulseIntent.Ask ->
-            when {
-                card.actions.isSolved -> "Solved"
-                card.commentCount == 1 -> "Question, 1 answer"
-                else -> "Question, ${card.commentCount} answers"
-            }
-        PulseIntent.Recommend -> "Spot"
-        PulseIntent.Event -> card.reaction.likeCount.let { going -> if (going > 0) "Plan, $going going" else "Plan" }
-        PulseIntent.Lost -> "Lost and found"
-        PulseIntent.Alert -> "Heads-up"
-        else -> null
-    }
+/** The line over a post that stays: what it is and how it stands, in the new Pulse's one name for its kind. */
+internal fun reinventedStatus(card: PulsePostCardContent): String =
+    card.kind.line(answers = card.commentCount, going = card.reaction.likeCount)
 
 /** "5h left", "40m left": a Moment's time left, from its end; empty when it can't be read. */
 internal fun momentTimeLeft(
@@ -142,8 +129,8 @@ internal fun reinventedChipTitle(chip: String): String =
         "posts" -> "Posts"
         "learn" -> "Learn"
         "spots" -> "Spots"
-        "ask" -> "Ask"
-        "plans" -> "Plans"
+        "ask" -> "Questions"
+        "plans" -> "Events & plans"
         "sports" -> "Sports"
         else -> chip.replaceFirstChar { it.titlecase() }
     }

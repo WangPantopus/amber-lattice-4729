@@ -76,7 +76,7 @@ struct ReinventedPostWindowColumn: View {
             return
         }
         if replies?.momentId == moment.id { return }
-        let next = MomentRepliesModel(momentId: moment.id)
+        let next = UnsentReplies.shared.replies(toMoment: moment.id, by: session.writer)
         replies = next
         await next.load()
     }
@@ -140,6 +140,7 @@ struct ReinventedPostWindowColumn: View {
                                 .fill(isChosen ? Theme.Color.primarySolid : Theme.Color.appSurface)
                         )
                         .contentShape(Rectangle())
+                        .pointerCardHover(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(signal.title)
@@ -208,12 +209,14 @@ struct ReinventedPostWindowColumn: View {
                 HStack(spacing: Spacing.s4) {
                     if reply.canRemove {
                         Button("Remove") { Task { await replies.remove(reply) } }
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     if !reply.mine {
                         if replies.isReported(reply) {
                             Text("Reported. We\u{2019}ll review it.").foregroundStyle(Theme.Color.appTextSecondary)
                         } else {
                             Button("Report") { reporting = reply }
+                                .pointerHighlight(cornerRadius: Radii.md)
                                 .dialogsOpenHere { reportDialog($0, at: .button(reply.id)) }
                         }
                     }
@@ -252,6 +255,7 @@ struct ReinventedPostWindowColumn: View {
                     .padding(.horizontal, Spacing.s3)
                     .frame(height: 36)
                     .background(Capsule().fill(Theme.Color.primarySolid))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }

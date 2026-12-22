@@ -32,8 +32,9 @@ struct CreateOrAskSheet: View {
     let business: NavigationDrawerSwitchTarget?
     let onPick: (CreateOrAskTile) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.sheetIsFittedCard) private var isFittedCard
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet is as tall as what it says, and scrolls where a phone is shorter than that.
+    @State private var height: CGFloat = 420
 
     private struct Tile: Identifiable {
         let tile: CreateOrAskTile
@@ -86,40 +87,56 @@ struct CreateOrAskSheet: View {
     }
 
     /// A tile's least height without its padding, so a row's two are as tall as each other. In a wide sheet (the open
-    /// iPhone Duo's, the card on an iPad) a tile's words take three rows at most, and it needs less: on the Duo held
-    /// sideways the sheet opens half the screen tall, and the heading was pushed out of it.
+    /// iPhone Duo's, the card on an iPad) a tile's words take three rows at most, and it needs less.
     private var tileHeight: CGFloat {
-        let isWide = isFittedCard || (WideLayout.isBigScreen && !WideLayout.isPad)
-        return isWide && dynamicTypeSize <= .large ? 84 : 104
+        WideLayout.isBigScreen && typeSize <= .large ? 84 : 104
     }
 
-    private static let columns = [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)]
+    /// Two tiles a row; one at the largest text sizes, where half a phone breaks words apart.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Spacing.s2, alignment: .top), count: typeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     var body: some View {
+        ScrollView {
+            tilesAndBusiness
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Theme.Color.appBg)
+        .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
+        .accessibilityIdentifier("createOrAsk")
+    }
+
+    private var tilesAndBusiness: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Text("Create or ask")
                 .scaledFont(17, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, Spacing.s5)
-            LazyVGrid(columns: Self.columns, spacing: Spacing.s2) {
+            LazyVGrid(columns: columns, spacing: Spacing.s2) {
                 ForEach(tiles) { tile in tileView(tile) }
             }
             if let business {
+                let largest = typeSize.isAccessibilitySize
+                let line = largest ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+                    : AnyLayout(HStackLayout(spacing: Spacing.s2))
                 Button { pick(.business(id: business.id, name: business.title)) } label: {
-                    HStack(spacing: Spacing.s2) {
+                    line {
                         Icon(.store, size: 16, strokeWidth: 2.2, color: Theme.Color.business)
                         Text("Posting for \(business.title)?")
                             .scaledFont(14, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
-                        Spacer(minLength: Spacing.s2)
+                            .lineLimit(largest ? nil : 1)
+                        if !largest { Spacer(minLength: Spacing.s2) }
                         Text("Switch to Business \u{2192}")
                             .scaledFont(13.5, weight: .bold)
                             .foregroundStyle(Theme.Color.business)
                     }
                     .padding(.horizontal, Spacing.s3)
-                    .frame(minHeight: 46)
+                    .padding(.vertical, largest ? Spacing.s3 : 0)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                     .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .contentShape(Rectangle())
                     .pointerRowHover(cornerRadius: Radii.lg)
@@ -127,15 +144,10 @@ struct CreateOrAskSheet: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("createOrAsk.business")
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s4)
-        // On a big screen from the top: with larger text the sheet can be shorter than what's in it, and the end then
-        // waits below instead of half of it at each end.
-        .frame(maxWidth: .infinity, maxHeight: WideLayout.isBigScreen ? .infinity : nil, alignment: .topLeading)
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("createOrAsk")
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tileView(_ tile: Tile) -> some View {
@@ -169,21 +181,6 @@ struct CreateOrAskSheet: View {
     private func pick(_ tile: CreateOrAskTile) {
         onPick(tile)
         dismiss()
-    }
-}
-
-extension CreateOrAskSheet {
-    /// Half the screen, as on every phone; on the open iPhone Duo held sideways a little more, or half of it would cut
-    /// the business line under the tiles.
-    @MainActor static var detents: Set<PresentationDetent> {
-        WideLayout.isBigScreen && !WideLayout.isPad ? [.custom(CreateOrAskDetent.self), .large] : [.medium, .large]
-    }
-}
-
-/// Half the screen, or as tall as the two rows of tiles with the business line under them (351 pt) where that is more.
-private struct CreateOrAskDetent: CustomPresentationDetent {
-    static func height(in context: Context) -> CGFloat? {
-        min(max(context.maxDetentValue / 2, 372), context.maxDetentValue)
     }
 }
 
@@ -244,7 +241,7 @@ struct TopActionButtons: View {
             }
             .pointerLift(cornerRadius: Radii.pill)
             .frame(width: floating ? 40 : 38, height: 44)
-            .contentShape(Rectangle())
+            .hitArea(horizontal: floating ? 2 : 3)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

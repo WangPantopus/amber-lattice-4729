@@ -16,6 +16,9 @@ public struct PulsePostTargetPickerView: View {
     @State private var viewModel: PulsePostTargetPickerViewModel
     @State private var expandedHomeList = false
     @State private var locationError: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The cards' room.
+    @State private var width: CGFloat = 0
 
     private let onSelect: @MainActor (PulsePostingTarget) -> Void
     private let onCancel: @MainActor () -> Void
@@ -87,13 +90,23 @@ public struct PulsePostTargetPickerView: View {
             Shimmer(width: 230, height: 22, cornerRadius: Radii.sm)
             Shimmer(width: 180, height: 13, cornerRadius: Radii.sm)
                 .padding(.bottom, Spacing.s2)
-            ForEach(0..<3, id: \.self) { _ in
-                Shimmer(height: 72, cornerRadius: Radii.lg)
+            if cardsAcross {
+                cardRow {
+                    ForEach(0..<2, id: \.self) { _ in
+                        Shimmer(height: 72, cornerRadius: Radii.lg)
+                    }
+                }
+            } else {
+                ForEach(0..<3, id: \.self) { _ in
+                    Shimmer(height: 72, cornerRadius: Radii.lg)
+                }
             }
             Shimmer(width: 110, height: 11, cornerRadius: Radii.sm)
                 .padding(.top, Spacing.s2)
             Shimmer(height: 72, cornerRadius: Radii.lg)
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .padding(.horizontal, Spacing.s4)
     }
 
@@ -113,56 +126,91 @@ public struct PulsePostTargetPickerView: View {
             sectionLabel("Your places")
 
             VStack(spacing: Spacing.s2) {
-                targetCard(
-                    iconStyle: TargetCardIconStyle(
-                        icon: .compass,
-                        background: Theme.Color.primary50,
-                        color: Theme.Color.primary600
-                    ),
-                    title: "Current Location",
-                    subtitle: "Post to the area where you are right now",
-                    isLoading: viewModel.isLocating,
-                    identifier: "pulseTarget_currentLocation"
-                ) {
-                    Task {
-                        locationError = nil
-                        if let target = await viewModel.selectCurrentLocation() {
-                            onSelect(target)
-                        } else {
-                            locationError = "Could not get your location. Check permissions and try again."
-                        }
-                    }
-                }
+                cardRow {
+                    targetCard(
+                        iconStyle: TargetCardIconStyle(
+                            icon: .compass,
+                            background: Theme.Color.primary50,
+                            color: Theme.Color.primary600
+                        ),
+                        title: "Current Location",
+                        subtitle: "Post to the area where you are right now",
+                        isLoading: viewModel.isLocating,
+                        identifier: "pulseTarget_currentLocation"
+                    ) { pickCurrentLocation() }
 
-                if let locationError {
-                    Text(locationError)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.error)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                    if !cardsAcross { locationErrorText }
 
-                homeSection
+                    homeSection
+                }
+                if cardsAcross { locationErrorText }
             }
 
             if !hidesNetworkTarget {
                 sectionLabel("Your network")
                     .padding(.top, Spacing.s1)
 
-                targetCard(
-                    iconStyle: TargetCardIconStyle(
-                        icon: .link,
-                        background: Theme.Color.warmAmberBg,
-                        color: Theme.Color.warmAmber
-                    ),
-                    title: "Connections",
-                    subtitle: "Share with people you trust, wherever they are",
-                    identifier: "pulseTarget_connections"
-                ) {
-                    onSelect(.connections)
+                cardRow {
+                    targetCard(
+                        iconStyle: TargetCardIconStyle(
+                            icon: .link,
+                            background: Theme.Color.warmAmberBg,
+                            color: Theme.Color.warmAmber
+                        ),
+                        title: "Connections",
+                        subtitle: "Share with people you trust, wherever they are",
+                        identifier: "pulseTarget_connections"
+                    ) {
+                        onSelect(.connections)
+                    }
+                    if cardsAcross {
+                        // The other half of the row, so the card is as wide as those above it.
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                    }
                 }
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .padding(.horizontal, Spacing.s4)
+    }
+
+    /// Two cards side by side on a big screen with room for both; one under the other elsewhere, as on a phone.
+    private var cardsAcross: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 560
+    }
+
+    private func cardRow(@ViewBuilder _ cards: () -> some View) -> some View {
+        let layout = cardsAcross
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s3))
+            : AnyLayout(VStackLayout(spacing: Spacing.s2))
+        return layout { cards() }
+            .fixedSize(horizontal: false, vertical: cardsMatchHeights)
+    }
+
+    /// Side by side the cards are as tall as each other, until the list of homes opens in one of them.
+    private var cardsMatchHeights: Bool {
+        cardsAcross && !expandedHomeList
+    }
+
+    private func pickCurrentLocation() {
+        Task {
+            locationError = nil
+            if let target = await viewModel.selectCurrentLocation() {
+                onSelect(target)
+            } else {
+                locationError = "Could not get your location. Check permissions and try again."
+            }
+        }
+    }
+
+    @ViewBuilder private var locationErrorText: some View {
+        if let locationError {
+            Text(locationError)
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.error)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func sectionLabel(_ text: String) -> some View {
@@ -288,6 +336,7 @@ public struct PulsePostTargetPickerView: View {
                 }
             }
             .padding(Spacing.s3)
+            .frame(maxHeight: cardsMatchHeights ? .infinity : nil)
             .background(cardBackground(muted: muted))
             .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
@@ -326,6 +375,7 @@ public struct PulsePostTargetPickerView: View {
                 rows()
             }
         }
+        .frame(maxHeight: cardsMatchHeights ? .infinity : nil)
         .background(cardBackground())
         .pantopusAnimation(.componentState, value: isExpanded)
     }

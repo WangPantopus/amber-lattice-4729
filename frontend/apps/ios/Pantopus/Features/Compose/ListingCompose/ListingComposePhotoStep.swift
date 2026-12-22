@@ -75,6 +75,7 @@ private struct ListingComposeCameraStep: View {
                     Icon(.arrowRight, size: 14, color: Theme.Color.appTextSecondary)
                 }
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("listingComposeSkipManual")
@@ -380,6 +381,7 @@ private struct PhotoTile: View {
                         .padding(Spacing.s2)
                 }
             }
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingCompose_photo_\(index)")
@@ -436,6 +438,7 @@ private struct AddPhotoTile: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
                 )
+                .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingCompose_addPhoto")

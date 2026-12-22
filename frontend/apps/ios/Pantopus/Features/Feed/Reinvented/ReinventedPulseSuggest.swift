@@ -127,7 +127,7 @@ final class ReinventedPulseSuggestModel {
         PulseSuggestStarter(id: "whats-around", label: "What's around", query: "What's around", icon: "sparkles"),
         PulseSuggestStarter(id: "this-weekend", label: "This weekend", query: "What's happening this weekend?", icon: "calendar"),
         PulseSuggestStarter(id: "food-coffee", label: "Food & coffee", query: "Best coffee and food nearby", icon: "coffee"),
-        PulseSuggestStarter(id: "lost-found", label: "Lost & found", query: "Lost and found", icon: "search")
+        PulseSuggestStarter(id: "lost-found", label: "Lost and found", query: "Lost and found", icon: "search")
     ]
 
     private(set) var result: PulseSuggestResponse?
@@ -270,6 +270,6 @@ extension ReinventedPulseView {
     func switchAskToAllTime() {
         guard let prevQuery = ReinventedMapAsk.shared.lit?.q else { return }
         map.pick(time: "all")
-        ReinventedMapAsk.shared.ask(prevQuery, items: map.items, timeOverride: "all")
+        ReinventedMapAsk.shared.ask(prevQuery, on: map, timeOverride: "all")
     }
 }

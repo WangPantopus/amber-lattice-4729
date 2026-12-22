@@ -2,12 +2,15 @@
 // Sonoma County, California: the county's Parcels Public layer, updated monthly. Its license lets anyone share it "for any purpose, even commercially"
 // with credit to "County of Sonoma" and a note of changes: the record's footer names the county, and the dataset line says it was reformatted. Year
 // built, living area, bedrooms, baths, rooms, stories, fireplaces, pool, lot, Proposition 13 assessed values (never market values) and last sale. The
-// homeowner's exemption and other exemption columns are never asked for.
+// homeowner's exemption and other exemption columns are never asked for. Parcels carry no site ZIP, and their city
+// is a code ("SR", "USR"): each is looked up by the ZIP and town of its address in Pantopus's own address registry (lib/address-places.cjs), beside
+// the Census's ZIPs for the county.
 
 const path = require('node:path');
 const { layerRows, cached } = require('../lib/services.cjs');
 const { streetParts, year, isoDate, realUnit, onRecord } = require('../lib/addresses.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { log } = require('../lib/log.cjs');
@@ -15,7 +18,7 @@ const { log } = require('../lib/log.cjs');
 const FIPS = '06097';
 const COUNTY = 'Sonoma County';
 const LAYER = 'https://socogis.sonomacounty.ca.gov/map/rest/services/CRAPublic/ParcelsPublic/FeatureServer/0';
-const COLUMNS = ['OBJECTID', 'APN', 'UseCode', 'UseCodeDescription', 'LandSizeAcres', 'LandSizeSqft', 'HasPool', 'SitusStreetNo', 'SitusDirection', 'SitusStreetName', 'SitusStreetType', 'SitusUnitNumber', 'SitusCity', 'Value601RollYear', 'Value601Land', 'Value601Structure', 'BuildingPrimarySize', 'BuildingPrimaryStories', 'BuildingPrimaryYearBuilt', 'BuildingPrimaryEffectiveYear', 'BuildingPrimaryTotalRooms', 'BuildingPrimaryBedRooms', 'BuildingPrimaryBaths', 'BuildingPrimaryHalfBaths', 'BuildingPrimaryFirePlaces', 'SaleRecordingDate', 'SaleSalesPrice'];
+const COLUMNS = ['OBJECTID', 'APN', 'UseCode', 'UseCodeDescription', 'LandSizeAcres', 'LandSizeSqft', 'HasPool', 'SitusStreetNo', 'SitusDirection', 'SitusStreetName', 'SitusStreetType', 'SitusUnitNumber', 'Value601RollYear', 'Value601Land', 'Value601Structure', 'BuildingPrimarySize', 'BuildingPrimaryStories', 'BuildingPrimaryYearBuilt', 'BuildingPrimaryEffectiveYear', 'BuildingPrimaryTotalRooms', 'BuildingPrimaryBedRooms', 'BuildingPrimaryBaths', 'BuildingPrimaryHalfBaths', 'BuildingPrimaryFirePlaces', 'SaleRecordingDate', 'SaleSalesPrice'];
 
 // What stands on a parcel, from the Assessor's use words (a parcel's words name it whole: "SFD W/GRANNY UNIT" is a house with a second unit).
 function useOf(words, unit) {
@@ -75,20 +78,25 @@ function fromRow(row) {
     put(facts, 'sale_price', positive(row.SaleSalesPrice));
     put(facts, 'sale_date', isoDate(row.SaleRecordingDate));
   }
-  return { id: `pp:${kind}:${FIPS}:${parcel}`, kind, home_type: homeType, address: { ...address, city: String(word(row.SitusCity) || '').toUpperCase(), zip: null }, facts };
+  return { id: `pp:${kind}:${FIPS}:${parcel}`, kind, home_type: homeType, address: { ...address, city: '', zip: null }, facts };
 }
 
 async function* build({ work, today }) {
   const records = new Map();
+  const points = new Map();
   let noAddress = 0;
-  for await (const row of cached(path.join(work, 'ca-sonoma', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS))) {
+  for await (const row of cached(path.join(work, 'ca-sonoma', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { centroids: '4326' }))) {
     const record = fromRow(row);
     if (!record) noAddress += 1;
-    else if (!records.has(record.id)) records.set(record.id, record);
+    else if (!records.has(record.id)) {
+      records.set(record.id, record);
+      points.set(record.id, row.centroid);
+    }
   }
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} parcels, ${noAddress} without a street number`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  placeRecords(list, ({ id }) => points.get(id), { work, fips: FIPS, state: 'CA', name: COUNTY });
   yield {
     fips: FIPS, state: 'CA', name: COUNTY, publisher: 'County of Sonoma, Clerk-Recorder-Assessor', dataset: 'Parcels Public, reformatted', method: 'county', source: 'ca-sonoma', as_of: isoDate(today.getTime()), stale_after_days: 450, extra_zips: zipsByCounty(work, ['06']).get(FIPS) || [], records: list,
   };

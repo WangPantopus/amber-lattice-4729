@@ -10,7 +10,8 @@
 // disabled New / toggles / overflow), mirroring iOS/Android.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
+import { useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   ArrowRight,
@@ -32,6 +33,7 @@ import ErrorState from "@/components/ui/ErrorState";
 import { useSchedulingOwner } from "@/components/scheduling/SchedulingOwnerProvider";
 import { PRIMARY_BLUE, pillarForOwner } from "@/components/scheduling/pillarTokens";
 import { decodeError } from "@/components/scheduling/decodeError";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
 import EventTypeCard, {
   metaLine,
 } from "@/components/scheduling/event-types/EventTypeCard";
@@ -50,7 +52,8 @@ import {
 const NEW_PATH = "/app/scheduling/event-types/new";
 
 export default function EventTypesPage() {
-  const router = useRouter();
+  const router = useOwnerRouter();
+  const queryClient = useQueryClient();
   const owner = useSchedulingOwner();
   const pillar = pillarForOwner(owner.ownerType);
   const paid = webFeatureFlags.schedulingPaid;
@@ -122,10 +125,20 @@ export default function EventTypesPage() {
           /* permission probe is best-effort; mutations still 403 server-side */
         });
     }
+    // A business's team member may read its services; changing them needs catalog.edit.
+    if (owner.ownerType === "business" && owner.ownerId) {
+      queryClient.fetchQuery(businessAccessQuery(owner.ownerId))
+        .then((access) => {
+          if (alive && !(access.hasAccess && (access.isOwner || access.permissions.includes("catalog.edit")))) setCanEdit(false);
+        })
+        .catch(() => {
+          /* best-effort, as above */
+        });
+    }
     return () => {
       alive = false;
     };
-  }, [owner]);
+  }, [owner, queryClient]);
 
   useEffect(() => load(), [load]);
 
@@ -381,7 +394,7 @@ export default function EventTypesPage() {
               aria-hidden
             />
             <span className="text-[11.5px] font-medium text-app-text-secondary">
-              Only owners can edit this catalog.
+              Your role can’t change services. Ask the owner.
             </span>
           </div>
         )}
@@ -430,6 +443,7 @@ export default function EventTypesPage() {
       {phase === "ready" && eventTypes.length === 0 && (
         <EmptyState
           pillarBusiness={isBiz}
+          canEdit={canEdit}
           onCreate={() => router.push(NEW_PATH)}
           onTemplate={(d) => router.push(`${NEW_PATH}?duration=${d}`)}
         />
@@ -490,10 +504,12 @@ export default function EventTypesPage() {
 
 function EmptyState({
   pillarBusiness,
+  canEdit,
   onCreate,
   onTemplate,
 }: {
   pillarBusiness: boolean;
+  canEdit: boolean;
   onCreate: () => void;
   onTemplate: (duration: number) => void;
 }) {
@@ -503,9 +519,10 @@ function EmptyState({
         <CalendarPlus className="h-9 w-9" strokeWidth={1.7} aria-hidden />
       </span>
       <h2 className="mb-1.5 text-base font-semibold text-app-text">
-        You don&apos;t have any {pillarBusiness ? "services" : "event types"}{" "}
+        {canEdit ? "You don't have any" : "No"} {pillarBusiness ? "services" : "event types"}{" "}
         yet
       </h2>
+      {canEdit && <>
       <p className="mb-5 max-w-xs text-sm leading-relaxed text-app-text-secondary">
         An event type is something people can book — a call, a meeting, a visit.
         Start from a template or build your own.
@@ -534,6 +551,7 @@ function EmptyState({
           </button>
         ))}
       </div>
+      </>}
     </div>
   );
 }

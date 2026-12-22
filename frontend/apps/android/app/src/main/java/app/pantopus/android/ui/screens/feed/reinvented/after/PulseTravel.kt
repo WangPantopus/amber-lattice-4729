@@ -116,7 +116,7 @@ class PulsePassViewModel
                 }
                 val id = requestId?.takeIf { it.first == postId }?.second ?: UUID.randomUUID().toString()
                 requestId = postId to id
-                // The original's kind (a local win is a made-up name's, never the passer's); else a Learning.
+                // The original's kind (a local win is a made-up name's, never the passer's); else an Update.
                 val type =
                     StudioPostKind.entries.firstOrNull { it.wire == kind && it != StudioPostKind.LOCAL_WIN } ?: StudioPostKind.LEARNING
                 val request =

@@ -10,26 +10,44 @@
 
 import Foundation
 
+extension DispatchDTO {
+    /// What a request waits for its person to do.
+    enum Waits {
+        /// Quotes to compare.
+        case quotes
+        /// A payment or a booking to finish, changed terms to approve, or work marked done to confirm.
+        case answer
+    }
+
+    /// Nil while the request goes on by itself (still asking, scheduled, being done).
+    var waits: Waits? {
+        if pendingApproval != nil || actions.pay { return .answer }
+        if actions.approve, !openQuotes.isEmpty { return .quotes }
+        return ["changed", "reported_done"].contains(status) ? .answer : nil
+    }
+}
+
 @MainActor
 enum DispatchRequestRows {
-    /// The requests for one of the hub's filters; none while the switch is off or the server has no such route.
-    static func load(filter: String, api: APIClient) async -> [DispatchDTO] {
+    /// The requests for one of the hub's filters: none while the switch is off or the server has no such route, nil when
+    /// they couldn't be read.
+    static func load(filter: String, api: APIClient) async -> [DispatchDTO]? {
         guard DispatchFlags.shared.isOn, filter != "receipts" else { return [] }
         let status = filter == "past" ? "closed" : "active"
         do {
             let page: DispatchPage = try await api.request(DispatchEndpoints.mine(status: status))
             return page.dispatches.filter { matches($0, filter: filter) }
         } catch {
-            if DispatchFailure.isOff(error) { DispatchFlags.shared.noteOff() }
-            return []
+            let isOff = DispatchFailure.isOff(error)
+            if isOff { DispatchFlags.shared.noteOff() }
+            return isOff || ActiveNowStore.isRefusal(error) ? [] : nil
         }
     }
 
     private static func matches(_ dispatch: DispatchDTO, filter: String) -> Bool {
         switch filter {
         case "action_needed":
-            dispatch.actions.approve || dispatch.actions.confirm || dispatch.pendingApproval?.pay != nil
-                || dispatch.status == "changed"
+            dispatch.actions.approve || dispatch.actions.confirm || dispatch.waits != nil
         case "upcoming":
             ["scheduled", "changed", "in_motion"].contains(dispatch.status ?? "")
         default:
@@ -38,9 +56,9 @@ enum DispatchRequestRows {
     }
 
     /// The section, or nil when there is nothing to list.
-    static func section(_ requests: [DispatchDTO]) -> RowSection? {
+    static func section(_ requests: [DispatchDTO], style: SectionStyle = .flat) -> RowSection? {
         guard !requests.isEmpty else { return nil }
-        return RowSection(id: "dispatch", header: "Your requests", rows: requests.map(row))
+        return RowSection(id: "dispatch", header: "Your requests", rows: requests.map(row), style: style)
     }
 
     private static func row(_ dispatch: DispatchDTO) -> RowModel {

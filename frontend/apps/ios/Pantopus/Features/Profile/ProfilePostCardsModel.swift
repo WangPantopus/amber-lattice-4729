@@ -59,6 +59,7 @@ public final class ProfilePostCardsModel {
         var isSaved: Bool?
         var isReposted: Bool?
         var shareCount: Int?
+        var commentCount: Int?
     }
 
     init(viewerId: String?, client: APIClient, store: ScreenStore) {
@@ -91,6 +92,23 @@ public final class ProfilePostCardsModel {
                 overrides[id] = nil
             }
         }
+        rebuild()
+    }
+
+    /// A post changed on its own page: its card takes the new values where it is, as in today's Pulse
+    /// (`PulseFeedViewModel.apply`). A read that started before the change can't put the old ones back.
+    func apply(_ change: PulsePostChange) {
+        guard post(change.postId) != nil else { return }
+        var value = overrides[change.postId, default: Override()]
+        value.hasReacted = change.isGoing ?? value.hasReacted
+        value.likeCount = change.goingCount ?? value.likeCount
+        value.reactions = change.reactions ?? value.reactions
+        value.isSaved = change.isSaved ?? value.isSaved
+        value.isReposted = change.isReposted ?? value.isReposted
+        value.shareCount = change.shareCount ?? value.shareCount
+        value.commentCount = change.commentCount ?? value.commentCount
+        overrides[change.postId] = value
+        actionRevision += 1
         rebuild()
     }
 
@@ -335,6 +353,7 @@ public final class ProfilePostCardsModel {
                 live.isSaved = value.isSaved ?? live.isSaved
                 live.isReposted = value.isReposted ?? live.isReposted
                 live.shareCount = value.shareCount ?? live.shareCount
+                live.commentCount = value.commentCount ?? live.commentCount
             }
             live.pending = pending[post.id] ?? []
             var card = PulseFeedViewModel.card(for: post, viewerId: viewerId, surface: nil, live: live)

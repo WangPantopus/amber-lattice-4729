@@ -41,7 +41,7 @@ const { duck, rowsOf, literal } = require('./lib/duck.cjs');
 const { parseStates } = require('./lib/states.cjs');
 const { foldSql } = require('./lib/fold.cjs');
 const {
-  homeLikeSql, notBusinessSql, notCommercialKindSql, isPractitionerSql, streetKeySql, categoryLabelSql,
+  RULES, NOT_BUSINESS_FEEDS, fakeBrandsSql, homeLikeSql, notBusinessSql, notCommercialKindSql, isPractitionerSql, streetKeySql, categoryLabelSql,
 } = require('./lib/categories.cjs');
 const { foldBlocks, RULE: TIE_RULE } = require('./lib/tie.cjs');
 const { validateRowAddresses } = require('./lib/validateAddresses.cjs');
@@ -361,6 +361,7 @@ async function main() {
     const atpRun = await alltheplaces.latestRun();
     atp = await alltheplaces.fetchPlaces({ run: atpRun, zip: opts.atpZip, states: opts.states, rawDir: opts.raw,
       workDir: opts.work, log });
+    atp = await alltheplaces.fillFromLastCopy(atp, { rawDir: opts.raw, log });
   }
   let fsq = null;
   if (foursquare.configured()) {
@@ -406,11 +407,12 @@ async function main() {
       CASE WHEN category IS NULL THEN []::VARCHAR[] ELSE [category] END AS categories,
       street, city, state AS region, postcode, lat, lng, phone, website, []::VARCHAR[] AS socials,
       CASE WHEN email IS NULL THEN []::VARCHAR[] ELSE [email] END AS emails, hours_json, website AS store_url,
-      NULL::VARCHAR AS open_status, NULL::DOUBLE AS confidence, DATE ${literal(atp.date)} AS source_date,
+      NULL::VARCHAR AS open_status, NULL::DOUBLE AS confidence, run_date AS source_date,
       NULL::VARCHAR AS ovt_dataset, NULL::VARCHAR AS ovt_version,
       atp_id AS atp_link,
       ${placeDefaults}
     FROM read_parquet(${literal(atp.file)}) WHERE name IS NOT NULL
+      AND spider NOT IN (${NOT_BUSINESS_FEEDS.map(literal).join(', ')})
     -- A store finder now and then lists one store twice: one row per AllThePlaces id.
     QUALIFY row_number() OVER (PARTITION BY atp_id ORDER BY spider, street) = 1`);
   }
@@ -463,6 +465,7 @@ async function main() {
   await run(`
     -- Row numbers in source-id order, so a rebuild from the same files numbers and ties every row the same way.
     CREATE TABLE src AS SELECT row_number() OVER (ORDER BY skey) AS rid, * FROM (${parts.join('\nUNION ALL BY NAME\n')});
+    CREATE TABLE fake_brands AS ${fakeBrandsSql('src')};
     CREATE VIEW src2 AS SELECT * EXCLUDE (region), ${stateCodeSql('region')} AS state,
       nullif(regexp_extract(postcode, '^\\s*(\\d{5})', 1), '') AS zip5,
       regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') AS phone_digits
@@ -479,7 +482,9 @@ async function main() {
            THEN '+1' || CASE WHEN length(phone_digits) = 11 AND phone_digits[1] = '1' THEN phone_digits[2:] ELSE phone_digits END
       END AS phone_e164,
       ${domain} AS domain_raw,
-      CASE WHEN s.is_place THEN ${notBusinessSql()} ELSE FALSE END AS not_business
+      CASE WHEN s.is_place THEN ${notBusinessSql()} OR (s.source = 'overture' AND s.phone IS NULL AND s.website IS NULL
+             AND s.brand_wikidata IS NULL AND coalesce(s.brand IN (SELECT brand FROM fake_brands), FALSE))
+        ELSE FALSE END AS not_business
       FROM src2 s LEFT JOIN zip3_state z ON z.zip3 = substr(s.zip5, 1, 3);
     CREATE TABLE rows AS SELECT * EXCLUDE (domain_raw, not_business, reg_home_like, reg_not_commercial_kind),
       CASE WHEN domain_raw IS NULL OR list_contains([${SHARED_DOMAINS.map(literal).join(', ')}], domain_raw)
@@ -492,7 +497,7 @@ async function main() {
     CREATE TABLE loaded_counts AS SELECT source, count(*) AS n, count(*) FILTER (WHERE not_business) AS not_business
       FROM all_rows GROUP BY 1;
     -- Working tables are dropped as soon as they are used: the whole country's would fill the runner's disk.
-    DROP VIEW all_rows; DROP VIEW src2; DROP TABLE src;
+    DROP VIEW all_rows; DROP VIEW src2; DROP TABLE src; DROP TABLE fake_brands;
   `);
   const loaded = rowsOf(await run('SELECT source, n FROM loaded_counts ORDER BY source'));
   const kept = rowsOf(await run('SELECT source, count(*) AS n FROM rows GROUP BY 1 ORDER BY 1'));
@@ -978,9 +983,10 @@ async function main() {
     month: opts.month,
     built_at: new Date().toISOString(),
     scope,
+    rules: RULES,
     sources: {
       overture: { release: ovt.release, file: `raw/overture/${ovt.date}/${path.basename(ovt.file)}` },
-      alltheplaces: atp ? { run: atp.run, file: `raw/alltheplaces/${atp.date}/${path.basename(atp.file)}`, ...(atp.counts ? { read: atp.counts } : {}) } : null,
+      alltheplaces: atp ? { run: atp.run, file: `raw/alltheplaces/${atp.date}/${path.basename(atp.file)}`, ...(atp.counts ? { read: atp.counts } : {}), ...(atp.kept ? { kept: atp.kept } : {}) } : null,
       foursquare: fsq ? { date: fsq.date, file: `raw/foursquare/${fsq.date}/${path.basename(fsq.file)}` } : null,
       registries: Object.fromEntries(regList.map((r) => [r.key, {
         date: r.date, file: `raw/${r.key}/${r.date}/${path.basename(r.file)}`,

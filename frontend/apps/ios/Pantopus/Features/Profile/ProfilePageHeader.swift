@@ -491,6 +491,7 @@ struct ProfileTopBar: View {
         }
         .padding(.horizontal, 6)
         .background(Theme.Color.appBg)
+        .closesOnEscape(enabled: leading == .close, perform: onBack)
         // On an iPad the bar runs the window's width: Back in its top-left corner, More in its top-right.
         .topBarSpansWindow()
     }

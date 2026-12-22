@@ -104,6 +104,8 @@ public struct EditBidSheetView: View {
     private let onSubmit: Submit
     private let onCancel: @MainActor () -> Void
     private let failure: EditBidFailure?
+    /// The amount as the sheet opened with it.
+    private let openedAmount: String
     private let onSetUpPayouts: (@MainActor () -> Void)?
 
     @State private var amount: String
@@ -132,6 +134,7 @@ public struct EditBidSheetView: View {
         } else {
             ""
         }
+        openedAmount = amountString
         _amount = State(initialValue: amountString)
         _message = State(initialValue: target.initialMessage ?? "")
         _eta = State(initialValue: target.initialProposedTime ?? "")
@@ -142,10 +145,13 @@ public struct EditBidSheetView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 header
-                amountField
-                messageField
-                etaField
-                termsField
+                // Two by two on an iPad and the open Duo: the short boxes on the left, the longer words on the right.
+                FittingColumns(minimum: 240, spacing: Spacing.s4) {
+                    amountField
+                    messageField
+                    etaField
+                    termsField
+                }
                 if let errorText, !errorText.isEmpty {
                     Text(errorText)
                         .pantopusTextStyle(.small)
@@ -166,6 +172,7 @@ public struct EditBidSheetView: View {
                                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                     .stroke(Theme.Color.appBorder, lineWidth: 1)
                             )
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .disabled(submitting)
@@ -176,6 +183,10 @@ public struct EditBidSheetView: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
+        .sendsOnCommandReturn(target.isEditing ? "Save Bid" : "Submit Bid", enabled: canSubmit && !submitting) {
+            Task { await submit() }
+        }
+        .closesOnEscape(enabled: isUntouched && !submitting, perform: onCancel)
         .accessibilityIdentifier("edit-bid-sheet")
         .onAppear { failure?.clear() }
     }
@@ -271,6 +282,7 @@ public struct EditBidSheetView: View {
                         RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(submitting)
@@ -296,6 +308,7 @@ public struct EditBidSheetView: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .fill(canSubmit ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(!canSubmit || submitting)
@@ -309,6 +322,14 @@ public struct EditBidSheetView: View {
         parsedAmount() != nil
     }
 
+    /// Nothing typed yet: Esc closes the sheet only then.
+    private var isUntouched: Bool {
+        amount == openedAmount
+            && message == target.initialMessage ?? ""
+            && eta == target.initialProposedTime ?? ""
+            && terms == target.initialTerms ?? ""
+    }
+
     private func parsedAmount() -> Double? {
         let trimmed = amount.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, let value = Double(trimmed), value > 0 else { return nil }
@@ -316,7 +337,7 @@ public struct EditBidSheetView: View {
     }
 
     private func submit() async {
-        guard let value = parsedAmount() else { return }
+        guard !submitting, let value = parsedAmount() else { return }
         submitting = true
         defer { submitting = false }
         errorText = nil

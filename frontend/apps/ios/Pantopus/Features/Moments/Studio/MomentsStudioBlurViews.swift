@@ -31,6 +31,7 @@ struct MomentsStudioBlurOffer: View {
                 .padding(.vertical, Spacing.s2)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.55)))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: 14)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("moments.studio.blurOffer")
@@ -95,6 +96,7 @@ struct MomentsStudioBlurSheet: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 46)
                         .background(Capsule().fill(Theme.Color.primarySolid))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .disabled(working || !(model.studioBlur?.spots.contains(where: \.blur) ?? false))
@@ -154,6 +156,7 @@ struct MomentsStudioBlurSheet: View {
         .frame(height: 38)
         .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
+        .pointerLift(cornerRadius: Radii.pill)
         .contentShape(Capsule())
     }
 }

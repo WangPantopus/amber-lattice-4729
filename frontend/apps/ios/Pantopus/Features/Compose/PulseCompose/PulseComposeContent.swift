@@ -395,7 +395,7 @@ public struct PulseComposeContent: View {
         if let purpose = state.composePurpose {
             HStack(spacing: Spacing.s2) {
                 Icon(purposeFlowIcon(purpose), size: 16, strokeWidth: 2, color: Theme.Color.primary600)
-                Text(purpose.label)
+                Text(purpose.shownLabel)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
             }
@@ -568,7 +568,9 @@ public struct PulseComposeContent: View {
     /// "Solved · 3 replies", "Recommendation", "1 reply".
     private func earlierAnswerMeta(_ post: BeforeYouAskResponse.EarlierPost) -> String {
         var parts: [String] = []
-        if post.type == "recommendation" { parts.append("Recommendation") }
+        if post.type == "recommendation" {
+            parts.append(PulseReinventedFlags.shared.isOn ? PulseComposePurpose.recommend.shownLabel : "Recommendation")
+        }
         if post.solved == true { parts.append("Solved") }
         if let count = post.replyCount, count > 0 { parts.append(count == 1 ? "1 reply" : "\(count) replies") }
         return parts.joined(separator: " · ")
@@ -615,7 +617,7 @@ public struct PulseComposeContent: View {
                     strokeWidth: 2,
                     color: textColor
                 )
-                Text(intent.label)
+                Text(intent.shownLabel)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(textColor)
             }
@@ -631,7 +633,7 @@ public struct PulseComposeContent: View {
         .buttonStyle(.plain)
         .disabled(locked)
         .opacity(locked && !active ? 0.4 : 1)
-        .accessibilityLabel("\(intent.label) post")
+        .accessibilityLabel("\(intent.shownLabel) post")
         .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("composePulseIntentChip_\(intent.rawValue)")
     }
@@ -708,7 +710,7 @@ public struct PulseComposeContent: View {
     }
 
     private var askSection: some View {
-        FormFieldGroup("Ask") {
+        FormFieldGroup(PulseComposePurpose.ask.shownLabel) {
             textField(.title, label: "Title", placeholder: "What do you need?")
             categoryChipRow
             bodyField(label: "Details", placeholder: "Share what you're looking for…", minHeight: 96)
@@ -751,7 +753,7 @@ public struct PulseComposeContent: View {
     }
 
     private var recommendSection: some View {
-        FormFieldGroup("Recommend") {
+        FormFieldGroup(PulseComposePurpose.recommend.shownLabel) {
             textField(.recommendBusiness, label: "Business name", placeholder: "Search or type…")
             ratingPicker
             bodyField(label: "Why you recommend it", placeholder: "Share your experience…", minHeight: 96)
@@ -884,7 +886,7 @@ public struct PulseComposeContent: View {
     }
 
     private var lostSection: some View {
-        FormFieldGroup("Lost & Found") {
+        FormFieldGroup(PulseComposePurpose.lostFound.shownLabel) {
             lostFoundToggle
             bodyField(label: "Description", placeholder: "Describe the item…", minHeight: 96)
             textField(.lostLastSeenLocation, label: "Last seen location", placeholder: "Where?")
@@ -1062,7 +1064,7 @@ public struct PulseComposeContent: View {
     }
 
     private var headsUpSection: some View {
-        FormFieldGroup("Heads Up") {
+        FormFieldGroup(PulseComposePurpose.headsUp.shownLabel) {
             safetyKindChipRow
             textField(.title, label: "Headline", placeholder: "What should people nearby know?")
             if !state.isFlowMode, !state.isIntentLocked {
@@ -1123,10 +1125,10 @@ public struct PulseComposeContent: View {
     private var announceSectionTitle: String {
         guard !state.isNetworkTarget else { return "Post" }
         return switch state.composePurpose {
-        case .localUpdate: "Local Update"
-        case .neighborhoodWin: "Local Win"
-        case .visitorGuide: "Visitor Guide"
-        default: "Announcement"
+        case .localUpdate: PulseComposePurpose.localUpdate.shownLabel
+        case .neighborhoodWin: PulseComposePurpose.neighborhoodWin.shownLabel
+        case .visitorGuide: PulseComposePurpose.visitorGuide.shownLabel
+        default: PulseReinventedFlags.shared.isOn ? PulseComposePurpose.localUpdate.shownLabel : "Announcement"
         }
     }
 

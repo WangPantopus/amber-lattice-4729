@@ -285,6 +285,7 @@ private struct ProfileMonthHeader: View {
                     .accessibilityIdentifier("profileMonthClose")
             }
         }
+        .closesOnEscape(enabled: onClose != nil) { onClose?() }
         // VoiceOver goes to the month that opened beside the chart, as it does when the card comes up.
         .onAppear { if onClose != nil { titleFocused = true } }
     }

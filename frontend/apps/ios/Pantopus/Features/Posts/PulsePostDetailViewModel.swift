@@ -161,6 +161,7 @@ public final class PulsePostDetailViewModel {
         didSet {
             if composerText != oldValue { composerRevision &+= 1 }
             if composerText.isEmpty { pendingComment = nil }
+            UnsentReplies.shared.typed(in: self)
         }
     }
 
@@ -783,6 +784,8 @@ public final class PulsePostDetailViewModel {
                 composerText = ""
                 replyTarget = nil
                 selectedReplyAttachment = nil
+            } else {
+                UnsentReplies.shared.went(body, from: self)
             }
             await fetch(force: true)
             if bizId != nil {

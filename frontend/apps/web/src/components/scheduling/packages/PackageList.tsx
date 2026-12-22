@@ -11,7 +11,7 @@
 // design's sold tally is omitted rather than faked.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import {
   ArchiveRestore,
@@ -49,7 +49,7 @@ import PaidFeatureGate from "@/components/scheduling/packages/PaidFeatureGate";
 const BASE = "/app/scheduling/packages";
 
 export default function PackageList({ owner }: { owner: SchedulingOwnerRef }) {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const pillar = pillarForOwner(owner.ownerType);
 
   const [phase, setPhase] = useState<"loading" | "error" | "ready">("loading");

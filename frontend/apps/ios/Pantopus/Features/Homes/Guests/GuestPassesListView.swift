@@ -23,6 +23,9 @@ public struct GuestPassesListView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensBeside(placeholder: "Pick a pass to see when it works and what it shows.") { row in
+                AnyView(GuestPassPage(viewModel: viewModel, passId: row.id))
+            }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("guestPassesList")
             .task { await viewModel.load() }
