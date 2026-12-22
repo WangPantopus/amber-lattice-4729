@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -71,6 +74,7 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRetakeState
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudio
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudioOpener
 import app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedPostWindowHost
+import app.pantopus.android.ui.screens.feed.reinvented.window.ReinventedWindow
 import app.pantopus.android.ui.screens.feed.reinvented.window.WindowPostActions
 import app.pantopus.android.ui.screens.feed.reinvented.window.rememberWindowed
 import app.pantopus.android.ui.theme.PantopusColors
@@ -105,9 +109,11 @@ data class ReinventedPulseActions(
     val onOpenPost: (String) -> Unit,
     /** The viewer, once a Moment or a ring is queued in it. */
     val onWatch: () -> Unit,
-    /** + then Moment: the Studio, as the Moments tab's + opens it. */
+    /** The Studio, as the Moments tab's + opens it (a Retake, a shared sky). */
     val onCompose: () -> Unit,
-    /** + then Post: today's Pulse composer, as it opens from elsewhere in the app. */
+    /** + then Moment: the Studio, knowing it was opened from here ([MADE_FROM_KEY]). */
+    val onMakeMoment: () -> Unit,
+    /** + then Post: today's Pulse composer, knowing the same. */
     val onWritePost: () -> Unit,
     /** A plan's own screen in Plans. */
     val onOpenPlan: (String) -> Unit,
@@ -122,6 +128,10 @@ data class ReinventedPulseActions(
      * or quotes, the owner line); null: the chooser as it was.
      */
     val createMore: ReinventedCreateMore? = null,
+    /** "Set my Home", in the question after a new post ([ReinventedHomePromptHost]). */
+    val onSetHome: () -> Unit = {},
+    /** Something of the app's own lies over Pulse (the side menu). */
+    val covered: () -> Boolean = { false },
 )
 
 /**
@@ -145,16 +155,21 @@ fun ReinventedPulseScreen(
     // PHASE-5 B: the filters kept for this person, carried by the list's and the map's first reads.
     ReadsFiltered(filtersModel, viewModel, mapModel, followModel)
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val cards by viewModel.cards.cards.collectAsStateWithLifecycle()
-    ReadsInOrder(viewModel, mapModel, state)
+    ReadsInOrder(viewModel, mapModel, followModel, state)
     var height by rememberReinventedHeight(filtersModel)
+    CountsOpening(height)
     BackHandler(enabled = height != ReinventedHeight.Middle) { height = ReinventedHeight.Middle }
     val places = rememberReinventedPlaces(scrollToTop) { height = ReinventedHeight.Middle }
-    // What the map shows is listed from the same place as everything within reach, so what both hold stands the same way.
-    LaunchedEffect(state.here) { followModel.readFrom(state.here) }
+    var atlas by rememberSaveable { mutableStateOf(false) }
+    // The person's own new post or Moment: its list comes up, from its top, and a lowered sheet rises to show it.
+    val ownNew =
+        rememberOwnNewShown(viewModel, followModel) {
+            atlas = false
+            places.toTop()
+            if (height == ReinventedHeight.Map) height = ReinventedHeight.Middle
+        }
     val nowMs = rememberMinuteClock()
     val watch = remember(viewModel, windowActions) { ReinventedWatch(viewModel, windowActions.onWatch, windowActions.onOpenAuthor) }
-    var atlas by rememberSaveable { mutableStateOf(false) }
     val atlasState by atlasModel.state.collectAsStateWithLifecycle()
     val atlasHook = rememberAtlasHook(atlas, atlasState, atlasModel) { atlas = it }
     // A place searched (2026-11-29), or the map left away from the person's own place (2026-12-04): the full list keeps
@@ -165,10 +180,7 @@ fun ReinventedPulseScreen(
     val onAdd = { choosing = true }
     val list: @Composable (Modifier, Boolean) -> Unit = ReinventedPulseScreenList@{ modifier, following ->
         if (atlas) {
-            val below = reinventedBelow(open = !following)
-            ReinventedAtlasList(atlasState, atlasModel::openMoment, atlasModel::loadMore, atlasModel::retry, modifier, below) {
-                LivingAtlasSearch(onOpenOwn = atlasModel::openMoment, onOpenMoment = watch::moment, onOpenPost = windowActions.onOpenPost)
-            }
+            ReinventedAtlasPane(atlasModel, atlasState, watch, windowActions, reinventedBelow(open = !following), modifier)
             return@ReinventedPulseScreenList
         }
         ReinventedListPane(
@@ -189,38 +201,70 @@ fun ReinventedPulseScreen(
             open = !following,
             // At full the reach's whole list, unless the list keeps the part of the map it last read.
             keepsArea = keepsArea,
+            standsOut = ownNew.row,
             modifier = modifier,
         )
     }
     ReinventedCreateHost(choosing, windowActions) { choosing = false }
-    ReinventedPulseLayout(
-        height = height,
-        onHeight = { height = it },
-        state = state,
-        filtersModel = filtersModel,
-        followModel = followModel,
-        onPinPicked = { places.pin.value = it },
-        actions = windowActions,
-        onPickReach = viewModel::pickReach,
-        onPickCircle = viewModel::pickCircle,
-        mapModel = mapModel,
-        onOpenMoment = watch::moment,
-        onOpenRing = watch::ring,
-        onOpenGroup = watch::group,
-        atlas = atlasHook,
-        onAdd = onAdd,
-        list = list,
-    )
-    ReinventedCardSheets(viewModel.cards, cards, windowActions.onQuotePost)
-    FollowCardSheets(followModel, windowActions.onQuotePost)
+    WithHomePrompt(viewModel, windowActions) {
+        ReinventedPulseLayout(
+            height = height,
+            onHeight = { height = it },
+            state = state,
+            filtersModel = filtersModel,
+            followModel = followModel,
+            onPinPicked = { places.pin.value = it },
+            actions = windowActions,
+            onPickReach = viewModel::pickReach,
+            onPickCircle = viewModel::pickCircle,
+            mapModel = mapModel,
+            onOpenMoment = watch::moment,
+            onOpenRing = watch::ring,
+            onOpenGroup = watch::group,
+            atlas = atlasHook,
+            onAdd = onAdd,
+            list = list,
+        )
+    }
+    ReinventedPostSheets(viewModel, followModel, windowActions.onQuotePost)
     ReinventedAtlasItem(atlasState, atlasModel::close, atlasModel::askDelete, atlasModel::keep, atlasModel::deleteForGood)
-    ReinventedListSheets(watch)
-    watch.KeptCard()
-    MomentMailItHost(viewModel.viewer)
+    ReinventedListSheets(watch, viewModel.viewer)
     TogetherStudioOpener(windowActions.onCompose)
-    ReinventedPostingToastOverlay(viewModel, mapModel) {
+    ReinventedPostingToastOverlay(viewModel, mapModel, ownNew) {
         if (atlas) atlas = false
         if (height == ReinventedHeight.List) height = ReinventedHeight.Middle
+    }
+}
+
+/**
+ * [content] and "Set your Home once…" over it ([ReinventedHomePromptHost]), once it is clear: no sheet, dialog or menu open
+ * (each has a window of its own, so Pulse's lost the focus), no post's window, nobody typing, no finger down.
+ */
+@Composable
+private fun WithHomePrompt(
+    viewModel: ReinventedPulseViewModel,
+    actions: ReinventedPulseActions,
+    content: @Composable () -> Unit,
+) {
+    var touched by remember { mutableStateOf(false) }
+    val window = LocalWindowInfo.current
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Box(Modifier.fillMaxSize().tellsTouches { touched = it }) { content() }
+    ReinventedHomePromptHost(
+        rowSince = { viewModel.own.new.value?.shownAt },
+        clear = { window.isWindowFocused && !typing && !touched && !actions.covered() && ReinventedWindow.content.value == null },
+        onSetHome = actions.onSetHome,
+    )
+}
+
+/** Pulse opened with its list open, at the size kept for the person: counted as the list opened. Not on coming back to it. */
+@Composable
+private fun CountsOpening(height: ReinventedHeight) {
+    val counts: ReinventedCountsViewModel = hiltViewModel()
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!opened && height == ReinventedHeight.List) counts.listOpened(swipe = null)
+        opened = true
     }
 }
 
@@ -232,12 +276,14 @@ private fun ReinventedCreateHost(
     onDismiss: () -> Unit,
 ) {
     if (!choosing) return
+    val counts: ReinventedCountsViewModel = hiltViewModel()
     ReinventedCreateChooser(more = actions.createMore, onDismissed = onDismiss) { kind ->
         onDismiss()
+        kind?.let(counts::started)
         when (kind) {
             ReinventedCreateKind.Moment -> {
                 TogetherStudio.reset()
-                actions.onCompose()
+                actions.onMakeMoment()
             }
             ReinventedCreateKind.Post -> actions.onWritePost()
             null -> Unit
@@ -245,25 +291,51 @@ private fun ReinventedCreateHost(
     }
 }
 
-/** Phase 3 (CONTRACT 8e): the Retake opened from the list and the Studio it asks for, tonight's sky, and a pinboard. */
+/**
+ * Phase 3 (CONTRACT 8e): the Retake opened from the list and the Studio it asks for, tonight's sky, a pinboard, a kept
+ * Moment's card, and one to mail.
+ */
 @Composable
-private fun ReinventedListSheets(watch: ReinventedWatch) {
+private fun ReinventedListSheets(
+    watch: ReinventedWatch,
+    viewer: String?,
+) {
     MomentRetakeListSheet()
     MomentConvergenceListSheet()
     MomentPinboardListSheet(onOpenPiece = watch::piece)
+    watch.KeptCard()
+    MomentMailItHost(viewer)
 }
 
-/** The following list's posts have their own cards (PHASE-6 B): their menus, Repost sheets and toast. */
+/** The posts' menus and Repost sheets; the following list's have their own cards (PHASE-6 B), and a toast. */
 @Composable
-private fun FollowCardSheets(
+private fun ReinventedPostSheets(
+    viewModel: ReinventedPulseViewModel,
     followModel: ReinventedFollowViewModel,
     onQuotePost: ((String) -> Unit)?,
 ) {
-    val cards by followModel.cards.cards.collectAsStateWithLifecycle()
+    val listed by viewModel.cards.cards.collectAsStateWithLifecycle()
+    val followed by followModel.cards.cards.collectAsStateWithLifecycle()
     val toast by followModel.toast.collectAsStateWithLifecycle()
-    ReinventedCardSheets(followModel.cards, cards, onQuotePost)
+    ReinventedCardSheets(viewModel.cards, listed, onQuotePost)
+    ReinventedCardSheets(followModel.cards, followed, onQuotePost)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         ReinventedToast(toast, onDismiss = followModel::dismissToast)
+    }
+}
+
+/** My Atlas in the sheet, with its search over it. */
+@Composable
+private fun ReinventedAtlasPane(
+    model: ReinventedAtlasViewModel,
+    state: ReinventedAtlasState,
+    watch: ReinventedWatch,
+    actions: ReinventedPulseActions,
+    below: Dp,
+    modifier: Modifier,
+) {
+    ReinventedAtlasList(state, model::openMoment, model::loadMore, model::retry, modifier, below) {
+        LivingAtlasSearch(onOpenOwn = model::openMoment, onOpenMoment = watch::moment, onOpenPost = actions.onOpenPost)
     }
 }
 
@@ -283,8 +355,11 @@ private fun rememberReinventedHeight(filters: ReinventedFiltersViewModel): Mutab
 private fun ReadsInOrder(
     viewModel: ReinventedPulseViewModel,
     mapModel: ReinventedMapViewModel,
+    followModel: ReinventedFollowViewModel,
     state: ReinventedPulseState,
 ) {
+    // What the map shows is listed from the same place as everything within reach, so what both hold stands the same way.
+    LaunchedEffect(state.here) { followModel.readFrom(state.here) }
     val firstPage by viewModel.firstPage.collectAsStateWithLifecycle()
     app.pantopus.android.core.perf.ReportContentShown(
         "pulse",
@@ -328,8 +403,12 @@ private fun ReadsFiltered(
     val mapQuery = filters.query(time, filtersModel.since, list = false)
     // The filters' kinds go as `kinds`: the list's chip stays All.
     val chip = ReinventedPulseViewModel.ALL
+    // A time the app itself went to (posting turns Tonight back to All time) isn't the person's choice.
+    var chosen by remember { mutableStateOf(filters to noPlace) }
     LaunchedEffect(listQuery, chip) {
-        viewModel.filter(listQuery, chip, filters.kinds)
+        val byPerson = mapState.persistTime || chosen != filters to noPlace
+        chosen = filters to noPlace
+        viewModel.filter(listQuery, chip, filters.kinds, byPerson)
         followModel.filter(listQuery, chip, filters.kinds)
     }
     LaunchedEffect(mapQuery) { mapModel.filter(mapQuery) }
@@ -519,6 +598,7 @@ private fun ReinventedPulseLayout(
     val pulseMap by mapModel.state.collectAsStateWithLifecycle()
     val postings by mapModel.postings.collectAsStateWithLifecycle()
     val spotlightId by mapModel.spotlightId.collectAsStateWithLifecycle()
+    val counts: ReinventedCountsViewModel = hiltViewModel()
     // The phone and wide layouts host the same list under different map controls.
     var guessSpotsOpen by rememberSaveable { mutableStateOf(false) }
     var askedPostingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -821,7 +901,10 @@ private fun ReinventedPulseLayout(
                 follow::uncovered,
                 onMapRest = { mapRest = it },
                 lineDim = lineDim,
-                onHand = filtersModel::keepHeight,
+                onHand = { rest, byList ->
+                    filtersModel.keepHeight(rest)
+                    if (rest == ReinventedHeight.List) counts.listOpened(swipe = byList)
+                },
             ) { top ->
                 ReinventedPhoneOverMap(tools, top, 0.dp, null, atlas.on, camera.isMoving, mapModel)
                 ReinventedFirstLookNote(mapModel.firstLook, top + noteTop)
@@ -847,7 +930,7 @@ private fun BoxScope.ReinventedOverMap(
     onUncovered: (left: Float, top: Float, right: Float, bottom: Float) -> Unit,
     onMapRest: (ReinventedHeight) -> Unit,
     lineDim: Boolean,
-    onHand: (ReinventedHeight) -> Unit,
+    onHand: (rest: ReinventedHeight, byList: Boolean) -> Unit,
     overMap: @Composable BoxScope.(top: Dp) -> Unit,
 ) {
     val (full, width) = size
@@ -857,12 +940,14 @@ private fun BoxScope.ReinventedOverMap(
     // PHASE-6 A3: the half rest against the window, so today's tab bar sliding away never moves the sheet.
     val (half, placed) = rememberReinventedHalf()
     Box(Modifier.matchParentSize().then(placed))
-    val sheet = rememberReinventedSheet(height, onHeight, header, full, half, onHand)
+    var lifts by remember { mutableStateOf<ReinventedSheetRaise?>(null) }
+    val sheet = rememberReinventedSheet(height, onHeight, header, full, half) { rest -> onHand(rest, lifts?.choseIt() == true) }
     val raise = rememberReinventedSheetRaise(sheet)
     SideEffect {
+        lifts = raise
         raise.stood = { rest ->
             if (rest != height) {
-                onHand(rest)
+                onHand(rest, raise.choseIt())
                 onHeight(rest)
             }
         }

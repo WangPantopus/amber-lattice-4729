@@ -289,7 +289,8 @@ class ReinventedMapViewModel
                                 null
                             }
                             is MomentPostingOutcome.Live -> {
-                                outcome.moment.liveNotice()?.let(_postingMessages::tryEmit)
+                                // Made from Pulse's +, its line comes with its row ([ReinventedPulseViewModel.own]).
+                                if (!posting.isFromPulse(outcome.moment.id)) outcome.moment.liveNotice()?.let(_postingMessages::tryEmit)
                                 spotlight(outcome.moment.id)
                                 frame(outcome.moment.latitude, outcome.moment.longitude)
                             }
@@ -587,7 +588,7 @@ private fun ReinventedBox?.destinationBox(
     )
 }
 
-private fun MomentDto.liveNotice(): String? {
+internal fun MomentDto.liveNotice(): String? {
     val shows = "It shows for ${if (hours == 1) "1 hour" else "$hours hours"}."
     val part = series
     return when {

@@ -58,6 +58,7 @@ class ReinventedRepository
         private val server: ReinventedServer,
     ) {
         /** One page of the list (CONTRACT 6a). [miles] goes only with `around`. */
+        @Suppress("LongParameterList") // The route's own query, one parameter each.
         suspend fun list(
             reach: String,
             miles: Int?,
@@ -68,6 +69,8 @@ class ReinventedRepository
             circle: String? = null,
             // CONTRACT 10a: the filters, each left out while null.
             filters: ReinventedFilterQuery? = null,
+            // The reader's own new post or Moment, first ([ReinventedOwnNewStore]).
+            first: String? = null,
         ): NetworkResult<ReinventedListResponse> =
             // A circle's 404 is the circle gone (CIRCLE_NOT_FOUND), not an older server: today's Pulse stays out of it.
             guarded(behindOn404 = circle == null) {
@@ -88,6 +91,7 @@ class ReinventedRepository
                     since = filters?.since,
                     time = filters?.time,
                     noPlace = "1".takeIf { filters?.noPlace == true },
+                    first = first,
                 )
             }
 
@@ -102,6 +106,7 @@ class ReinventedRepository
             chip: String,
             filters: ReinventedFilterQuery?,
             cursor: String?,
+            first: String? = null,
         ): NetworkResult<ReinventedListResponse> =
             guarded {
                 api.list(
@@ -124,6 +129,7 @@ class ReinventedRepository
                     east = degrees(box.east),
                     noPlace = "1".takeIf { filters?.noPlace == true },
                     order = "place",
+                    first = first,
                 )
             }
 

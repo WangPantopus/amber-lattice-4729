@@ -124,6 +124,22 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 
+/** Posted: away from the composer, after long enough to read its "Posted". Made from the new Pulse there is none: Pulse says it. */
+@Composable
+private fun LeavesOncePosted(
+    viewModel: PulseComposeViewModel,
+    onLeave: (postId: String?) -> Unit,
+) {
+    val shouldDismiss by viewModel.shouldDismiss.collectAsStateWithLifecycle()
+    LaunchedEffect(shouldDismiss) {
+        if (!shouldDismiss) return@LaunchedEffect
+        val postId = (viewModel.state.value as? PulseComposeUiState.Success)?.postId
+        if (viewModel.toast.value != null) delay(700)
+        viewModel.acknowledgeDismiss()
+        onLeave(postId)
+    }
+}
+
 /**
  * P2.1 — Pulse compose form. Five intent variants (Ask / Recommend /
  * Event / Lost & Found / Announce). Mirrors the iOS `PulseComposeView`
@@ -171,7 +187,6 @@ fun PulseComposeScreen(
     val fields by viewModel.fields.collectAsStateWithLifecycle()
     val photos by viewModel.photos.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
-    val shouldDismiss by viewModel.shouldDismiss.collectAsStateWithLifecycle()
     val prefillState by viewModel.prefillState.collectAsStateWithLifecycle()
     val selectedPlaceTag by viewModel.selectedPlaceTag.collectAsStateWithLifecycle()
     val earlierAnswers by viewModel.earlierAnswers.collectAsStateWithLifecycle()
@@ -218,15 +233,9 @@ fun PulseComposeScreen(
         }
     }
 
-    LaunchedEffect(shouldDismiss) {
-        if (shouldDismiss) {
-            val postId =
-                (state as? PulseComposeUiState.Success)?.postId
-            delay(700)
-            viewModel.acknowledgeDismiss()
-            onPosted(postId)
-            onBack()
-        }
+    LeavesOncePosted(viewModel) { postId ->
+        onPosted(postId)
+        onBack()
     }
 
     var isLoadingMedia by remember { mutableStateOf(false) }

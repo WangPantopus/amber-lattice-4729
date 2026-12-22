@@ -169,11 +169,12 @@ private fun postingPillLabel(posting: MomentPosting): String =
         else -> "Posting · ${(posting.progress * 100).roundToInt()}%"
     }
 
-/** Displays Pulse and Moment-publishing toasts and reveals the map when a placed Moment or Post publishes. */
+/** Displays Pulse, new-post and Moment-publishing toasts and reveals the map when a placed Moment or Post publishes. */
 @Composable
 internal fun ReinventedPostingToastOverlay(
     viewModel: ReinventedPulseViewModel,
     mapModel: ReinventedMapViewModel,
+    ownNew: ReinventedOwnNewShown,
     onRevealMap: () -> Unit = {},
 ) {
     val pulseToast by viewModel.toast.collectAsStateWithLifecycle()
@@ -185,6 +186,7 @@ internal fun ReinventedPostingToastOverlay(
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, contentAlignment = Alignment.BottomCenter) {
         ReinventedToast(pulseToast, onDismiss = viewModel::dismissToast)
         ReinventedToast(message, onDismiss = { message = null }, modifier = Modifier.testTag("reinventedPulse.liveNote"))
+        ReinventedToast(ownNew.line, onDismiss = { ownNew.line = null }, modifier = Modifier.testTag("reinventedPulse.postedNote"))
     }
 }
 

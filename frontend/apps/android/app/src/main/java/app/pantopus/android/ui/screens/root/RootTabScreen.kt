@@ -72,6 +72,8 @@ import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.businesses.PosReturn
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailboxRepository
+import app.pantopus.android.data.pulse.MADE_FROM_KEY
+import app.pantopus.android.data.pulse.MADE_FROM_PULSE
 import app.pantopus.android.sharein.ShareInCardPhoto
 import app.pantopus.android.sharein.ShareInDestination
 import app.pantopus.android.sharein.ShareInLanding
@@ -1833,7 +1835,10 @@ private object ChildRoutes {
     const val COMPOSE_POST =
         "feed/compose?$COMPOSE_INTENT_KEY={$COMPOSE_INTENT_KEY}&$COMPOSE_BODY_KEY={$COMPOSE_BODY_KEY}" +
             "&$COMPOSE_TITLE_KEY={$COMPOSE_TITLE_KEY}&$COMPOSE_DRAFT_FIELDS_KEY={$COMPOSE_DRAFT_FIELDS_KEY}" +
-            "&$COMPOSE_ATTACHMENT_KEY={$COMPOSE_ATTACHMENT_KEY}&$COMPOSE_QUOTE_KEY={$COMPOSE_QUOTE_KEY}"
+            "&$COMPOSE_ATTACHMENT_KEY={$COMPOSE_ATTACHMENT_KEY}&$COMPOSE_QUOTE_KEY={$COMPOSE_QUOTE_KEY}&$MADE_FROM_KEY={$MADE_FROM_KEY}"
+
+    /** The composer opened from the new Pulse's +: Pulse then shows the new post first, and says where it went. */
+    fun composePostFromPulse(): String = "${composePost(PulseIntent.All.key)}&$MADE_FROM_KEY=$MADE_FROM_PULSE"
 
     /** The composer opened by "Repost with your words", with [postId] quoted under the text box. */
     fun quotePost(postId: String): String = "${composePost(PulseIntent.All.key)}&$COMPOSE_QUOTE_KEY=${Uri.encode(postId)}"
@@ -3270,10 +3275,6 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             // A card takes a photo of the person's own while cards are open and the memories key is on.
             cards = christmasCardsOpen && LaunchFeatures.holidayCardMemories,
         )
-    // "Set your Home once" (2026-11-30): offered once, after a post near where the person posted before.
-    app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptHost(
-        onSetHome = { navController.navigate(ChildRoutes.ADD_HOME) },
-    )
     ShareInLanding(places = shareInPlaces, name = currentHandle, nav = navController) { shared ->
         ChildRoutes.shareIn(appContext, shared, shareInPlaces)?.let { route ->
             // A Moment is made over the Moments map, so the person lands on it once it has posted (as on iPhone).
@@ -4797,7 +4798,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
                                     onWatch = { navController.navigate(MomentsRoutes.WATCH) { launchSingleTop = true } },
                                     onCompose = { navController.navigate(MomentsRoutes.compose()) },
-                                    onWritePost = { navController.navigate(ChildRoutes.composePost(PulseIntent.All.key)) },
+                                    onMakeMoment = { navController.navigate(MomentsRoutes.composeFromPulse()) },
+                                    onWritePost = { navController.navigate(ChildRoutes.composePostFromPulse()) },
+                                    onSetHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+                                    covered = { !navDrawerState.isClosed },
                                     onOpenPlan = { planId -> navController.navigate(PlansRoutes.plan(planId)) },
                                     onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
                                     onOpenAuthor = { link -> navController.navigate(ChildRoutes.pulseAuthor(link)) },
@@ -8182,6 +8186,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 defaultValue = ""
                             },
                             navArgument(ChildRoutes.COMPOSE_QUOTE_KEY) {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
+                            navArgument(MADE_FROM_KEY) {
                                 type = NavType.StringType
                                 defaultValue = ""
                             },

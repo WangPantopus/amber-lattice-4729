@@ -45,7 +45,12 @@ internal class ReinventedPlaces(
     /** Everything within reach. */
     val whole: LazyListState,
     val pin: MutableState<ReinventedMapItem?>,
-)
+) {
+    fun toTop() {
+        small.requestScrollToItem(0)
+        whole.requestScrollToItem(0)
+    }
+}
 
 /** What the lists read and where their taps go. */
 internal class ReinventedPane(
@@ -73,15 +78,15 @@ internal fun rememberReinventedPlaces(
     val small = rememberLazyListState()
     val whole = rememberLazyListState()
     val pin = remember { mutableStateOf<ReinventedMapItem?>(null) }
+    val places = remember(small, whole, pin) { ReinventedPlaces(small, whole, pin) }
     val top by rememberUpdatedState(onTop)
     LaunchedEffect(scrollToTop) {
         scrollToTop?.collect {
-            small.requestScrollToItem(0)
-            whole.requestScrollToItem(0)
+            places.toTop()
             top()
         }
     }
-    return remember(small, whole, pin) { ReinventedPlaces(small, whole, pin) }
+    return places
 }
 
 /** One of the two lists: its rows, its place, and what its taps and a pull do. */
@@ -111,6 +116,8 @@ internal fun ReinventedListPane(
     nowMs: Long,
     open: Boolean,
     keepsArea: Boolean,
+    /** The key of the person's own new row, while it stands out. */
+    standsOut: String?,
     modifier: Modifier = Modifier,
 ) {
     val state by pane.viewModel.state.collectAsStateWithLifecycle()
@@ -124,7 +131,7 @@ internal fun ReinventedListPane(
         if (around && open && keepsArea) OwnPlaceChip(pane)
         Box(Modifier.weight(1f).clipToBounds().pullRefresh(pull)) {
             ReinventedPulseList(
-                shown.state,
+                shown.state.copy(standsOut = standsOut),
                 shown.cards,
                 nowMs,
                 shown.place,
@@ -196,7 +203,8 @@ private fun smallList(
         top = followTop(searched, pane.onClearPlace, aliveNow(pane)),
         dimmed = dims && follow.stale,
         onPull = {
-            pane.follow.refresh(pulled = true)
+            pane.viewModel.own.forget()
+            pane.follow.refresh(fromTop = true)
             pane.mapModel.refresh()
             pane.viewModel.readStrip()
             // The reach's own list failed at open and nothing else asks it again from here.

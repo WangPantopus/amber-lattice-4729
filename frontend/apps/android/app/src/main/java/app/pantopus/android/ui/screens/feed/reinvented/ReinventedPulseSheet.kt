@@ -251,7 +251,7 @@ internal fun ReinventedSheet(
                 .clip(shape)
                 .background(PantopusColors.appBg)
                 .testTag("reinventedPulse.sheet")
-                .then(if (raise != null) Modifier.tellsTouches(raise) else Modifier),
+                .then(if (raise != null) Modifier.tellsTouches(raise::touch) else Modifier),
     ) {
         SheetHeader(sheet, line, lineDim, headerEnd)
         val space = Modifier.fillMaxWidth().weight(1f)

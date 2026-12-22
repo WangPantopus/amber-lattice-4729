@@ -35,6 +35,7 @@ import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
+import app.pantopus.android.data.pulse.ReinventedOwnNewStore
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.pulse.ReinventedRepository
 import app.pantopus.android.ui.screens.profile.ProfilePostCards
@@ -51,6 +52,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -95,6 +98,7 @@ class ReinventedFollowViewModel
         private val moments: MomentsRepository,
         private val postsRefresh: PulsePostsRefreshNotifier,
         private val auth: AuthRepository,
+        private val ownNew: ReinventedOwnNewStore,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ReinventedFollowState())
         val state: StateFlow<ReinventedFollowState> = _state.asStateFlow()
@@ -176,6 +180,13 @@ class ReinventedFollowViewModel
                     if (on) refresh()
                 }
             }
+            // The person's own new post, first in this list too, from its top; forgotten, no area is kept with it first.
+            viewModelScope.launch {
+                ownNew.new.map { it?.takeIf { own -> !own.inCircle }?.id }.distinctUntilChanged().drop(1).collect { first ->
+                    kept.clear()
+                    if (first != null) refresh(fromTop = true)
+                }
+            }
         }
 
         /** Answered or solved on its own page: the post's card says so on the way back, where it stands. */
@@ -238,9 +249,9 @@ class ReinventedFollowViewModel
             readSoon(waitMs = 0L)
         }
 
-        /** Read the area again (something new, "Try again"); [pulled] down by hand, from its top. */
-        fun refresh(pulled: Boolean = false) {
-            if (pulled) place = ReinventedPlace.Top
+        /** Read the area again (something new, "Try again"); [fromTop]: pulled down by hand, or the person's own new post. */
+        fun refresh(fromTop: Boolean = false) {
+            if (fromTop) place = ReinventedPlace.Top
             restedAt = SystemClock.elapsedRealtime()
             readSoon(waitMs = 0L)
         }
@@ -274,7 +285,7 @@ class ReinventedFollowViewModel
             val revision = cards.actionRevision
             reading =
                 viewModelScope.launch {
-                    when (val answer = repository.listInBox(area, at, chip, filters, cursor)) {
+                    when (val answer = repository.listInBox(area, at, chip, filters, cursor, ownNew.first(circle = false))) {
                         is NetworkResult.Success -> show(answer.data, appending = true, revision = revision, area = area)
                         is NetworkResult.Failure -> moreFailed(answer.error)
                     }
@@ -315,7 +326,7 @@ class ReinventedFollowViewModel
                             delay(SLOW_MS)
                             if (serial == mine) _state.update { it.copy(stale = false, failed = it.list.items.isNotEmpty()) }
                         }
-                    val answer = repository.listInBox(area, at, chip, filters, cursor = null)
+                    val answer = repository.listInBox(area, at, chip, filters, cursor = null, first = ownNew.first(circle = false))
                     slow.cancel()
                     if (serial != mine) return@launch
                     when (answer) {

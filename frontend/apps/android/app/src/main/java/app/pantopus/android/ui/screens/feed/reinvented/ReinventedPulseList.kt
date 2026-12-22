@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.moments.MomentDto
-import app.pantopus.android.data.api.models.reinvented.PulseTravelDto
 import app.pantopus.android.data.api.models.reinvented.shownConvergence
 import app.pantopus.android.data.api.models.reinvented.shownPinboard
 import app.pantopus.android.data.api.models.reinvented.shownRetake
@@ -58,7 +57,6 @@ import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.screens.feed.living.LivingFollowedPlaces
 import app.pantopus.android.ui.screens.feed.living.LivingWindowsRow
-import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCard
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.reinvented.after.EyesOnNearSection
@@ -74,7 +72,6 @@ import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentImages
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
 import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
-import app.pantopus.android.ui.screens.profile.ProfilePostCardActions
 import app.pantopus.android.ui.screens.profile.profilePostHasOptions
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -154,8 +151,15 @@ private fun LoadedRows(
     val single = reinventedSingleRows()
     val lines = remember(rows, growing, single) { reinventedLines(rows, growing, single) }
     val hooks =
-        remember(nowMs, state.here, actions) {
-            ReinventedTileHooks(nowMs, state.here, actions.onShowOnMap, actions.onOpenMoment, actions.onOpenAuthor)
+        remember(nowMs, state.here, actions, state.standsOut) {
+            ReinventedTileHooks(
+                nowMs,
+                state.here,
+                actions.onShowOnMap,
+                actions.onOpenMoment,
+                actions.onOpenAuthor,
+                standsOut = state.standsOut,
+            )
         }
     RestoreWindowListPosition(lines, listState, state.noPlaceRowAtEnd)
     // More is read as the end of what shows nears, never while a read is out.
@@ -341,7 +345,7 @@ private fun WholeRow(
             val cell = ReinventedCell(row.moment)
             if (row.kept) KeptCard(cell, hooks) else ReinventedMomentLead(cell, hooks, Modifier.padding(horizontal = Spacing.s3))
         }
-        is ReinventedRow.Post -> PostThatStays(row.card, actions.cards, row.travel, actions.viewer, actions.onOpenAuthor)
+        is ReinventedRow.Post -> PostThatStays(row, actions, standsOut = hooks.standsOut == row.key)
         is ReinventedRow.Heading -> Heading(row.words)
         is ReinventedRow.Why -> WhyLine(row.words)
     }
@@ -555,14 +559,15 @@ private fun BandLine(row: ReinventedRow.Band) {
 /** A post that stays: its status line over today's Pulse card, in a border. */
 @Composable
 private fun PostThatStays(
-    card: PulsePostCardContent,
-    actions: ProfilePostCardActions,
-    travel: PulseTravelDto? = null,
-    viewer: String? = null,
-    onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
+    row: ReinventedRow.Post,
+    list: ReinventedListActions,
+    standsOut: Boolean,
 ) {
+    val card = row.card
+    val actions = list.cards
+    val travel = row.travel
     val origin = LocalWindowOrigin.current
-    val rowKey = "post-${card.id}"
+    val rowKey = row.key
     val shape = RoundedCornerShape(Radii.lg)
     Column(
         modifier =
@@ -572,6 +577,7 @@ private fun PostThatStays(
                 .clip(shape)
                 .background(PantopusColors.appSurface)
                 .border(1.dp, PantopusColors.appBorder, shape)
+                .standsOut(standsOut, shape)
                 .testTag("reinventedPulse.post.${card.id}"),
     ) {
         Text(
@@ -595,12 +601,12 @@ private fun PostThatStays(
             onToggleSave = { actions.onToggleSave(card.id) },
             onToggleRepost = { actions.onToggleRepost(card.id) },
             // The author's photo and name open their profile, as in today's Pulse.
-            onOpenAuthor = card.authorLink?.let { link -> onOpenAuthor?.let { open -> { open(link) } } },
+            onOpenAuthor = card.authorLink?.let { link -> list.onOpenAuthor?.let { open -> { open(link) } } },
             onOpenQuoted = { id -> origin.openFrom(rowKey) { actions.onOpenQuoted(id) } },
             // The line above has said the kind.
             showsKind = false,
         )
-        PulsePassItOn(card.id, travel, viewer)
+        PulsePassItOn(card.id, travel, list.viewer)
     }
 }
 

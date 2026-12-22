@@ -40,12 +40,8 @@ class PulsePostsRefreshNotifier
         }
 
         /** A new post was just published: refresh feeds and let the Pulse map bring it into view when placed. */
-        fun notifyPostCreated(
-            postId: String,
-            latitude: Double? = null,
-            longitude: Double? = null,
-        ) {
-            _created.tryEmit(CreatedPost(postId = postId, latitude = latitude, longitude = longitude))
+        fun notifyPostCreated(post: CreatedPost) {
+            _created.tryEmit(post)
             _ticks.tryEmit(Unit)
         }
 
@@ -97,5 +93,9 @@ class PulsePostsRefreshNotifier
             val postId: String,
             val latitude: Double? = null,
             val longitude: Double? = null,
+            /** It went to the person's connections only; else to people nearby. */
+            val toConnections: Boolean = false,
+            /** Made from the new Pulse's +: its list there shows it first. */
+            val fromPulse: Boolean = false,
         )
     }

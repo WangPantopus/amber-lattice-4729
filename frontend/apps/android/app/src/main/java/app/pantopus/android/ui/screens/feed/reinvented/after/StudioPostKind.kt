@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.feed.reinvented.after
 import androidx.compose.runtime.mutableStateOf
 import app.pantopus.android.data.moments.MomentMediaFile
 import app.pantopus.android.ui.screens.compose.pulse.PulseSafetyAlertKind
+import app.pantopus.android.ui.screens.feed.reinvented.PulseRefusal
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -160,18 +161,18 @@ internal fun untilLabel(
     return "$day $time"
 }
 
-/** What stops Post for a post, in today's composer's words; null when it can go. */
-internal fun MomentsComposeUiState.studioKindBlocker(draft: StudioPostDraft): String? {
+/** What stops Post for a post, in today's composer's words, and what that is counted as; null when it can go. */
+internal fun MomentsComposeUiState.studioKindBlocker(draft: StudioPostDraft): Pair<PulseRefusal, String>? {
     val kind = studioPostKind(draft) ?: return null
     val placed = !noLocationOn && (audience == "nearby" || madeUp)
     return when {
-        placed && pin == null -> "Turn on location for Pantopus in Settings, or choose Friends."
-        studioPostWords(draft).isBlank() -> "Write what the ${kind.title.lowercase(Locale.US)} is about."
-        kind == StudioPostKind.EVENT && draft.eventStart == null -> "Add when the event starts."
+        placed && pin == null -> PulseRefusal.Place to "Turn on location for Pantopus in Settings, or choose Friends."
+        studioPostWords(draft).isBlank() -> PulseRefusal.Words to "Write what the ${kind.title.lowercase(Locale.US)} is about."
+        kind == StudioPostKind.EVENT && draft.eventStart == null -> PulseRefusal.Details to "Add when the event starts."
         kind == StudioPostKind.EVENT && draft.eventEnd?.let { !it.isAfter(draft.eventStart) } == true ->
-            "The event end time must be after its start time."
+            PulseRefusal.Details to "The event end time must be after its start time."
         kind == StudioPostKind.LOST_FOUND && draft.contact == "phone" && draft.phone.count(Char::isDigit) !in PHONE_DIGITS ->
-            "Enter a valid phone number."
+            PulseRefusal.Details to "Enter a valid phone number."
         else -> null
     }
 }

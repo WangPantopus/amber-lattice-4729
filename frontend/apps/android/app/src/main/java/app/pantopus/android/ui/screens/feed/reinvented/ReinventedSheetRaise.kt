@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -63,6 +64,12 @@ internal class ReinventedSheetRaise(
 
     private var hold: Hold? = null
     private var idle: Job? = null
+
+    /** The rest the sheet is settling at was chosen on the list, not on the header. */
+    private var byList = false
+
+    /** Whether the list chose the rest just reported; asked once. */
+    fun choseIt(): Boolean = byList.also { byList = false }
 
     /** One drag that has lifted the sheet, from [floor], where it found it. */
     private class Hold(
@@ -149,11 +156,15 @@ internal class ReinventedSheetRaise(
         val before = sheet.settledValue
         val mine = Hold(floor = sheet.anchors.positionOf(before))
         hold = mine
+        byList = true
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 sheet.anchoredDrag(MutatePriority.UserInput) { mine.released.await() }
                 sheet.settle(mine.released.await())
-                if (sheet.settledValue == before) stood(before)
+                if (sheet.settledValue == before) {
+                    stood(before)
+                    byList = false
+                }
             } finally {
                 // The header took it over.
                 if (hold === mine) hold = null
@@ -201,16 +212,23 @@ internal fun Modifier.raisesReinventedSheet(): Modifier {
     return nestedScroll(raise)
 }
 
-/** On the sheet itself: tells [raise] while a finger is down anywhere on it. Takes no touch. */
-internal fun Modifier.tellsTouches(raise: ReinventedSheetRaise): Modifier =
-    pointerInput(raise) {
+/** Tells [onTouch] when a finger comes down anywhere on it and when the last one has left. Takes no touch. */
+@Composable
+internal fun Modifier.tellsTouches(onTouch: (Boolean) -> Unit): Modifier {
+    val tell by rememberUpdatedState(onTouch)
+    return pointerInput(Unit) {
+        var touched = false
         awaitPointerEventScope {
             while (true) {
                 val down = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
-                if (down != raise.touched) raise.touch(down)
+                if (down != touched) {
+                    touched = down
+                    tell(down)
+                }
             }
         }
     }
+}
 
 /** On the space a list is drawn in: where nothing scrolls (it is loading, or has nothing to show) a drag lifts the sheet too. */
 @Composable

@@ -15,12 +15,16 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.data.location.PASSIVE_LOCATION_TIMEOUT_MILLIS
+import app.pantopus.android.data.moments.MomentPostingOutcome
 import app.pantopus.android.data.moments.MomentsPlayback
+import app.pantopus.android.data.moments.MomentsPosting
 import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
+import app.pantopus.android.data.pulse.ReinventedOwnNew
+import app.pantopus.android.data.pulse.ReinventedOwnNewStore
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.pulse.ReinventedRepository
 import app.pantopus.android.ui.screens.profile.ProfilePostCards
@@ -55,6 +59,8 @@ class ReinventedPulseViewModel
         posts: PostsRepository,
         private val postsRefresh: PulsePostsRefreshNotifier,
         private val auth: AuthRepository,
+        private val posting: MomentsPosting,
+        private val ownNew: ReinventedOwnNewStore,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ReinventedPulseState())
         val state: StateFlow<ReinventedPulseState> = _state.asStateFlow()
@@ -113,13 +119,44 @@ class ReinventedPulseViewModel
             // A new post only: `ticks` also fires for each reaction and save on a post's page, and reading again
             // there took the list back to its first page.
             viewModelScope.launch {
-                postsRefresh.created.collect {
-                    if (_firstPage.value) {
-                        refresh()
-                        readStrip()
-                    }
+                postsRefresh.created.collect { created ->
+                    val inCircle = created.toConnections
+                    if (created.fromPulse) showOwn(created.postId, isMoment = false, inCircle) { moved -> postedLine(inCircle, moved) }
+                    if (created.fromPulse || _firstPage.value) refresh()
+                    if (_firstPage.value) readStrip()
                 }
             }
+            viewModelScope.launch {
+                posting.outcomes.collect { outcome ->
+                    val moment = (outcome as? MomentPostingOutcome.Live)?.moment?.takeIf { posting.isFromPulse(it.id) }
+                    // A longer video's parts say nothing until the last one is up: that one is the new one.
+                    val live = moment?.liveNotice() ?: return@collect
+                    val inCircle = momentPoint(moment) == null
+                    showOwn(moment.id, isMoment = true, inCircle) { moved -> if (moved) movedMomentLine(inCircle) else live }
+                    refresh()
+                }
+            }
+        }
+
+        /** The person's own newest post or Moment, first in its list. */
+        internal val own: ReinventedOwnNewStore get() = ownNew
+
+        /**
+         * The person's own new post or Moment, up now: the list it went to shows it first, from its top. On another list
+         * (or in one circle) Pulse goes to that one, and the line says where it is ([line]: whether Pulse moved).
+         */
+        private fun showOwn(
+            id: String,
+            isMoment: Boolean,
+            inCircle: Boolean,
+            line: (moved: Boolean) -> String,
+        ) {
+            val reach = if (inCircle) CLOSE else AROUND
+            val now = _state.value
+            val moved = now.reach != reach || now.circleId != null
+            ownNew.made(ReinventedOwnNew(id, isMoment, inCircle, line(moved)))
+            place = ReinventedPlace.Top
+            if (moved) goTo(reach, now.miles)
         }
 
         /** Answered or solved on its own page: the post's card says so on the way back, where it stands. */
@@ -133,9 +170,15 @@ class ReinventedPulseViewModel
             _toast.value = null
         }
 
-        /** The list from its first page (opening the tab, something new, Try again); [pulled] down by hand, from its top. */
+        /**
+         * The list from its first page (opening the tab, something new, Try again); [pulled] down by hand, from its top and
+         * as it is, the person's own new post in its own place again.
+         */
         fun refresh(pulled: Boolean = false) {
-            if (pulled) place = ReinventedPlace.Top
+            if (pulled) {
+                place = ReinventedPlace.Top
+                ownNew.forget()
+            }
             _state.update { it.copy(refreshing = it.items.isNotEmpty(), moreFailed = false) }
             reading?.cancel()
             reading = viewModelScope.launch { read(cursor = null) }
@@ -187,14 +230,17 @@ class ReinventedPulseViewModel
 
         /**
          * The filters changed: the list reads again from its first page (the first read already carries them). Single
-         * and multi-kind selections also drive the nearby sections displayed above the rows.
+         * and multi-kind selections also drive the nearby sections displayed above the rows. [byPerson] false: the app
+         * itself changed the time (posting turns Tonight back to All time), which keeps the new post first.
          */
         fun filter(
             query: ReinventedFilterQuery?,
             chip: String,
             kinds: List<String>,
+            byPerson: Boolean = true,
         ) {
             if (query == filters && chip == _state.value.chip) return
+            if (byPerson && reading != null) ownNew.forget()
             filters = query
             place = ReinventedPlace.Top
             _state.update { it.copy(chip = chip, filterKinds = kinds) }
@@ -216,6 +262,15 @@ class ReinventedPulseViewModel
         ) {
             val now = _state.value
             if (reach == now.reach && miles == now.miles && now.circleId == null) return
+            ownNew.forget()
+            goTo(reach, miles)
+            refresh()
+        }
+
+        private fun goTo(
+            reach: String,
+            miles: Int,
+        ) {
             place = ReinventedPlace.Top
             // Another reach is another list: it starts empty, so nothing of the last one shows under the new pill.
             _state.update {
@@ -231,7 +286,6 @@ class ReinventedPulseViewModel
                     pause = null,
                 )
             }
-            refresh()
         }
 
         /** Close circle, only one of the reader's circles (CONTRACT 8d): its people who are in. */
@@ -241,6 +295,7 @@ class ReinventedPulseViewModel
         ) {
             val now = _state.value
             if (now.reach == CLOSE && now.circleId == id) return
+            ownNew.forget()
             place = ReinventedPlace.Top
             _state.update {
                 it.copy(
@@ -304,6 +359,7 @@ class ReinventedPulseViewModel
                     cursor = cursor,
                     circle = start.circleId.takeIf { start.reach == CLOSE },
                     filters = filters,
+                    first = ownNew.first(circle = start.reach == CLOSE),
                 )
             if (answer is NetworkResult.Failure && start.circleId != null && answer.error.circleGone) {
                 // No longer in that circle (it ended, or they left): all their connections again.
@@ -488,6 +544,8 @@ data class ReinventedPulseState(
     val following: Boolean = false,
     /** Following the map: the plans' tickets on that part of it (the list holds posts and Moments only). */
     val plansHere: Int = 0,
+    /** The key of the person's own new row, for the few seconds it stands out. */
+    val standsOut: String? = null,
 ) {
     fun hasKindFilter(kind: String): Boolean = chip == kind || kind in filterKinds
 
@@ -518,6 +576,21 @@ data class ReinventedPulseState(
         const val DEFAULT_MILES = 25
     }
 }
+
+/** What Pulse says of a post just made: where it went, and that the list is another one when it had to change ([moved]). */
+internal fun postedLine(
+    toConnections: Boolean,
+    moved: Boolean,
+): String =
+    when {
+        toConnections -> "Posted to your connections. It's here in Close circle."
+        moved -> "Posted for people near you. It's here in Around me."
+        else -> "Posted. People near you can see it."
+    }
+
+/** The same of a Moment, once the list had to change for it. */
+internal fun movedMomentLine(inCircle: Boolean): String =
+    "Your Moment is live. It's here in ${if (inCircle) "Close circle" else "Around me"}."
 
 /** One Moment as a ring of its own, to play it in today's viewer without reading it again. */
 internal fun MomentDto.asRing(viewerId: String?): MomentRingDto =
