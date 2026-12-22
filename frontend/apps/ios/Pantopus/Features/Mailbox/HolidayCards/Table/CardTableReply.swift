@@ -86,17 +86,17 @@ struct CardTableReplySheet: View {
                 HolidayCardTableCloth(table: content.table)
                 // The reply's column stays in one place whichever way the room is laid out, so folding the Duo or
                 // turning an iPad across the two-column width keeps the keyboard and where the page is scrolled.
-                let room = ReplyRoom(geo: geo, dynamicTypeSize: dynamicTypeSize)
-                HStack(alignment: room.isBook ? .center : .top, spacing: room.gap) {
-                    if let cardWidth = room.cardWidth {
-                        card(width: cardWidth)
-                            .padding(.top, room.isBook ? 0 : Spacing.s16)
-                            .frame(width: room.cardPage, height: room.isBook ? geo.size.height : nil)
+                let beside = CardBesideSheet(geo: geo, sheet: Self.deskWidth, dynamicTypeSize: dynamicTypeSize)
+                HStack(alignment: .top, spacing: Spacing.s0) {
+                    if let beside {
+                        card(width: beside.cardWidth)
+                            .padding(.top, beside.isBook ? Spacing.s0 : Spacing.s16)
+                            .frame(width: beside.cardPage, height: beside.isBook ? geo.size.height : nil)
                     }
                     desk
-                        .frame(width: room.deskWidth)
+                        .frame(width: beside?.sheetPage)
                 }
-                .frame(width: geo.size.width, height: geo.size.height, alignment: room.cardWidth == nil ? .top : .center)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                 HStack {
                     CardTableRoundButton(
                         icon: .x,
@@ -161,49 +161,7 @@ struct CardTableReplySheet: View {
     /// The reply's column at most.
     private static let deskWidth: CGFloat = 460
 
-    /// How the reply lays out in the room it has: half folded like a book (the open Duo held sideways), the card they
-    /// sent on the left page and the reply on the right, as Pass it on lays them, with nothing across the fold; in a
-    /// window wide enough for two columns, the card beside the reply, sized by the window so the keyboard leaves it
-    /// where it is; elsewhere the reply alone, as on a phone.
-    private struct ReplyRoom {
-        var cardWidth: CGFloat?
-        /// The card's page: the left page in the book, its own width beside the reply.
-        var cardPage: CGFloat?
-        /// The reply column's width; nil for the whole width.
-        var deskWidth: CGFloat?
-        var gap: CGFloat = 0
-        var isBook = false
-
-        @MainActor
-        init(geo: GeometryProxy, dynamicTypeSize: DynamicTypeSize) {
-            let size = geo.size
-            if case let .sideways(hingeX, true) = CardTableFoldReader.fold(geo, insets: EdgeInsets()) {
-                isBook = true
-                cardWidth = CardTableReplySheet.cardWidth(page: hingeX, height: size.height)
-                cardPage = hingeX
-                deskWidth = max(0, size.width - hingeX)
-            } else if WideLayout.splits(width: size.width, dynamicTypeSize: dynamicTypeSize) {
-                // The card takes what the reply's column leaves, so the two always fit the window; where that is little
-                // (an iPad mini held upright), the reply gives some of its room, down to a phone's width.
-                let desk = min(CardTableReplySheet.deskWidth + 2 * Spacing.s4, size.width - Spacing.s10 - 288)
-                let width = CardTableReplySheet.cardWidth(
-                    page: size.width - Spacing.s10 - desk,
-                    height: AppWindow.height ?? size.height
-                )
-                cardWidth = width
-                cardPage = width
-                deskWidth = desk
-                gap = Spacing.s10
-            }
-        }
-    }
-
-    /// The card on a page this wide: under the Close strip and inside the page's margins, 360 at most.
-    private static func cardWidth(page: CGFloat, height: CGFloat) -> CGFloat {
-        max(140, min(page - 48, (height - 80) / 1.2, 360))
-    }
-
-    /// The card they sent, picture side up, beside the reply.
+    /// The card they sent, picture side up, beside the reply (`CardBesideSheet`).
     private func card(width: CGFloat) -> some View {
         content.frontPage(mailedOn: nil)
             .frame(width: width, height: width * 1.2)

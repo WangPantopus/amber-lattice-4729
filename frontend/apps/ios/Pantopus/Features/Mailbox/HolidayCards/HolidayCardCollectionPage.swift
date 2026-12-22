@@ -186,8 +186,8 @@ struct HolidayCardCollectionPage: View {
                 .padding(.bottom, Spacing.s2)
                 .accessibilityAddTraits(.isHeader)
                 // Gone up under the pills: this part is the one in view.
-                .onGeometryChange(for: Bool.self) { proxy in
-                    (proxy.frame(in: .named(Self.space)).minY) < pillsHeight + Spacing.s5
+                .onGeometryChange(for: Bool.self) { [space = Self.space, pills = pillsHeight + Spacing.s5] proxy in
+                    proxy.frame(in: .named(space)).minY < pills
                 } action: { above in
                     if above { passed.insert(index) } else { passed.remove(index) }
                 }

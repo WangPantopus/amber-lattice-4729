@@ -238,7 +238,7 @@ extension CardShareStories {
             }
             return "Saved to your photos."
         } catch {
-            let device = await DeviceWords.plainName
+            let device = DeviceWords.plainName
             return "We couldn’t save it to your photos. Check that there’s room on your \(device), then try again."
         }
     }
