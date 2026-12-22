@@ -19,6 +19,8 @@ struct MessageTemplateLibraryView: View {
     @FocusState private var searchFocused: Bool
     /// Command-F opened the search box, which then takes the keyboard.
     @State private var typesInSearch = false
+    /// The template of the person's own the arrow keys are on. A starter isn't opened but copied, so they pass it by.
+    @State private var keyedId: String?
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -122,6 +124,15 @@ struct MessageTemplateLibraryView: View {
     }
 
     private var loadedBody: some View {
+        let templates = model.visibleTemplates
+        return ScrollViewReader { proxy in
+            groups.arrowKeysMove(selection: $keyedId, through: templates.map(\.id), scrollingWith: proxy) { id in
+                if let template = templates.first(where: { $0.id == id }) { model.openTemplate(template) }
+            }
+        }
+    }
+
+    private var groups: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 // Where the screen holds two phone-wide columns: the starters beside your own templates; elsewhere
@@ -201,7 +212,7 @@ struct MessageTemplateLibraryView: View {
                 AutoCard(padding: EdgeInsets(top: Spacing.s0, leading: 14, bottom: Spacing.s0, trailing: 14)) {
                     VStack(spacing: Spacing.s0) {
                         ForEach(Array(model.visibleTemplates.enumerated()), id: \.element.id) { idx, template in
-                            myRow(template)
+                            myRow(template).id(template.id)
                             if idx < model.visibleTemplates.count - 1 { AutoRowDivider() }
                         }
                     }
@@ -231,7 +242,7 @@ struct MessageTemplateLibraryView: View {
             .accessibilityLabel("More actions for \(template.name)")
         }
         .padding(.vertical, 11)
-        .cardRowKeysAndPointer(inset: 14)
+        .cardRowKeysAndPointer(inset: 14, isKeyed: keyedId == template.id)
         .accessibilityIdentifier("templateRow_\(template.id)")
     }
 
