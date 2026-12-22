@@ -24,6 +24,9 @@
 //                 link pages seen, codes, claimed, joined, replies,
 //                 pass-ons, joiners who sent their own, stamp books sold,
 //                 and the loop number; for the window and per UTC day
+//   pulse         Pulse, the way in: how the list gets opened, and Moments and
+//                 posts begun, refused (for what), left (at which step) and
+//                 sent, by kind and platform
 //   around_you    Around you (Today's second half): people who opened it
 //                 in the last 7 and 30 days, and the reactions, replies,
 //                 saves and reposts its posts got in those days
@@ -36,7 +39,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { FUNNEL_EVENT_TYPES } = require('./funnelEvents');
+const { FUNNEL_EVENT_TYPES, PULSE_EVENT_VALUES } = require('./funnelEvents');
 const { currentOccupancy, resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
 
 const MAX_ROWS = 50000;
@@ -62,6 +65,47 @@ const PLAN_STEPS = Object.freeze({
   plan_invited: 'invited',
   plan_invite_joined: 'invite_joined',
 });
+
+/**
+ * Pure: the Pulse block, for the report's window: events and distinct people (counted, never listed) per step, what
+ * opened the list, what a refused post still needed, where one was left, and begun against sent by kind and platform.
+ */
+function summarizePulse(rows) {
+  const steps = Object.keys(PULSE_EVENT_VALUES);
+  const nameOf = (type) => type.replace(/^pulse_(post_)?/, '');
+  const none = () => Object.fromEntries(steps.map((type) => [nameOf(type), 0]));
+  const counts = (type, key) => Object.fromEntries(PULSE_EVENT_VALUES[type][key].map((value) => [value, 0]));
+  const events = none();
+  const people = Object.fromEntries(steps.map((type) => [nameOf(type), new Set()]));
+  const openedBy = counts('pulse_list_opened', 'trigger');
+  const refusedFor = counts('pulse_post_refused', 'decision');
+  const leftAt = counts('pulse_post_left', 'action');
+  const made = new Map();
+  for (const row of rows || []) {
+    if (!steps.includes(row.event_type)) continue;
+    const meta = row.meta && typeof row.meta === 'object' ? row.meta : {};
+    const step = nameOf(row.event_type);
+    events[step] += 1;
+    if (row.user_id) people[step].add(String(row.user_id));
+    if (step === 'list_opened' && meta.trigger in openedBy) openedBy[meta.trigger] += 1;
+    if (step === 'refused' && meta.decision in refusedFor) refusedFor[meta.decision] += 1;
+    if (step === 'left' && meta.action in leftAt) leftAt[meta.action] += 1;
+    if (step !== 'started' && step !== 'sent') continue;
+    const [kind, platform] = [shortLabel(meta.kind), shortLabel(meta.platform)];
+    const key = `${kind}|${platform}`;
+    if (!made.has(key)) made.set(key, { kind, platform, started: 0, sent: 0 });
+    made.get(key)[step] += 1;
+  }
+  return {
+    events,
+    people: Object.fromEntries(Object.entries(people).map(([step, set]) => [step, set.size])),
+    opened_by: openedBy,
+    refused_for: refusedFor,
+    left_at: leftAt,
+    made: [...made.values()].map((row) => ({ ...row, rate: rate(row.sent, row.started) }))
+      .sort((a, b) => b.started - a.started || a.kind.localeCompare(b.kind) || a.platform.localeCompare(b.platform)),
+  };
+}
 
 function emptyLadder() {
   return {
@@ -407,6 +451,7 @@ function summarizeFunnel(rows) {
     by_route: byRoute,
     by_layout: summarizeLayouts(rows),
     plans: summarizePlans(rows),
+    pulse: summarizePulse(rows),
     rows: (rows || []).length,
     truncated: (rows || []).length >= MAX_ROWS,
   };

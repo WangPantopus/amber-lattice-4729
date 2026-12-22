@@ -87,7 +87,28 @@ const FUNNEL_EVENT_TYPES = Object.freeze([
   't0_record_opened',
   't0_ask_opened',
   't0_end_reached',
+  // Pulse, the way in (founder, 2026-12-21), beacons from the signed-in apps and website. Counts only, in the values of
+  // PULSE_EVENT_VALUES: no words, place or id of a post.
+  'pulse_list_opened', //  the list was opened; meta trigger, platform
+  'pulse_post_started', // a Moment or Post was chosen from Pulse's +; meta kind, trigger, platform
+  'pulse_post_refused', // Post was pressed and something was missing; meta kind, action (where), decision (what), platform
+  'pulse_post_left', //    closed without posting; meta kind, action (at which step), platform
+  'pulse_post_sent', //    posted; meta kind, action, platform
 ]);
+
+// What each Pulse event may say. Any other value is dropped, so nothing a person wrote can be kept by mistake.
+const PLATFORMS = ['ios', 'android', 'web'];
+const MADE = ['post', 'moment'];
+const MADE_IN = ['form', 'studio'];
+const PULSE_EVENT_VALUES = Object.freeze({
+  pulse_list_opened: { platform: PLATFORMS, trigger: ['swipe', 'header', 'remembered'] },
+  pulse_post_started: { platform: PLATFORMS, kind: MADE, trigger: ['chooser', 'hold', 'switch', 'several'] },
+  pulse_post_refused: {
+    platform: PLATFORMS, kind: MADE, action: MADE_IN, decision: ['kind', 'place', 'title', 'words', 'details', 'server'],
+  },
+  pulse_post_left: { platform: PLATFORMS, kind: MADE, action: ['where', 'what_for', ...MADE_IN] },
+  pulse_post_sent: { platform: PLATFORMS, kind: MADE, action: MADE_IN },
+});
 
 // Only these pilot events are accepted from an authenticated app. Delivery
 // remains server-owned; the anonymous beacon vocabulary stays unchanged.
@@ -95,6 +116,7 @@ const APP_POSTABLE_EVENT_TYPES = Object.freeze([
   'session_open',
   'reminder_action',
   'suggestion_decision',
+  ...Object.keys(PULSE_EVENT_VALUES),
 ]);
 
 // The subset a browser may post directly. All T0-stage events are
@@ -149,4 +171,5 @@ module.exports = {
   FUNNEL_EVENT_TYPES,
   CLIENT_POSTABLE_EVENT_TYPES,
   APP_POSTABLE_EVENT_TYPES,
+  PULSE_EVENT_VALUES,
 };
