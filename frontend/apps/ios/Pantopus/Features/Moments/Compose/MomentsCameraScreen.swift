@@ -18,6 +18,7 @@ struct MomentsCameraScreen: View {
     let model: MomentsComposerModel
     let onClose: () -> Void
     @Environment(\.momentsDuoScreen) var duo
+    @Environment(\.momentOrPostUnderTabs) var postUnderTabs
     @State var pressing = false
     @State var holdTask: Task<Void, Never>?
 

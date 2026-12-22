@@ -205,6 +205,7 @@ struct BusinessMapSuggestSheet: View {
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("businessMap.suggestSheet")
         // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
+        .keepsTypedWords(submittedName == nil && (sending || !hasNothingTyped))
         .closesOnEscape(submittedName == nil ? "Cancel" : "Done", enabled: submittedName != nil || (!sending && hasNothingTyped)) {
             dismiss()
         }

@@ -124,7 +124,7 @@ extension OrderBookShopView {
         if let item = model.shownItems.first(where: { $0.id == id }) {
             open(item)
         } else if let business = model.shownBusinesses.first(where: { $0.id == id }) {
-            actions.openBusiness(business.businessUserId)
+            show(business: business.businessUserId, from: business.id)
         } else if let listing = model.shownListings.first(where: { $0.id == id }) {
             open(listing)
         }
@@ -132,7 +132,7 @@ extension OrderBookShopView {
 
     private func open(_ item: BusinessItemSearchResponse.Item) {
         StorefrontOpening.want(.item(item.id), businessId: item.business.id)
-        actions.openBusiness(item.business.id)
+        show(business: item.business.id, from: item.id)
     }
 
     private func open(_ listing: BusinessMapSearchListing) {
@@ -145,7 +145,8 @@ extension OrderBookShopView {
                 title: item.match.name,
                 subtitle: [item.business.name, item.match.priceText, item.business.distanceMiles.map { String(format: "%.1f mi", $0) }]
                     .compactMap { $0 }.joined(separator: " \u{00B7} "),
-                pill: pill(leadAction(item))
+                pill: pill(leadAction(item)),
+                isOpen: opened?.row == item.id
             )
             .pointerCardHover(cornerRadius: Radii.lg)
         }
@@ -155,12 +156,13 @@ extension OrderBookShopView {
 
     func businessRow(_ business: BusinessDiscoverySearchResponse.Item) -> some View {
         let open = business.isOpenNow == true ? "Open now" : nil
-        return Button { actions.openBusiness(business.businessUserId) } label: {
+        return Button { show(business: business.businessUserId, from: business.id) } label: {
             row(
                 title: business.name,
                 subtitle: [String(format: "%.1f mi", business.distanceMiles), open, business.categories.first.map(Self.categoryName)]
                     .compactMap { $0 }.joined(separator: " \u{00B7} "),
-                pill: pill(business.leadAction(model.intent))
+                pill: pill(business.leadAction(model.intent)),
+                isOpen: opened?.row == business.id
             )
             .pointerCardHover(cornerRadius: Radii.lg)
         }
@@ -271,7 +273,8 @@ extension OrderBookShopView {
         .accessibilityIdentifier("orderBookShop.listing")
     }
 
-    func row(title: String, subtitle: String, pill: Pill) -> some View {
+    /// `isOpen`: its business stands beside the results.
+    func row(title: String, subtitle: String, pill: Pill, isOpen: Bool = false) -> some View {
         HStack(spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -296,8 +299,12 @@ extension OrderBookShopView {
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(isOpen ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1)
+        )
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
 }

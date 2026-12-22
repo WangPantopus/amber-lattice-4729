@@ -10,6 +10,8 @@ import SwiftUI
 
 struct ReceivedInvoicesView: View {
     @State private var viewModel: ReceivedInvoicesViewModel
+    /// The one open beside the list: it reads the rows again itself when it is paid or declined.
+    @State private var openInvoice: String?
 
     init(viewModel: ReceivedInvoicesViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -20,17 +22,33 @@ struct ReceivedInvoicesView: View {
             // On a big screen the invoice opens beside the list; elsewhere a tap pushes it, as before.
             .opensBeside(placeholder: "Pick an invoice to see it and pay it here.", icon: .receiptText) { row in
                 AnyView(
-                    InvoiceDetailView(viewModel: InvoiceDetailViewModel(invoiceId: row.id))
-                        // Leaving an invoice reads the list again, as coming back to it does on a phone.
-                        .onDisappear { Task { await viewModel.refresh() } }
+                    InvoiceBesideList(id: row.id)
+                        .onAppear { openInvoice = row.id }
+                        .onDisappear {
+                            if openInvoice == row.id { openInvoice = nil }
+                            // Leaving an invoice reads the list again, as coming back to it does on a phone.
+                            Task { await viewModel.refresh() }
+                        }
                 )
             }
             .accessibilityIdentifier("receivedInvoices")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            // Paid or declined beside the list, which is still on screen: its row and what is owed follow at once.
+            // Something was paid or came in elsewhere, with none open: the rows and what is owed follow at once.
             .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in
-                if WideLayout.isBigScreen { Task { await viewModel.refresh() } }
+                if WideLayout.isBigScreen, openInvoice == nil { Task { await viewModel.refresh() } }
             }
+    }
+}
+
+/// An invoice beside the list of them. Paid or declined there, its row moves or goes at once, and the invoice stays open to
+/// say so.
+private struct InvoiceBesideList: View {
+    let id: String
+    @Environment(\.besideList) private var besideList
+
+    var body: some View {
+        InvoiceDetailView(viewModel: InvoiceDetailViewModel(invoiceId: id))
+            .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in besideList?.itemChanged() }
     }
 }
 

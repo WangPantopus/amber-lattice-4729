@@ -191,16 +191,22 @@ struct MomentsPlaceChip: View {
 /// Library · Camera · Text, under the camera and the library.
 struct MomentsModeTabs: View {
     let model: MomentsComposerModel
+    @Environment(\.momentOrPostUnderTabs) private var offersPost
 
     var body: some View {
-        HStack(spacing: 26) {
-            tab(.library, "Library", id: "moments.compose.library")
-            tab(.camera, "Camera", id: "moments.compose.camera")
-            tab(.text, "Text", id: "moments.compose.text")
+        VStack(spacing: Spacing.s1) {
+            HStack(spacing: 26) {
+                tab(.library, "Library", id: "moments.compose.library")
+                tab(.camera, "Camera", id: "moments.compose.camera")
+                tab(.text, "Text", id: "moments.compose.text")
+            }
+            .frame(height: 44)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("What to post")
+            if offersPost {
+                ReinventedMomentPostCapsule { ReinventedCreateSwitch.shared.openPost(from: model) }
+            }
         }
-        .frame(height: 44)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("What to post")
     }
 
     private func tab(_ mode: MomentsComposerModel.Mode, _ title: String, id: String) -> some View {

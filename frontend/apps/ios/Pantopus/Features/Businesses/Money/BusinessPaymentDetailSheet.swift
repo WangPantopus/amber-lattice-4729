@@ -98,7 +98,7 @@ struct BusinessPaymentDetailSheet: View {
             }
             .frame(idealHeight: viewModel.canRefund ? refundHeight : figuresHeight)
             .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
-            .interactiveDismissDisabled(viewModel.isRefunding)
+            .keepsTypedWords(!viewModel.partText.isEmpty || !viewModel.note.isEmpty, isBusy: viewModel.isRefunding)
             // Done drops a refund being written without asking, so Esc is Done only while nothing was typed in it.
             .closesOnEscape("Done", enabled: !viewModel.isRefunding && viewModel.partText.isEmpty && viewModel.note.isEmpty) { dismiss() }
         }

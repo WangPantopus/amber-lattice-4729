@@ -15,6 +15,8 @@ struct OrderTrackerView: View {
     @State private var asksToCancel = false
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Kept behind the hub's other segments, where it is open beside My orders.
+    @Environment(\.isHiddenSubTab) private var isHidden
     /// The screen's width, for the pass and the receipt side by side on a wide screen.
     @State private var width: CGFloat = 0
     private let justPlaced: Bool
@@ -47,6 +49,10 @@ struct OrderTrackerView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toast }
         .task { await model.follow() }
+        .onChange(of: isHidden, initial: true) { was, isHidden in
+            model.isHidden = isHidden
+            if was, !isHidden { Task { await model.read() } }
+        }
         // A cover has no tab stack around it, so the chat takes the reading column here (its own bar still spans the window).
         // Nor is it beside My orders, when the order it covers is.
         .fullScreenCover(item: $model.chat) { BookingChatScreen(chat: $0).readableColumn().sheetLeavesScreenColumn() }

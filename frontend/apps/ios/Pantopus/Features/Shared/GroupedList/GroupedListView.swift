@@ -175,7 +175,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
         }
     }
 
-    /// The rows that open a page, in the order they are read. What signs out or deletes has no key.
+    /// The rows that open a page, in the order they are read. The red ones (Log out, Leave this home) have no key.
     private static func opening(_ groups: [GroupedListGroup]) -> [GroupedListRow] {
         groups.flatMap(\.rows).filter { row in
             guard !row.destructive else { return false }

@@ -134,6 +134,7 @@ struct BusinessCustomerHistorySheet: View {
             }
             // Done drops a note being written without asking, so Esc is Done only while nothing waits to be saved.
             .closesOnEscape("Done", enabled: !holdsTyping) { dismiss() }
+            .keepsTypedWords(holdsTyping)
         }
     }
 
@@ -151,11 +152,20 @@ struct BusinessCustomerHistorySheet: View {
                     goneNote
                 } else {
                     actions
-                    BusinessCustomerMetaEditor(viewModel: viewModel, canEdit: canEditMeta) { saved in
-                        onUpdated(saved)
-                        toast = ToastMessage(text: "Saved for your team.", kind: .success)
+                    if isBesideList {
+                        // Side by side where the page beside the list has room for both, else one under the other as in
+                        // the sheet.
+                        WideColumns {
+                            tagsAndNote
+                                .placeColumn(.leading, order: 0)
+                            history
+                                .padding(.top, Spacing.s4)
+                                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                        }
+                    } else {
+                        tagsAndNote
+                        history
                     }
-                    history
                 }
             }
             .padding(Spacing.s4)
@@ -193,6 +203,13 @@ extension BusinessCustomerHistorySheet {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("customerHistory.header")
+    }
+
+    private var tagsAndNote: some View {
+        BusinessCustomerMetaEditor(viewModel: viewModel, canEdit: canEditMeta) { saved in
+            onUpdated(saved)
+            toast = ToastMessage(text: "Saved for your team.", kind: .success)
+        }
     }
 
     private var goneNote: some View {
@@ -269,9 +286,7 @@ extension BusinessCustomerHistorySheet {
                 accent: Theme.Color.business
             )
         case let .loaded(entries) where entries.isEmpty:
-            Text("Nothing yet.")
-                .scaledFont(14)
-                .foregroundStyle(Theme.Color.appTextSecondary)
+            CustomerNothingYet(name: viewModel.customer.firstName)
         case let .loaded(entries):
             VStack(spacing: Spacing.s0) {
                 ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
@@ -373,6 +388,22 @@ extension BusinessCustomerHistorySheet {
         case "accepted": return .success
         case "declined", "expired", "withdrawn", "cancelled", "canceled": return .neutral
         default: return .info
+        }
+    }
+}
+
+/// No history yet: one word under the page, or a note as wide as the column it has beside the tags.
+private struct CustomerNothingYet: View {
+    let name: String
+    @Environment(\.wideColumnsSplit) private var hasColumn
+
+    var body: some View {
+        if hasColumn {
+            EmptyBlock(icon: .receiptText, title: "Nothing yet", message: "What \(name) pays, books or asks for shows up here.")
+        } else {
+            Text("Nothing yet.")
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
         }
     }
 }

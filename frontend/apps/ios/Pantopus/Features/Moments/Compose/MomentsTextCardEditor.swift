@@ -19,6 +19,7 @@ struct MomentsTextCardEditor: View {
     /// card centers them.
     @State var wideWordsHeight: CGFloat = 0
     @Environment(\.momentsDuoScreen) var duo
+    @Environment(\.momentOrPostUnderTabs) var postUnderTabs
 
     var body: some View {
         Group {

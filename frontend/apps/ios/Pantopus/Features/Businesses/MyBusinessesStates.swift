@@ -176,12 +176,9 @@ struct MyBusinessesSkeleton: View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 Shimmer(width: nil, height: 60, cornerRadius: Radii.lg)
-                // The loaded cards' grid: one a row on every iPhone, side by side where two 280 pt cards fit.
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
-                    spacing: Spacing.s3
-                ) {
-                    ForEach(0..<3, id: \.self) { _ in
+                // The loaded cards' grid: one a row on every iPhone, side by side where two of them fit.
+                FoldClearGrid(phone: 1, minimum: MyBusinessesPage.narrowestCard, spacing: Spacing.s3) {
+                    ForEach(0..<(WideLayout.isBigScreen ? 2 : 3), id: \.self) { _ in
                         VStack(alignment: .leading, spacing: Spacing.s3) {
                             HStack(spacing: Spacing.s3) {
                                 Shimmer(width: 56, height: 56, cornerRadius: Radii.xl)
@@ -204,6 +201,7 @@ struct MyBusinessesSkeleton: View {
                     }
                 }
             }
+            .modifier(MyBusinessesPage(cards: 2))
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
         }

@@ -285,6 +285,7 @@ struct StampBooksSheet: View {
     var season: StampSeasonWords?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var contentHeight: CGFloat = 0
 
     private static let lede = "Send a little Christmas joy to everyone on your list. One stamp sends one digital card to one person."
     private static let finePrint = "Digital delivery only. Christmas cards can be sent until December 31; "
@@ -378,10 +379,12 @@ struct StampBooksSheet: View {
                 }
             }
             .padding(Spacing.s5)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .background(MailPaper.cardDesk.ignoresSafeArea())
         .closesOnEscape { dismiss() }
         .accessibilityIdentifier("stampBooks")
+        .presentationSizingPageFittedOnIPad(MailPadLayout.sheetDetents(contentHeight: contentHeight), dragIndicator: .visible)
     }
 
     private var haveLine: String? {

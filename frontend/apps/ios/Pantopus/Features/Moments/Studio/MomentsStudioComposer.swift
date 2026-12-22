@@ -175,14 +175,17 @@ struct MomentsStudioComposer: View {
                 // Moment | Post (the new Pulse's +): one capsule under Library · Camera · Text. A Moment is made here
                 // and fades in 24 hours; Post opens today's Pulse composer, where a post stays.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if model.offersPost {
-                        ReinventedMomentPostCapsule { switchToPost() }
+                    if model.offersPost, !switchUnderTabs {
+                        ReinventedMomentPostCapsule { ReinventedCreateSwitch.shared.openPost(from: model) }
                             .padding(.top, Spacing.s1)
                             .padding(.bottom, Spacing.s2)
                             .frame(maxWidth: .infinity)
+                            // Half folded like a book it stands past the fold, as the tabs over it do.
+                            .padding(.leading, duo.pastFold)
                             .background(Color.black)
                     }
                 }
+                .environment(\.momentOrPostUnderTabs, switchUnderTabs)
                 .environment(\.colorScheme, .dark)
             }
         }
@@ -265,6 +268,13 @@ struct MomentsStudioComposer: View {
         .accessibilityIdentifier("moments.compose")
     }
 
+    /// The camera and the text card in two halves (a big screen held sideways) or half folded on a table are laid out
+    /// over the whole screen: a bar across the bottom lay over the foot of the picture there, or over the tabs, and
+    /// across the fold. The tabs carry Moment | Post themselves then. The library ends above the bar in every pose.
+    private var switchUnderTabs: Bool {
+        model.offersPost && model.mode != .library && (duo.pose.isWide || duo.pose == .table)
+    }
+
     private func posted() {
         // The next picture starts without this one's dots, items and sound.
         model.dropPictureTools()
@@ -288,13 +298,5 @@ struct MomentsStudioComposer: View {
     private func leave() {
         model.abandon()
         onClose()
-    }
-
-    /// "Post · stays": the words of a card being written go with the person to the composer.
-    private func switchToPost() {
-        Task {
-            let draft = await ReinventedPostDraft.from(studio: model)
-            ReinventedCreateSwitch.shared.openPost(draft)
-        }
     }
 }

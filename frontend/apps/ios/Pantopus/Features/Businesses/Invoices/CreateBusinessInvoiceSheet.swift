@@ -78,7 +78,7 @@ struct CreateBusinessInvoiceSheet: View {
             }
             .overlay(alignment: .bottom) { toastOverlay }
         }
-        .interactiveDismissDisabled(viewModel.isSending)
+        .keepsTypedWords(viewModel.typed != asOpened, isBusy: viewModel.isSending)
         // A long form: a page-sized sheet on an iPad, whoever opens it; phones keep their sheet.
         .presentationSizingPageOnIPad()
         .accessibilityIdentifier("createInvoice.sheet")

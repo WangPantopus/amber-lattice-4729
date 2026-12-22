@@ -3239,11 +3239,11 @@ public struct HubTabRoot: View {
                         push(.ceremonialMailOpen(mailId: ceremonialId))
                     }
                 },
-                onCreateTask: {
+                onCreateTask: { mailSubject, mailSender in
                     // A17.12 — RN's "Create Task" in the detail MORE row
                     // (`src/app/mailbox/detail.tsx:221-227`).
                     Task { @MainActor in
-                        push(.mailTaskList(mailId: mailId, mailSubject: nil, mailSender: nil))
+                        push(.mailTaskList(mailId: mailId, mailSubject: mailSubject, mailSender: mailSender))
                     }
                 },
                 onOpenUnboxing: {

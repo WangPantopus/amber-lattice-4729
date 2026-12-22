@@ -33,15 +33,21 @@ struct OrderBookShopView: View {
     @State private var asking = false
     /// The room the page scrolls in.
     @State private var room = CGSize.zero
+    /// The result open beside the others, on a big screen.
+    @State var opened: OrderBookShopOpened?
+    /// The width of the results and of what is open beside them.
+    @State var pageWidth: CGFloat = 0
     @FocusState private var fieldFocused: Bool
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dynamicTypeSize) var typeSize
+    @Environment(\.openBeside) var openBeside
 
     var body: some View {
-        ScrollViewReader { page in
-            list.offersKeys(search: AppCommandAction(title: "Search Food, Items and Businesses") {
-                page.scrollTo(Self.boxMark)
-                fieldFocused = true
-            })
+        Group {
+            if WideLayout.mayBeBigScreen, openBeside != nil {
+                besideResults { page }
+            } else {
+                page
+            }
         }
         .background(Theme.Color.appBg)
         .navigationTitle("Order, book & shop")
@@ -63,6 +69,17 @@ struct OrderBookShopView: View {
 
     private static let boxMark = "orderBookShop.box"
 
+    private var page: some View {
+        ScrollViewReader { page in
+            list
+                .offersKeys(search: AppCommandAction(title: "Search Food, Items and Businesses") {
+                    page.scrollTo(Self.boxMark)
+                    fieldFocused = true
+                })
+                .onChange(of: opened) { before, now in keepInView(before, now, in: page) }
+        }
+    }
+
     private var list: some View {
         ScrollView {
             ListKeySections(spacing: Spacing.s3) {
@@ -80,7 +97,7 @@ struct OrderBookShopView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await Task { await model.search() }.value }
-        .listKeys(lines: resultLines, open: openResult)
+        .listKeys(opened: opened?.row, lines: resultLines, open: openResult)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
         // The results take a big screen's width, two to four side by side. The page keeps it whatever it shows, so the
         // search box doesn't move when a search finds nothing.
@@ -91,9 +108,13 @@ struct OrderBookShopView: View {
 
     // MARK: Search box
 
-    /// On a big screen a note stands in the middle of what the search box, the chips and the link under it leave.
+    /// On a big screen a note stands in the middle of what the search box, the chips and the link under it leave, and the
+    /// shortcuts and "What do you need?" while they are there.
     var noteHeight: CGFloat {
-        WideLayout.isBigScreen ? max(0, room.height - 216) : 0
+        guard WideLayout.isBigScreen else { return 0 }
+        let shortcuts: CGFloat = model.orderAgain.isEmpty && model.punchCards.isEmpty ? 0 : 52
+        let card: CGFloat = model.intent == .quote && DispatchFlags.shared.isOn ? 76 : 0
+        return max(0, room.height - 216 - shortcuts - card)
     }
 
     /// Chips run on past the page's margin, but not over the fold beside them.
@@ -291,6 +312,8 @@ struct OrderBookShopView: View {
                 cta: EmptyState.CTA(title: "Try again") { await model.search() }
             )
             .centeredClearOfFold(minHeight: noteHeight)
+        } else if WideLayout.isBigScreen, hasNothing {
+            nothing
         } else {
             if !model.shownItems.isEmpty {
                 heading("Items")
@@ -315,7 +338,7 @@ struct OrderBookShopView: View {
         }
     }
 
-    private var globalSearch: some View {
+    var globalSearch: some View {
         link(icon: .search, "Search people, homes and more", identifier: "orderBookShop.globalSearch") {
             actions.openSearch(model.query.trimmingCharacters(in: .whitespacesAndNewlines))
         }

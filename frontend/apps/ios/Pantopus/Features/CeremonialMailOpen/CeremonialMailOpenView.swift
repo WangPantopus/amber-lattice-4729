@@ -586,7 +586,7 @@ private struct ReadingFrame: View {
             .padding(.top, besidePanel ? Spacing.s0 : Spacing.s4)
             .padding(.bottom, besidePanel ? Spacing.s10 : 110)
             // A letter's reading width on a big screen, centered on its paper.
-            .mailPadFormWidth(besidePanel ? 560 : MailPadLayout.formWidth)
+            .mailPadFormWidth(besidePanel ? MailPadLayout.formWidth : MailPadLayout.letterWidth)
             .opacity(opacity)
             .offset(y: slideOffset)
             .accessibilityIdentifier("ceremonialMailOpenContent")

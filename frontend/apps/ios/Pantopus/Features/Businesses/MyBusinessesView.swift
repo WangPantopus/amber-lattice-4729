@@ -14,6 +14,8 @@ import SwiftUI
 
 struct MyBusinessesView: View {
     @State private var viewModel: MyBusinessesViewModel
+    /// How many cards lie side by side, for the arrow keys.
+    @State private var cardsAcross = 1
 
     init(viewModel: MyBusinessesViewModel = MyBusinessesViewModel()) {
         _viewModel = State(initialValue: viewModel)
@@ -68,11 +70,11 @@ struct MyBusinessesView: View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 BusinessesIntroCard(count: cards.count)
-                // One card a row on every iPhone (none is two 280 pt cards wide); side by side on an iPad and the open
-                // Duo.
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
-                    spacing: Spacing.s3
+                FoldClearGrid(
+                    phone: 1,
+                    minimum: MyBusinessesPage.narrowestCard,
+                    spacing: Spacing.s3,
+                    cardsAcross: $cardsAcross
                 ) {
                     ForEach(cards) { card in
                         BusinessCardView(model: card) {
@@ -82,16 +84,13 @@ struct MyBusinessesView: View {
                     }
                 }
             }
+            .modifier(MyBusinessesPage(cards: cards.count))
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, 96)
         }
         .refreshable { await viewModel.refresh() }
-        .listKeys(
-            cards,
-            columns: { WideLayout.gridColumnCount(width: $0 - 2 * Spacing.s4, phone: 1, minimum: 280, spacing: Spacing.s3) },
-            open: { viewModel.onOpenBusiness($0.id) }
-        )
+        .listKeys(cards, across: cardsAcross) { viewModel.onOpenBusiness($0.id) }
     }
 }
 

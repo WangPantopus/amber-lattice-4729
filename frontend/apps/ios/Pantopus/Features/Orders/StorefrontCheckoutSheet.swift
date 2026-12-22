@@ -80,7 +80,7 @@ struct StorefrontCheckoutSheet: View {
                 form
             }
         }
-        .interactiveDismissDisabled(model.isPlacing)
+        .keepsTypedWords(model.placed == nil && isTyping, isBusy: model.isPlacing)
         .presentationDragIndicator(.visible)
         // A long form: a page-sized sheet on an iPad, where the bag lays out in two columns; phones keep their sheet.
         .presentationSizingPageOnIPad()
