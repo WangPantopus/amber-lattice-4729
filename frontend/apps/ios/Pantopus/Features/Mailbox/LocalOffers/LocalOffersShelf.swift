@@ -350,14 +350,8 @@ struct MailLocalOffersNavigation: ViewModifier {
             }
             // A coupon on a business's Moment: the Home drawer, where the offers are.
             .onReceive(NotificationCenter.default.publisher(for: .mailboxShowOffers)) { _ in
-                showOffersIfPending()
+                viewModel.showOffersIfPending(in: sceneID)
             }
-            .onAppear { showOffersIfPending() }
-    }
-
-    /// In the window the coupon was tapped in: another window's Mailbox leaves them be.
-    private func showOffersIfPending() {
-        guard AppScenes.shared.takesLinks(in: sceneID) else { return }
-        viewModel.showOffersIfPending()
+            .onAppear { viewModel.showOffersIfPending(in: sceneID) }
     }
 }

@@ -132,7 +132,7 @@ public struct MailboxRootView: View {
         }
         // A card notice opened the card's page over the Mailbox: Back lands on Sent.
         .onReceive(NotificationCenter.default.publisher(for: .mailboxShowSent)) { _ in
-            showSentIfPending()
+            viewModel.showSentIfPending(in: sceneID)
         }
         // A card taken back on its page: gone from Sent; the flag follows.
         .onReceive(NotificationCenter.default.publisher(for: .mailboxSentChanged)) { note in
@@ -141,7 +141,7 @@ public struct MailboxRootView: View {
         }
         .onAppear {
             Analytics.track(.screenMailboxRootViewed)
-            showSentIfPending()
+            viewModel.showSentIfPending(in: sceneID)
         }
         // The Mail tab's card, on the tab's own Mailbox once it has loaded (after Face ID when the lock is on).
         .guidanceScreen(
@@ -150,12 +150,6 @@ public struct MailboxRootView: View {
             variants: GuidanceVariants(writesLetters: viewModel.fab != nil, sentAny: viewModel.sentSummary?.any == true),
             active: showsMenuButton
         )
-    }
-
-    /// Sent under a card notice's page, in the window that opened it: another window's Mailbox leaves it be.
-    private func showSentIfPending() {
-        guard AppScenes.shared.takesLinks(in: sceneID) else { return }
-        viewModel.showSentIfPending()
     }
 
     private var accountId: String {
