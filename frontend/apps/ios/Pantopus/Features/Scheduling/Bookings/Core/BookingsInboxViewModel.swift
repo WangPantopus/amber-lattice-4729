@@ -280,13 +280,12 @@ final class BookingsInboxViewModel {
         let generation = fetchGeneration
         bookings.removeAll { $0.id == booking.id }
         if pendingCount > 0 { pendingCount -= 1 }
+        openedIsAnswered(booking.id)
         do {
             _ = try await actions.approve(id: booking.id)
-            if opened?.id != booking.id || !openNextRequest(after: snapshot) {
-                rowChanged(booking)
-                openedIsAnswered(booking.id)
-            }
+            rowIsAnswered(booking, after: snapshot)
         } catch {
+            openedIsUsed(booking.id)
             await loadSummary()
             actionError = approveErrorMessage(error, verb: "approve")
             guard generation == fetchGeneration else { return }

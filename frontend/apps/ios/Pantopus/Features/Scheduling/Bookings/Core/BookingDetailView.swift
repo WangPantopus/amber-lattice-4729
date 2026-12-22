@@ -55,7 +55,8 @@ struct BookingDetailView: View {
                 knowsDetail: viewModel.detail != nil,
                 quoteVisit: viewModel.detail?.quoteVisit,
                 onCompleted: {
-                    if sheet.isAnswer { inbox?.openedIsAnswered(viewModel.bookingId) }
+                    // Not one swiped down before it went through: what they opened since stays.
+                    if sheet.isAnswer, viewModel.activeSheet == sheet { inbox?.openedIsAnswered(viewModel.bookingId) }
                     await viewModel.handleSheetCompleted()
                 },
                 onSwitchToReschedule: viewModel.rescheduler

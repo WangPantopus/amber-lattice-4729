@@ -100,8 +100,7 @@ struct BookingsInboxView: View {
                 owner: viewModel.owner,
                 eventName: viewModel.eventName(for: sheet.booking),
                 onCompleted: {
-                    viewModel.rowChanged(sheet.booking)
-                    if sheet.isAnswer { viewModel.openedIsAnswered(sheet.booking.id) }
+                    viewModel.rowIsDone(sheet)
                     await viewModel.handleSheetCompleted()
                 },
                 onSwitchToReschedule: { booking in viewModel.activeSheet = .reschedule(booking) }

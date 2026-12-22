@@ -80,10 +80,25 @@ extension BookingsInboxViewModel {
         if opened?.id == id { openedUse = .theirs }
     }
 
-    /// The open booking was approved, declined or cancelled here, from its page or from its row. A colleague's answer
+    /// The open booking is approved, declined or cancelled here, from its page or from its row. A colleague's answer
     /// doesn't come this way.
     func openedIsAnswered(_ id: String) {
         if opened?.id == id { openedUse = .answered }
+    }
+
+    /// An answer given from a row went through: the open request makes way for the next at once. One that stays, because
+    /// none waits or something was opened from it meanwhile, is read again.
+    func rowIsAnswered(_ booking: BookingDTO, after before: [BookingDTO]) {
+        if opened?.id == booking.id, openedUse == .answered, openNextRequest(after: before) { return }
+        rowChanged(booking)
+    }
+
+    /// A row's sheet went through. One swiped down before that is no answer to go on from: the person has gone on
+    /// already, and what they opened since stays.
+    func rowIsDone(_ sheet: BookingActionSheet) {
+        guard sheet.isAnswer, activeSheet == sheet else { return rowChanged(sheet.booking) }
+        openedIsAnswered(sheet.booking.id)
+        rowIsAnswered(sheet.booking, after: bookings)
     }
 
     /// The list was read: an open request that waits no more makes room for the next, unless it is in the person's hands.
