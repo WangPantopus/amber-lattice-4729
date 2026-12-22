@@ -372,9 +372,13 @@ public struct BusinessTeamView: View {
 
 // MARK: - Section block
 
-/// One card a row on every iPhone (none is two 280 pt cards wide); side by side on an iPad and the open Duo.
-private var teamCardColumns: [GridItem] {
-    [GridItem(.adaptive(minimum: 280), spacing: Spacing.s2, alignment: .top)]
+/// One card a row on every iPhone and at the accessibility text sizes; side by side on an iPad and the open Duo.
+private struct TeamCardGrid<Cards: View>: View {
+    @ViewBuilder let cards: () -> Cards
+
+    var body: some View {
+        FoldClearGrid(phone: 1, minimum: 280, spacing: Spacing.s2, content: cards)
+    }
 }
 
 private struct SectionBlock<Content: View>: View {
@@ -396,7 +400,7 @@ private struct SectionBlock<Content: View>: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                 Spacer()
             }
-            LazyVGrid(columns: teamCardColumns, spacing: Spacing.s2) { content }
+            TeamCardGrid { content }
         }
         .accessibilityIdentifier(id)
     }
@@ -660,7 +664,7 @@ private struct BusinessTeamLoadingView: View {
                 ForEach(0..<2, id: \.self) { _ in
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         Shimmer(width: 90, height: 12, cornerRadius: Radii.sm)
-                        LazyVGrid(columns: teamCardColumns, spacing: Spacing.s2) {
+                        TeamCardGrid {
                             ForEach(0..<2, id: \.self) { _ in card }
                         }
                     }

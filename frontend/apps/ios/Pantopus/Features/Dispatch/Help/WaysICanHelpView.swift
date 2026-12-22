@@ -341,9 +341,15 @@ private struct WrappingChips: View {
     let options: [HelperCategoryDTO]
     let picked: Set<String>
     let onTap: @MainActor (String) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// A chip's narrowest; at the accessibility text sizes a big screen gives its words more.
+    private var narrowest: CGFloat {
+        WideLayout.isBigScreen && typeSize.isAccessibilitySize ? 280 : 130
+    }
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: Spacing.s2)], alignment: .leading, spacing: Spacing.s2) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: narrowest), spacing: Spacing.s2)], alignment: .leading, spacing: Spacing.s2) {
             ForEach(options) { option in
                 let on = picked.contains(option.key)
                 Button { onTap(option.key) } label: {

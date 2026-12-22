@@ -23,6 +23,7 @@ struct GiftCardTarget: Identifiable, Hashable {
 struct GiftCardBuySheet: View {
     @State private var model: GiftCardBuyModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(target: GiftCardTarget) {
         _model = State(initialValue: GiftCardBuyModel(target))
@@ -87,7 +88,9 @@ struct GiftCardBuySheet: View {
     private var amounts: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             title("How much")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: Spacing.s2)], spacing: Spacing.s2) {
+            // At the accessibility text sizes a big screen gives an amount more room.
+            let narrowest: CGFloat = WideLayout.isBigScreen && typeSize.isAccessibilitySize ? 160 : 92
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: narrowest), spacing: Spacing.s2)], spacing: Spacing.s2) {
                 ForEach(model.offer.presets, id: \.self) { preset in
                     chip(BusinessMoneyFormat.money(preset), on: !model.isCustom && model.cents == preset) { model.pick(preset) }
                         .accessibilityIdentifier("giftCard.amount.\(preset)")
