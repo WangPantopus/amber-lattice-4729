@@ -74,7 +74,7 @@ public struct BusinessLocationsView: View {
         ListOfRowsView(dataSource: viewModel)
             .rowContent { row in
                 // The one open beside the list is outlined.
-                guard beside, row.id == form.item?.id else { return nil }
+                guard beside, let open = form.item, row.id == viewModel.row(of: open) else { return nil }
                 return AnyView(
                     RowView(row: row)
                         .overlay(
@@ -95,7 +95,12 @@ public struct BusinessLocationsView: View {
             return
         }
         let form = $form
-        viewModel.opensBeside = { form.wrappedValue.show($0) }
+        viewModel.opensBeside = { [viewModel] target in
+            // The one just added is open already, with its hours still to set.
+            if let open = form.wrappedValue.item, open != target, let row = viewModel.row(of: open),
+               row == viewModel.row(of: target) { return }
+            form.wrappedValue.show(target)
+        }
     }
 
     /// Whether there is a place, by the last answer; nil while it is read.

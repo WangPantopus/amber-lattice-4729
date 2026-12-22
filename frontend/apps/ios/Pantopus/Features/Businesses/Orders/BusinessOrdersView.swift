@@ -430,10 +430,7 @@ private extension BusinessOrdersView {
             tab.emptyBlock
                 .accessibilityIdentifier("businessOrders.empty")
         } else if tab == .completed, showsBoard {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: BusinessOrdersBoardLayout.minimumOfTwo), spacing: Spacing.s3, alignment: .top)],
-                spacing: Spacing.s3
-            ) {
+            FoldClearGrid(phone: 1, minimum: BusinessOrdersBoardLayout.minimumOfTwo, spacing: Spacing.s3) {
                 ticketRows(orders, tab: tab)
             }
         } else {
