@@ -76,6 +76,7 @@ struct VerifyEmailView: View {
                 content: statusContent,
                 onStackAction: handleStackAction
             )
+            .fillsRoomBesideAuthBrand(centred: false)
         }
         .background(Theme.Color.appSurface)
         .navigationBarHidden(true)

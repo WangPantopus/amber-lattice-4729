@@ -3,10 +3,11 @@
 //  Pantopus
 //
 //  The signed-out screens on a big screen: a brand panel on the leading side,
-//  up to the open iPhone Duo's fold, and the form beside it. Log in keeps the
-//  panel up while Create account, Forgot password, Set a new password and the
-//  email screens come and go beside it. Phones, the closed Duo and windows too
-//  narrow for both keep the one column, with the brand above the form.
+//  up to the open iPhone Duo's fold, and the form beside it. The panel stays
+//  still while Create account, Forgot password, Set a new password, the email
+//  screens and the legal pages come and go beside it. Phones, the closed Duo
+//  and windows too narrow for both keep the one column, with the brand above
+//  the form.
 //
 
 import SwiftUI
@@ -44,11 +45,10 @@ private extension EnvironmentValues {
 
 extension View {
     /// Puts the brand panel beside this signed-out screen, or its whole navigation stack, where both fit. Each screen
-    /// in it keeps its own reading column, centred in the room beside the panel. `formNeeds`: the width the screen now
-    /// showing asks for (Create account's two columns of fields); where the panel would leave it less, the screen has
-    /// the window to itself.
-    func besideAuthBrand(formNeeds: CGFloat = 0) -> some View {
-        modifier(BesideAuthBrand(formNeeds: formNeeds))
+    /// in it keeps its own reading column, centred in the room beside the panel (Create account's fields in one column
+    /// where that room doesn't hold two), so the panel never moves as screens are pushed.
+    func besideAuthBrand() -> some View {
+        modifier(BesideAuthBrand())
     }
 
     /// The brand above a form: the panel has it where there is one.
@@ -65,7 +65,6 @@ extension View {
 }
 
 private struct BesideAuthBrand: ViewModifier {
-    let formNeeds: CGFloat
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var size: CGSize = .zero
     @State private var hinge: PlaceHinge?
@@ -83,13 +82,15 @@ private struct BesideAuthBrand: ViewModifier {
         let foldGap = AuthBrandWidth.foldGap(in: size.width, hinge: hinge)
         let panel = AuthBrandWidth.panel(in: size.width, hinge: hinge) + foldGap
         let beside = WideLayout.isBigScreen && !typeSize.isAccessibilitySize
-            && size.width >= AuthBrandWidth.minimumWindow && size.width - panel >= formNeeds
+            && size.width >= AuthBrandWidth.minimumWindow
         return HStack(spacing: Spacing.s0) {
             if beside {
                 AuthBrandPanel(foldGap: foldGap)
                     .frame(width: panel)
                     // A screen that slides in or out beside it passes under it.
                     .zIndex(1)
+                    // VoiceOver reads the form first, then the brand.
+                    .accessibilitySortPriority(-1)
             }
             content
                 .environment(\.authPaneHeight, beside ? size.height : nil)
@@ -126,7 +127,7 @@ private struct FillsRoomBesideAuthBrand: ViewModifier {
     }
 }
 
-/// The mark, "Your home, verified." and About's one line of what Pantopus is, on the brand's colour.
+/// The mark, "Your home, verified." and the front door's headline, on the brand's colour.
 private struct AuthBrandPanel: View {
     /// The Duo's fold along the panel's trailing edge: the colour runs across it, the words end before it.
     let foldGap: CGFloat
@@ -135,9 +136,9 @@ private struct AuthBrandPanel: View {
         VStack(alignment: .leading, spacing: Spacing.s5) {
             PantopusLockup(size: 44, variant: .reverse)
             Text("Your home, verified.")
-                .scaledFont(34, weight: .bold)
-            Text("Built around your home. We help people who live near each other swap goods, find help, and stay in touch.")
-                .scaledFont(17)
+                .scaledFont(PantopusTextStyle.h1.size, weight: .bold)
+            Text("Know what matters for your home, and stay on top of it.")
+                .scaledFont(PantopusTextStyle.body.size)
                 .lineSpacing(3)
         }
         .foregroundStyle(Theme.Color.appTextInverse)

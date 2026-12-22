@@ -349,9 +349,8 @@ struct LoginView: View {
             .onChange(of: deepLink.pending) { _, _ in consumeAuthDeepLinkIfNeeded() }
             .onChange(of: path) { _, newPath in if newPath.isEmpty { signUpIsFirst = false } }
         }
-        // On an iPad and the open Duo, Log in and every screen it pushes sit beside the brand; Create account only
-        // where its fields keep their two columns there.
-        .besideAuthBrand(formNeeds: isCreatingAccount ? FormColumns.minimumWidth : 0)
+        // On an iPad and the open Duo, Log in and every screen it pushes sit beside the brand.
+        .besideAuthBrand()
     }
 
     /// After a confirmed email, back to the login screen: sign-in starts from that address.
@@ -423,13 +422,6 @@ private extension LoginView {
     var fieldsGap: CGFloat {
         guard let fold, fold.width > fold.height, fieldsTop < fold.maxY else { return 0 }
         return fold.maxY - fieldsTop
-    }
-
-    /// Create account is open, or a page pushed from it (Terms), so the room around it doesn't change under it.
-    var isCreatingAccount: Bool {
-        path.contains { route in
-            if case .signUp = route { true } else { false }
-        }
     }
 
     /// Create account. A friend's link that arrives while it is open swaps the code on the screen already showing,
