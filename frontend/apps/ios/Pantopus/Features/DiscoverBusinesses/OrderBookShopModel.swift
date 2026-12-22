@@ -226,17 +226,19 @@ final class OrderBookShopModel {
                 return
             }
         }
-        loading = false
         var nearby: Places? = Places()
         if withPlaces { nearby = kinds.isEmpty ? found.places : ofKinds }
         show(found, items: matched, places: nearby, for: text)
-        // The first look at an area can come back before its places are found: they are asked for once more, as web does.
-        guard withPlaces, listings.isEmpty, found.places != nil else { return }
-        try? await Task.sleep(for: .milliseconds(600))
-        guard read == reads, !Task.isCancelled else { return }
-        let again = await Self.places(ofKinds: kinds, matching: text, around: around, api: client)
-        guard read == reads, !Task.isCancelled, let again else { return }
-        places = again
+        // The first look at an area can come back before its places are found: they are asked for once more, and until
+        // then the page is still loading, not without businesses.
+        if withPlaces, listings.isEmpty, found.places != nil {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard read == reads, !Task.isCancelled else { return }
+            let again = await Self.places(ofKinds: kinds, matching: text, around: around, api: client)
+            guard read == reads, !Task.isCancelled else { return }
+            if let again { places = again }
+        }
+        loading = false
     }
 
     /// What was read for `text`, on the page.
