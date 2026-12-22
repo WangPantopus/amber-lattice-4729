@@ -34,15 +34,12 @@ struct ShareInChatFlow: View {
         self.onClose = onClose
         let route = ShareInChatRoute(attachments: attachments, firstFrames: firstFrames, text: text, roomId: roomId)
         _route = State(initialValue: route)
-        _picker = State(initialValue: NewMessageViewModel(
-            includesGroups: true,
-            onSelect: route.open,
-            onCancel: {
-                // Not left as a draft in the chat open beside the picker.
-                route.closeBeside()
-                onClose()
-            }
-        ))
+        // Not left as a draft in the chat open beside the picker.
+        let cancel: @MainActor () -> Void = {
+            route.closeBeside()
+            onClose()
+        }
+        _picker = State(initialValue: NewMessageViewModel(includesGroups: true, onSelect: route.open, onCancel: cancel))
     }
 
     var body: some View {
@@ -64,13 +61,10 @@ struct ShareInChatFlow: View {
     }
 
     private var people: some View {
-        NewMessageView(
-            viewModel: picker,
-            title: "Send in a chat",
-            cancelTitle: route.isDone ? "Done" : "Cancel",
-            // The share opens at the button on an iPad.
-            inviteItems: { InviteLinks.shareItems }
-        )
+        NewMessageView(viewModel: picker, title: "Send in a chat", cancelTitle: route.isDone ? "Done" : "Cancel") {
+            // Shared from its own button on an iPad.
+            InviteLinks.shareItems
+        }
     }
 
     private var listsPeople: Bool {
@@ -94,6 +88,8 @@ struct ShareInPickerBesideChat<Picker: View>: View {
     var body: some View {
         ListBesideDetail(opened: $route.besideId) { beside in
             picker()
+                // The person or group whose chat is open beside them.
+                .environment(\.selectedConversationRowId, route.besideRow)
                 .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
                     if !beside, WideLayout.isBigScreen, !keyboardIsUp {
                         ShareInSendingRow(attachments: route.attachments, text: route.text, firstFrames: route.firstFrames)
@@ -178,6 +174,15 @@ final class ShareInChatRoute {
 
     func waitingChanged(from before: Waiting, to now: Waiting) {
         if before.holds, !now.holds, before.who == now.who { isDone = true }
+    }
+
+    /// The picker's row of that chat.
+    var besideRow: String? {
+        switch besideWho {
+        case let .person(userId): userId
+        case let .room(id): id
+        case nil: nil
+        }
     }
 
     /// Whose chat is open beside the picker; nil closes it.
