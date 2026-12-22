@@ -117,6 +117,12 @@ private struct SheetRules: ViewModifier {
     let selection: Binding<PresentationDetent>?
     let dragIndicator: Visibility
 
+    /// The handle these rules give; the default where they have nothing to say.
+    var handle: Visibility {
+        if isFitted { return .hidden }
+        return detents == nil ? .automatic : dragIndicator
+    }
+
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *), isFitted {
             if isPageWide {
@@ -145,12 +151,14 @@ private struct SheetRules: ViewModifier {
 private extension View {
     /// On an iPad the rules are on an empty view behind the content (the system reads them from anywhere in a sheet): they
     /// change when the window is resized across the regular/compact line, and on the content itself that made it anew, with
-    /// its text, focus and scroll place lost. Elsewhere they never change and are on the content.
+    /// its text, focus and scroll place lost. The handle is a value, so it stays on the content, over one the content asks
+    /// for itself. Elsewhere the rules never change and are on the content.
     @ViewBuilder
     func sheetRules(_ rules: SheetRules) -> some View {
         if UIDevice.current.userInterfaceIdiom == .pad {
             sheetLeavesScreenColumn()
                 .environment(\.sheetIsFittedCard, rules.isFitted)
+                .presentationDragIndicator(rules.handle)
                 .background { Color.clear.modifier(rules) }
         } else {
             sheetLeavesScreenColumn()
