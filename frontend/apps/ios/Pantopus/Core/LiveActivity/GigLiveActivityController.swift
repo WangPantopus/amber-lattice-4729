@@ -52,7 +52,7 @@ public final class GigLiveActivityController: GigLiveActivityControlling {
     func removeAll() {
         guard !isSuppressed else { return }
         for card in Activity<GigActivityAttributes>.activities {
-            end(card, finalState: nil)
+            end(card)
         }
     }
 
@@ -64,7 +64,7 @@ public final class GigLiveActivityController: GigLiveActivityControlling {
         guard isParticipant, let phase = Self.phase(for: gig) else {
             // Open / cancelled / expired — or the viewer stopped being a
             // participant — tear down whatever is showing.
-            if let existing { end(existing, finalState: nil) }
+            if let existing { end(existing) }
             return
         }
         let state = GigActivityAttributes.ContentState(
@@ -73,9 +73,8 @@ public final class GigLiveActivityController: GigLiveActivityControlling {
             workerName: workerName
         )
         if phase == .confirmed {
-            // Terminal success: land the final frame, let the system
-            // dismiss it on its own schedule.
-            if let existing { end(existing, finalState: state) }
+            // Terminal success, and the app is open and says it itself.
+            if let existing { end(existing) }
             return
         }
         let moving = phase == .onMyWay || phase == .runningLate
@@ -94,20 +93,8 @@ public final class GigLiveActivityController: GigLiveActivityControlling {
         }
     }
 
-    private func end(
-        _ activity: Activity<GigActivityAttributes>,
-        finalState: GigActivityAttributes.ContentState?
-    ) {
-        Task {
-            if let finalState {
-                await activity.end(
-                    ActivityContent(state: finalState, staleDate: nil),
-                    dismissalPolicy: .default
-                )
-            } else {
-                await activity.end(nil, dismissalPolicy: .immediate)
-            }
-        }
+    private func end(_ activity: Activity<GigActivityAttributes>) {
+        Task { await activity.end(nil, dismissalPolicy: .immediate) }
     }
 
     /// Map the gig's lifecycle fields to a Live Activity phase. `nil`
