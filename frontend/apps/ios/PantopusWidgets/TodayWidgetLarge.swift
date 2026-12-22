@@ -117,28 +117,34 @@ struct TodayWidgetBig: View {
     /// `width`: how wide this side is.
     private func details(_ line: TodayWidgetLine, width: CGFloat) -> some View {
         let room = width - 2 * Self.margin
+        let facts = facts(air: line.namesAir ? nil : snapshot.air)
         let hours = TodayWidgetHours.ahead(snapshot, at: date, width: room)
-        let days = hours.isEmpty ? [] : TodayWidgetDays.ahead(snapshot, at: date)
+        let days = TodayWidgetDays.ahead(snapshot, at: date)
         // The list goes on after the dates the sky names, and says them again only where nothing else would stand here.
         let next = TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows, after: line.dates)
         let rows = next.isEmpty && hours.isEmpty ? TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows) : next
         let whole = dates(rows).wholeHeight(width: room)
         let roomy = dates(rows).wholeHeight(width: room, gap: 10)
         // The days ahead take only what every date leaves. Extra-large has the room for the hours; large only while no date
-        // has to make way for them.
+        // has to make way for them. Both come before words about dates to come.
         return ViewThatFits(in: .vertical) {
-            if !days.isEmpty { details(hours: hours, days: days, dates: rows, height: roomy...roomy) }
-            if !hours.isEmpty {
-                details(hours: hours, dates: rows, height: (wide ? 0 : whole)...(.infinity))
-                if rows.isEmpty { details(hours: hours, dates: rows, explains: false) }
+            if !hours.isEmpty, !days.isEmpty {
+                details(facts, hours: hours, days: days, dates: rows, height: roomy...roomy)
+                if rows.isEmpty { details(facts, hours: hours, days: days, dates: rows, explains: false) }
             }
-            details(dates: rows)
+            if !hours.isEmpty {
+                details(facts, hours: hours, dates: rows, height: (wide ? 0 : whole)...(.infinity))
+                if rows.isEmpty { details(facts, hours: hours, dates: rows, explains: false) }
+            }
+            if !days.isEmpty { details(facts, days: days, dates: rows, height: roomy...roomy) }
+            details(facts, dates: rows)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// `height`: what the list of dates may take. `explains`: says what will stand there while there are none at all.
     private func details(
+        _ facts: some View,
         hours: [TodayWidgetSnapshot.Hour] = [],
         days: [TodayWidgetSnapshot.Day] = [],
         dates rows: [TodayWidgetDates.Row],
@@ -155,7 +161,7 @@ struct TodayWidgetBig: View {
             }
             if !days.isEmpty {
                 self.days(days)
-                    .frame(minHeight: self.days(Array(days.prefix(TodayWidgetDays.fewest))).wholeHeight(width: 0))
+                    .frame(minHeight: self.days(Array(days.prefix(1))).wholeHeight(width: 0))
                     .padding(.top, 4)
             }
             if !rows.isEmpty {
@@ -214,28 +220,28 @@ struct TodayWidgetBig: View {
         )
     }
 
-    /// High and low, sunrise and sunset, the air: whichever the snapshot has. In one row when all three fit at full
+    /// High and low, sunrise and sunset, the air: whichever there is. In one row when all three fit at full
     /// size, the air in its word alone if need be ("Moderate" on an iPad mini, where each row costs a date); else the air
     /// ("142 · Unhealthy for Sensitive Groups") gets a row of its own; else one fact a row.
-    private var facts: some View {
+    private func facts(air: TodayWidgetSnapshot.Air?) -> some View {
         ViewThatFits(in: .horizontal) {
             ForEach([18, 10] as [CGFloat], id: \.self) { spacing in
                 HStack(alignment: .top, spacing: spacing) {
                     weatherFacts
-                    airFact()
+                    airFact(air)
                 }
             }
             HStack(alignment: .top, spacing: 10) {
                 weatherFacts
-                airFact(wordOnly: true)
+                airFact(air, wordOnly: true)
             }
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .top, spacing: 18) { weatherFacts }
-                airFact()
+                airFact(air)
             }
             VStack(alignment: .leading, spacing: 5) {
                 weatherFacts
-                airFact()
+                airFact(air)
             }
         }
     }
@@ -250,8 +256,8 @@ struct TodayWidgetBig: View {
     }
 
     @ViewBuilder
-    private func airFact(wordOnly: Bool = false) -> some View {
-        if let air = snapshot.air {
+    private func airFact(_ air: TodayWidgetSnapshot.Air?, wordOnly: Bool = false) -> some View {
+        if let air {
             TodayWidgetFact(
                 title: "Air quality",
                 value: wordOnly ? air.label : "\(air.aqi) · \(air.label)",
@@ -342,7 +348,7 @@ private struct TodayWidgetDateRow: View {
 
     /// The title's lines: a long one takes two or three.
     func height(width: CGFloat) -> CGFloat {
-        let words: [(String, UIFont.Weight)] = [(row.title, .semibold)] + (row.unconfirmed ? [(Self.unconfirmed, .medium)] : [])
+        let words: [(String, UIFont.Weight)] = [(name, .semibold)] + (row.unconfirmed ? [(Self.unconfirmed, .medium)] : [])
         return WidgetText.height(words, size: 13.5 * type, width: width - 78 * type - 10, maxLines: Self.titleLines)
     }
 
@@ -351,8 +357,7 @@ private struct TodayWidgetDateRow: View {
             // A day's name once, beside the first of its dates.
             Text(row.startsDay ? row.day : "")
                 .font(.system(size: 12 * type, weight: .bold))
-                // The app's primary600 (the extension has no accent colour of its own).
-                .foregroundStyle(row.isToday ? GigWidgetPalette.brand : .secondary)
+                .foregroundStyle(row.isToday ? AnyShapeStyle(WidgetInfoStyle()) : AnyShapeStyle(.secondary))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(width: 78 * type, alignment: .leading)
@@ -367,10 +372,16 @@ private struct TodayWidgetDateRow: View {
     }
 
     private var title: Text {
-        guard row.unconfirmed else { return Text(row.title) }
+        guard row.unconfirmed else { return Text(name) }
         // A title that shortens would cut the mark off its end, so there it comes first.
-        guard isWhole else { return mark("Unconfirmed\u{00A0}· ") + Text(row.title) }
-        return Text(row.title) + mark(Self.unconfirmed)
+        guard isWhole else { return mark("Unconfirmed\u{00A0}· ") + Text(name) }
+        return Text(name) + mark(Self.unconfirmed)
+    }
+
+    /// The title, a short last word held to the one before it ("December 28"), so it never stands on a line of its own.
+    private var name: String {
+        guard let space = row.title.lastIndex(of: " "), row.title[space...].count <= 4 else { return row.title }
+        return row.title.replacingCharacters(in: space...space, with: "\u{00A0}")
     }
 
     private func mark(_ words: String) -> Text {

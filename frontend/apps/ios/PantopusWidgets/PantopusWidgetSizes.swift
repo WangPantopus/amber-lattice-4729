@@ -32,6 +32,16 @@ extension WidgetFamily {
     }
 }
 
+/// Blue words in the big sizes: the app's `info`, whose colours the extension doesn't have. The phones' blue
+/// (`GigWidgetPalette.brand`) is a little faint for small type, on a light card and on a dark one.
+struct WidgetInfoStyle: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.colorScheme == .dark
+            ? Color(red: 0.220, green: 0.741, blue: 0.973)
+            : Color(red: 0.027, green: 0.349, blue: 0.522)
+    }
+}
+
 /// Rows from the top, in one column or two, as many as fit the room: a row is never cut through, and one that is left
 /// out isn't drawn, so it leaves no link behind. The gap between rows grows into the room that is left, up to `gaps`'
 /// upper bound, so a short list isn't crammed under its header. Two columns read across, and their rows line up. The

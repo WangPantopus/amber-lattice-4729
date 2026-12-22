@@ -81,7 +81,7 @@ struct TodayWidgetHours: View {
                 Text(Self.chance(hour.precipChance) ?? " ")
                     .font(.system(size: 11 * type, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(GigWidgetPalette.brand)
+                    .foregroundStyle(WidgetInfoStyle())
             }
         }
         .lineLimit(1)

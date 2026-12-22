@@ -17,14 +17,10 @@ extension TodayWidgetSnapshot.Day: Identifiable {
 }
 
 enum TodayWidgetDays {
-    /// Fewer than this aren't worth a list.
-    static let fewest = 2
-
     /// From tomorrow on: today's high and low stand above.
     static func ahead(_ snapshot: TodayWidgetSnapshot, at date: Date) -> [TodayWidgetSnapshot.Day] {
         let today = SkyNote.dayKey(date, calendar: TodayWidgetDates.calendar)
-        let ahead = (snapshot.weather?.days ?? []).filter { $0.date > today }
-        return ahead.count >= fewest ? ahead : []
+        return (snapshot.weather?.days ?? []).filter { $0.date > today }
     }
 
     /// The high and low of the day `date` falls in: what the Now card said, or past midnight the forecast for the new day.
@@ -68,7 +64,7 @@ struct TodayWidgetDayRow: View {
                 if let chance = TodayWidgetHours.chance(day.precipChance) {
                     Text(chance)
                         .font(.system(size: 11 * type, weight: .semibold))
-                        .foregroundStyle(GigWidgetPalette.brand)
+                        .foregroundStyle(WidgetInfoStyle())
                 }
             }
             Spacer(minLength: 0)

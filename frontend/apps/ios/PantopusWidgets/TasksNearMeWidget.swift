@@ -296,7 +296,7 @@ private struct BigTaskRow: View {
             Spacer(minLength: 6)
             Text(task.price)
                 .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(GigWidgetPalette.brand)
+                .foregroundStyle(WidgetInfoStyle())
                 .fixedSize()
         }
         .padding(.vertical, gap / 2)

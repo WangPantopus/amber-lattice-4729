@@ -122,6 +122,8 @@ struct TodayWidgetLine: Equatable {
     let caption: String?
     /// The dates it names: the big sizes' list goes on after them.
     var dates: [TodayWidgetSnapshot.DateItem] = []
+    /// It is about the air, which the big sizes then leave out of their facts.
+    var namesAir = false
 
     static let pickupKinds = ["garbage", "recycling", "yard_waste"]
 
@@ -157,7 +159,7 @@ struct TodayWidgetLine: Equatable {
                 )
         }
         if let air = snapshot.air, air.aqi >= 101 {
-            return TodayWidgetLine(headline: "Air: \(air.label)", caption: "AQI \(air.aqi)")
+            return TodayWidgetLine(headline: "Air: \(air.label)", caption: "AQI \(air.aqi)", namesAir: true)
         }
         if let next = upcoming.first(where: { !pickupKinds.contains($0.kind) }) {
             let unconfirmed = marksUnconfirmed && next.isUnconfirmed
@@ -177,7 +179,7 @@ struct TodayWidgetLine: Equatable {
             )
         }
         if let air = snapshot.air {
-            return TodayWidgetLine(headline: "Air is \(air.label.lowercased())", caption: "AQI \(air.aqi)")
+            return TodayWidgetLine(headline: "Air is \(air.label.lowercased())", caption: "AQI \(air.aqi)", namesAir: true)
         }
         return TodayWidgetLine(headline: "All clear on \(snapshot.placeLabel)", caption: nil)
     }
