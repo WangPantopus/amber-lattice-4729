@@ -66,6 +66,8 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     /// On a big screen, the header and the main button in a panel beside the body (`headerBeside()`).
     private var headerBesideOnBigScreens = false
     @State private var hinge: PlaceHinge?
+    /// The header's height on one page, above the body in the same scroll view (`ScrollPlace`).
+    @State private var headerHeight: CGFloat = 0
 
     public init(
         title: String? = nil,
@@ -225,6 +227,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
                 if showsHeader {
                     headerContent
                         .closesKeyboardFirst()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 }
                 bodyContent
                 Spacer(minLength: Spacing.s10)
@@ -232,7 +235,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
             .frame(maxWidth: readingWidth ? ContentDetailBeside.bodyReadingWidth : .infinity, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.s4)
-            .keepsScrollPlace(scrollPlace)
+            .keepsScrollPlace(scrollPlace, bodyTop: showsHeader ? Spacing.s4 + headerHeight + Spacing.s4 : 0)
         }
         if let onRefresh, !opensWithItemZoom {
             scroll.refreshable { await onRefresh() }
