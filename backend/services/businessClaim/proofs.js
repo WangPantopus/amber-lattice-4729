@@ -12,7 +12,8 @@ const FREE_EMAIL_DOMAINS = new Set([
   'charter.net', 'earthlink.net', 'frontier.com', 'centurylink.net', 'q.com', 'juno.com', 'netzero.net',
 ]);
 
-// Sites that host many businesses' pages. A page there is not the business's own domain: no email on it, no DNS.
+// Sites that host many businesses' pages. A page there is not the business's own domain: no email on it, no DNS. The
+// monthly catalog build uses this list too, to pick a listing's own website (scripts/business-catalog).
 const SHARED_SITES = [
   'facebook.com', 'fb.com', 'instagram.com', 'tiktok.com', 'x.com', 'twitter.com', 'linkedin.com', 'youtube.com',
   'yelp.com', 'google.com', 'goo.gl', 'g.page', 'business.site', 'linktr.ee', 'linktree.com', 'nextdoor.com',
@@ -30,6 +31,28 @@ const SHARED_SITES = [
   'webflow.io', 'netlify.app', 'vercel.app', 'github.io', 'jimdosite.com', 'site123.me', 'strikingly.com',
   'mystrikingly.com', 'yolasite.com', 'webnode.com', 'ueniweb.com', 'wix.com', 'editorx.io', 'blogspot.com',
   'tumblr.com', 'business.google.com', 'sites.google.com',
+  // Directories, link shorteners, and booking, ticket and payment sites that listings in Washington and Oregon give as their
+  // website (found on December 21).
+  'wikipedia.org', 'yellowpages.com', 'superpages.com', 'dexknows.com', 'citysearch.com', 'mapquest.com',
+  'foursquare.com', 'manta.com', 'bizapedia.com', 'buzzfile.com', 'dandb.com', 'cortera.com', 'whitepages.com',
+  'magicyellow.com', 'whodoyou.com', 'locality.com', 'cityranked.com', 'chamberofcommerce.com', 'cityseekr.com',
+  'eventseeker.com', 'oregonlive.com', 'indeed.com', 'roadtrippers.com', 'parkopedia.com', 'groupon.com',
+  'restaurant.com', 'menuism.com', 'menupix.com', 'diningguide.com', 'foodeist.com', 'urbanspoon.com', 'untappd.com',
+  'foodcartsportland.com', 'singleplatform.com', 'localharvest.org', 'wheresweed.com', 'weedmaps.com', 'leafly.com',
+  'allbud.com', 'dutchie.com', 'psychologytoday.com', 'wellness.com', 'kareo.com', 'zillow.com', 'trulia.com',
+  'homesnap.com', 'loopnet.com', 'airbnb.com', 'abnb.me', 'vrbo.com', 'homeaway.com', 'hipcamp.com', 'buildzoom.com',
+  'angieslist.com', 'servicemagic.com', 'contractors.com', 'porch.com', 'massagebook.com', 'fresha.com', 'mytime.com',
+  'phorest.com', 'gocheckin.net', 'joinblvd.com', 'heygoldie.com', 'mangomint.com', 'moego.pet', 'pocketsuite.io',
+  'getsquire.com', 'glossgenius.com', 'bookedby.com', 'skytab.com', 'hotplate.com', 'square.link', 'ueni.com',
+  'brand.site', 'bit.ly', 'tinyurl.com', 'share.google', 'g.co', 'wa.me', 'bio.site', 'msha.ke', 'beacons.ai',
+  'lnk.bio', 'linkin.bio', 'campsite.bio', 'taplink.cc', 'flow.page', 'liinks.co', 'yelp.to', 'youtu.be', 'forms.gle',
+  'mailchi.mp', 'stan.store', 'pinterest.com', 'myspace.com', 'flickr.com', 'vimeo.com', 'spotify.com', 'patreon.com',
+  'discord.gg', 'ebay.com', 'eventbrite.com', 'signupgenius.com', 'calendly.com', 'jotform.com', 'zeffy.com',
+  'gofundme.com', 'gofund.me', 'paypal.com', 'paypal.me', 'venmo.com', 'cash.app', 'withcherry.com',
+  'fb.me', 'shopify.com', 'square.com', 'gloriafood.com', 'booking.com', 'healthgrades.com', 'realtor.com', 'apartments.com',
+  'local.yahoo.com', 'maps.apple.com',
+  // Money desks and machines inside other people's shops.
+  'westernunion.com', 'moneygram.com', 'bytefederal.com', 'coinflip.tech',
 ];
 
 const onSite = (domain, site) => domain === site || domain.endsWith(`.${site}`);
@@ -198,5 +221,5 @@ function recordFromCatalog(place) {
 const CHAIN_LISTINGS = 3;
 
 module.exports = {
-  categoryOfRecord, recordFromCatalog, CHAIN_LISTINGS, httpsUrl, isoDay, domainOf, ownDomain, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, availableProofs, PROOF_ORDER,
+  SHARED_SITES, categoryOfRecord, recordFromCatalog, CHAIN_LISTINGS, httpsUrl, isoDay, domainOf, ownDomain, isSharedSite, isFreeEmailDomain, maskPhone, displayPhone, maskEmail, availableProofs, PROOF_ORDER,
 };

@@ -55,30 +55,17 @@ const overture = require('./sources/overture.cjs');
 const alltheplaces = require('./sources/alltheplaces.cjs');
 const foursquare = require('./sources/foursquare.cjs');
 const registries = require('./sources/registries.cjs');
+const { SHARED_SITES } = require('../../backend/services/businessClaim/proofs.js');
 
 const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
 
-// Domains many unrelated businesses share (social pages, booking and website builders, directories). A website on
-// one of these says nothing about who owns a domain, so it gets no website_domain: the domain email proof can't use it.
-const SHARED_DOMAINS = [
-  'facebook.com', 'fb.com', 'fb.me', 'm.facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'tiktok.com',
-  'linkedin.com', 'youtube.com', 'pinterest.com', 'yelp.com', 'google.com', 'goo.gl', 'g.page', 'business.site',
-  'sites.google.com', 'linktr.ee', 'nextdoor.com', 'tripadvisor.com', 'doordash.com', 'ubereats.com', 'grubhub.com',
-  'toasttab.com', 'square.site', 'squareup.com', 'wixsite.com', 'weebly.com', 'wordpress.com', 'blogspot.com',
-  'godaddysites.com', 'carrd.co', 'etsy.com', 'amazon.com', 'mapquest.com', 'yellowpages.com', 'bbb.org', 'angi.com',
-  'homeadvisor.com', 'thumbtack.com', 'houzz.com', 'porch.com', 'vagaro.com', 'booksy.com', 'styleseat.com',
-  'mindbodyonline.com', 'schedulicity.com', 'opentable.com', 'resy.com', 'business.google.com', 'myshopify.com',
-  'shopify.com', 'square.com', 'gloriafood.com', 'menufy.com', 'clover.com', 'wix.com', 'squarespace.com',
-  // Nor is a money desk's, an ordering or booking service's, a short link's or a directory's page about a shop its own.
-  'westernunion.com', 'moneygram.com', 'bytefederal.com', 'coinflip.tech', 'order.online', 'chownow.com', 'slicelife.com',
-  'seamless.com', 'postmates.com', 'ezcater.com', 'beyondmenu.com', 'allmenus.com', 'menupix.com', 'groupon.com',
-  'airbnb.com', 'vrbo.com', 'booking.com', 'massagebook.com', 'withcherry.com', 'eventbrite.com', 'zeffy.com', 'paypal.com',
-  'ebay.com', 'bit.ly', 'tinyurl.com', 'g.co', 'share.google', 'forms.gle', 'msha.ke', 'bio.site', 'wikipedia.org',
-  'foursquare.com', 'psychologytoday.com', 'healthgrades.com', 'zillow.com', 'realtor.com', 'homesnap.com',
-  'apartments.com', 'loopnet.com', 'parkopedia.com', 'roadtrippers.com', 'eventseeker.com', 'cityseekr.com',
-  'chamberofcommerce.com', 'local.yahoo.com', 'superpages.com', 'dexknows.com', 'citysearch.com', 'locality.com',
-  'manta.com', 'bizapedia.com', 'buzzfile.com', 'dandb.com',
-];
+// A website on a site many unrelated businesses share says nothing about who owns a domain, so it gets no website_domain:
+// the domain email proof can't use it, and another list's website is shown first. A host is looked up whole-site: by its
+// last two names ("location.westernunion.com") and by its last three ("local.yahoo.com").
+const onSharedSiteSql = (host) => {
+  const sites = SHARED_SITES.map((site) => `'${site}'`).join(', ');
+  return `(regexp_extract(${host}, '[^.]+\\.[^.]+$') IN (${sites}) OR regexp_extract(${host}, '[^.]+\\.[^.]+\\.[^.]+$') IN (${sites}))`;
+};
 
 function parseArgs(argv) {
   const opts = {
@@ -516,9 +503,7 @@ async function main() {
         ELSE FALSE END AS not_business
       FROM src2 s LEFT JOIN zip3_state z ON z.zip3 = substr(s.zip5, 1, 3);
     CREATE TABLE rows AS SELECT * EXCLUDE (domain_raw, not_business, reg_home_like, reg_not_commercial_kind),
-      CASE WHEN domain_raw IS NULL OR list_contains([${SHARED_DOMAINS.map(literal).join(', ')}], domain_raw)
-             OR len(list_filter([${SHARED_DOMAINS.map(literal).join(', ')}], d -> ends_with(domain_raw, '.' || d))) > 0
-           THEN NULL ELSE domain_raw END AS website_domain,
+      CASE WHEN domain_raw IS NULL OR ${onSharedSiteSql('domain_raw')} THEN NULL ELSE domain_raw END AS website_domain,
       coalesce(reg_home_like OR ${homeLikeSql()}, FALSE) AS home_like_kind,
       -- An official record's own address made it look run from home: a PO box, an apartment, or no suite, floor or
       -- building in it (publicRecords/normalize.js#homeLike). A contractor's or a person's own licence is home-like
@@ -957,6 +942,12 @@ async function main() {
       s.address_status, s.permit_key, s.on_store_list, s.pin_drift_m, s.addr_frozen_msft, s.addr_ovt_dataset, s.addr_ovt_version,
       s.has_place_listing, s.is_individual, s.individual_credential,
       s.not_commercial_kind, s.is_practitioner,
+      -- Why a live listing's address is worth reading its website for (backend/jobs/verifyFlaggedListings.js).
+      CASE WHEN NOT s.has_place_listing OR s.is_individual OR s.home_like OR coalesce(s.open_status, 'open') = 'closed'
+          OR s.not_commercial_kind IS NOT NULL THEN NULL
+        WHEN s.address_status = 'unverified_street' THEN 'unverified_street'
+        WHEN s.addr_frozen_msft THEN 'frozen_microsoft'
+        WHEN s.address_status = 'pin_corrected' THEN 'pin_corrected' END AS flag_reason,
       s.reg_source, s.reg_source_id, s.reg_kind, s.reg_status, s.reg_since, s.reg_licence,
       s.reg_identifiers_json, s.reg_facts_json, s.numbers,
       s.overture_id, s.fsq_id, s.atp_id, s.skeys AS source_keys, s.members, s.tie,
@@ -968,17 +959,8 @@ async function main() {
     COPY (
       SELECT pantopus_id, name, state, city, zipcode, street, lat, lng, website, website_domain,
         source, addr_ovt_dataset AS ovt_dataset, addr_ovt_version AS ovt_version,
-        CAST(source_date AS VARCHAR) AS source_date, address_status,
-        CASE
-          WHEN address_status = 'unverified_street' THEN 'unverified_street'
-          WHEN addr_frozen_msft THEN 'frozen_microsoft'
-          ELSE 'pin_corrected'
-        END AS flag_reason,
-        pin_drift_m
-      FROM final
-      WHERE has_place_listing AND NOT is_individual AND NOT home_like
-        AND coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL
-        AND (address_status IN ('unverified_street', 'pin_corrected') OR addr_frozen_msft)
+        CAST(source_date AS VARCHAR) AS source_date, address_status, flag_reason, pin_drift_m
+      FROM final WHERE flag_reason IS NOT NULL
       ORDER BY state, zipcode, pantopus_id
     ) TO ${literal(path.join(buildDir, 'flagged_addresses.parquet'))} (FORMAT PARQUET, COMPRESSION ZSTD);
     DROP TABLE keys; DROP TABLE ids; DROP TABLE prev_ids;
@@ -1035,9 +1017,7 @@ async function main() {
       count(*) FILTER (WHERE has_place_listing AND address_status = 'pin_corrected') AS addr_pin_corrected,
       count(*) FILTER (WHERE has_place_listing AND address_status = 'wdc_verified') AS addr_wdc_verified,
       count(*) FILTER (WHERE has_place_listing AND address_status = 'unverified_street') AS addr_unverified_street,
-      count(*) FILTER (WHERE has_place_listing AND NOT is_individual AND NOT home_like
-        AND coalesce(open_status, 'open') <> 'closed' AND not_commercial_kind IS NULL
-        AND (address_status IN ('unverified_street', 'pin_corrected') OR addr_frozen_msft)) AS flagged_addresses
+      count(flag_reason) AS flagged_addresses
     FROM final`))[0];
   if (counts.storefronts_breaking_a_rule > 0 || counts.registry_only_with_point > 0) {
     throw new Error(`${counts.storefronts_breaking_a_rule} storefronts from permits break a rule, ${counts.registry_only_with_point} other registry records have a point`);
@@ -1166,7 +1146,7 @@ async function main() {
       CASE WHEN phone_is_registry THEN 1 ELSE 0 END,
       -- The business map's group (lib/sqlite.cjs fills it): none for a row never on the map.
       CASE WHEN NOT ${inCatalog} OR is_individual OR not_commercial_kind IS NOT NULL THEN NULL ELSE '' END,
-      address_status, permit_key
+      address_status, permit_key, flag_reason
       FROM numbered WHERE ${whereClause} ORDER BY rid;
     INSERT INTO cat.registry_meta SELECT rid,
       CASE WHEN NOT has_place_listing THEN NULL ELSE reg_source END,

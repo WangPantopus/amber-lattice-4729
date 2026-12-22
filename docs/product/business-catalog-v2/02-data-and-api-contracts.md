@@ -133,6 +133,7 @@ Old readers ignore unknown columns; new readers inspect `PRAGMA table_info(place
 | --- | --- | --- | --- |
 | `address_status` | `TEXT` (`NULL` \| `'verified'` \| `'pin_corrected'` \| `'unverified_street'`) | Step 4 | Result of Address Registry (NAD) validation. `NULL` on older files or home-like rows. |
 | `permit_key` | `TEXT` (`NULL` on every other row) | Step 5 | The address of a storefront a public permit shows: `zip5\|house_num\|name\|pre\|suffix\|post\|unit` (`backend/services/propertyRecords/compactKey.js#permitKey`). On a row with `has_place_listing = 0` it is a pin made from the permit, on the map because this is set. On a listing it says that the permit is why its address is shown (§2.4). |
+| `flag_reason` | `TEXT` (`NULL` \| `'unverified_street'` \| `'frozen_microsoft'` \| `'pin_corrected'`) | Step 7b | Why a live listing's address is worth reading its website for: its street isn't on record, it comes from a list last updated in 2025, or its pin had to be moved. The website check's work list (§2.5). |
 
 `source_date` stays the existing column, now populated from the **winning address member's date** rather than `max(source_date)` across unrelated merged rows (Step 1).
 
@@ -171,6 +172,20 @@ A permit whose shop already has a listing makes none. Where that listing's addre
 The row of a pin keeps its `biz_*` id, its registry record and `phone_is_registry = 1`, so no phone is shown, and it takes nothing from other records of the same business: one of them may hold its owner's home address. The build stops if a pinned row breaks a rule, and `measure.cjs` checks the finished file again. `report.json` counts the pins by source and the refusals by reason (`counts.storefronts`), with no names or addresses.
 
 Every reader asks `catalog.onMap(handle, row)` whether a row may be shown (a place listing, or a row with `permit_key`); place objects carry the answer as `on_map`.
+
+### 2.5 Corrections from Businesses' Own Websites (Step 7b)
+
+`backend/jobs/verifyFlaggedListings.js` runs every night in WA and OR (`WEBSITE_CHECK_STATES`) over the live file's rows with a `flag_reason` and a website. It asks no model and calls no paid service. The nightly jobs run in the worker, which opens the API's current file for as long as this one takes (`withCatalog` in `businessCatalog/watcher.js`; `scripts/deploy/backend.sh` gives both the same folder). The header of the job's file is the rule; in short:
+
+1. **What counts:** an address the page states as data (`schema.org` JSON-LD) that a visitor can also read on it. A directory's page or a booking site's is not the business's own word.
+2. **Whose it is:** the listing's own phone or name at that address. A site with several places corrects a listing only where one of them is surely this one, never with the head office.
+3. **Where it is:** on record in the Address Registry, in the same town or ZIP or within 5 km, not a mailbox, not residential on record, not a Pantopus home, and not already listed there by either name, the listing's or the site's.
+4. **When nothing shows it isn't a home** (no use on record, fewer than three other businesses within 60 m, no suite; or an apartment), the correction waits for an admin at `/app/admin/listings`. Every other one is in force at once.
+5. **How long:** the site is read again each pass. A correction ends when its site names another place, when the listing no longer needs it, or after half a year without a confirmation. What an admin accepted, changed or refused stands.
+
+**Checked by hand (December 22, 2026):** all 73,700 flagged listings of WA and OR with a website were asked. About 7,100 sites confirm the address the listing has, 34,900 state none as data and 27,800 didn't open or were gone. 182 gave a correction, 136 in force at once and 46 for an admin. Each was read against its own page and all 182 were right. Three wrong ones came up on the way; each made a rule stricter, and none of the three is made any more.
+
+A correction is a `BusinessListingReport` with `override_source = 'website_verified'`, so it is shown, edited and removed like any other (§3.1, §3.2). `business_listing_report_website_once_idx` (`20261222071000_business_listing_website_corrections.sql`) allows one open or accepted correction from a website per listing, however many servers run. Pages are kept in `website-pages.sqlite` beside the catalog, which staging and production share; staging's run starts when production's is over, so each page is asked for once.
 
 ---
 
