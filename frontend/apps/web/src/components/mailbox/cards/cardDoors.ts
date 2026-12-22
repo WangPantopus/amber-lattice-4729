@@ -8,7 +8,7 @@
 // by, on this browser's clock, and the card a new account joined for.
 // ============================================================
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { HolidayCards } from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -66,10 +66,29 @@ export function useChristmasMail(): boolean {
   return Boolean(cards) && isChristmasMailSeason(cardToday());
 }
 
-/** The sidebar's "Send a Christmas card" (or the thank-you entry, Wave 5): its words while a card can be sent, else null. */
-export function useCardsOpenInChrome(): string | null {
+const HIDDEN_SEASON_KEY = 'pantopus-menu-card-hidden-season';
+
+/**
+ * The menu's "Send a Christmas card" row (or the thank-you entry, Wave 5): its words while a card can be sent, and what
+ * its ✕ does (navigation simplification). Null too once it was put away on this device, until the next season's cards
+ * ("christmas_2026" is the one the server says these are for). Mail keeps its own row.
+ */
+export function useMenuCardRow(): { label: string; hide: () => void } | null {
   const cards = useOpenCards({ staleTime: CHROME_STALE_MS });
-  return cards ? cardEntry(cards) : null;
+  // Undefined until this device was asked, so a row that was put away never shows for a moment.
+  const [hidden, setHidden] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    try { setHidden(window.localStorage.getItem(HIDDEN_SEASON_KEY)); } catch { setHidden(null); }
+  }, []);
+  const season = cards ? `${cards.holiday}_${cards.year}` : null;
+  if (!cards || hidden === undefined || hidden === season) return null;
+  return {
+    label: cardEntry(cards),
+    hide: () => {
+      setHidden(season);
+      try { window.localStorage.setItem(HIDDEN_SEASON_KEY, season!); } catch { /* it is back on the next page load */ }
+    },
+  };
 }
 
 /**
