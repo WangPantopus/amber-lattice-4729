@@ -75,11 +75,14 @@ export default function ProfileToggle({
   activeBusinessId,
   onSwitch,
   compact = false,
+  low = false,
 }: {
   activeHomeId?: string | null;
   activeBusinessId?: string | null;
   onSwitch?: (homeId: string | null) => void;
   compact?: boolean;
+  /** The card on one line, as tall as the compact button: for the narrow sidebar while it is open under the pointer. */
+  low?: boolean;
 }) {
   const pathname = usePathname();
   // Your homes: the entry Place reads too (lib/myHomes.ts), so the switcher shows them at once and
@@ -252,7 +255,7 @@ export default function ProfileToggle({
           onClick={toggleOpen}
           onPointerEnter={preloadMenu}
           onFocus={preloadMenu}
-          className={`w-10 h-10 flex items-center justify-center rounded-lg transition hover-bg-app ${compactBgColor}`}
+          className={`mx-auto w-10 h-10 flex items-center justify-center rounded-lg transition hover-bg-app ${compactBgColor}`}
           title={currentLabel}
         >
           <CurrentIcon className={`w-5 h-5 ${compactIconColor}`} />
@@ -268,17 +271,17 @@ export default function ProfileToggle({
           aria-haspopup="menu"
           aria-label={`${currentLabel}${currentSub ? `, ${currentSub}` : ''}. Switch`}
           data-testid="context-switcher"
-          className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition ${currentColor}`}
+          className={`flex w-full items-center rounded-xl border text-left transition ${low ? 'h-10 gap-2 px-1.5' : 'gap-2.5 px-2.5 py-2'} ${currentColor}`}
         >
-          <span className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full ${compactBgColor}`}>
+          <span className={`flex flex-shrink-0 items-center justify-center rounded-full ${low ? 'h-7 w-7' : 'h-8 w-8'} ${compactBgColor}`}>
             <CurrentIcon className={`h-4 w-4 ${compactIconColor}`} />
           </span>
           {/* The name gets the card's whole width (two lines at most); Switch sits on the line under it, so a long
-              business name is not squeezed into one word a line beside it. */}
-          <span className="min-w-0 flex-1">
-            <span className="break-words text-sm font-semibold leading-snug text-app line-clamp-2">{currentLabel}</span>
-            <span className="mt-0.5 flex items-center gap-2">
-              <span className={`min-w-0 flex-1 truncate text-xs ${subColor}`}>{currentSub}</span>
+              business name is not squeezed into one word a line beside it. On one line it is cut instead. */}
+          <span className={`min-w-0 flex-1 ${low ? 'flex items-center gap-2' : ''}`}>
+            <span className={`text-sm font-semibold leading-snug text-app ${low ? 'min-w-0 flex-1 truncate' : 'break-words line-clamp-2'}`}>{currentLabel}</span>
+            <span className={low ? 'flex-shrink-0' : 'mt-0.5 flex items-center gap-2'}>
+              {!low && <span className={`min-w-0 flex-1 truncate text-xs ${subColor}`}>{currentSub}</span>}
               <span className="inline-flex flex-shrink-0 items-center gap-0.5 rounded-full border border-app bg-surface px-2 py-0.5 text-xs font-semibold text-app-muted">
                 Switch
                 <ChevronDown className={`h-3.5 w-3.5 transition ${open ? 'rotate-180' : ''}`} aria-hidden />
