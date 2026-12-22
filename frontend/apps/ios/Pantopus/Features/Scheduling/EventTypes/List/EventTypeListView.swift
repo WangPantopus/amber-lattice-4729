@@ -544,7 +544,7 @@ private struct GatedLockBanner: View {
     var body: some View {
         HStack(spacing: 9) {
             Icon(.lock, size: 15, strokeWidth: 2, color: Theme.Color.appTextSecondary)
-            Text("Only owners can edit this catalog.")
+            Text("Your role can't change services. Ask the owner.")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.Color.appTextSecondary)
             Spacer(minLength: 0)
