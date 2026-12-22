@@ -116,7 +116,8 @@ export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchRe
     const timer = setTimeout(() => setTooSlow(key), SLOW_MS);
     return () => clearTimeout(timer);
   }, [waiting, key]);
-  const first = tooSlow === key ? undefined : list.data?.pages[0];
+  // Not asked for: none, also of the ones an earlier look has kept.
+  const first = on && tooSlow !== key ? list.data?.pages[0] : undefined;
   return { items: first?.items ?? [], total: first?.total ?? 0, waiting };
 }
 

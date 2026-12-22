@@ -223,7 +223,7 @@ export default function ProfileToggle({
   const currentSub = isProfessionalMode
     ? 'Your pro profile'
     : isBusinessMode
-    ? 'Business workspace'
+    ? 'Business'
     : isHomeMode
     ? activeHome.city || 'Your home'
     : personName;

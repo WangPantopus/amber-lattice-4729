@@ -3,9 +3,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { customerTransactions, getAuthToken, storefrontOrders } from '@pantopus/api';
 import { formatCents } from '@/components/money/money';
-import { useToPayCount, TRANSACTIONS_KEY } from '@/components/money/useToPay';
+import { useToPay, TRANSACTIONS_KEY } from '@/components/money/useToPay';
 import { CLOSED, ORDERS_KEY, useOrderStatusEvents } from '@/components/storefront/useOrders';
 import { dispatchWaits, requestQuoteIds, useMyDispatches } from '@/lib/dispatch';
+import { orNothing } from '@/lib/optionalRead';
 
 // What needs the person now, added up on this side from reads the web already makes (navigation simplification, spec
 // 2.2): orders ready and in progress, bills to pay (GET /api/money/to-pay), bookings today or waiting on a new time, quotes
@@ -35,6 +36,8 @@ export interface ActiveSummary {
   total: number;
   /** Every read has answered (or failed): the total is final. */
   settled: boolean;
+  /** One of the reads failed, so there may be more than this. A refusal is an answer. */
+  failed: boolean;
   /** For Today's "Needs you" rows: the orders ready to pick up. */
   readyOrders: { id: string; number: string | null; business: string }[];
   /** What the bills come to (null while some of the counted ones aren't in the list), and who asks for the first. */
@@ -68,17 +71,9 @@ function soonAt(item: Transaction, now: Date): { today: boolean; time: string } 
   }
 }
 
-const orNothing = async <T,>(read: () => Promise<T>): Promise<T | null> => {
-  try {
-    return await read();
-  } catch {
-    return null;
-  }
-};
-
 export function useActiveSummary(enabled = true): ActiveSummary {
   const signedIn = enabled && Boolean(getAuthToken());
-  const billCount = useToPayCount(signedIn);
+  const toPay = useToPay(signedIn);
   useOrderStatusEvents();
   const orders = useQuery({
     queryKey: [...ORDERS_KEY, 'summary'],
@@ -120,12 +115,12 @@ export function useActiveSummary(enabled = true): ActiveSummary {
   const next = agreed
     .flatMap((item) => { const at = soonAt(item, now); return at ? [{ item, ...at }] : []; })
     .sort((a, b) => Date.parse(a.item.starts_at!) - Date.parse(b.item.starts_at!))[0];
-  const settled = !signedIn || (!orders.isPending && !waiting.isPending && !upcoming.isPending && requests.known);
+  const settled = !signedIn || (toPay.answered && !orders.isPending && !waiting.isPending && !upcoming.isPending && requests.known);
   const bills = waitingItems.filter((item) => item.kind === 'invoice' && item.needs_action);
   const parts = {
     ordersReady,
     ordersInProgress: orderCount - ordersReady,
-    bills: billCount,
+    bills: toPay.count,
     bookingsToday: agreed.filter((item) => sameDay(item.starts_at, now)).length,
     newTimes: newTimes.length,
     quotes: quotes.length + requests.list.filter((request) => dispatchWaits(request) === 'quotes').length,
@@ -135,9 +130,10 @@ export function useActiveSummary(enabled = true): ActiveSummary {
     ...parts,
     total: Object.values(parts).reduce((sum, count) => sum + count, 0),
     settled,
+    failed: signedIn && (toPay.failed || orders.isError || waiting.isError || upcoming.isError || requests.failed),
     readyOrders: open.filter((order) => order.status === 'ready').map((order) => ({ id: order.id, number: order.order_number ?? null, business: order.business.name })),
     owed: {
-      total: bills.length > 0 && bills.length === billCount ? formatCents(bills.reduce((sum, item) => sum + (item.due_cents || item.amount_cents), 0)) : null,
+      total: bills.length > 0 && bills.length === toPay.count ? formatCents(bills.reduce((sum, item) => sum + (item.due_cents || item.amount_cents), 0)) : null,
       asker: bills[0]?.business.name ?? null,
     },
     proQuotes: { count: quotes.length, business: quotes[0]?.business.name ?? null },

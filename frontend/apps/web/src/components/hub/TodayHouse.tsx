@@ -184,7 +184,7 @@ const HOLD_SCRIPT = `(function(){try{var v=(localStorage.getItem('${HEIGHT_KEY}'
  * in ([reading]), the place is as tall as it came to last time, so what is under it stays where it is.
  * [home]: a person with a home has at least the quiet line here.
  */
-export function NeedsYouPlace({ reading, home, children }: { reading: boolean; home: boolean; children: ReactNode }) {
+export function NeedsYouPlace({ reading, failed, home, children }: { reading: boolean; failed: boolean; home: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const kept = useRef('');
   const hydrated = useHydrated();
@@ -195,7 +195,8 @@ export function NeedsYouPlace({ reading, home, children }: { reading: boolean; h
     return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
-    if (reading || !box.current) return;
+    // What stands there after a read that failed says nothing about the next visit.
+    if (reading || failed || !box.current) return;
     const now = `${window.innerWidth}:${box.current.offsetHeight}`;
     if (now === kept.current) return;
     kept.current = now;

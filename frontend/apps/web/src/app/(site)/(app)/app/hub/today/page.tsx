@@ -76,6 +76,7 @@ import {
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
 import WhatDoYouNeed from '@/components/dispatch/WhatDoYouNeed';
 import { useDispatchOn } from '@/lib/dispatch';
+import { isRefusal } from '@/lib/optionalRead';
 import {
   AREA_REREAD_MS,
   areaSunData,
@@ -380,7 +381,7 @@ export default function HubTodayPage() {
   const houseOn = houseSwitch && !!today && today.display_mode !== 'hidden';
   // The card's rows are read for them also while the briefing can't be (navigation simplification).
   const needsOn = houseOn || (houseSwitch && query.isError && query.data === undefined);
-  const { unreadMail } = useBadges();
+  const { unreadMail, mailKnown } = useBadges();
   const mailWaiting = needsOn && launchFeatures.mailbox ? unreadMail : 0;
   // Came for a plan, a card or a business and has no place yet (Growth G6.2): Today leads with what is live for them
   // (their plans, their mail, the business map) and doesn't end the city view with "Add your address". Read from this
@@ -426,7 +427,7 @@ export default function HubTodayPage() {
   const briefingAnswered = query.data !== undefined || query.isError;
   // What waits with businesses (navigation simplification): rows above the others, only while there is any. Read once
   // Today's briefing has answered, so its own reads go first; also with no briefing to show (no place yet, a failed read).
-  const { rows: commerceRows, reading: commerceReading } = useCommerceNeedsRows(hasToken && briefingAnswered);
+  const { rows: commerceRows, reading: commerceReading, failed: commerceFailed } = useCommerceNeedsRows(hasToken && briefingAnswered);
   const firstNeed = needsRows.find((row) => row.onOpen) ?? null;
   const presses: SkyHousePresses | null = houseOn ? {
     mail: { label: 'You have mail. Opens Mail.', onPress: () => router.push('/app/mailbox/personal') },
@@ -514,13 +515,16 @@ export default function HubTodayPage() {
     } finally { setRefreshing(false); }
   };
 
-  // "Needs you", right under the house and the quick buttons (spec 2.1). It says "Nothing needs you today" only once every
-  // read has answered.
-  const needsReading = !mounted || (hasToken && (!briefingAnswered || commerceReading || ((needsOn || dispatchOn) && !needs.isFetched && !needs.data)));
+  // "Needs you", right under the house and the quick buttons (spec 2.1). "Nothing needs you today." is said only once
+  // every read of it has answered, and never after one that failed or left a part out: then it says nothing at all.
+  const mailOut = needsOn && launchFeatures.mailbox && !mailKnown;
+  const needsReading = !mounted || (hasToken && (!briefingAnswered || commerceReading || mailOut
+    || ((needsOn || dispatchOn) && needs.isPending) || (houseOn && !!calendarHomeId && homeCalendar.isPending)));
   const cardRows = needsOn ? houseRows : needsRows;
-  const quietLine = needsOn && !!calendarHomeId && !needsReading;
+  const needsFailed = commerceFailed || needs.isError || needs.data?.partial === true || (homeCalendar.isError && !isRefusal(homeCalendar.error));
+  const quietLine = needsOn && !!calendarHomeId && !needsReading && !needsFailed;
   const needsYou = (
-    <NeedsYouPlace reading={needsReading} home={needsOn && !!calendarHomeId}>
+    <NeedsYouPlace reading={needsReading} failed={needsFailed} home={needsOn && !!calendarHomeId}>
       {commerceRows.length + cardRows.length > 0 || quietLine ? <TodayNeedsYouCard live={commerceRows} rows={cardRows} quiet={quietLine} /> : null}
     </NeedsYouPlace>
   );

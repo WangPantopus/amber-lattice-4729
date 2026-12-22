@@ -620,11 +620,16 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <button onClick={() => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: !mobileOpen })} className="shrink-0 p-[8px] hover-bg-app rounded-lg transition mr-[8px]" aria-label="Toggle menu" aria-expanded={mobileOpen} aria-controls="mobile-navigation" data-testid="shell.menu">
               {mobileOpen ? <X className="w-[20px] h-[20px] text-app-muted" /> : <Menu className="w-[20px] h-[20px] text-app-muted" />}
             </button>
-            {/* min-w-0 lets the wordmark truncate before the buttons move; mr-auto, not flex-1, keeps its tap
+            {/* min-w-0 lets the wordmark give way before the buttons move; mr-auto, not flex-1, keeps its tap
              *  target to the logo and name, so a tap on the empty bar does not open Place. */}
             <button onClick={() => router.push('/app/place')} className="mr-auto flex min-w-0 items-center gap-[8px]" aria-label="Pantopus, go to Place">
               <PantopusMark size={24} className="shrink-0" />
-              <span className="truncate text-[18px] leading-[28px] font-semibold text-app">Pantopus</span>
+              {/* The whole word or none of it: without room for it (a phone's Today and Pulse, with Create or ask beside
+               *  Messages) it wraps under the empty first item, where it is cut away. */}
+              <span className="flex h-[28px] min-w-0 flex-wrap overflow-hidden" aria-hidden>
+                <span className="h-full" />
+                <span className="whitespace-nowrap text-[18px] leading-[28px] font-semibold text-app">Pantopus</span>
+              </span>
             </button>
           </>
         )}

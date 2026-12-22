@@ -13,14 +13,14 @@ import { dispatchPath, dispatchWaits, useMyDispatches } from '@/lib/dispatch';
  */
 export default function MyDispatches({ enabled, onRows }: {
   enabled: boolean;
-  /** How many requests it draws (0 while it draws none), so the page can leave out its own "nothing yet" line. */
-  onRows?: (count: number) => void;
+  /** How many requests it draws (0: none; null: still reading), so the page can leave out its own "nothing yet" line. */
+  onRows?: (count: number | null) => void;
 }) {
-  const { list: rows } = useMyDispatches(enabled);
-  const drawn = rows.length;
+  const { list: rows, known } = useMyDispatches(enabled);
+  const drawn = known ? rows.length : null;
   useEffect(() => {
     onRows?.(drawn);
-    return () => onRows?.(0);
+    return () => onRows?.(null);
   }, [drawn, onRows]);
   if (rows.length === 0) return null;
   const ordered = [...rows.filter((d) => dispatchWaits(d)), ...rows.filter((d) => !dispatchWaits(d))];

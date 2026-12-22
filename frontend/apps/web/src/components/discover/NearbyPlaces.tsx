@@ -43,9 +43,13 @@ const CATEGORY_KINDS: Record<string, { kinds: BusinessMapGroup[]; word?: string 
   other: { kinds: ['other'] },
 };
 
+/** A filter that only the businesses' own list can answer (rated, verified, new here): nothing else on the page can be said to fit it. */
+export const onlyBusinessesFit = (filters: DiscoveryFilters): boolean =>
+  filters.ratingMin != null || filters.workedNearby || filters.acceptsGigs || filters.newOnPantopus || filters.foundingOnly || filters.verifiedOnly;
+
 /** What to look for; null when no place can fit: nobody rates or verifies them here, and an intent can rule out the category picked. */
 function placesAsk(words: string, intent: DoorwayIntent | null, filters: DiscoveryFilters): { q: string; kinds: BusinessMapGroup[] } | null {
-  if (filters.ratingMin != null || filters.workedNearby || filters.acceptsGigs || filters.newOnPantopus || filters.foundingOnly || filters.verifiedOnly) return null;
+  if (onlyBusinessesFit(filters)) return null;
   const typed = words.trim();
   const picked = filters.categories.map((category) => CATEGORY_KINDS[category] ?? CATEGORY_KINDS.other);
   let kinds = [...new Set(picked.flatMap((category) => category.kinds))];

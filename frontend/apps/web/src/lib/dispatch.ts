@@ -10,6 +10,7 @@ import * as api from '@pantopus/api';
 import { dispatch as dispatchApi, getAuthToken } from '@pantopus/api';
 import type { dispatch, users } from '@pantopus/api';
 import { useMe } from '@/lib/me';
+import { isRefusal } from '@/lib/optionalRead';
 
 export const dispatchKeys = {
   all: ['dispatch'] as const,
@@ -76,7 +77,7 @@ export function useMyDispatches(enabled = true) {
     retry: false,
   });
   const list = on ? (read.data?.dispatches ?? []).filter((d) => d?.id && d.status !== 'drafting') : [];
-  return { list, known: !on || !read.isPending };
+  return { list, known: !on || !read.isPending, failed: on && read.isError && !isRefusal(read.error) };
 }
 
 /** What a request waits for its person to do: compare quotes, or give another answer (a payment to finish, changed terms, work marked done). */
