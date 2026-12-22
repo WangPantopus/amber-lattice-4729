@@ -493,7 +493,7 @@ async function main() {
               AND (source = 'alltheplaces' OR ovt_dataset = 'AllThePlaces') GROUP BY 1) USING (brand)
       WHERE finder GROUP BY brand, n HAVING count(*) >= n * 0.9 AND count(*) FILTER (WHERE town OR place_only) >= greatest(3, n * 0.08);
     UPDATE src SET name = CASE WHEN b.town OR b.place_only THEN src.brand ELSE src.brand || ' – ' || src.name END
-      FROM branches b WHERE b.rid = src.rid AND NOT b.own_name AND (b.town OR (b.finder AND b.brand IN (SELECT brand FROM branch_finders)));
+      FROM branches b WHERE b.rid = src.rid AND (b.town OR (b.finder AND NOT b.own_name AND b.brand IN (SELECT brand FROM branch_finders)));
     DROP TABLE branches; DROP TABLE branch_finders;
     CREATE VIEW src2 AS SELECT * EXCLUDE (region), ${stateCodeSql('region')} AS state,
       nullif(regexp_extract(postcode, '^\\s*(\\d{5})', 1), '') AS zip5,
@@ -822,7 +822,10 @@ async function main() {
       addr.ovt_version AS addr_ovt_version,
       addr.address_status AS address_status_raw,
       addr.pin_drift_m AS pin_drift_m,
-      addr.street AS street_raw, addr.city AS city, addr.state AS state, addr.zip5 AS zipcode,
+      addr.street AS street_raw, addr.state AS state, addr.zip5 AS zipcode,
+      -- "Seattle, WA" is the town Seattle.
+      CASE WHEN ends_with(upper(addr.city), ' ' || addr.state) THEN nullif(rtrim(left(addr.city, length(addr.city) - 3), ', '), '')
+        ELSE addr.city END AS city,
       addr.lat AS lat_raw, addr.lng AS lng_raw,
       coalesce(place_phone_e164, reg_phone_e164) AS phone_e164,
       (place_phone_e164 IS NULL AND reg_phone_e164 IS NOT NULL) AS phone_is_registry,
@@ -925,14 +928,18 @@ async function main() {
   // Many sources write towns in capitals: a card shows the spelling most other listings of that town have.
   const oneCase = (city) => `(${city} = upper(${city}) OR ${city} = lower(${city}))`;
   const titleCaseSql = (text) => `array_to_string(list_transform(string_split(lower(${text}), ' '), lambda w: upper(w[1]) || w[2:]), ' ')`;
-  // "10000 SE 82ND AVE" and "10000 Se 82nd Ave" are both shown as "10000 SE 82nd Ave".
+  // "10000 SE 82ND AVE", "10000 Se 82Nd Ave" and "10000 se 82nd ave" are all shown as "10000 SE 82nd Ave".
   const streetSql = (street) => {
-    const words = `array_to_string(list_transform(string_split(${street}, ' '), lambda w: CASE
-      WHEN regexp_full_match(w, '[0-9]+(ST|ND|RD|TH)[^A-Z0-9]*') THEN lower(w) WHEN regexp_matches(w, '[0-9]|^([A-Z]\\.)+$') THEN w
+    const words = `array_to_string(list_transform(string_split(upper(trim(${street})), ' '), lambda w: CASE
+      WHEN regexp_matches(w, '[0-9]|^([A-Z]\\.)+$') THEN w
       ELSE array_to_string(list_transform(string_split(w, '-'), lambda p: p[1] || lower(p[2:])), '-') END), ' ')`;
-    const spelled = ['Ne', 'Nw', 'Se', 'Sw', 'Us', 'Mlk'].reduce((sql, w) => `regexp_replace(${sql}, '\\b${w}\\b', '${w.toUpperCase()}', 'g')`,
-      `CASE WHEN ${street} = upper(${street}) THEN ${words} ELSE ${street} END`);
-    return `regexp_replace(${spelled}, '\\bSr ([0-9])', 'SR \\1', 'g')`;
+    const oneSpelling = [
+      ...['Ne', 'Nw', 'Se', 'Sw', 'Us', 'Mlk'].map((w) => [`\\b${w}\\b`, w.toUpperCase()]),
+      ...['st', 'nd', 'rd', 'th'].map((w) => [`([0-9])(?i:${w})\\b`, `\\1${w}`]),
+      ['\\bSr ([0-9])', 'SR \\1'], ['\\s+', ' '],
+    ];
+    return oneSpelling.reduce((sql, [from, to]) => `regexp_replace(${sql}, '${from}', '${to}', 'g')`,
+      `CASE WHEN ${oneCase(street)} THEN ${words} ELSE trim(${street}) END`);
   };
   await run(`
     CREATE TABLE towns AS SELECT state, upper(city) AS town, first(city ORDER BY n DESC, city) AS city
