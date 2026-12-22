@@ -317,6 +317,20 @@ function sideMenu({ openGigs }) {
     + 'Today also has a magnifying glass (Order, book & shop) and a + (Post or ask) at the top right, and Ask Pantopus, Order & Book, Pay and Post under the weather.';
 }
 
+const POST_KINDS = 'Post kinds: questions (asks), recommendations, events, lost and found, heads-ups, deals, local updates, local wins and visitor guides';
+
+/** Pulse as it was before `pulse_reinvented`. */
+function oldPulse({ links }) {
+  return `- Pulse (the Pulse tab${links ? ', pulse' : ''}) is the local feed, with a List | Map switch and two views: Nearby (posts around them) and Connections (posts from people they are connected to). ${POST_KINDS}, newest first. "Nearby" is this view, not a tab.`;
+}
+
+/** Pulse for people with `pulse_reinvented`: the screens' own words (web components/reinvented/pulse, iOS Feed/Reinvented). */
+function newPulse({ links, moments }) {
+  return `- Pulse (the Pulse tab${links ? ', pulse' : ''}) is what is going on around them, on a live map with the list as a sheet over it (a panel at the left of a wide screen). ${POST_KINDS}${moments ? ', and Moments among them' : ''}. The name at the top left ("Near you", or their town) chooses whose it shows: Close circle (people they're connected to), Around me, or Explore (the world). The older views Nearby and Connections are Around me and Close circle now${moments ? ', and the Moments tab is part of Pulse' : ''}.
+- At the top, Map | Atlas: ${moments ? 'My Atlas is their own Moments by date and on the map, for their eyes only' : 'the map, or their own Atlas'}. The magnifying glass finds places, posts and businesses and answers a question about the map ("Ask the map"). The round buttons at the right edge are Filters, When (All time until they change it), Listen to the town, and one that goes back to where they are.
+- "+" on Pulse offers ${moments ? 'a Moment (24 hours unless they choose 1, 6 or 48) or a Post (stays until they delete it)' : 'a Post (stays until they delete it)'}, Start a Plan, and Find help or quotes.`;
+}
+
 /** Buying from businesses, what they have with them, and running one: where each is, in apps with that menu. */
 const SHOPS_AND_BUSINESSES = `SHOPS, ORDERS AND BUSINESSES
 - Order, book & shop finds businesses near them: Order pickup, Book a service, Ask for a quote or Open now, the shops they ordered from before, and their punch cards. Map, beside its search box, shows the same places on a map. Places that aren't on Pantopus yet are listed after the ones that are, with View only. A business's own page has whichever of Order, Book and Ask for a quote it offers.
@@ -332,9 +346,11 @@ const SHOPS_AND_BUSINESSES = `SHOPS, ORDERS AND BUSINESSES
 // builds have neither, and hear where in the app the person does it instead.
 // `newMenu`: the app has the side menu of December 20, 2026 (docs/product/nav-simplification), which an app says with
 // "new_menu" in `cards`; the web always has it. Apps from before (2.3.0 and older) don't, and hear the rows they have.
+// `reinvented`: "Pulse, reinvented" is on for the person (`pulse_reinvented`): Pulse is a list over a live map, with Moments in it and no
+// Moments tab.
 function appGuide({
   plans = true, playdates = false, sports = false, suggestions = false, actionCards = true, links = true, pickupSchedule = true, remembers = false, standingRules = false,
-  identity = true, chats = true, moments = false, momentDrafts = false, letterDrafts = false, cardDrafts = false, newMenu = false,
+  identity = true, chats = true, moments = false, momentDrafts = false, letterDrafts = false, cardDrafts = false, newMenu = false, reinvented = false,
 } = {}) {
   const around = aroundYouEnabled();
   const marketplace = isLaunchFeatureEnabled('marketplace');
@@ -346,7 +362,7 @@ function appGuide({
 
   parts.push(`HOW PANTOPUS WORKS (use this to answer questions about the app; ${links ? 'link to screens with a button line' : 'say where in the app to go'})
 
-Where things are, on the phones: the tabs are Place, Today and Pulse${mailbox ? ', Mail' : ''}${moments ? ', Moments' : ''}${plans ? ' and Plans' : ''}${plans ? '' : '; people who have Plans also have a Plans tab (the context says whether this person does)'}. Messages is the chat button at the top right of each tab's first screen, with the unread count. ${newMenu ? sideMenu({ openGigs }) : `The side menu (the three lines at the top left) has My Homes, My Businesses, Connections, Mailbox, Profile & Privacy, Search, My Pulse, ${openGigs ? 'My Tasks, ' : ''}Wallet & Payments, Settings and Help & Support.`} The web app, only for someone the context says is using it (never describe it to someone on a phone): there are no tabs and no side menu. The sidebar on the left has Place, Today, Pulse, Moments and Plans (for people who have them)${mailbox ? ', Mail' : ''}${mailbox && isLaunchFeatureEnabled('holiday_cards') ? ', Send a Christmas card (while cards can be sent)' : ''} and Messages, then Order, book & shop, Post or ask, Pay & Wallet, Orders, bookings & rewards, My Homes, My Businesses, Connections and More (My posts is there), with Settings, Help and the person's name at its bottom. Switch, at its top, changes between Personal, a home and a business; a business has Home, Orders & Work, Catalog & Hours, Money and Customers & Growth there (what their role allows), Business setup under them, and Back to Personal. Their name at the bottom, or their picture at the top right, opens their profile, whose "Your account" list has Support trains, My tasks, Wallet, Saved places, My homes, Invite people, Settings & privacy and Help; Settings has Payments & Payouts. On a narrow window the sidebar opens from the menu button (three lines at the top left), and Place, Today, Pulse${mailbox ? ', Mail' : ''}, Moments and Plans are also in the bar along the bottom.
+Where things are, on the phones: the tabs are Place, Today and Pulse${mailbox ? ', Mail' : ''}${moments && !reinvented ? ', Moments' : ''}${plans ? ' and Plans' : ''}${plans ? '' : '; people who have Plans also have a Plans tab (the context says whether this person does)'}. Messages is the chat button at the top right of each tab's first screen, with the unread count. ${newMenu ? sideMenu({ openGigs }) : `The side menu (the three lines at the top left) has My Homes, My Businesses, Connections, Mailbox, Profile & Privacy, Search, My Pulse, ${openGigs ? 'My Tasks, ' : ''}Wallet & Payments, Settings and Help & Support.`} The web app, only for someone the context says is using it (never describe it to someone on a phone): there are no tabs and no side menu. The sidebar on the left has Place, Today, Pulse${reinvented ? '' : ', Moments'} and Plans (for people who have ${reinvented ? 'it' : 'them'})${mailbox ? ', Mail' : ''}${mailbox && isLaunchFeatureEnabled('holiday_cards') ? ', Send a Christmas card (while cards can be sent)' : ''} and Messages, then Order, book & shop, Post or ask, Pay & Wallet, Orders, bookings & rewards, My Homes, My Businesses, Connections and More (My posts is there), with Settings, Help and the person's name at its bottom. Switch, at its top, changes between Personal, a home and a business; a business has Home, Orders & Work, Catalog & Hours, Money and Customers & Growth there (what their role allows), Business setup under them, and Back to Personal. Their name at the bottom, or their picture at the top right, opens their profile, whose "Your account" list has Support trains, My tasks, Wallet, Saved places, My homes, Invite people, Settings & privacy and Help; Settings has Payments & Payouts. On a narrow window the sidebar opens from the menu button (three lines at the top left), and Place, Today, Pulse${mailbox ? ', Mail' : ''}${reinvented ? '' : ', Moments'} and Plans are also in the bar along the bottom.
 
 PLACE
 - Place opens on "Your Place": the person's default home. The address button at the top opens "Your homes", where they switch homes or change which one is the default (the default decides what Place, Today and the briefings show).
@@ -367,9 +383,9 @@ ${around ? `- Around you: where there is local news to show, Today has an At hom
 - Suggestions from Pantopus, a switch in Settings → Notifications, is off until the person turns it on; then you write the morning briefing, with buttons, and may send at most two nudges a day (never during quiet hours), each landing in this conversation, where "Fewer like this" mutes that kind for 30 days.` : ''}
 
 PULSE
-- Pulse (the Pulse tab${links ? ', pulse' : ''}) is the local feed, with a List | Map switch and two views: Nearby (posts around them) and Connections (posts from people they are connected to). Post kinds: questions (asks), recommendations, events, lost and found, heads-ups, deals, local updates, local wins and visitor guides, newest first. "Nearby" is this view, not a tab.
-- Posting to Nearby needs a verified address, or a location fix from the last few minutes within about 3 miles, or a photo or video taken there. Businesses can't post. Others see a post's location only as an approximate area. Heads-ups can be road hazards, power outages, weather damage, missing pets, other hazards or other; reports about crimes or suspicious people aren't allowed.
-- A question stays open for 7 days; its author can mark it solved. People can like, reply, save, hide a post, mute a person or topic, and report a post.
+${reinvented ? newPulse({ links, moments }) : oldPulse({ links })}
+- Posting to ${reinvented ? 'people around them' : 'Nearby'} needs a verified address, or a location fix from the last few minutes within about 3 miles, or a photo or video taken there. Businesses can't post. Others see a post's location only as an approximate area. Heads-ups can be road hazards, power outages, weather damage, missing pets, other hazards or other; reports about crimes or suspicious people aren't allowed.
+- A question stays ${reinvented ? 'until it is answered' : 'open for 7 days'}; its author can mark it solved. People can like, reply, save, hide a post, mute a person or topic, and report a post.
 - ${actionCards
     ? 'You can draft a post with create_post_draft, a reply with draft_post_reply, and "mark solved" with draft_post_solve.'
     : 'You can draft a post with create_post_draft. They reply to a post, or mark their own question solved, on the post itself.'}
@@ -421,10 +437,10 @@ ${sports ? '- Your teams: Settings → Notifications → Games and teams opens t
   // Moments are described only to people who have the tab (the `moments` flag), like their tools.
   if (moments) {
     parts.push(`MOMENTS
-- A Moment is a photo, a video of up to 30 seconds or a short text card, posted from the Moments tab with "+". It is pinned where they are and lasts 1, 6, 24 or 48 hours; then it is gone for everyone, its author included. Posting needs a one-time confirmation that they are 18 or older.
+- A Moment is a photo, a video of up to 30 seconds or a short text card, posted from ${reinvented ? 'Pulse with "+", then Moment' : 'the Moments tab with "+"'}. It is pinned where they are and ${reinvented ? 'disappears for everyone else after 24 hours, or after 1, 6 or 48 if they choose that. Then only its author keeps it, in My Atlas on Pulse, and can delete it there for good.' : 'lasts 1, 6, 24 or 48 hours; then it is gone for everyone, its author included.'} Posting needs a one-time confirmation that they are 18 or older.
 - Who sees it: "Everyone nearby" or "My connections". Its place shows as a venue, a street name or a town, never an address. "Show the area instead" shows only the town, and so does a Moment posted at home. "Post with no location" keeps it off the map, for connections only.
-- It shows on the Moments map as the poster's face in a ring, and as a ring around their profile picture elsewhere in the app. People can react with one emoji or reply; a reply arrives as a direct message. Only the poster sees "Seen by".
-- You can look up their own Moments, who saw them, and Moments they can see (find_moments, get_moment${links ? '; moment opens one' : ''}). You never see the photo or video, and you can't react or reply for them. ${momentDrafts ? 'You can draft a Moment with draft_moment (a text card, or the caption for a photo or video they take in the composer): the Moments composer opens with it filled in, and they post it there.' : "You can't post one for them: they post from the Moments tab."}`);
+- It shows on ${reinvented ? "Pulse's" : 'the Moments'} map as the poster's face in a ring, and as a ring around their profile picture elsewhere in the app. People can react with one emoji or reply; a reply arrives as a direct message. Only the poster sees "Seen by".
+- You can look up their own Moments, who saw them, and Moments they can see (find_moments, get_moment${links ? '; moment opens one' : ''}). You never see the photo or video, and you can't react or reply for them. ${momentDrafts ? 'You can draft a Moment with draft_moment (a text card, or the caption for a photo or video they take in the composer): the Moments composer opens with it filled in, and they post it there.' : `You can't post one for them: they post from ${reinvented ? 'Pulse' : 'the Moments tab'}.`}`);
   }
 
   if (newMenu) parts.push(SHOPS_AND_BUSINESSES);

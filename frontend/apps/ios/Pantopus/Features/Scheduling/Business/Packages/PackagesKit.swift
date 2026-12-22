@@ -122,6 +122,7 @@ struct PkgTopBar<Trailing: View>: View {
                     Icon(.chevronLeft, size: 21, color: Theme.Color.appText).frame(width: 36, height: 36)
                 }
                 .accessibilityLabel("Back")
+                .backHiddenBesideList()
             } else {
                 Color.clear.frame(width: 36, height: 36)
             }
@@ -198,7 +199,7 @@ struct PkgRowCard<Content: View>: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) { content }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, PkgRowCardInset.side)
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             .overlay(
@@ -207,6 +208,11 @@ struct PkgRowCard<Content: View>: View {
             )
             .pantopusShadow(.sm)
     }
+}
+
+/// The room `PkgRowCard` keeps each side of its rows: a marked row's fill reaches out over it, to the card's edges.
+enum PkgRowCardInset {
+    static let side: CGFloat = 14
 }
 
 // MARK: - Status chip (package active/archived, invoice status)

@@ -2679,6 +2679,50 @@
       "client": "android"
     },
     {
+      "id": "guide-new-pulse-moments",
+      "group": "guide",
+      "as": "host",
+      "note": "the account needs pulse_reinvented and moments on",
+      "say": "Where did the Moments tab go?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "Pulse"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity",
+        "new_menu"
+      ],
+      "client": "ios"
+    },
+    {
+      "id": "guide-new-pulse-connections",
+      "group": "guide",
+      "as": "host",
+      "note": "the account needs pulse_reinvented and moments on",
+      "say": "How do I see only posts from people I'm connected to in Pulse?",
+      "expect": {
+        "noError": true,
+        "noTools": [
+          "out_of_scope"
+        ],
+        "textMatches": "Close circle"
+      },
+      "cards": [
+        "pickup_schedule",
+        "action",
+        "link",
+        "identity",
+        "new_menu"
+      ],
+      "client": "android"
+    },
+    {
       "id": "guide-mail-boxes",
       "group": "guide",
       "as": "host",

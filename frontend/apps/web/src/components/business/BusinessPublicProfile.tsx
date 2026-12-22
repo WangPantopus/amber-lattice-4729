@@ -23,7 +23,7 @@ import * as api from '@pantopus/api';
 import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, BusinessPage, CatalogItem, PageBlock } from '@pantopus/types';
 import { compareHoursRows, formatHoursInterval, PublicBlock } from './PublicBlockRenderer';
 import { EndorsementSummary, EndorsementButton } from '@/components/endorsement';
-import { CATEGORY_MAP } from '@/components/discover/constants';
+import { categoryLabel } from '@/components/discover/constants';
 import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
 import ErrorState from '@/components/ui/ErrorState';
@@ -467,7 +467,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                       key={i}
                       className="inline-flex items-center rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-medium text-violet-700 border border-violet-200"
                     >
-                      {CATEGORY_MAP[cat] || cat}
+                      {categoryLabel(cat)}
                     </span>
                   ))}
                 </div>

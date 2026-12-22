@@ -13,6 +13,7 @@ import type { NearestActivityCenter } from '@/components/map';
 import { launchFeatures } from '@/lib/featureFlags';
 import { chosenUsername } from '@pantopus/utils';
 import { businessPagePath } from '@/components/business/public/publicEvents';
+import { categoryLabel } from './constants';
 
 // ─── Types ───────────────────────────────────────────────────
 
@@ -642,7 +643,7 @@ function BusinessPinPopup({
 
       {marker.categories.length > 0 && (
         <p className="text-[11px] text-app-text-muted truncate">
-          {marker.categories.slice(0, 3).join(' · ')}
+          {marker.categories.slice(0, 3).map(categoryLabel).join(' · ')}
         </p>
       )}
 

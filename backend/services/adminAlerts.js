@@ -519,6 +519,42 @@ async function notifyReportToReview({ kind, reason, reportId }) {
   return deliver({ to, subject, text, html, label: 'report-to-review', meta: { kind, reportId } });
 }
 
+const LISTING_WAITING = {
+  report: 'a report about a business listing',
+  submission: 'a business someone suggested',
+};
+
+/**
+ * The business map's review queue (/app/admin/listings): people are told their report or suggestion will be checked, so
+ * an admin is told it waits. At most one email a day per kind (the caller asks whether something of that kind was
+ * already waiting); it carries only the kind: never the business, the address, the note or who sent it.
+ *
+ * @param {object} params
+ * @param {'report'|'submission'} params.kind
+ * @returns {Promise<boolean>} true when an email was handed to the mailer.
+ */
+async function notifyListingToReview({ kind }) {
+  const what = LISTING_WAITING[kind];
+  if (!what) return false;
+  const to = await recipients();
+  if (!to.length) return false;
+
+  const url = `${appBaseUrl()}/app/admin/listings${kind === 'submission' ? '?tab=suggested' : ''}`;
+  const subject = `[Pantopus] Business map to review \u00b7 ${kind === 'submission' ? 'suggested business' : 'listing report'}`;
+  const text = [
+    `There is ${what} waiting for a decision.`,
+    '',
+    `Review it: ${url}`,
+    '',
+    'You get at most one of these a day for each kind.',
+  ].join('\n');
+  const html = `<p>There is <strong>${what}</strong> waiting for a decision.</p>
+<p><a href="${escapeHtml(url)}">Open the listings queue</a></p>
+<p>You get at most one of these a day for each kind.</p>`;
+
+  return deliver({ to, subject, text, html, label: 'listing-to-review', meta: { kind } });
+}
+
 /**
  * A household removal vote passed, but the member it was about proved the address and contested it, so an
  * AddressReviewCase (trigger removal_vote) waits for Pantopus and the member keeps access until it's decided
@@ -791,6 +827,7 @@ module.exports = {
   notifyClaimInfoSent,
   notifyClaimsStillWaiting,
   notifyReportToReview,
+  notifyListingToReview,
   notifyRemovalVoteToReview,
   notifyAddressWatchCase,
   notifyPostcardReported,

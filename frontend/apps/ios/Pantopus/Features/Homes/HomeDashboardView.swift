@@ -339,9 +339,10 @@ struct HomeDashboardView: View {
                         overview: {
                             if let brandNew {
                                 BrandNewHomeSection(brandNew: brandNew) { handleQuickAction($0) }
-                            } else if WideLayout.isPad {
-                                // On an iPad the home's intelligence cards and its overview sit side by side where
-                                // the page holds two columns; one column, in this order, where it doesn't.
+                            } else if WideLayout.mayBeBigScreen, showsIntelligence {
+                                // On an iPad and the open Duo the home's intelligence cards and its overview sit side
+                                // by side where the page holds two columns; one column, in this order, where it
+                                // doesn't.
                                 WideColumns {
                                     VStack(alignment: .leading, spacing: Spacing.s4) {
                                         homeIntelligenceStack
@@ -411,6 +412,14 @@ struct HomeDashboardView: View {
             .padding(.horizontal, Spacing.s4)
             .accessibilityIdentifier("homeDashboard.record")
         }
+    }
+
+    /// This person has an intelligence card. Someone who may read none of them has the overview alone, rather than
+    /// beside an empty column.
+    private var showsIntelligence: Bool {
+        if case .forbidden = viewModel.healthScore, case .forbidden = viewModel.checklist,
+           case .forbidden = viewModel.billTrends, viewModel.access?.isOwner != true { return false }
+        return true
     }
 
     /// H1 — health-score ring + seasonal checklist + property value +

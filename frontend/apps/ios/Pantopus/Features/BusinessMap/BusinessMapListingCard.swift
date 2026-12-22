@@ -69,28 +69,37 @@ struct BusinessMapListingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             heading
+            // The same row before and after the card's read comes in, so a share opened from its Invite stays open.
+            if hasButtons { BusinessMapButtonRow(buttons: buttons(detail)) }
             switch model.state {
             case .loading:
-                BusinessMapButtonRow(buttons: buttons(nil))
                 BusinessMapCardSkeleton()
             case let .loaded(detail):
                 loaded(detail)
             case .gone:
                 BusinessMapSmallLine(text: "This listing isn\u{2019}t on the map any more.")
             case .failed:
-                BusinessMapButtonRow(buttons: buttons(nil))
                 retry
             }
         }
         .task(id: listing.id) { await model.load() }
-        .sheet(isPresented: $inviting) { inviteSheet }
         .modifier(BusinessMapReportDialog(listingId: listing.id, name: listing.name, isPresented: $reporting))
         .accessibilityIdentifier("businessMap.listingCard")
     }
 
+    /// The card's read, once it is in.
+    private var detail: BusinessListingDetail? {
+        if case let .loaded(detail) = model.state { detail } else { nil }
+    }
+
+    /// The row of buttons is there for every listing except one that left the map or is on Pantopus now.
+    private var hasButtons: Bool {
+        if case .gone = model.state { return false }
+        return detail?.claimedBy == nil
+    }
+
     /// From the pin's own facts, at once; the card's read fills the rest.
     private var heading: some View {
-        let detail: BusinessListingDetail? = if case let .loaded(detail) = model.state { detail } else { nil }
         let point = detail?.servesArea == true ? nil : listing.coordinate
         let kind = (detail?.category ?? listing.category).map(BusinessMapWords.kindLabel) ?? BusinessMapGroup(key: listing.group).label
         let meta = [kind, map.distanceLine(to: point)].compactMap { $0 }.joined(separator: " \u{00B7} ")
@@ -122,7 +131,6 @@ struct BusinessMapListingCard: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("businessMap.card.openClaimed")
         } else {
-            BusinessMapButtonRow(buttons: buttons(detail))
             facts(detail)
             footer(detail)
         }
@@ -143,7 +151,10 @@ struct BusinessMapListingCard: View {
                 BusinessMapOpen.directions(to: point, name: name)
             })
         }
-        row.append(.init(id: "invite", title: "Invite", icon: .send, spoken: "Invite \(name) to Pantopus") { inviting = true })
+        let invite = BusinessMapOpen.inviteText(name: listing.name).map { (isOpen: $inviting, words: $0) }
+        row.append(.init(id: "invite", title: "Invite", icon: .send, spoken: "Invite \(name) to Pantopus", shares: invite) {
+            inviting = true
+        })
         return row
     }
 
@@ -244,13 +255,6 @@ struct BusinessMapListingCard: View {
     private static func point(_ detail: BusinessListingDetail) -> CLLocationCoordinate2D? {
         guard let lat = detail.lat, let lng = detail.lng else { return nil }
         return CLLocationCoordinate2D(latitude: lat, longitude: lng)
-    }
-
-    @ViewBuilder private var inviteSheet: some View {
-        if let text = BusinessMapOpen.inviteText(name: listing.name) {
-            SystemShareSheet(items: [text])
-                .presentationDetents([.medium, .large])
-        }
     }
 }
 
