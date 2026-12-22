@@ -248,6 +248,7 @@ struct PlanCancelSheet: View {
         .presentationCornerRadius(26)
         // Opaque, as the boards draw the modal: the plan behind must not show through.
         .presentationBackground(Theme.Color.appSurface)
+        .keepsTypedWords(!note.isEmpty || isCancelling)
         .accessibilityIdentifier("planCancelSheet")
     }
 

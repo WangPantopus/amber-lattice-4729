@@ -2747,7 +2747,7 @@ private struct RadonTodaySheet: View {
         state.sheet == "yes"
     }
 
-    /// A result or a date is filled in, or a report is being read: Esc doesn't drop those.
+    /// A result or a date is filled in, or a report is being read: Esc doesn't drop those, nor does a tap beside the sheet.
     private var holdsAnswer: Bool {
         state.readingReport || !state.result.isEmpty || state.hasDate
     }
@@ -2828,7 +2828,7 @@ private struct RadonTodaySheet: View {
             .padding(.bottom, 20)
         }
         .background(Theme.Color.appSurface)
-        .interactiveDismissDisabled(state.busy)
+        .keepsTypedWords(holdsAnswer, isBusy: state.busy)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
     }
 

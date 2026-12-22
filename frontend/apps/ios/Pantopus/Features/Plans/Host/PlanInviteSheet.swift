@@ -68,6 +68,7 @@ struct PlanInviteSheet: View {
         .presentationSizingPageOnIPad()
         .presentationCornerRadius(26)
         .presentationBackground(Theme.Color.appSurface)
+        .keepsTypedWords(holdsChoice)
         .task { await viewModel.load() }
         .task { await pastPeople.loadPlans(opening: samePeopleFrom) }
         .task(id: viewModel.searchText) {
@@ -95,6 +96,12 @@ struct PlanInviteSheet: View {
 
     // MARK: - Header
 
+    /// People are chosen, a name or an address is typed, or an invitation is on its way: Esc doesn't drop those, nor does a
+    /// tap beside the sheet.
+    private var holdsChoice: Bool {
+        viewModel.chosenCount > 0 || !viewModel.query.isEmpty || viewModel.isSending
+    }
+
     private var header: some View {
         HStack {
             Text("Invite friends")
@@ -112,8 +119,7 @@ struct PlanInviteSheet: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("planInviteClose")
-            // Not over people chosen, a name or an address typed, or an invitation on its way.
-            .closesOnEscape(enabled: viewModel.chosenCount == 0 && viewModel.query.isEmpty && !viewModel.isSending) { dismiss() }
+            .closesOnEscape(enabled: !holdsChoice) { dismiss() }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s5)

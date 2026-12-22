@@ -77,6 +77,7 @@ struct PlanChangePriceRow: View {
             }
         }
         .background(Theme.Color.appBg)
+        .keepsTypedWords(isChanged || isSaving)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
     }
 

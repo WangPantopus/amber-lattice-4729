@@ -286,6 +286,7 @@ struct PlanBringItemEditor: View {
             .padding(.top, Spacing.s2)
         }
         .onChange(of: item) { _, item in onChange(item) }
+        .keepsTypedWords(item != listed)
         .presentationDetentsFittingContentOnIPad(
             typeSize.isAccessibilitySize ? [.large] : [.medium, .large],
             dragIndicator: .visible
