@@ -50,7 +50,7 @@ struct BookingLandingView: View {
 
     // MARK: - Landing scaffold (banner + header + middle + footer)
 
-    private func landing(_ page: PublicPageView, @ViewBuilder middle: () -> some View) -> some View {
+    private func landing(_ page: PublicPageView, @ViewBuilder middle: @escaping () -> some View) -> some View {
         let ownerType = page.ownerType
         return ScrollView {
             VStack(spacing: Spacing.s0) {
