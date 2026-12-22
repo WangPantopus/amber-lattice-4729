@@ -254,7 +254,7 @@ struct PlanPastPeopleScreen: View {
             }
         } else {
             BesideListNote(icon: .users, title: "Past plans", line: "Pick a plan to see who came.", identifier: "planPastPickOne")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .centeredClearOfFold()
         }
     }
 
