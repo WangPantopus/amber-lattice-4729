@@ -5,12 +5,11 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowLeft, CalendarCheck, FileText, Gift, ShoppingBag } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CalendarCheck, ChevronRight, FileText, Gift, Ticket } from 'lucide-react';
 import { getAuthToken, storefrontOrders } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { TRANSACTIONS_KEY } from '@/components/money/useToPay';
 import { useSocketEvent } from '@/hooks/useSocket';
-import { doorwayHref } from '@/lib/doorway';
 import { isLaunchCutPath, webFeatureFlags } from '@/lib/featureFlags';
 import { ACTIVITY_TABS, activityHref, isActivityTab, type ActivityTab, type HistoryView } from '@/lib/activityHub';
 import { requestQuoteIds, useMyDispatches } from '@/lib/dispatch';
@@ -20,6 +19,7 @@ import { ORDERS_KEY } from '@/components/storefront/useOrders';
 import { HEADING, More, reviewAsks, rowsOf, Spinner, TransactionRow, useTransactions, type Item } from './transactions';
 import OrdersList, { OrderRow, useMyOrdersList } from './OrdersList';
 import RewardsList from './RewardsList';
+import WarmEmpty from './WarmEmpty';
 import { useActiveSummary } from './useActiveSummary';
 
 const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
@@ -35,23 +35,6 @@ const SchedulingOwnerProvider = dynamic(
 // and "Rewards" (Phase C1); their old addresses open the matching segment (lib/activityHub.ts, the middleware).
 
 type Review = (item: Item, stars: number) => void;
-
-/** One warm card instead of an empty list, with the two things a person can do from here (spec 2.4). */
-function WarmEmpty({ title, body, icon: Icon = ShoppingBag, testId }: { title: string; body: string; icon?: typeof ShoppingBag; testId?: string }) {
-  return (
-    <div className="rounded-2xl border border-app-border bg-app-surface px-6 py-10 text-center" data-testid={testId ?? 'activity-empty'}>
-      <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-app-business-bg text-app-business" aria-hidden>
-        <Icon className="h-6 w-6" />
-      </span>
-      <p className="text-base font-semibold text-app-text">{title}</p>
-      <p className="mx-auto mt-1 max-w-md text-sm text-app-text-secondary">{body}</p>
-      <div className="mx-auto mt-5 grid max-w-md gap-2 sm:grid-cols-2">
-        <Link href={doorwayHref()} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700">Explore local shops &amp; services</Link>
-        <Link href="/app/wallet" className="rounded-xl border border-app-border bg-app-surface px-4 py-2.5 text-sm font-semibold text-app-text transition hover:bg-app-hover">Pay or request money</Link>
-      </div>
-    </div>
-  );
-}
 
 function SomeFailed({ onRetry }: { onRetry: () => void }) {
   return (
@@ -130,26 +113,41 @@ function ActiveSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Re
   );
 }
 
+/** The person's session packages, with the credits left on them, over the list. */
+function SessionPackagesRow() {
+  if (isLaunchCutPath('/app/scheduling/my-packages')) return null;
+  return (
+    <Link href="/app/scheduling/my-packages" className="mb-5 flex min-h-[48px] items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 transition hover:bg-app-hover" data-testid="activity-packages">
+      <Ticket className="h-[18px] w-[18px] shrink-0 text-emerald-600" aria-hidden />
+      <span className="min-w-0 flex-1 text-sm font-semibold text-app-text">Session packages</span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
+    </Link>
+  );
+}
+
 /** Bookings: the scheduling list while scheduling is open on this build; otherwise the bookings and packages Phase A lists. */
 function BookingsSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Review }) {
   const schedulingOpen = webFeatureFlags.scheduling && !isLaunchCutPath('/app/scheduling/my-bookings');
   const list = useTransactions('bookings', { filter: 'all', kind: ['booking', 'package'] }, signedIn && !schedulingOpen);
+  const nothing = <WarmEmpty icon={CalendarCheck} title="No bookings yet" body="Book a service on a business’s page; your bookings and session packages show up here." />;
   if (schedulingOpen) {
     return (
-      <SchedulingOwnerProvider>
-        <MyBookingsList />
-      </SchedulingOwnerProvider>
+      <>
+        <SessionPackagesRow />
+        <SchedulingOwnerProvider>
+          <MyBookingsList nothing={nothing} />
+        </SchedulingOwnerProvider>
+      </>
     );
   }
   const items = rowsOf(list.data?.pages);
   const asks = reviewAsks(items);
   if (list.isPending) return <Spinner />;
   if (list.isError && !list.data) return <LoadFailed error={list.error} onRetry={() => void list.refetch()} />;
-  if (items.length === 0) {
-    return <WarmEmpty icon={CalendarCheck} title="No bookings yet" body="Book a service on a business’s page; your bookings and session packages show up here." />;
-  }
+  if (items.length === 0) return <><SessionPackagesRow />{nothing}</>;
   return (
     <section data-testid="activity-bookings">
+      <SessionPackagesRow />
       <ul className="space-y-2">{items.map((item) => <TransactionRow key={item.key} item={item} onReview={asks.has(item.key) ? onReview : null} />)}</ul>
       {list.hasNextPage && <More busy={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} />}
     </section>
