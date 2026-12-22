@@ -382,7 +382,7 @@ export default function BookingsInboxPage() {
         {multiOwner && (
           <div className="mt-4">
             <ScopePills
-              scope={scope}
+              scope={lost ? null : scope}
               onScope={(next) => {
                 setScope(next);
                 if (focusId) router.replace("/app/scheduling/bookings");

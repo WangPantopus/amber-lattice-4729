@@ -22,7 +22,8 @@ export default function ScopePills({
   onScope,
   owners,
 }: {
-  scope: Scope;
+  /** The one that is lit; null while the page shows none of them. */
+  scope: Scope | null;
   onScope: (next: Scope) => void;
   owners: ScopeOwners;
 }) {
