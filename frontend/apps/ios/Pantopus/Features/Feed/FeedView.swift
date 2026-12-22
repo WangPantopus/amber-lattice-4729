@@ -1474,9 +1474,11 @@ public struct FeedView: View {
     /// On a big screen the card's options, and the questions they lead to, open from its own ⋯ (`DialogPlace`).
     private func optionsDialogs(_ row: PulsePostCardContent) -> AnyView? {
         guard WideLayout.mayBeBigScreen else { return nil }
-        return AnyView(Color.clear.modifier(
-            FeedPostDialogs(viewModel: viewModel, shareTarget: $shareTarget, row: row, place: .button(row.id))
-        ))
+        return AnyView(
+            Color.clear
+                .modifier(FeedPostDialogs(viewModel: viewModel, shareTarget: $shareTarget, row: row, place: .button(row.id)))
+                .modifier(FeedPostShare(viewModel: viewModel, target: $shareTarget, place: .button(row.id)))
+        )
     }
 
     /// "Repost with your words": the composer opens on the host's stack when it has one, over the feed otherwise.
@@ -1621,11 +1623,7 @@ private struct FeedPostActionSurfaces: ViewModifier {
                 Text("It leaves Pulse. You can restore it from My posts.")
             }
             .modifier(PulseFeedRepostSurfaces(viewModel: viewModel))
-            .sheet(item: $shareTarget) { target in
-                SystemShareSheet(items: [target.url]) {
-                    run { await viewModel.recordShare(postId: target.id, sessionId: target.sessionId) }
-                }
-            }
+            .modifier(FeedPostShare(viewModel: viewModel, target: $shareTarget, place: .screen))
             .sheet(isPresented: presentingPreferences) {
                 FeedPreferencesSheet(
                     onClose: { viewModel.showsPreferences = false },
