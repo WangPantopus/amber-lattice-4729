@@ -18,11 +18,17 @@ struct WhosFreeGrid: View {
     let onTapFree: (_ member: FindATimeMember, _ bucketIndex: Int, _ location: CGPoint) -> Void
 
     @State private var space = UUID()
+    @State private var width: CGFloat = 0
+
+    /// A phone's 58 pt; on a big screen a quarter of the grid, so names stand whole beside blocks still easy to tap.
+    private var nameWidth: CGFloat {
+        WideLayout.isBigScreen ? min(max(58, width / 4), 160) : 58
+    }
 
     var body: some View {
         Grid(alignment: .center, horizontalSpacing: 3, verticalSpacing: 3) {
             GridRow {
-                Color.clear.frame(width: 58, height: 14)
+                Color.clear.frame(width: nameWidth, height: 14)
                 ForEach(Array(columnLabels.enumerated()), id: \.offset) { _, label in
                     Text(label)
                         .font(.system(size: 9, weight: .bold))
@@ -34,13 +40,13 @@ struct WhosFreeGrid: View {
                 GridRow {
                     HStack(spacing: Spacing.s1) {
                         MemberAvatarBadge(member: row.member, size: 18, showsBorder: false)
-                        Text(row.member.displayName)
+                        WhosFreeName(name: row.member.displayName)
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.appText)
                             .lineLimit(1)
                         Spacer(minLength: 0)
                     }
-                    .frame(width: 58, alignment: .leading)
+                    .frame(width: nameWidth, alignment: .leading)
                     ForEach(Array(row.cells.enumerated()), id: \.offset) { index, state in
                         cell(state, member: row.member, bucketIndex: index)
                     }
@@ -48,6 +54,7 @@ struct WhosFreeGrid: View {
             }
         }
         .coordinateSpace(.named(space))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     private func cell(_ state: WhosFreeViewModel.CellState, member: FindATimeMember, bucketIndex: Int) -> some View {
@@ -87,6 +94,23 @@ struct WhosFreeGrid: View {
     private func cellAccessibility(_ state: WhosFreeViewModel.CellState, member: FindATimeMember, bucketIndex: Int) -> String {
         let hour = [dayLabel, columnLabels[bucketIndex]].compactMap(\.self).joined(separator: ", ")
         return "\(member.displayName), \(hour), \(state.spokenLabel)"
+    }
+}
+
+/// Whose row it is. Where a big screen's column can't hold the whole name, the first name alone, not a cut one.
+private struct WhosFreeName: View {
+    let name: String
+
+    var body: some View {
+        if WideLayout.isBigScreen, let first = name.split(separator: " ").first, first.count < name.count {
+            ViewThatFits(in: .horizontal) {
+                Text(name)
+                Text(first)
+            }
+            .accessibilityLabel(name)
+        } else {
+            Text(name)
+        }
     }
 }
 

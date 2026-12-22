@@ -70,7 +70,7 @@ struct WhosFreeWeekLoading: View {
                     ForEach(0..<4, id: \.self) { _ in
                         HStack(spacing: Spacing.s2) {
                             Shimmer(width: 18, height: 18, cornerRadius: Radii.pill)
-                            Shimmer(width: 30, height: 9, cornerRadius: Radii.xs)
+                            Shimmer(width: 48, height: 9, cornerRadius: Radii.xs)
                             ForEach(0..<6, id: \.self) { _ in
                                 Shimmer(height: 26, cornerRadius: Radii.sm)
                             }
