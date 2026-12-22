@@ -127,6 +127,8 @@ interface Back {
   mine?: Mine | null;
   /** A When the wider first look widened for this visit only (never kept): Back finds it, not the kept When. */
   visitTime?: MapTime | null;
+  /** The answer on screen ("Ask the map"): something it named was opened. */
+  lit?: Lit | null;
 }
 /**
  * What a map pin opens in the viewer as part of a group's run (openPin): a person's Moments from their first unseen, someone's
@@ -660,6 +662,15 @@ export default function ReinventedPulse() {
     setLit(allTimeLit.current);
     allTimeLit.current = null;
   }, [reach, view, time]);
+  // Back finds the answer again, once the kept When is there too (its change ends an answer, just above).
+  const backLit = useRef(back?.lit ?? null);
+  useEffect(() => {
+    if (!filtersRead || !backLit.current) return;
+    setLit(backLit.current);
+    backLit.current = null;
+  }, [filtersRead]);
+  const litNow = useRef<Lit | null>(null);
+  litNow.current = litFor(lit, box);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 60_000);
@@ -1249,7 +1260,7 @@ export default function ReinventedPulse() {
         const row = kept0?.key ?? null,
           rowTop = kept0?.top ?? 0;
         const visitTime = persistTime ? null : time;
-        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, point, visitTime, mine };
+        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, point, visitTime, mine, lit: litNow.current };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
@@ -2269,11 +2280,16 @@ export default function ReinventedPulse() {
       </p>
     ) : null;
 
+  // From the lens or an answer to another page: Back finds the map, the list and the answer as they were.
+  const leaveFor = (href: string) => {
+    saveBack();
+    router.push(href);
+  };
   // A business found by the lens or named in an answer: its page, or a listing's card on the business map.
   const openBusiness = (b: PulseSuggestBusiness | PulseCitation) => {
     const page = b.username || b.business_user_id;
-    if (page) router.push(businessPagePath(page, 'search'));
-    else if (b.listing_id) router.push(listingMapHref({ id: b.listing_id, lat: b.lat ?? null, lng: b.lng ?? null }));
+    if (page) leaveFor(businessPagePath(page, 'search'));
+    else if (b.listing_id) leaveFor(listingMapHref({ id: b.listing_id, lat: b.lat ?? null, lng: b.lng ?? null }));
   };
   // The lit pins while the map still shows the part that was asked about (AskTheMap): what the map lights and the lens counts.
   const litHere = useMemo(() => {
@@ -2391,7 +2407,7 @@ export default function ReinventedPulse() {
               setLit(next);
               if (next?.answer && rest === 'peek') setRest('half');
             }}
-            onSearch={(words) => router.push(doorwayHref(words))}
+            onSearch={(words) => leaveFor(doorwayHref(words))}
             searchAlways={phoneTop}
             near={fallback ? { lat: fallback.latitude, lng: fallback.longitude } : null}
             onPlace={view === 'pulse' ? pickPlace : undefined}
@@ -2400,7 +2416,7 @@ export default function ReinventedPulse() {
             onOpenMoment={(id) => setViewing({ id, ids: [id] })}
             onOpenPlan={openPlan}
             onOpenBusiness={openBusiness}
-            onOpenPerson={(person: PulseSuggestPerson) => router.push(buildUserProfilePath(person.username))}
+            onOpenPerson={(person: PulseSuggestPerson) => leaveFor(buildUserProfilePath(person.username))}
             onCloseLens={() => setLensOpen(false)}
             placesOnly={!canFilter}
             scope={reach}

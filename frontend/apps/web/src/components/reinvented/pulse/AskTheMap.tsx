@@ -171,12 +171,20 @@ export interface Lit {
 
 const boxKey = (b: Box | null | undefined) => (b ? `${b.south},${b.west},${b.north},${b.east}` : '');
 
+/** The same part of the map: Back restores it to about a pixel, which can round a side to the next thousandth. */
+function samePart(a: Box, b: Box | null): boolean {
+  if (!b) return false;
+  const near = (one: number, other: number, span: number) => Math.abs(one - other) <= Math.max(0.0011, span / 200);
+  const tall = a.north - a.south, broad = a.east - a.west;
+  return near(a.south, b.south, tall) && near(a.north, b.north, tall) && near(a.west, b.west, broad) && near(a.east, b.east, broad);
+}
+
 /**
  * The lit pins while the map still shows the part that was asked about, else null. After the map moved, the pins that
  * came into view were dimmed though nothing had been asked about them.
  */
 export function litFor(lit: Lit | null, box: Box | null): Lit | null {
-  return lit && (!lit.box || boxKey(lit.box) === boxKey(box)) ? lit : null;
+  return lit && (!lit.box || samePart(lit.box, box)) ? lit : null;
 }
 
 /** A place or street address picked in the lens: its name with its region and its point. */
