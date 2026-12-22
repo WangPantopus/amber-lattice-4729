@@ -155,8 +155,14 @@ struct CounterPaySheet: View {
     /// What it comes to, and paying it.
     @ViewBuilder private var due: some View {
         if let message = viewModel.message {
-            PayingNotice(icon: .alertTriangle, text: message, ink: Theme.Color.warningStrong)
-                .accessibilityIdentifier("counterPay.message")
+            Group {
+                if viewModel.quote == nil, !viewModel.isQuoting {
+                    CounterTotalToCome(problem: message)
+                } else {
+                    PayingNotice(icon: .alertTriangle, text: message, ink: Theme.Color.warningStrong)
+                }
+            }
+            .accessibilityIdentifier("counterPay.message")
         }
         if let quote = viewModel.quote {
             OfferQuoteLines(lines: quote.lines)
@@ -331,20 +337,26 @@ struct CounterPayLoading: View {
     }
 }
 
-/// Where the total goes, before there is an amount: only beside the amount, so Pay keeps its place when the total comes.
-/// In one column Pay follows the fields.
+/// Where the total goes, before there is an amount or when the one typed can't be paid (`problem` says why): only beside
+/// the amount, so Pay keeps its place when the total comes and goes. In one column Pay follows the fields, or the line
+/// about them.
 @MainActor
 private struct CounterTotalToCome: View {
     static let height: CGFloat = 150
+    var problem: String?
     @Environment(\.wideColumnsSplit) private var isBeside
 
     var body: some View {
         if isBeside {
             VStack(spacing: Spacing.s2) {
-                Icon(.receiptText, size: 24, color: Theme.Color.appTextMuted)
-                Text("What you'll pay shows here once you enter the amount.")
+                Icon(
+                    problem == nil ? .receiptText : .alertTriangle,
+                    size: 24,
+                    color: problem == nil ? Theme.Color.appTextMuted : Theme.Color.warning
+                )
+                Text(problem ?? "What you'll pay shows here once you enter the amount.")
                     .font(.system(size: 13))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .foregroundStyle(problem == nil ? Theme.Color.appTextSecondary : Theme.Color.appText)
                     .multilineTextAlignment(.center)
             }
             .padding(Spacing.s4)
@@ -354,6 +366,8 @@ private struct CounterTotalToCome: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .accessibilityElement(children: .combine)
+        } else if let problem {
+            PayingNotice(icon: .alertTriangle, text: problem, ink: Theme.Color.warningStrong)
         }
     }
 }
