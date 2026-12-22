@@ -42,7 +42,6 @@ struct VerifyStartStep: View {
                 .padding(.top, Spacing.s5)
                 .placeColumn(.trailing, order: 4, trimsTop: Spacing.s5)
         }
-        .accessibilityElement(children: .contain)
     }
 
     private var whyExpanded: Binding<Bool> {
