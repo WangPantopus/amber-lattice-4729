@@ -3226,7 +3226,8 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
   const shareSealedLink = async () => {
     if (!sentLink) return;
     try {
-      await navigator.share({ text: `A ${ownKind ? ownKind.name : 'Christmas card'} for you from ${firstNameOf(fromName)}: ${sentLink}` });
+      // The link on its own, so the message it goes in shows its preview rather than a long address.
+      await navigator.share({ text: `I made you a ${ownKind ? ownKind.name : 'Christmas card'}:`, url: sentLink });
     } catch (error) {
       if ((error as { name?: string } | null)?.name !== 'AbortError') setLinkSaid('Couldn’t open the share sheet. Copy the link and send it yourself.');
     }
@@ -3608,16 +3609,20 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
               </>
             ) : sent ? (
               <>
-                <p>{arrivalLine(sent, improved)}</p>
+                <p>{sent.by_link && sentLink ? 'Now send its link. It isn’t on its way until you do.' : arrivalLine(sent, improved)}</p>
                 {sent.travel ? <p data-testid="sealTravelLine">{TRAVEL_SENT_LINE}</p> : null}
                 {sent.by_link && sentLink ? <p data-testid="sealLink" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>{sentLink}</p> : null}
                 {takeBackLine(sent) ? <p>{takeBackLine(sent)}</p> : null}
                 <div data-row>
-                  <button type="button" data-strong data-testid="sealDone" onClick={sealingDone}>Done</button>
-                  {sent.by_link && sentLink ? <button type="button" data-testid="sealCopyLink" onClick={() => { void copySealedLink(); }}>Copy link</button> : null}
+                  {/* By link nobody has it until its link is sent, so that comes first and Done is quiet (December 21, 2026:
+                      with Done first, a sealed card looked sent). */}
                   {sent.by_link && sentLink && typeof navigator !== 'undefined' && 'share' in navigator ? (
-                    <button type="button" data-testid="sealShareLink" onClick={() => { void shareSealedLink(); }}>Share</button>
+                    <button type="button" data-strong data-testid="sealShareLink" onClick={() => { void shareSealedLink(); }}>Send the link</button>
                   ) : null}
+                  {sent.by_link && sentLink ? (
+                    <button type="button" data-strong={typeof navigator !== 'undefined' && 'share' in navigator ? undefined : true} data-testid="sealCopyLink" onClick={() => { void copySealedLink(); }}>Copy link</button>
+                  ) : null}
+                  <button type="button" data-strong={sent.by_link && sentLink ? undefined : true} data-testid="sealDone" onClick={sealingDone}>Done</button>
                   {sent.can_take_back ? (
                     <button type="button" data-testid="sealTakeBack" disabled={takeBack.isPending} onClick={() => { void doTakeBack(); }}>Take it back</button>
                   ) : null}

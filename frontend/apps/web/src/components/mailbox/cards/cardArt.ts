@@ -99,7 +99,10 @@ export function isVerseReference(caption: string | null | undefined): boolean {
 
 /** The first name of a shown name ("Juniper H." is Juniper). */
 export function firstNameOf(name: string | null | undefined): string {
-  return (name || '').trim().split(/\s+/)[0] || 'Someone';
+  const whole = (name || '').trim().replace(/\s+/g, ' ');
+  // A family, or people signing together, is said whole: "The Patel family", "Ana and Luis", never "The" or "Ana".
+  if (/^the |\s(?:and|&|y)\s| family$/i.test(whole)) return whole;
+  return whole.split(' ')[0] || 'Someone';
 }
 
 /** A small repeatable random: the same seed draws the same numbers in every app. */

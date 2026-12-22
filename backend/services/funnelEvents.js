@@ -73,13 +73,21 @@ const FUNNEL_EVENT_TYPES = Object.freeze([
   'pulse_follow',
   // Christmas cards (December card push), all recorded by routes/mailbox.js, never posted by a browser or an app.
   // Counts only: no name, address, note, or id of a card or of the person it went to.
-  'card_sent', //       user: the sender; meta via person | email | link, list_size, stamp free | paid | none, travels
+  'card_sent', //       user: the sender; meta via person | email | link, list_size, stamp free | paid | none, travels, guest (made without an account: no user, the browser's anonymous id)
   'card_taken_back', // user: the sender; meta via
   'card_page_seen', //  no user (a card's link page, signed out; at most one a minute per card); meta via, sealed, web_server
   'card_code_sent', //  no user; meta via
   'card_claimed', //    user: the claimer; meta via, new_account, after lt_1h | lt_1d | lt_7d | later
   'card_reply_sent', // user: the replier
   'card_passed_on', //  user: the passer; meta place 1 | 2 (which of the card's two places), via
+  // Before a card is sent (December 21, 2026), so "nobody sent one" can be read: did anyone look, write, share? The
+  // first four are browser beacons from the public card pages, with the anonymous id and no words, names or picture.
+  'card_door_viewed', //   meta page all | collection | card
+  'card_write_started', // the first letter typed on a card's page
+  'card_table_reached', // a written card laid on the table to be sealed
+  'card_link_shared', //   the link handed on: meta how share | copy
+  'card_opened', //        a card opened from its link or email without signing in (server; meta via, guest)
+  'card_reported', //      a card made without an account, reported from its link (server; meta via)
   // Around you (Today's second half), recorded by services/aroundYouService.js on a read that returns sections, at
   // most once an hour per person. Counts only: no place, region or item.
   'around_you_opened', // user: the reader; meta sections, rows, hand_made (the region was set up by hand)
@@ -112,6 +120,10 @@ const CLIENT_POSTABLE_EVENT_TYPES = Object.freeze([
   't0_record_opened',
   't0_ask_opened',
   't0_end_reached',
+  'card_door_viewed',
+  'card_write_started',
+  'card_table_reached',
+  'card_link_shared',
 ]);
 
 /**
