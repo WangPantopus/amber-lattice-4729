@@ -70,30 +70,65 @@ public struct FilterSheetShell: View {
     }
 
     public var body: some View {
+        sized
+            .pantopusAnimation(.componentState, value: working)
+            // An iPad's keyboard: Escape is the ✕, Command-Return is Apply.
+            .closesOnEscape { onClose() }
+            .sendsOnCommandReturn(applyLabel) { Task { await apply() } }
+            .accessibilityIdentifier("filterSheet")
+    }
+
+    /// A long set of filters goes in two columns on a big screen, so most or all of it is seen at once. The set a
+    /// host gives doesn't change while its sheet is up.
+    private var isLongSet: Bool {
+        sections.count >= 5 && WideLayout.mayBeBigScreen
+    }
+
+    /// In an iPad window a card sized to its filters, not a half-empty half sheet; phones keep their detents.
+    @ViewBuilder private var sized: some View {
+        let detents: Set<PresentationDetent> = dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large]
+        if isLongSet {
+            sheet.presentationSizingPageFittedOnIPad(detents, dragIndicator: .visible)
+        } else {
+            sheet.presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
+        }
+    }
+
+    private var sheet: some View {
         VStack(spacing: Spacing.s0) {
             header
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s6) {
-                    ForEach(working.indices, id: \.self) { idx in
-                        FilterSectionRow(section: working[idx]) { updated in
-                            update(at: idx, with: updated)
-                        }
-                    }
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s4)
-                .padding(.bottom, Spacing.s5)
+                filters
+                    .padding(.top, Spacing.s4)
+                    .padding(.bottom, Spacing.s5)
             }
             footer
         }
         .background(Theme.Color.appSurface)
-        // A card sized to its filters in an iPad window, not a half-empty half sheet; phones keep their detents.
-        .presentationDetentsFittingContentOnIPad(
-            dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large],
-            dragIndicator: .visible
-        )
-        .pantopusAnimation(.componentState, value: working)
-        .accessibilityIdentifier("filterSheet")
+    }
+
+    @ViewBuilder private var filters: some View {
+        if isLongSet {
+            // Each filter carries its side padding, as a form's groups do.
+            FormColumnsStack(spacing: Spacing.s6, minimumColumn: 320) {
+                ForEach(working.indices, id: \.self) { idx in
+                    row(idx)
+                        .padding(.horizontal, Spacing.s4)
+                        .formColumnGroup()
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: Spacing.s6) {
+                ForEach(working.indices, id: \.self) { row($0) }
+            }
+            .padding(.horizontal, Spacing.s4)
+        }
+    }
+
+    private func row(_ index: Int) -> some View {
+        FilterSectionRow(section: working[index]) { updated in
+            update(at: index, with: updated)
+        }
     }
 
     // MARK: - Chrome
