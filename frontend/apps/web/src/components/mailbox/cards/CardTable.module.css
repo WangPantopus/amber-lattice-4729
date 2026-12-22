@@ -231,10 +231,10 @@
   position: absolute; left: 24px; right: 24px; text-align: center; font: italic 1.125rem/1.3 var(--serif); color: var(--cream-soft);
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35); transition: opacity 0.4s ease; text-wrap: balance;
 }
-/* As a card is put in, its envelope's flap lies open under this line: it gets a glass of its own, or it's lost in the lining. */
+/* As a card is put in, its envelope's flap lies open under this line: it gets a dark ground of its own, or it's lost in the
+   lining. No blur behind it, unlike the buttons: an iPhone then drew the blur and left the words out. */
 .words[data-flap] {
-  width: fit-content; margin: 0 auto; padding: 0.3125rem 1rem 0.375rem; border-radius: 1.25rem; background: rgba(27, 21, 18, 0.72); color: var(--cream); text-shadow: none;
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  width: fit-content; margin: 0 auto; padding: 0.3125rem 1rem 0.375rem; border-radius: 1.25rem; background: rgba(27, 21, 18, 0.84); color: var(--cream); text-shadow: none;
 }
 .bottom {
   position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 8px;
