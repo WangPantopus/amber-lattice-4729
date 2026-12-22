@@ -110,7 +110,8 @@ private struct WideColumnsSplitKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The screen's sections are in two columns (`WideColumns`): for a section that draws differently there.
+    /// Two columns fit the screen's sections (`WideColumns`): for a section that draws differently there. They are
+    /// still one column, at the reading width, while one of the two would have nothing in it.
     var wideColumnsSplit: Bool {
         get { self[WideColumnsSplitKey.self] }
         set { self[WideColumnsSplitKey.self] = newValue }
@@ -134,11 +135,17 @@ struct WideColumns<Content: View>: View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         // The layout splits wherever two columns fit in its own width; the flag says whether they do now.
         let splits = allowed && WideLayout.columns(width: width, hinge: hinge) != nil
+        // One column, in the written order, when one side would have nothing in it (a card list with one card, a page
+        // whose right-hand cards are all absent), not half the screen beside a blank half: as wide as the screen's one
+        // column is in the reading column (its width less a phone's margins), centred, since the screen took the
+        // window's width for two.
         PlaceColumnsLayout(
             splits: allowed,
             hinge: hinge,
             gap: WideLayout.gap,
-            minimumColumn: WideLayout.columnMinimum(hinge: hinge)
+            minimumColumn: WideLayout.columnMinimum(hinge: hinge),
+            oneColumnWhenOneSided: true,
+            oneSidedWidth: columnWidth - 2 * Spacing.s4
         ) {
             content()
         }

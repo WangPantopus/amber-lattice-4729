@@ -134,15 +134,19 @@ struct PlaceColumnsLayout: Layout {
     /// When one of the two columns would have nothing in it (every section of that side absent), one column in the
     /// written order instead of the other side squeezed beside a blank half. Off for Place and Today, as before.
     var oneColumnWhenOneSided = false
+    /// The widest that one column gets, centred (`oneColumnWhenOneSided`): a reading width on a screen that took the
+    /// window's width for its two columns.
+    var oneSidedWidth: CGFloat = .infinity
 
     private func split(width: CGFloat) -> PlaceColumnsSplit? {
         PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: minimumColumn)
     }
 
-    /// Which column each balanced section went in, kept while the width and the sections stay, so a section that grows
-    /// or shrinks in use (a toast, a part that loads) doesn't send the ones after it to the other column.
+    /// Which column each balanced section went in, kept while the columns and the sections stay, so a section that
+    /// grows or shrinks in use (a toast, a part that loads) doesn't send the ones after it to the other column.
     struct Cache {
-        var width: CGFloat = -1
+        /// The columns they were balanced for: the width, and where the Duo's fold put them.
+        var split: PlaceColumnsSplit?
         var inLeading: [Bool] = []
     }
 
@@ -160,7 +164,7 @@ struct PlaceColumnsLayout: Layout {
         }
         let columns = columns(subviews, split: split, width: width, cache: &cache)
         if oneSided(columns, split: split) {
-            return CGSize(width: width, height: Self.frames(subviews[...], width: width, trims: false).height)
+            return CGSize(width: width, height: Self.frames(subviews[...], width: min(width, oneSidedWidth), trims: false).height)
         }
         let leading = Self.frames(columns.leading, width: split.leadingWidth, trims: true)
         let trailing = Self.frames(columns.trailing, width: split.trailingWidth, trims: true)
@@ -174,7 +178,13 @@ struct PlaceColumnsLayout: Layout {
         }
         let columns = columns(subviews, split: split, width: bounds.width, cache: &cache)
         if oneSided(columns, split: split) {
-            Self.place(subviews[...], at: bounds.origin, width: bounds.width, trims: false)
+            let column = min(bounds.width, oneSidedWidth)
+            Self.place(
+                subviews[...],
+                at: CGPoint(x: bounds.minX + ((bounds.width - column) / 2).rounded(.down), y: bounds.minY),
+                width: column,
+                trims: false
+            )
             return
         }
         Self.place(columns.leading, at: bounds.origin, width: split.leadingWidth, trims: true)
@@ -187,7 +197,7 @@ struct PlaceColumnsLayout: Layout {
     }
 
     /// The sections of each column, in the written order: the ones each names, or, balanced, each in the column that
-    /// is shorter when it comes (the leading one on a tie). A balanced page keeps its columns while its width and
+    /// is shorter when it comes (the leading one on a tie). A balanced page keeps its columns while its columns and
     /// sections stay and the two columns stay within a screenful-ish of each other.
     private func columns(
         _ subviews: Subviews,
@@ -212,8 +222,8 @@ struct PlaceColumnsLayout: Layout {
             // A stack asking how wide this could grow: answer it without forgetting the columns kept for the screen.
             inLeading = Self.balance(heights)
         } else {
-            if cache.width != width || cache.inLeading.count != subviews.count || Self.unbalanced(cache.inLeading, heights) {
-                cache.width = width
+            if cache.split != split || cache.inLeading.count != subviews.count || Self.unbalanced(cache.inLeading, heights) {
+                cache.split = split
                 cache.inLeading = Self.balance(heights)
             }
             inLeading = cache.inLeading
@@ -250,12 +260,16 @@ struct PlaceColumnsLayout: Layout {
     }
 
     /// The kept columns have drifted far apart (a part loaded much taller): more than a third of the taller column and
-    /// more than 320 pt. A toast or a line of text never moves a section.
+    /// more than 320 pt. Or one has nothing left in it while the other has sections to share. A toast or a line of
+    /// text never moves a section.
     private static func unbalanced(_ inLeading: [Bool], _ heights: [(leading: CGFloat, trailing: CGFloat)]) -> Bool {
         var leadingHeight: CGFloat = 0
         var trailingHeight: CGFloat = 0
         for (inLeading, height) in zip(inLeading, heights) {
             if inLeading { leadingHeight += height.leading } else { trailingHeight += height.trailing }
+        }
+        if min(leadingHeight, trailingHeight) == 0 {
+            return heights.count { $0.leading > 0 } > 1
         }
         let gap = abs(leadingHeight - trailingHeight)
         return gap > 320 && gap > max(leadingHeight, trailingHeight) / 3
