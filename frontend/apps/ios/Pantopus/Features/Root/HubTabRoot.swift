@@ -4,7 +4,7 @@
 //
 //  Navigation stack for the Hub tab.
 //
-// swiftlint:disable cyclomatic_complexity function_body_length type_body_length file_length
+// swiftlint:disable cyclomatic_complexity function_body_length type_body_length file_length enum_case_associated_values_count
 
 import SwiftUI
 import UIKit
@@ -448,8 +448,8 @@ public enum HubRoute: Hashable {
     /// A14.8 — Vacation hold (scheduling + active variants). Reached
     /// from the Mailbox root top-bar settings menu.
     case vacationHold
-    /// Four-moment Ceremonial Mail compose wizard — Mailbox root FAB.
-    case ceremonialMail
+    /// Four-moment Ceremonial Mail compose wizard — Mailbox root FAB. `draft`: a letter the assistant wrote, filled in.
+    case ceremonialMail(draft: AILetterDraft? = nil)
     /// Ceremonial open experience for stationery-carrying letters.
     /// Reached by redirect from the generic mail detail.
     case ceremonialMailOpen(mailId: String)
@@ -466,7 +466,14 @@ public enum HubRoute: Hashable {
     /// with that picture chosen.
     /// The send flow; `design` chosen (from a public card page), or a person chosen (`toUserId`, from a card's table).
     /// `samePicture`: "Send this card to someone else" (experience plan Part 6), Who it's for goes on to Write on the back.
-    case christmasCards(design: String? = nil, toUserId: String? = nil, toName: String? = nil, samePicture: Bool = false)
+    /// `draft`: a card the assistant put together, opened on Look it over.
+    case christmasCards(
+        design: String? = nil,
+        toUserId: String? = nil,
+        toName: String? = nil,
+        samePicture: Bool = false,
+        draft: AIChristmasCardDraft? = nil
+    )
     /// A card in Sent (`mailbox`): what they got, its trail, and Take it back.
     case mailSentCard(id: String)
     /// Family Mail Party — household co-opening (discover / join / start /
@@ -1201,7 +1208,7 @@ public struct HubTabRoot: View {
             onOpenVacationHold: { push(.vacationHold) },
             onOpenStamps: { push(.stamps) },
             onOpenUnboxing: { push(.unboxing(mailId: nil)) },
-            onOpenCompose: { push(.ceremonialMail) },
+            onOpenCompose: { push(.ceremonialMail()) },
             onOpenRoutingQueue: { push(.mailRoutingQueue) },
             onOpenMailParty: { push(.mailParty) },
             onOpenCommunity: { push(.communityMail) },
@@ -2421,7 +2428,7 @@ public struct HubTabRoot: View {
                     Task { @MainActor in push(.logPackage(homeId: id)) }
                 },
                 onSendMail: { _ in
-                    Task { @MainActor in push(.ceremonialMail) }
+                    Task { @MainActor in push(.ceremonialMail()) }
                 },
                 onOpenOwnership: { id in
                     Task { @MainActor in push(.homeOwnershipSecurity(homeId: id)) }
@@ -4130,16 +4137,19 @@ public struct HubTabRoot: View {
                     )
                 }
             )
-        case .ceremonialMail:
+        case let .ceremonialMail(draft):
             CeremonialMailWizardView(
+                viewModel: CeremonialMailViewModel(draft: draft),
                 onDismiss: { Task { @MainActor in pop() } },
                 onOpenMail: { _ in Task { @MainActor in pop() } }
             )
+            // Another letter from the assistant opens its own wizard, not the one already up.
+            .id(draft)
         case let .ceremonialMailOpen(mailId):
             CeremonialMailOpenView(
                 viewModel: mailScreenModels.model(for: route) { CeremonialMailOpenViewModel(mailId: mailId) },
                 onBack: { Task { @MainActor in pop() } },
-                onWriteBack: { _ in Task { @MainActor in push(.ceremonialMail) } }
+                onWriteBack: { _ in Task { @MainActor in push(.ceremonialMail()) } }
             )
         case let .mailWelcome(mail) where LaunchFeatures.cardTable:
             // The welcome letter arrives on the table (plan Part 10); out of its envelope it reads on the letter page.
@@ -4175,14 +4185,15 @@ public struct HubTabRoot: View {
             .hidesTabBar()
         case .mailRoutingQueue:
             MailRoutingQueueView { Task { @MainActor in pop() } }
-        case let .christmasCards(design, toUserId, toName, samePicture):
+        case let .christmasCards(design, toUserId, toName, samePicture, draft):
             HolidayCardFlowView(
                 viewModel: mailScreenModels.model(for: route) {
                     HolidayCardFlowViewModel(
                         fromName: MailPieceRecipient.personName,
                         designId: design,
                         to: toUserId.map { ($0, toName ?? "") },
-                        keepsPicture: samePicture
+                        keepsPicture: samePicture,
+                        draft: draft
                     )
                 },
                 onSeeInSent: { cardId in
@@ -4211,6 +4222,7 @@ public struct HubTabRoot: View {
                 },
                 onClose: { Task { @MainActor in pop() } }
             )
+            .id(draft)
         case let .mailSentCard(id):
             MailSentPieceView(
                 viewModel: mailScreenModels.model(for: route) { MailSentPieceViewModel(id: id) },
