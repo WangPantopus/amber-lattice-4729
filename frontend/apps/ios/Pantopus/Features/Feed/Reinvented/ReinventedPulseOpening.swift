@@ -112,6 +112,11 @@ extension ReinventedPulseModel {
         seek()
     }
 
+    /// The code a refusal gives.
+    static func code(_ data: Data) -> String? {
+        ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["code"] as? String
+    }
+
     /// A page holds whole posts: it is read off the main thread.
     static func page(from data: Data) async -> ReinventedListResponse? {
         await Task.detached(priority: .userInitiated) { try? JSONDecoder().decode(ReinventedListResponse.self, from: data) }.value

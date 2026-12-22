@@ -396,10 +396,13 @@ extension ReinventedPulseView {
         searched.rested(open: open, shown: shown)
     }
 
-    /// The app is in front again, and location may have been allowed in Settings: the open list may have a place to go by now.
-    /// A map nobody has moved by hand flies there by itself, and the list goes along (`centerIfNeeded`).
+    /// The app is in front again with a place of theirs known since the map's last rest (location allowed in Settings): the
+    /// open list goes by it now. A map nobody has moved, nor a pin lit on, flies there by itself, and the list goes along
+    /// (`centerIfNeeded`).
     func lookAgain(in geo: GeometryProxy, sideBySide: Bool) {
-        if map.position.positionedByUser { follow(in: geo, sideBySide: sideBySide) }
+        guard ReinventedSearchedPlace.shared.away != nil, ReinventedSearchedPlace.ownPlace != nil,
+              map.position.positionedByUser || map.focused != nil else { return }
+        follow(in: geo, sideBySide: sideBySide)
     }
 
     /// "Back to where I am", at the top of a full list that kept another part of the map (2026-12-04); nil anywhere

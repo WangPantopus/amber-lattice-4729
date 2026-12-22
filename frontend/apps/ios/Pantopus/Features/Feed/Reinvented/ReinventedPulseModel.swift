@@ -346,10 +346,6 @@ final class ReinventedPulseModel {
         return nil
     }
 
-    private static func code(_ data: Data) -> String? {
-        ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["code"] as? String
-    }
-
     /// Explore (CONTRACT 6f): the picked ten on the first page, then newest with variety, pausing at "Keep exploring?".
     private func readExplore(cursor: String?, revision: Int, area: String?) async {
         let here = DeviceLocationProvider.shared.lastKnown()
@@ -439,9 +435,13 @@ extension ReinventedPulseModel {
     /// Read again (Try again, a pull, other filters) while the whole list is on its way: it is asked for once more.
     private func openAgain(toTop: Bool) async {
         following?.cancel()
+        // Another reach was picked meanwhile, and no row is left on the screen: its own first page.
+        if items.isEmpty {
+            (opening, box) = (false, nil)
+            return await refresh()
+        }
         reading?.cancel()
-        unread = true
-        if toTop { place.startsAtTop = true }
+        (unread, place.startsAtTop) = (true, place.startsAtTop || toTop)
         _ = startRead(firstPage: true)
         following = Task { await openWhole() }
         await following?.value
