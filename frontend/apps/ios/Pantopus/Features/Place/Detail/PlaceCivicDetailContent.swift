@@ -88,7 +88,6 @@ struct PlaceCivicDetailContent: View {
         .sheet(isPresented: $showGovernments) {
             if let governments {
                 BallotGovernmentsView(governments: governments, address: intel.place.line1) { showGovernments = false }
-                    .presentationDetents([.large])
                     .presentationDragIndicator(.hidden)
                     .presentationSizingPageOnIPad()
             }
