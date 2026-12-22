@@ -94,7 +94,7 @@ struct BeaconOwnerAnalyticsStrip: View {
                     Text("\(followerStat) beacons following · View insights")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s0)
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -136,7 +136,7 @@ struct BeaconComposeCTA: View {
                     Text("Post one-way news to your \(audienceLabel.lowercased()).")
                         .pantopusTextStyle(.caption)
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s0)
                 Icon(.arrowRight, size: 18, color: Theme.Color.primaryInk)

@@ -75,10 +75,14 @@ struct BusinessLocationEditorView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.phase {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 56, cornerRadius: Radii.lg) }
+            // Two groups on a big screen: they stand in the form's columns, as the fields will.
+            ForEach(WideLayout.isBigScreen ? [0, 1] : [0], id: \.self) { _ in
+                VStack(spacing: Spacing.s3) {
+                    ForEach(0..<4, id: \.self) { _ in Shimmer(height: 56, cornerRadius: Radii.lg) }
+                }
+                .padding(.horizontal, Spacing.s4)
+                .formColumnGroup()
             }
-            .padding(.horizontal, Spacing.s4)
         case let .error(message):
             EmptyState(
                 icon: .alertCircle,
