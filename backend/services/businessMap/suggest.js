@@ -261,6 +261,42 @@ async function listingsFor({ q, center = null, businesses = [], limit = 20, now 
 }
 
 /**
+ * Businesses as places to tag, for the place picker (GET /api/geo/places/search): the ones on Pantopus and the listings
+ * that hold the words, each with a point of its own, `withinM` at most from the center. The storefronts only
+ * OpenStreetMap has are left out: the picker's venues are OpenStreetMap's. `complete` is false when some came too late.
+ */
+async function placesToTag({ q, center, withinM, limit = 8, waitMs = 1000, now = new Date() }) {
+  const started = Date.now();
+  const [businesses, found] = await Promise.all([
+    withDeadline(businessesByText({ q, center, radiusMeters: withinM, typing: true, limit }), waitMs, [], 'pantopus'),
+    withDeadline(reads.listingsMatching({ q, center, typing: true, loose: true, want: 30, now }), waitMs, { listings: [], meant: q }, 'listings'),
+  ]);
+  const complete = Date.now() - started < waitMs;
+  const readings = [...new Set([q, found.meant])].map((text) => readTyped(text, { typing: true }));
+  const listings = bestFirst(besides(found.listings, businesses), { readings }).map(({ listing }) => listing)
+    .filter((l) => Number.isFinite(l.lat) && l.rank_m <= withinM && !l.id.startsWith('osm:')).slice(0, limit);
+  const place = ({ id, name, category, group, street, city, state, lat, lng, far }) => ({
+    place_id: id,
+    name,
+    category: category || 'Business',
+    icon: { coffee: 'cafe', food_drink: 'restaurant' }[group] || 'shop',
+    address: street || city || null,
+    full_address: addressLine(street, city, state) || null,
+    center: { lat, lng },
+    kind: 'poi',
+    distance_m: Math.round(far),
+  });
+  const places = [
+    ...businesses.filter((b) => Number.isFinite(b.shown_lat) && b.primary_address).map((b) => place({
+      id: `business:${b.business_user_id}`, name: b.name || b.username, category: b.categories?.[0], group: businessGroups.groupOf(b.categories || []),
+      street: b.primary_address, city: b.primary_city, state: b.primary_state, lat: b.shown_lat, lng: b.shown_lng, far: b.distance_meters,
+    })),
+    ...listings.map((l) => place({ ...l, id: `cat:${l.id}`, far: l.rank_m })),
+  ];
+  return { places, complete };
+}
+
+/**
  * Cached street address / city / ZIP suggestions via `geoProvider.autocomplete`: the ones that hold the most of what was
  * typed first, then the nearest. `streets`: what was typed reads as an address. Pulse's places are these too.
  */
@@ -463,4 +499,4 @@ async function suggest({
   };
 }
 
-module.exports = { suggest, listingsFor, searchAddressSuggestions };
+module.exports = { suggest, listingsFor, placesToTag, searchAddressSuggestions };

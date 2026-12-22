@@ -181,9 +181,9 @@ async function load() {
   }
   // Where the listings kept off the map are, and where the corrected ones were: OpenStreetMap's copy of one mustn't
   // bring it back (./osmFallback.js).
-  const taken = [...resolved.values()].filter((place) => place.pinnable).map(({ name, street, lat, lng }) => ({ name, street, lat, lng }));
+  const taken = [...resolved.values()].filter((place) => place.pinnable).map(({ id, name, street, lat, lng }) => ({ id, name, street, lat, lng }));
   for (const [id, place] of submissions) {
-    if (suppressed.has(id) || claimed.has(id)) taken.push({ name: place.name, street: place.street, lat: place.lat, lng: place.lng });
+    if (suppressed.has(id) || claimed.has(id)) taken.push({ id, name: place.name, street: place.street, lat: place.lat, lng: place.lng });
   }
   version += 1;
   return { version, at: Date.now(), release: catalog.status().release, claimed, byBusiness, suppressed, overrides, submissions, where, taken };
