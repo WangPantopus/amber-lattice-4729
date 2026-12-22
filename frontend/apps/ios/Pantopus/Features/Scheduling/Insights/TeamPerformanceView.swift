@@ -53,7 +53,7 @@ struct TeamPerformanceView: View {
     private var content: some View {
         switch model.phase {
         case .loading:
-            InsightsSkeleton(kind: .list)
+            InsightsSkeleton(kind: .team)
         case .loaded:
             loadedBody
         case .empty:
@@ -81,30 +81,43 @@ struct TeamPerformanceView: View {
 
     private var loadedBody: some View {
         ScrollView {
-            // Two columns on a window wide enough: the period and team balance left, the members right.
-            WideColumns {
-                HStack {
-                    InsightsPeriodChip(label: model.filter.chipLabel(), accent: model.accent, badge: model.filter.activeFilterCount) {
-                        model.openFilter()
+            // On a window wide enough, the members in a table, their numbers in columns to compare, and the team's
+            // balance over it in the same columns; elsewhere the phone's list.
+            SchedulingWideTable { columns in
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    periodRow
+                    if model.isSingleMember {
+                        singleMemberNote
+                    } else {
+                        TeamBalanceRow(model: model, columns: columns)
                     }
-                    Spacer()
+                    TeamMembersTable(model: model, columns: columns)
                 }
-                .schedulingSection(.leading, order: 0)
-                Group {
+            } stack: {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    periodRow
                     if model.isSingleMember {
                         singleMemberNote
                     } else {
                         balanceCard
                     }
+                    memberList
                 }
-                .schedulingSection(.leading, order: 1)
-                memberList.schedulingSection(.trailing, order: 2)
             }
             .padding(.bottom, Spacing.s4 + Spacing.s6)
             .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
+    }
+
+    private var periodRow: some View {
+        HStack {
+            InsightsPeriodChip(label: model.filter.chipLabel(), accent: model.accent, badge: model.filter.activeFilterCount) {
+                model.openFilter()
+            }
+            Spacer()
+        }
     }
 
     // MARK: Balance
@@ -163,13 +176,7 @@ struct TeamPerformanceView: View {
     private func memberRow(_ row: HostRow) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 11) {
-                ZStack {
-                    Circle().fill(model.accent.opacity(0.14))
-                    Text(row.initials)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(model.accent)
-                }
-                .frame(width: 40, height: 40)
+                TeamMemberInitials(row: row, accent: model.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.name)
                         .font(.system(size: 14, weight: .semibold))
@@ -224,8 +231,23 @@ struct TeamPerformanceView: View {
     }
 }
 
+struct TeamMemberInitials: View {
+    let row: HostRow
+    let accent: Color
+
+    var body: some View {
+        ZStack {
+            Circle().fill(accent.opacity(0.14))
+            Text(row.initials)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(accent)
+        }
+        .frame(width: 40, height: 40)
+    }
+}
+
 /// The round-robin distribution bar — one accent-tinted segment per member.
-private struct TeamBalanceBar: View {
+struct TeamBalanceBar: View {
     let rows: [HostRow]
     let accent: Color
 

@@ -181,6 +181,8 @@ final class ManualBookingViewModel: WizardModel {
     // MARK: WizardModel actions
 
     func leadingTapped() {
+        // The booking is being made: leaving the review now would hide what came of it.
+        guard !isCreating else { return }
         switch step {
         case .eventType: shouldDismiss = true
         case .time: step = .eventType
