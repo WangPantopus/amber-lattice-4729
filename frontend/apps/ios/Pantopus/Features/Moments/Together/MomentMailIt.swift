@@ -151,7 +151,12 @@ struct MomentMailItForm: View {
     init(moment: MomentDTO, onDone: @escaping () -> Void) {
         self.moment = moment
         self.onDone = onDone
-        _words = State(initialValue: (moment.caption ?? moment.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+        _words = State(initialValue: Self.firstWords(of: moment))
+    }
+
+    /// The words the form opens with: the Moment's own.
+    private static func firstWords(of moment: MomentDTO) -> String {
+        (moment.caption ?? moment.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The postcard's width beside the form: what a phone-wide column for the form leaves of the sheet. nil on phones, in
@@ -175,6 +180,8 @@ struct MomentMailItForm: View {
         .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task { if LaunchFeatures.mailExtras { await people.readIfNeeded() } }
+        // On a big screen a tap beside the sheet doesn't drop changed words, nor hide what becomes of the letter; Cancel does.
+        .keepsTypedWords(sent == nil && (busy || words != Self.firstWords(of: moment)))
         .onAppear { MomentMailItPrompt.shared.shown = true }
         .accessibilityIdentifier("together.mailIt")
     }
