@@ -23,6 +23,8 @@ public struct UniversalSearchView: View {
     private let onBack: @MainActor () -> Void
 
     @FocusState private var fieldFocused: Bool
+    @Environment(\.readableColumnWidth) private var columnWidth
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The field takes the keyboard when search opens, not again on the way
     /// back from a result (founder report 2026-10-29).
     @State private var focusedOnOpen = false
@@ -73,8 +75,9 @@ public struct UniversalSearchView: View {
                 .accessibilityIdentifier("universalSearchBack")
 
                 searchField
-                    // On an iPad the field keeps its place over the results while the header spans the window.
-                    .keepsColumnWidthInSpanningBar(besides: 3 * Spacing.s2 + 44)
+                    // On an iPad the field keeps its place over the results while the header spans the window, and
+                    // under "Items" the results do too.
+                    .modifier(KeepsColumnWidth(width: columnWidth - 3 * Spacing.s2 - 44))
             }
             if let hint = viewModel.thresholdHint {
                 Text(hint)
@@ -82,7 +85,7 @@ public struct UniversalSearchView: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .padding(.leading, Spacing.s12 + Spacing.s3)
                     // Under the field, where it was.
-                    .keepsColumnWidthInSpanningBar(besides: 2 * Spacing.s2, alignment: .leading)
+                    .modifier(KeepsColumnWidth(width: columnWidth - 2 * Spacing.s2))
                     .accessibilityIdentifier("universalSearchHint")
             }
         }
@@ -152,6 +155,7 @@ public struct UniversalSearchView: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
         }
+        .modifier(KeepsColumnWidth(width: columnWidth))
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("universalSearchTabs")
     }
@@ -253,28 +257,9 @@ public struct UniversalSearchView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private var shimmerSection: some View {
-        ScrollView {
-            // Two across where they fit.
-            FittingColumns(minimum: 288, spacing: Spacing.s3) {
-                ForEach(0..<6, id: \.self) { _ in
-                    HStack(spacing: Spacing.s3) {
-                        Shimmer(width: 40, height: 40, cornerRadius: Radii.lg)
-                        VStack(alignment: .leading, spacing: Spacing.s1) {
-                            Shimmer(width: 180, height: 14)
-                            Shimmer(width: 120, height: 12)
-                        }
-                        Spacer()
-                    }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-                }
-            }
-            .padding(Spacing.s4)
-        }
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("universalSearchShimmer")
+    /// The "Items" tab's cards take the window's width.
+    private var showsItemCards: Bool {
+        viewModel.activeTab == .items && UniversalSearchItemList.showsCards(typeSize)
     }
 
     private func resultsSection(_ sections: [UniversalSearchSection]) -> some View {
@@ -311,6 +296,7 @@ public struct UniversalSearchView: View {
             .closesKeyboardFirst(fieldFocused)
         }
         .scrollDismissesKeyboard(.immediately)
+        .readableColumnWidens(from: showsItemCards ? WideLayout.minimumScreenWidth : .infinity)
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("universalSearchResults")
     }
@@ -356,6 +342,61 @@ public struct UniversalSearchView: View {
         BusinessPageOpenSource.mark(.globalSearch, businessKey: item.business.id)
         StorefrontOpening.want(.item(item.id), businessId: item.business.id)
         onOpen(.business(businessId: item.business.id))
+    }
+}
+
+// MARK: - Loading
+
+private extension UniversalSearchView {
+    var shimmerSection: some View {
+        ScrollView {
+            Group {
+                if showsItemCards {
+                    LazyVGrid(columns: UniversalSearchItemList.columns, spacing: Spacing.s3) {
+                        ForEach(0..<12, id: \.self) { _ in Shimmer(height: 244, cornerRadius: Radii.xl) }
+                    }
+                    .besideFold()
+                } else {
+                    shimmerRows
+                }
+            }
+            .padding(Spacing.s4)
+        }
+        .readableColumnWidens(from: showsItemCards ? WideLayout.minimumScreenWidth : .infinity)
+        .background(Theme.Color.appBg)
+        .accessibilityIdentifier("universalSearchShimmer")
+    }
+
+    var shimmerRows: some View {
+        // Two across where they fit.
+        FittingColumns(minimum: 288, spacing: Spacing.s3) {
+            ForEach(0..<6, id: \.self) { _ in
+                HStack(spacing: Spacing.s3) {
+                    Shimmer(width: 40, height: 40, cornerRadius: Radii.lg)
+                    VStack(alignment: .leading, spacing: Spacing.s1) {
+                        Shimmer(width: 180, height: 14)
+                        Shimmer(width: 120, height: 12)
+                    }
+                    Spacer()
+                }
+                .padding(Spacing.s3)
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+            }
+        }
+    }
+}
+
+/// No wider than in the reading column, and where it is there, when the bar around it, or the page, takes the window's
+/// width. A phone is narrower than the column, so nothing changes there.
+private struct KeepsColumnWidth: ViewModifier {
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: max(0, width))
+            .frame(maxWidth: .infinity)
     }
 }
 

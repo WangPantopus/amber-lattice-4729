@@ -44,8 +44,7 @@ struct ShareInPlanFlow: View {
                 ShareInPickerBesideChat(
                     route: beside,
                     note: "Pick a plan to open its chat here.",
-                    hasRows: plans.map { !$0.isEmpty } ?? !failed,
-                    onClose: onClose
+                    hasRows: plans.map { !$0.isEmpty } ?? !failed
                 ) { picker }
             } else {
                 picker
@@ -63,12 +62,16 @@ struct ShareInPlanFlow: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                 HStack {
-                    Button("Cancel") { onClose() }
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .frame(minHeight: 44)
-                        .pointerHighlight(cornerRadius: Radii.sm)
-                        .accessibilityIdentifier("shareIn.plans.cancel")
+                    Button(beside.isDone ? "Done" : "Cancel") {
+                        // Not left as a draft in the chat open beside the list.
+                        beside.closeBeside()
+                        onClose()
+                    }
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .frame(minHeight: 44)
+                    .pointerHighlight(cornerRadius: Radii.sm)
+                    .accessibilityIdentifier("shareIn.plans.cancel")
                     Spacer()
                 }
             }
