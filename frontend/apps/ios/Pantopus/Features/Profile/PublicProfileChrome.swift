@@ -536,16 +536,16 @@ struct PublicProfilePostsFeed: View {
         if model.hasOptions(card) {
             options = { model.overflowPostId = postId }
         }
-        let open = onOpenPost
         return PulsePostCard(
             content: card,
-            onTap: { open(postId) },
+            onTap: { onOpenPost(postId) },
             onPickReaction: react,
             onRSVP: rsvp,
             onOverflow: options,
+            optionsDialogs: ProfilePostCardSurfaces.behindOptions(of: postId, model: model),
             onToggleSave: save,
             onToggleRepost: repost,
-            onOpenQuotedPost: open,
+            onOpenQuotedPost: onOpenPost,
             // The chooser opens from this card's ↻, pointing at it.
             repostChooser: PulseCardRepostChooser(
                 target: Binding(get: { model.repostChooser }, set: { model.repostChooser = $0 }),

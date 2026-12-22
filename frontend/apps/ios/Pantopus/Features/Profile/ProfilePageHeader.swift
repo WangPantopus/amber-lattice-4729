@@ -2,13 +2,11 @@
 //  ProfilePageHeader.swift
 //  Pantopus
 //
-//  The top of a person's profile (the 11-01 profile redesign, `Main.dc.html`):
-//  photo or initials on the person's feed color, the name neighbors see (it
-//  wraps, never cut off), @username, one trust line ("Verified neighbor ·
-//  Vancouver · Joined Oct 2026"), the tagline in bold, the bio up to four lines
-//  with "more", then the actions. Type grows with the reader's text size; at
-//  the accessibility sizes the photo sits above the name, the trust facts take
-//  a line each and the buttons go full width (`LargestText.dc.html`).
+//  The top of a person's profile (the 11-01 profile redesign, `Main.dc.html`): photo or initials on the person's feed
+//  color, the name neighbors see (it wraps, never cut off), @username, one trust line ("Verified neighbor · Vancouver ·
+//  Joined Oct 2026"), the tagline in bold, the bio up to four lines with "more", then the actions. Type grows with the
+//  reader's text size; at the accessibility sizes the photo sits above the name, the trust facts take a line each and
+//  the buttons go full width (`LargestText.dc.html`).
 //
 
 import SwiftUI
@@ -441,6 +439,8 @@ struct ProfileTopBar: View {
     var leading: Leading = .back
     var title: String?
     var trailingIcon: PantopusIcon = .moreHorizontal
+    /// What ⋯ opens, drawn behind it on a big screen; nil where the page has it.
+    var moreDialog: AnyView?
     let onBack: @MainActor () -> Void
     let moreLabel: String
     let onMore: (@MainActor () -> Void)?
@@ -483,6 +483,7 @@ struct ProfileTopBar: View {
                 }
                 .buttonStyle(.plain)
                 .pointerHighlight(cornerRadius: Radii.pill)
+                .background { moreDialog }
                 .accessibilityLabel(moreLabel)
                 .accessibilityIdentifier("publicProfileMore")
             } else if title != nil {

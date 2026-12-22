@@ -242,8 +242,14 @@ struct ProfileShareSheet: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     switch model.state {
                     case .loading:
-                        Shimmer(height: 120, cornerRadius: 20)
-                        Shimmer(height: 260, cornerRadius: 20)
+                        // In the loaded page's columns, so nothing moves when it arrives.
+                        PadSectionStack {
+                            Shimmer(height: 120, cornerRadius: 20)
+                                .padSectionColumn(.leading, order: 0)
+                            Shimmer(height: 260, cornerRadius: 20)
+                                .padding(.top, Spacing.s3)
+                                .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                        }
                     case .failed:
                         EmptyState(
                             icon: .alertCircle,

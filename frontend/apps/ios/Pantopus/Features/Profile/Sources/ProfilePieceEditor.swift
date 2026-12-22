@@ -30,7 +30,7 @@ struct ProfilePieceEditor: View {
     @State private var pastedLink = ""
     @State var newSkill = ""
     @State private var confirmingDiscard = false
-    @State private var confirmingRemove = false
+    @State var confirmingRemove = false
     @State private var proving: ProfilePieceEditorModel.Link?
     @State private var addingCredit = false
     /// Photos dropped in are still loading: Save waits for them.
@@ -120,14 +120,7 @@ struct ProfilePieceEditor: View {
             Button("Leave without saving", role: .destructive) { onFinished(.cancelled) }
             Button("Keep changing", role: .cancel) {}
         }
-        .confirmationDialog("Remove this piece?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove piece", role: .destructive) {
-                Task { if await model.remove() { onFinished(.removed) } }
-            }
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("It goes from your Work, and the files only it holds go with it.")
-        }
+        .dialogsOpenFromScreen { removeDialog($0, at: .screen) }
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: max(1, room), matching: .images)
         .photosPicker(isPresented: $pickingVideo, selection: $videoItem, maxSelectionCount: 1, matching: .videos)
         .fileImporter(isPresented: $pickingDocument, allowedContentTypes: allowedUploadTypes) { result in
@@ -478,6 +471,7 @@ extension ProfilePieceEditor {
                 PantopusButton(title: "Remove piece", kind: .destructive, isLoading: model.removing) {
                     confirmingRemove = true
                 }
+                .dialogsOpenHere { removeDialog($0, at: .itsButton) }
                 .gapAbove(order: 11)
             }
         }

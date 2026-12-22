@@ -31,6 +31,8 @@ public struct PublicProfileView: View {
     @State private var showBlockConfirm = false
     @State private var showUnblockConfirm = false
     @State var shareURL: URL?
+    /// The profile's link is being shared from the top bar's own Share, or on an iPad from its ⋯ (`linkShareSheet`).
+    @State var sharesTheirProfile = false
     /// The "Pick a username for your link" sheet, asked before the first share.
     @State var usernameShare: UsernameShareSheetModel?
     /// The Connect sheet: the note, Send request, or just follow.
@@ -148,50 +150,7 @@ public struct PublicProfileView: View {
             }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .confirmationDialog(
-            "More",
-            isPresented: Binding(
-                get: { viewModel.showOverflow },
-                set: { viewModel.showOverflow = $0 }
-            ),
-            titleVisibility: .hidden
-        ) {
-            // The header's "Share profile" opens this sheet, so it shares first.
-            if let url = viewModel.profileShareURL {
-                Button("Share profile") {
-                    if viewModel.asksForUsernameBeforeSharing {
-                        viewModel.markAskedForUsername()
-                        usernameShare = UsernameShareSheetModel(currentUsername: viewModel.loadedUsername)
-                    } else {
-                        shareURL = url
-                    }
-                }
-            }
-            // Nobody follows, blocks or reports themselves.
-            if !viewModel.isOwnProfileLoaded {
-                // Follow moved here (and into the Connect sheet) from the old Follow row;
-                // Unfollow keeps its confirm.
-                if viewModel.canFollow, viewModel.relationshipLoaded, viewModel.connection != .blocked {
-                    if viewModel.isFollowing {
-                        Button("Unfollow") { viewModel.showUnfollowConfirm = true }
-                    } else {
-                        Button("Follow") { Task { await viewModel.toggleFollow() } }
-                    }
-                }
-                // Someone you blocked can be unblocked here, as in Settings → Blocked users.
-                if viewModel.isBlockedByViewer {
-                    Button("Unblock this user") {
-                        showUnblockConfirm = true
-                    }
-                } else {
-                    Button("Block this user", role: .destructive) {
-                        showBlockConfirm = true
-                    }
-                }
-                Button("Report") { showReportSheet = true }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
+        .dialogsOpenFromScreen { moreDialog($0, at: .screen) }
         // Blocking from a chat asks first (`ChatConversationDetailsSheet`), so
         // the profile does too before it sends `POST /api/users/:id/block`.
         .alert(blockTitle, isPresented: $showBlockConfirm) {
@@ -237,15 +196,8 @@ public struct PublicProfileView: View {
                 )
             }
         }
-        .sheet(
-            isPresented: Binding(
-                get: { shareURL != nil },
-                set: { if !$0 { shareURL = nil } }
-            )
-        ) {
-            if let shareURL {
-                SystemShareSheet(items: [shareURL])
-            }
+        .systemShareSheet(isPresented: Binding(get: { shareURL != nil }, set: { if !$0 { shareURL = nil } })) {
+            shareURL.map { [$0] } ?? []
         }
         // RN gates the same `DELETE /api/relationships/:id` behind a
         // "Disconnect · Remove this connection?" alert
@@ -323,7 +275,7 @@ public struct PublicProfileView: View {
         } message: {
             Text("They won't be notified.")
         }
-        .modifier(ProfilePostCardSurfaces(model: viewModel.postCards))
+        .modifier(ProfilePostCardSurfaces(model: viewModel.postCards, place: .screen))
         .sheet(
             isPresented: Binding(
                 get: { viewModel.showFollowHandshake },
@@ -365,10 +317,8 @@ public struct PublicProfileView: View {
                 .sheetLeavesScreenColumn()
         }
         .sheet(isPresented: $showMonth) { monthSheet }
-        .sheet(
-            isPresented: Binding(get: { shareText != nil }, set: { if !$0 { shareText = nil } })
-        ) {
-            if let shareText { SystemShareSheet(items: [shareText]) }
+        .systemShareSheet(isPresented: Binding(get: { shareText != nil }, set: { if !$0 { shareText = nil } })) {
+            shareText.map { [$0] } ?? []
         }
         .alert("Sign out of Pantopus?", isPresented: $showSignOutConfirm) {
             Button("Cancel", role: .cancel) {}
@@ -565,6 +515,7 @@ public struct PublicProfileView: View {
         return VStack(spacing: Spacing.s0) {
             ProfileTopBar(
                 leading: stateLeading,
+                moreDialog: moreDialogs?(),
                 onBack: leave,
                 moreLabel: payload.isOwner ? "More: share your profile" : "More: share, follow, block or report"
             ) { viewModel.showOverflow = true }
@@ -776,6 +727,68 @@ public struct PublicProfileView: View {
         }
     }
 
+    /// ⋯: share, follow, block, report. From the page on a phone, at the ⋯ itself on a big screen.
+    func moreDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            "More",
+            isPresented: place.isPresented($viewModel.showOverflow),
+            titleVisibility: .hidden
+        ) {
+            // The header's "Share profile" opens this sheet, so it shares first.
+            if let url = viewModel.profileShareURL {
+                Button("Share profile") {
+                    if viewModel.asksForUsernameBeforeSharing {
+                        viewModel.markAskedForUsername()
+                        usernameShare = UsernameShareSheetModel(currentUsername: viewModel.loadedUsername)
+                    } else if WideLayout.isPad {
+                        sharesTheirProfile = true
+                    } else {
+                        shareURL = url
+                    }
+                }
+            }
+            // Nobody follows, blocks or reports themselves.
+            if !viewModel.isOwnProfileLoaded {
+                // Follow moved here (and into the Connect sheet) from the old Follow row;
+                // Unfollow keeps its confirm.
+                if viewModel.canFollow, viewModel.relationshipLoaded, viewModel.connection != .blocked {
+                    if viewModel.isFollowing {
+                        Button("Unfollow") { viewModel.showUnfollowConfirm = true }
+                    } else {
+                        Button("Follow") { Task { await viewModel.toggleFollow() } }
+                    }
+                }
+                // Someone you blocked can be unblocked here, as in Settings → Blocked users.
+                if viewModel.isBlockedByViewer {
+                    Button("Unblock this user") {
+                        showUnblockConfirm = true
+                    }
+                } else {
+                    Button("Block this user", role: .destructive) {
+                        showBlockConfirm = true
+                    }
+                }
+                Button("Report") { showReportSheet = true }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// That dialog for the ⋯, and on an iPad the share sheet it leads to; nil on phones.
+    var moreDialogs: (@MainActor @Sendable () -> AnyView)? {
+        guard WideLayout.mayBeBigScreen else { return nil }
+        return {
+            AnyView(moreDialog(Color.clear, at: .itsButton).background { if WideLayout.isPad { linkShareSheet } })
+        }
+    }
+
+    /// The profile's link in the system's share sheet: a popover from the button it stands behind on an iPad.
+    var linkShareSheet: some View {
+        Color.clear.systemShareSheet(isPresented: $sharesTheirProfile) {
+            viewModel.profileShareURL.map { [$0] } ?? []
+        }
+    }
+
     private func personaLayout(_ payload: PublicProfileContent) -> some View {
         ContentDetailShell(
             title: nil,
@@ -783,7 +796,8 @@ public struct PublicProfileView: View {
             backCloses: stateLeading == .close,
             topBarAction: ContentDetailTopBarAction(
                 icon: .moreHorizontal,
-                accessibilityLabel: "More"
+                accessibilityLabel: "More",
+                dialogs: moreDialogs
             ) {
                 Task { @MainActor in viewModel.showOverflow = true }
             },
@@ -1007,15 +1021,36 @@ private struct LoadingLayout: View {
                 .padding(.top, 18)
                 Shimmer(width: 140, height: 20, cornerRadius: Radii.sm)
                     .padding(.top, Spacing.s8)
-                Shimmer(height: 140, cornerRadius: Radii.xl)
-                    .padding(.top, Spacing.s4)
+                if !WideLayout.mayBeBigScreen {
+                    card
+                }
             }
             .padding(.horizontal, Spacing.s5)
             .padding(.top, Spacing.s2)
+            // On a page as wide as the window the header keeps the reading width in its middle, as the loaded one does.
+            .frame(maxWidth: WideLayout.mayBeBigScreen ? ProfileWidth.reading : nil)
+            .frame(maxWidth: .infinity)
+            if WideLayout.mayBeBigScreen {
+                WideColumns {
+                    card
+                        .placeColumn(.leading, order: 0)
+                    if WideLayout.isBigScreen {
+                        card
+                            .placeColumn(.trailing, order: 1)
+                    }
+                }
+                .wideColumnsMargins(Spacing.s5)
+            }
             Spacer()
         }
+        .padSectionScreen()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("publicProfileLoading")
+    }
+
+    private var card: some View {
+        Shimmer(height: 140, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
     }
 }
 

@@ -76,9 +76,13 @@ struct ProfileCircleScreen: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .padding(Spacing.s6)
                 } else {
-                    VStack(spacing: Spacing.s3) {
+                    // In the loaded page's columns, so nothing moves when it arrives.
+                    PadSectionStack {
                         Shimmer(height: 220, cornerRadius: 20)
+                            .padSectionColumn(.leading, order: 0)
                         Shimmer(height: 80, cornerRadius: 20)
+                            .padding(.top, Spacing.s3)
+                            .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                     }
                     .padding(Spacing.s4)
                     .accessibilityHidden(true)

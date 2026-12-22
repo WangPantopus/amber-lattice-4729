@@ -370,3 +370,17 @@ struct ProfileOwnerWorkCard: View {
         }
     }
 }
+
+extension ProfilePieceEditor {
+    /// From the screen on a phone, at "Remove piece" on a big screen.
+    func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog("Remove this piece?", isPresented: place.isPresented($confirmingRemove), titleVisibility: .visible) {
+            Button("Remove piece", role: .destructive) {
+                Task { if await model.remove() { onFinished(.removed) } }
+            }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("It goes from your Work, and the files only it holds go with it.")
+        }
+    }
+}

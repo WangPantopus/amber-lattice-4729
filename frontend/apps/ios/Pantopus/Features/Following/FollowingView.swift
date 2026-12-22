@@ -67,14 +67,19 @@ public struct FollowingView: View {
                 onCancel: { viewModel.closeActions() }
             )
         }
-        .confirmationDialog(
-            bindable.pendingBulkUnfollow?.title ?? "Unfollow Beacons?",
-            isPresented: Binding(
-                get: { bindable.pendingBulkUnfollow != nil },
-                set: { if !$0 { viewModel.cancelBulkUnfollow() } }
-            ),
+        .dialogsOpenFromScreen { bulkUnfollowDialog($0, at: .screen) }
+        .overlay(alignment: .bottom) { toastOverlay }
+    }
+
+    /// Asked before the picked Beacons are unfollowed: from the screen on a phone, at Unfollow on a big screen.
+    private func bulkUnfollowDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            viewModel.pendingBulkUnfollow?.title ?? "Unfollow Beacons?",
+            isPresented: place.isPresented(viewModel.pendingBulkUnfollow == nil ? nil : "unfollow") {
+                viewModel.cancelBulkUnfollow()
+            },
             titleVisibility: .visible,
-            presenting: bindable.pendingBulkUnfollow
+            presenting: viewModel.pendingBulkUnfollow
         ) { request in
             Button("Unfollow", role: .destructive) {
                 Task {
@@ -87,7 +92,6 @@ public struct FollowingView: View {
         } message: { request in
             Text(request.message)
         }
-        .overlay(alignment: .bottom) { toastOverlay }
     }
 
     // MARK: - Top bar
@@ -132,6 +136,7 @@ public struct FollowingView: View {
             .buttonStyle(.plain)
             .pointerHighlightsWords()
             .disabled(viewModel.selectedRowIDs.isEmpty)
+            .dialogsOpenHere { bulkUnfollowDialog($0, at: .button("unfollow")) }
             .accessibilityIdentifier("followingSelect.unfollow")
         }
         .frame(height: 54)

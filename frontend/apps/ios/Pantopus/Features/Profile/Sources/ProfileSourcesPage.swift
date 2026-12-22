@@ -28,6 +28,9 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     /// ⋯: follow, block, report and the rest, as today.
     let onMore: (@MainActor () -> Void)?
     let moreLabel: String
+    /// What Share and ⋯ open, drawn behind them: a bubble at the button on an iPad. Nil where the page has it.
+    var shareSheet: AnyView?
+    var moreDialog: AnyView?
     /// "Shake hands" in the top bar, while the server offers it (a verified home, the switch on); nil otherwise.
     var onShakeHands: (@MainActor () -> Void)?
     var shakeHandsLabel = "Shake hands"
@@ -410,11 +413,13 @@ extension ProfileSourcesPage {
             }
             if let onShare {
                 barButton(.share, size: 20, solid: solid, action: onShare)
+                    .background { shareSheet }
                     .accessibilityLabel(content.isOwner ? "Share your profile" : "Share \(content.header.firstName)'s profile")
                     .accessibilityIdentifier("profileSourcesShare")
             }
             if let onMore {
                 barButton(.moreHorizontal, size: 20, solid: solid, action: onMore)
+                    .background { moreDialog }
                     .accessibilityLabel(moreLabel)
                     .accessibilityIdentifier("publicProfileMore")
             }

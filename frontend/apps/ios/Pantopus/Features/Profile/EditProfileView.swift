@@ -80,16 +80,7 @@ public struct EditProfileView: View {
             neighborPhotoSelection = nil
             uploadNeighborPhoto(item)
         }
-        .confirmationDialog("Who sees your city", isPresented: $showsCityChoices, titleVisibility: .visible) {
-            ForEach(EditProfileViewModel.cityAudienceChoices, id: \.self) { value in
-                Button(EditProfileViewModel.cityAudienceLabel(value)) {
-                    Task { await viewModel.setCityAudience(value) }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your street address is never shown. This is who sees your city on your profile.")
-        }
+        .dialogsOpenFromScreen { cityChoices($0, at: .screen) }
         .alert("Discard your changes?", isPresented: $showsLeaveWithChanges) {
             Button("Keep editing", role: .cancel) {}
             Button("Discard", role: .destructive) {
@@ -138,23 +129,30 @@ public struct EditProfileView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, Spacing.s4)
 
-                ForEach(0..<3, id: \.self) { groupIndex in
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Shimmer(width: 96, height: 12)
-                        VStack(spacing: Spacing.s3) {
-                            ForEach(0..<(groupIndex == 0 ? 4 : 2), id: \.self) { _ in
-                                Shimmer(height: 44, cornerRadius: Radii.md)
+                // In the form's two columns where it has them, so nothing moves when it arrives.
+                PadSectionStack {
+                    ForEach(0..<3, id: \.self) { groupIndex in
+                        let gap = groupIndex == 0 ? Spacing.s0 : Spacing.s5
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            Shimmer(width: 96, height: 12)
+                            VStack(spacing: Spacing.s3) {
+                                ForEach(0..<(groupIndex == 0 ? 4 : 2), id: \.self) { _ in
+                                    Shimmer(height: 44, cornerRadius: Radii.md)
+                                }
                             }
+                            .padding(Spacing.s4)
+                            .background(Theme.Color.appSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                         }
-                        .padding(Spacing.s4)
-                        .background(Theme.Color.appSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.top, gap)
+                        .padSectionColumn(groupIndex == 0 ? .leading : .trailing, order: groupIndex, trimsTop: gap)
                     }
-                    .padding(.horizontal, Spacing.s4)
                 }
             }
             .padding(.vertical, Spacing.s4)
         }
+        .padSectionScreen()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .ignore)

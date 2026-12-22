@@ -11,7 +11,8 @@
 //  On a list it stands behind every card (a profile). Given a post, it is
 //  that card's alone: on a wide screen (the iPhone Duo open) the system draws
 //  these menus as a bubble pointing at the view they are attached to, so
-//  Today's Around you attaches each card's to its own "Post options" button.
+//  Today's Around you attaches each card's to its own "Post options" button,
+//  and so do a profile's cards there (`place`).
 //
 
 import SwiftUI
@@ -49,7 +50,15 @@ struct ProfilePostCardSurfaces: ViewModifier {
     let model: ProfilePostCardsModel
     /// The one post these menus are for; nil for whichever card of the model asks.
     var postId: String?
+    /// On a page whose cards have their own menus on a big screen: which of the two this is. Nil: the only one.
+    var place: DialogPlace?
     @State private var shareTarget: ProfilePostShareTarget?
+
+    /// One card's menus for its own ⋯ on a big screen (`PulsePostCard.optionsDialogs`), where the page's stay closed.
+    static func behindOptions(of postId: String, model: ProfilePostCardsModel) -> AnyView? {
+        guard WideLayout.mayBeBigScreen else { return nil }
+        return AnyView(Color.clear.modifier(ProfilePostCardSurfaces(model: model, postId: postId, place: .button(postId))))
+    }
 
     func body(content: Content) -> some View {
         // One card's menus leave the composer to the screen: every card presenting it would present it many times.
@@ -87,11 +96,17 @@ struct ProfilePostCardSurfaces: ViewModifier {
                 Text("Reports are reviewed by the Pantopus team. The author isn't told who reported.")
             }
             // The Repost chooser is presented by each card's ↻ (PulseCardRepostChooser).
-            .sheet(item: $shareTarget) { target in
-                SystemShareSheet(items: [target.url]) {
-                    Task { await model.recordShare(postId: target.id, sessionId: target.sessionId) }
-                }
+            .systemShareSheet(
+                isPresented: Binding(get: { shareTarget != nil }, set: { if !$0 { shareTarget = nil } }),
+                onCompleted: recordShare(of: shareTarget)
+            ) {
+                shareTarget.map { [$0.url] } ?? []
             }
+    }
+
+    private func recordShare(of target: ProfilePostShareTarget?) -> (@MainActor () -> Void)? {
+        guard let target else { return nil }
+        return { Task { await model.recordShare(postId: target.id, sessionId: target.sessionId) } }
     }
 
     @ViewBuilder private var optionsMenu: some View {
@@ -150,6 +165,7 @@ struct ProfilePostCardSurfaces: ViewModifier {
     /// A post is asking, and it is this modifier's (any post's, without one of its own).
     private func isMine(_ asking: String?) -> Bool {
         guard let asking else { return false }
+        if let place { return place.shows(asking) }
         return postId == nil || postId == asking
     }
 }

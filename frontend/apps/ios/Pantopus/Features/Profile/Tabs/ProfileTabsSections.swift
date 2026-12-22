@@ -54,20 +54,7 @@ public struct ProfilePortfolioSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("profilePortfolioSection")
         .task { await viewModel.load() }
-        .confirmationDialog(
-            deleteTitle,
-            isPresented: Binding(
-                get: { viewModel.pendingDelete != nil },
-                set: { if !$0 { viewModel.pendingDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: viewModel.pendingDelete
-        ) { item in
-            Button("Delete", role: .destructive) {
-                Task { await viewModel.confirmDelete(item) }
-            }
-            Button("Cancel", role: .cancel) { viewModel.pendingDelete = nil }
-        }
+        .dialogsOpenFromScreen { deleteDialog($0, at: .screen) }
         .sheet(isPresented: Binding(
             get: { viewModel.showAddSheet },
             set: { viewModel.showAddSheet = $0 }
@@ -86,6 +73,21 @@ public struct ProfilePortfolioSection: View {
             }
             // Page-sized on an iPad, so the photo isn't a small form sheet's.
             .presentationSizingPageOnIPad()
+        }
+    }
+
+    /// From the page on a phone, at the item on a big screen.
+    private func deleteDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            deleteTitle,
+            isPresented: place.isPresented(viewModel.pendingDelete?.id) { viewModel.pendingDelete = nil },
+            titleVisibility: .visible,
+            presenting: viewModel.pendingDelete
+        ) { item in
+            Button("Delete", role: .destructive) {
+                Task { await viewModel.confirmDelete(item) }
+            }
+            Button("Cancel", role: .cancel) { viewModel.pendingDelete = nil }
         }
     }
 
@@ -133,6 +135,7 @@ public struct ProfilePortfolioSection: View {
                     onOpen: { viewModel.viewerItem = item },
                     onDelete: { viewModel.pendingDelete = item }
                 )
+                .dialogsOpenHere { deleteDialog($0, at: .button(item.id)) }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardsWidth = $0 }
