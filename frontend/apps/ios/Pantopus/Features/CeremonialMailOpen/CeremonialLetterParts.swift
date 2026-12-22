@@ -28,6 +28,17 @@ struct CeremonialPorchBackground: View {
     }
 }
 
+/// The porch's words over the envelope.
+struct CeremonialArrivalTitle: View {
+    let size: CGFloat
+
+    var body: some View {
+        Text("A letter has\narrived for you")
+            .font(.system(size: size, weight: .medium, design: .serif))
+            .multilineTextAlignment(.center)
+    }
+}
+
 /// The paper a letter is read on.
 struct CeremonialPaperBackground: View {
     let stationery: CeremonialMailStationeryTone

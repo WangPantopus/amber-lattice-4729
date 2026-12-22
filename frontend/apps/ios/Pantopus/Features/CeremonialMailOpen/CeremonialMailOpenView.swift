@@ -316,9 +316,7 @@ private struct PorchFrame: View {
     }
 
     private var titleStack: some View {
-        Text("A letter has\narrived for you")
-            .font(.system(size: 28, weight: .medium, design: .serif))
-            .multilineTextAlignment(.center)
+        CeremonialArrivalTitle(size: 28)
             .foregroundStyle(Color.white.opacity(phase == .sealed ? 1.0 : 0.6))
             .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
             .padding(.bottom, Spacing.s8)

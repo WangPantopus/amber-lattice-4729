@@ -26,6 +26,13 @@ public struct CeremonialMailWizardView: View {
     }
 
     public var body: some View {
+        // For the letter beside the step, which follows its writer; it changes nothing where the step is alone.
+        ScrollViewReader { scroll in
+            wizard(scroll)
+        }
+    }
+
+    private func wizard(_ scroll: ScrollViewProxy) -> some View {
         WizardShell(model: viewModel) {
             stepBody
                 // A form's width on an iPad, centered.
@@ -46,7 +53,7 @@ public struct CeremonialMailWizardView: View {
             }
         }
         // On a big screen the letter as its reader gets it, beside the step, filling in as it is written.
-        .livePreview { CeremonialLetterPreview(viewModel: viewModel) }
+        .livePreview { CeremonialLetterPreview(viewModel: viewModel, scroll: scroll) }
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
         }
@@ -635,7 +642,13 @@ public struct CeremonialMailWizardView: View {
 /// envelope on their porch and the words on its paper, filling in as the steps are done. Both are the reader's own
 /// drawing (`CeremonialLetterParts`), its greeting and closing included, so a writer doesn't write them twice.
 private struct CeremonialLetterPreview: View {
+    /// What the preview can be scrolled to.
+    private enum Place {
+        case start, paper
+    }
+
     let viewModel: CeremonialMailViewModel
+    let scroll: ScrollViewProxy
 
     /// The name the letter is signed with: the account's, or its username while it has no name yet.
     private var senderName: String {
@@ -663,6 +676,14 @@ private struct CeremonialLetterPreview: View {
                 paper(letter)
             }
         }
+        .id(Place.start)
+        // Written at its end, a letter longer than the preview keeps its last words in view; a change further up leaves
+        // the preview where it is.
+        .onChange(of: viewModel.bodyText) { old, new in
+            guard viewModel.step == .compose, new.hasPrefix(old) || old.hasPrefix(new) else { return }
+            scroll.scrollTo(Place.paper, anchor: .bottom)
+        }
+        .onChange(of: viewModel.step) { _, _ in scroll.scrollTo(Place.start, anchor: .top) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ceremonialLetterPreview")
     }
@@ -671,9 +692,7 @@ private struct CeremonialLetterPreview: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             caption(arrivesCaption)
             VStack(spacing: Spacing.s5) {
-                Text("A letter has\narrived for you")
-                    .font(.system(size: 20, weight: .medium, design: .serif))
-                    .multilineTextAlignment(.center)
+                CeremonialArrivalTitle(size: 20)
                     .foregroundStyle(Color.white)
                 CeremonialEnvelope(letter: letter)
                     .shadow(color: Color.black.opacity(0.42), radius: 14, y: 10)
@@ -701,6 +720,7 @@ private struct CeremonialLetterPreview: View {
                 .shadow(color: Color.black.opacity(0.12), radius: 10, y: 6)
                 .accessibilityElement(children: .combine)
         }
+        .id(Place.paper)
     }
 
     private func caption(_ text: String) -> some View {
