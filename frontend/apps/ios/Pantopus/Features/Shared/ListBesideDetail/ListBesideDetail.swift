@@ -25,6 +25,7 @@ import SwiftUI
 /// A list with the opened item beside it where both fit, else the list alone.
 struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeholder: View>: View {
     @Binding private var opened: Item?
+    private let onItemChanged: (@MainActor () -> Void)?
     private let list: (_ beside: Bool) -> ListContent
     private let detail: (Item) -> Detail
     private let placeholder: () -> Placeholder
@@ -35,16 +36,20 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
 
     /// - Parameters:
     ///   - opened: the item open beside the list; set it from a row's tap where `list` is told `beside`.
+    ///   - onItemChanged: the opened item changed, or closed itself (`\.besideList`): read the list's rows again.
     ///   - list: the list; `beside` says whether a tap opens beside it (set `opened`) or pushes as before.
-    ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back.
+    ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back, and given
+    ///     `\.besideList` to close itself and to say it changed.
     ///   - placeholder: beside the list while nothing is open (a short "Pick a …" note).
     init(
         opened: Binding<Item?>,
+        onItemChanged: (@MainActor () -> Void)? = nil,
         @ViewBuilder list: @escaping (_ beside: Bool) -> ListContent,
         @ViewBuilder detail: @escaping (Item) -> Detail,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
         _opened = opened
+        self.onItemChanged = onItemChanged
         self.list = list
         self.detail = detail
         self.placeholder = placeholder
@@ -85,6 +90,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                     detail(opened)
                         .id(opened)
                         .environment(\.isOpenedBesideList, true)
+                        .environment(\.besideList, besideList(with: opened))
                         .frame(maxHeight: .infinity)
                 }
                 .frame(width: detailWidth)
@@ -102,6 +108,17 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
         .readsPlaceHinge($hinge)
         // The two take the screen's whole width, not the reading column's.
         .readableColumnWidens(from: allowed ? ListBesideDetailWidth.minimumScreenWidth : .infinity)
+    }
+
+    private func besideList(with item: Item) -> BesideList {
+        BesideList(
+            close: {
+                // A delete that finishes after another item was opened leaves that one open.
+                if opened == item { opened = nil }
+                onItemChanged?()
+            },
+            itemChanged: { onItemChanged?() }
+        )
     }
 
     /// Above the item kept open after narrowing: back to the list.
@@ -162,6 +179,37 @@ extension EnvironmentValues {
     /// the list. The sheet helpers (`presentationDetentsFittingContentOnIPad` and the page-sized ones) turn it off; a
     /// plain `.sheet` or `.fullScreenCover` puts `.environment(\.isOpenedBesideList, false)` on its content.
     @Entry var isOpenedBesideList = false
+
+    /// The list this screen is open beside (`ListBesideDetail`); nil everywhere else, where a screen that is done pops
+    /// itself and its list reads its rows again on the way back.
+    @Entry var besideList: BesideList?
+}
+
+/// What a screen open beside its list can tell it. Its own `onBack`, `onClose` or `dismiss()` would pop the list.
+struct BesideList {
+    /// Closes this screen, where it would pop itself once it is done (its item was deleted); the list reads its rows
+    /// again.
+    let close: @MainActor @Sendable () -> Void
+    /// The item changed (paid, voted on, finished): the list reads its rows again and this screen stays open.
+    let itemChanged: @MainActor @Sendable () -> Void
+}
+
+/// A screen a list builds itself and opens beside it, in the reading column as when it is pushed. `screen` gets the list
+/// it is beside: `close` for the screen's `onBack`, `itemChanged` for its `onChanged`.
+struct OpenedBesideList<Screen: View>: View {
+    @Environment(\.besideList) private var besideList
+    private let screen: (BesideList) -> Screen
+
+    init(@ViewBuilder screen: @escaping (BesideList) -> Screen) {
+        self.screen = screen
+    }
+
+    var body: some View {
+        if let besideList {
+            screen(besideList)
+                .readableColumn()
+        }
+    }
 }
 
 extension View {
@@ -171,6 +219,25 @@ extension View {
     /// (a Close that dismisses).
     func backHiddenBesideList(when applies: Bool = true) -> some View {
         modifier(BackHiddenBesideList(applies: applies))
+    }
+
+    /// The screen's title in the navigation bar, as `navigationTitle(_:)`; beside a list the bar is the list's and keeps
+    /// the list's title.
+    func navigationTitleUnlessBesideList(_ title: String) -> some View {
+        modifier(TitleUnlessBesideList(title: title))
+    }
+}
+
+private struct TitleUnlessBesideList: ViewModifier {
+    let title: String
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+
+    func body(content: Content) -> some View {
+        if isOpenedBesideList {
+            content
+        } else {
+            content.navigationTitle(title)
+        }
     }
 }
 
