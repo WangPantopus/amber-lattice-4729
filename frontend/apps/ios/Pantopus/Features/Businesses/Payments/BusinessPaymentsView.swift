@@ -17,13 +17,18 @@ import SwiftUI
 public struct BusinessPaymentsView: View {
     @State private var viewModel: BusinessPaymentsViewModel
 
-    public init(businessId: String) {
+    /// In a sheet the page isn't a card: the sheet is one already.
+    private let isInSheet: Bool
+
+    public init(businessId: String, isInSheet: Bool = false) {
         _viewModel = State(initialValue: BusinessPaymentsViewModel(businessId: businessId))
+        self.isInSheet = isInSheet
     }
 
     /// Preview / test seam.
     init(viewModel: BusinessPaymentsViewModel) {
         _viewModel = State(initialValue: viewModel)
+        isInSheet = false
     }
 
     public var body: some View {
@@ -61,21 +66,29 @@ public struct BusinessPaymentsView: View {
         }
     }
 
-    /// The account over its note: two cards on a phone; on a big screen a short page, one card in the middle.
+    /// One card in the middle of the page: on a big screen, except in a sheet.
+    private var isShortPage: Bool {
+        WideLayout.isBigScreen && !isInSheet
+    }
+
+    /// The account over its note: two cards on a phone and in a sheet; on a big screen a short page, one card in the
+    /// middle.
     private func page(account: some View, note: some View) -> some View {
-        let isBig = WideLayout.isBigScreen
-        return VStack(spacing: Spacing.s0) {
+        VStack(spacing: Spacing.s0) {
             account
-            if isBig {
+            if isShortPage {
                 Rectangle()
                     .fill(Theme.Color.appBorderSubtle)
                     .frame(height: 1)
                     .padding(.vertical, Spacing.s4)
             }
-            note.padding(.top, isBig ? Spacing.s0 : Spacing.s3)
+            note.padding(.top, isShortPage ? Spacing.s0 : Spacing.s3)
         }
-        .padding(isBig ? Spacing.s0 : Spacing.s4)
-        .shortPageCard(padding: Spacing.s5)
+        .padding(isShortPage ? Spacing.s0 : Spacing.s4)
+        // A wide sheet keeps the two at a reading width.
+        .frame(maxWidth: isInSheet ? 640 : nil)
+        .frame(maxWidth: .infinity)
+        .shortPageCard(isOn: !isInSheet, padding: Spacing.s5)
     }
 
     // MARK: - Loading
@@ -84,7 +97,7 @@ public struct BusinessPaymentsView: View {
         ScrollView {
             page(
                 account: Shimmer(height: 190, cornerRadius: Radii.lg),
-                note: Shimmer(height: WideLayout.isBigScreen ? 44 : 68, cornerRadius: Radii.lg)
+                note: Shimmer(height: isShortPage ? 44 : 68, cornerRadius: Radii.lg)
             )
         }
         .scrollDisabled(true)
@@ -116,7 +129,7 @@ public struct BusinessPaymentsView: View {
             primaryAction(payload)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(PaymentsPhoneCard(padding: 14))
+        .modifier(PaymentsPart(isCard: !isShortPage, padding: 14))
         .accessibilityIdentifier("businessPayments.payoutCard")
     }
 
@@ -229,7 +242,7 @@ public struct BusinessPaymentsView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(PaymentsPhoneCard(padding: Spacing.s3))
+        .modifier(PaymentsPart(isCard: !isShortPage, padding: Spacing.s3))
     }
 
     // MARK: - Action toast
@@ -256,12 +269,12 @@ public struct BusinessPaymentsView: View {
     }
 }
 
-/// A card of its own on a phone; on a big screen the part lies on the page's one card.
-private struct PaymentsPhoneCard: ViewModifier {
+/// A card of its own, or a part that lies on the page's one card.
+private struct PaymentsPart: ViewModifier {
+    let isCard: Bool
     let padding: CGFloat
 
     func body(content: Content) -> some View {
-        let isCard = !WideLayout.isBigScreen
         let shape = RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
         content
             .padding(isCard ? padding : Spacing.s0)
