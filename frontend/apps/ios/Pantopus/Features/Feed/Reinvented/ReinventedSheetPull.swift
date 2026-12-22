@@ -25,8 +25,9 @@ final class ReinventedSheetPull: NSObject {
     var room: () -> CGFloat = { 0 }
     /// The finger has raised the sheet this far (0 to `room`).
     var raised: (CGFloat) -> Void = { _ in }
-    /// The finger left the list: how far it had raised the sheet, and its speed in points a second (down positive).
-    var released: (_ raised: CGFloat, _ speed: CGFloat) -> Void = { _, _ in }
+    /// The finger left the list: how far it had raised the sheet, its speed in points a second (down positive), and whether
+    /// what the list shows is within its end without the part that is under the screen while the sheet is not open.
+    var released: (_ raised: CGFloat, _ speed: CGFloat, _ fits: Bool) -> Void = { _, _, _ in }
 
     private struct Drag {
         /// How far the sheet could rise as the drag began.
@@ -99,12 +100,14 @@ final class ReinventedSheetPull: NSObject {
         self.drag = nil
         // Not a finger that went down from where it began: that scrolled the list, or refreshed it.
         let up = -pan.translation(in: list.window).y - drag.pulled
-        guard up >= 0 else { return released(0, 0) }
+        guard up >= 0 else { return released(0, 0, false) }
         // Let go before the sheet was open: the speed goes to the sheet, none of it to the list.
         if drag.raised < drag.room {
             list.setContentOffset(CGPoint(x: list.contentOffset.x, y: drag.stood), animated: false)
         }
-        released(drag.raised, pan.state == .ended ? pan.velocity(in: list.window).y : 0)
+        let end = list.contentSize.height + list.adjustedContentInset.bottom - drag.room - list.bounds.height
+        let fits = list.contentOffset.y <= max(end, -list.adjustedContentInset.top) + 0.5
+        released(drag.raised, pan.state == .ended ? pan.velocity(in: list.window).y : 0, fits)
     }
 
     /// The list's own answer to the finger is kept wherever it agrees, and past the list's end (its bounce).
