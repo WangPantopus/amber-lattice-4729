@@ -68,6 +68,9 @@ struct BusinessOrdersView: View {
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
         .modifier(missedQuestion(.screen))
+        .onChange(of: missedHasLeft) { _, hasLeft in
+            if hasLeft { missed = nil }
+        }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("businessOrders")
     }
@@ -479,6 +482,13 @@ private extension BusinessOrdersView {
             onRefund: { sheet = .refund(order) },
             missedQuestion: missedQuestion
         )
+    }
+
+    /// The order "Not picked up?" asks about is no longer under Ready, and the button it was asked at went with it. On a
+    /// phone the question stays until it is answered.
+    var missedHasLeft: Bool {
+        guard WideLayout.isBigScreen, let missed else { return false }
+        return !viewModel.orders(.ready).contains { $0.id == missed.id }
     }
 
     func missedQuestion(_ place: DialogPlace) -> OrderMissedQuestion {

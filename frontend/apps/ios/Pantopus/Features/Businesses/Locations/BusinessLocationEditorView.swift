@@ -185,7 +185,12 @@ struct BusinessLocationEditorView: View {
                     )
                 )
                 .accessibilityIdentifier("locationEditor.showExact")
-                .dialogsOpenHere { $0.modifier(streetQuestion(.button("street"))) }
+                .background(alignment: .trailing) {
+                    // As wide as the switch, so the question points at it and not at the middle of the row.
+                    Color.clear
+                        .frame(width: 56)
+                        .dialogsOpenHere { $0.modifier(streetQuestion(.button("street"))) }
+                }
             }
             if viewModel.form.kind == .home || viewModel.form.kind == .travels {
                 PantopusTextField(
