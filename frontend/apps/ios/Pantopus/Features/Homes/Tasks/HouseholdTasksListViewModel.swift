@@ -346,6 +346,11 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         tasks?.first { $0.id == id }?.status
     }
 
+    /// The Home's tasks were read, or changed here, and this one isn't among them: it was deleted. Not while they're unknown.
+    func isGone(task id: String) -> Bool {
+        tasks.map { !$0.contains { $0.id == id } } ?? false
+    }
+
     /// Confirm current exact-record rights before mutation; an unknown result
     /// clears the old snapshot rather than restoring stale task data.
     func toggleDone(taskId: String) async {

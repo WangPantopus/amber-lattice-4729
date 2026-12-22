@@ -96,6 +96,11 @@ final class HomeTaskRecurrenceViewModel {
         [frequency.rawValue, interval, timezone]
     }
 
+    /// Something was picked here and isn't saved. A change on its way isn't lost with its page: `store` has it.
+    var holdsUnsavedPicks: Bool {
+        isCurrent && !busy && pending == nil && asRead != nil && asRead != fields
+    }
+
     func activate(ifCurrent revision: Int, keepsPicked: Bool = false) async {
         guard revision == activationRevision, !Task.isCancelled else { return }
         visible = true
