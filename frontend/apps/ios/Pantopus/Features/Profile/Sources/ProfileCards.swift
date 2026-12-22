@@ -138,7 +138,7 @@ struct ProfileLeaveCardSheet: View {
                 PrimaryButton(title: model.sending ? "Leaving…" : "Leave card", isLoading: model.sending, isEnabled: isReady) {
                     await leave()
                 }
-                .sendsOnCommandReturn("Leave card", enabled: isReady && !model.sending) { Task { await leave() } }
+                .sendsOnCommandReturn("Leave card", enabled: isReady, isSending: model.sending) { Task { await leave() } }
                 .accessibilityIdentifier("profileLeaveCardSend")
             }
             Text("Pantopus never shows who looked at a profile. A card is the only way to say you stopped by.")

@@ -5362,9 +5362,9 @@ private struct ChatComposerContextBanner: View {
         .padding(.leading, Spacing.s3)
         .padding(.trailing, Spacing.s1)
         .frame(height: 50)
-        .background(barBackground)
+        .background { barBackground.startsAtPanelEdge() }
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         .accessibilityIdentifier("chatComposerContext")
     }

@@ -390,7 +390,7 @@ private struct AssistantMemoryEditor: View {
                 AssistantMemoryFields(text: $text, count: trimmed.count, error: error, focused: $focused)
             }
             .background(Theme.Color.appBg)
-            .sendsOnCommandReturn("Save", enabled: canSave) { Task { await save() } }
+            .sendsOnCommandReturn("Save", enabled: canSave, isSending: isSaving) { Task { await save() } }
             .mailClosesOnEscape("Cancel", dropsWords: text != row.fact, perform: cancel)
             .navigationTitle("Edit")
             .navigationBarTitleDisplayMode(.inline)

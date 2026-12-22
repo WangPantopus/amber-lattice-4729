@@ -217,7 +217,9 @@ public struct PasswordChangeView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .pointerLift(cornerRadius: Radii.lg)
         .disabled(!viewModel.isValid || viewModel.isSaving)
-        .sendsOnCommandReturn("Update password", enabled: viewModel.isValid && !viewModel.isSaving) { Task { await viewModel.save() } }
+        .sendsOnCommandReturn("Update password", enabled: viewModel.isValid, isSending: viewModel.isSaving) {
+            Task { await viewModel.save() }
+        }
         .accessibilityLabel("Update password")
         .accessibilityIdentifier("passwordChangeUpdateButton")
     }

@@ -608,7 +608,12 @@ public struct ComposeBroadcastView: View {
             .buttonStyle(.plain)
             .pointerLift(cornerRadius: Radii.lg)
             .disabled(!canSend)
-            .sendsOnCommandReturn(viewModel.primaryActionTitle, enabled: canSend) { Task { await viewModel.send() } }
+            // Off while the time is picked, too: a ⌘↩ still held as that sheet goes doesn't send the update.
+            .sendsOnCommandReturn(
+                viewModel.primaryActionTitle,
+                enabled: canSend,
+                isSending: viewModel.isSending || showsScheduleSheet
+            ) { Task { await viewModel.send() } }
             .accessibilityLabel(viewModel.primaryActionTitle)
             .accessibilityIdentifier("composeBroadcastSend")
         }

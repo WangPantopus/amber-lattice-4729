@@ -147,7 +147,7 @@ struct EditProfileStickyBar: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         .pointerLift(cornerRadius: Radii.md)
         .disabled(!canSave)
-        .sendsOnCommandReturn("Save", enabled: canSave, perform: onSave)
+        .sendsOnCommandReturn("Save", enabled: canSave, isSending: isSaving, perform: onSave)
         .accessibilityLabel("Save")
         .accessibilityIdentifier("formCommitButton")
     }

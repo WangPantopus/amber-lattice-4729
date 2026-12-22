@@ -262,7 +262,7 @@ struct PenNameSetupView: View {
             }
             promise
             PrimaryButton(title: "Use this name", isLoading: viewModel.isSaving) { await use() }
-                .sendsOnCommandReturn("Use this name", enabled: !viewModel.isSaving) { Task { await use() } }
+                .sendsOnCommandReturn("Use this name", isSending: viewModel.isSaving) { Task { await use() } }
                 .accessibilityIdentifier("penNameUse")
         }
     }

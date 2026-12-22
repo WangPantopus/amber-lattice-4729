@@ -385,15 +385,10 @@ struct ProfileDoorsEditor: View {
             if let problem = model.problem {
                 Text(problem).scaledFont(14).foregroundStyle(Theme.Color.error).fixedSize(horizontal: false, vertical: true)
             }
-            PrimaryButton(
-                title: model.saving ? "Saving…" : "Save doors",
-                isLoading: model.saving,
-                isEnabled: !model.loading && !model.loadFailed
-            ) {
-                await save()
-            }
-            .sendsOnCommandReturn("Save doors", enabled: !model.loading && !model.loadFailed && !model.saving) { Task { await save() } }
-            .accessibilityIdentifier("profileDoorsSave")
+            let canSave = !model.loading && !model.loadFailed
+            PrimaryButton(title: model.saving ? "Saving…" : "Save doors", isLoading: model.saving, isEnabled: canSave) { await save() }
+                .sendsOnCommandReturn("Save doors", enabled: canSave, isSending: model.saving) { Task { await save() } }
+                .accessibilityIdentifier("profileDoorsSave")
         }
         .padBottomActionWidth()
         .besideFold()

@@ -229,7 +229,7 @@ struct ProfileWriteLineView: View {
             Text(problem).scaledFont(14).foregroundStyle(Theme.Color.error).fixedSize(horizontal: false, vertical: true)
         }
         PrimaryButton(title: writer.sending ? "Adding…" : "Sign and add", isLoading: writer.sending) { await sign() }
-            .sendsOnCommandReturn("Sign and add", enabled: !writer.sending) { Task { await sign() } }
+            .sendsOnCommandReturn("Sign and add", isSending: writer.sending) { Task { await sign() } }
             .accessibilityIdentifier("profileWriteLineSign")
     }
 

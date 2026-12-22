@@ -291,7 +291,7 @@ struct ChatReportUserSheet: View {
         } message: {
             Text("Something went wrong on our end. Please try again.")
         }
-        .sendsOnCommandReturn("Submit report", enabled: !submitted && selectedReason != nil && !viewModel.isReporting) {
+        .sendsOnCommandReturn("Submit report", enabled: !submitted && selectedReason != nil, isSending: viewModel.isReporting) {
             Task { await submit() }
         }
         // The thread keeps what was typed, so closing drops nothing.

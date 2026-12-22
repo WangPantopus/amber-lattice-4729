@@ -206,7 +206,7 @@ struct ProfileRoleEditor: View {
             PrimaryButton(title: model.isNew ? "Add" : "Save changes", isLoading: model.saving, isEnabled: model.canSave) {
                 if await model.save() { onFinished() }
             }
-            .sendsOnCommandReturn(model.isNew ? "Add" : "Save changes", enabled: model.canSave && !model.saving) {
+            .sendsOnCommandReturn(model.isNew ? "Add" : "Save changes", enabled: model.canSave, isSending: model.saving) {
                 Task { if await model.save() { onFinished() } }
             }
             .padBottomActionWidth()

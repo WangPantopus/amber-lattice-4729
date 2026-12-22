@@ -33,6 +33,7 @@ public struct BlockedUsersView: View {
                 ListOfRowsView(dataSource: viewModel)
                     .opacity(cards == nil ? 1 : 0)
                     .allowsHitTesting(cards == nil)
+                    .keysRest(while: cards != nil)
                     .accessibilityHidden(cards != nil)
                 if let cards {
                     BlockedUsersCards(sections: cards, monoFooter: viewModel.monoFooter) { await viewModel.refresh() }

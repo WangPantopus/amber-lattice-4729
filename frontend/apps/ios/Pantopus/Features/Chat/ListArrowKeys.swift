@@ -3,11 +3,10 @@
 //  Pantopus
 //
 //  ↑ ↓ ↩ through a list of people or chats from an iPad's keyboard (Messages,
-//  Connections, Following, the Creator inbox, What Pantopus remembers): the
-//  arrows go from row to row, ↩ opens the row they are on as a tap does. Going
-//  over a row opens nothing, since opening a chat marks it read. A row tints
-//  under the pointer. iPhones that never open to a wide screen have none of
-//  this.
+//  Following, the Creator inbox, What Pantopus remembers): the arrows go from
+//  row to row, ↩ opens the row they are on as a tap does. Going over a row
+//  opens nothing, since opening a chat marks it read. A row tints under the
+//  pointer. iPhones that never open to a wide screen have none of this.
 //
 
 import SwiftUI

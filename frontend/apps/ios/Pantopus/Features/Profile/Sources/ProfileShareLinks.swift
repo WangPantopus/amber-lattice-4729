@@ -262,7 +262,7 @@ struct ProfileShareLinkEditor: View {
                         .accessibilityIdentifier("profileShareLinkSave")
                 }
             }
-            .sendsOnCommandReturn(link == nil ? "Make link" : "Save", enabled: !trimmedName.isEmpty && !working) {
+            .sendsOnCommandReturn(link == nil ? "Make link" : "Save", enabled: !trimmedName.isEmpty, isSending: working) {
                 Task { await saveAll() }
             }
             .mailClosesOnEscape("Cancel", dropsWords: trimmedName != (link?.name ?? ""), perform: onClose)

@@ -108,7 +108,7 @@ struct UsernameShareSheet: View {
                 PrimaryButton(title: "Save and share", isLoading: model.isSaving, isEnabled: model.canSave) {
                     if let username = await model.save() { onSaved(username) }
                 }
-                .sendsOnCommandReturn("Save and share", enabled: model.canSave && !model.isSaving) {
+                .sendsOnCommandReturn("Save and share", enabled: model.canSave, isSending: model.isSaving) {
                     Task { if let username = await model.save() { onSaved(username) } }
                 }
                 .accessibilityIdentifier("usernameShareSave")

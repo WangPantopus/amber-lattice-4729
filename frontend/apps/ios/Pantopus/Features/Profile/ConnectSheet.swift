@@ -80,7 +80,7 @@ struct ConnectSheet: View {
                 ProfileActionButton(title: isWorking ? "Sending…" : "Send request", icon: .userPlus)
                     .button { send() }
                     .disabled(isWorking)
-                    .sendsOnCommandReturn("Send request", enabled: !isWorking) { send() }
+                    .sendsOnCommandReturn("Send request", isSending: isWorking) { send() }
                     .padding(.top, Spacing.s3)
                     .accessibilityIdentifier("connectSheetSend")
 

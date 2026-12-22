@@ -307,7 +307,7 @@ public struct EditPersonaView: View {
             onDiscard: onClose,
             onSave: save
         )
-        .sendsOnCommandReturn(viewModel.saveButtonLabel, enabled: canSave, perform: save)
+        .sendsOnCommandReturn(viewModel.saveButtonLabel, enabled: canSave, isSending: viewModel.isSaving, perform: save)
     }
 
     /// A photo dropped in goes with it: Save waits for it.

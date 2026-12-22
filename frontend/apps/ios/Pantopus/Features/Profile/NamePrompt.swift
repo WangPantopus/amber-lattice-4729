@@ -214,7 +214,7 @@ struct NamePromptSheet: View {
                 PrimaryButton(title: "Save", isLoading: model.isSaving) {
                     if await model.save() { onDone() }
                 }
-                .sendsOnCommandReturn("Save", enabled: !model.isSaving) { Task { if await model.save() { onDone() } } }
+                .sendsOnCommandReturn("Save", isSending: model.isSaving) { Task { if await model.save() { onDone() } } }
                 .accessibilityIdentifier("namePromptSave")
                 GhostButton(title: "Not now", isEnabled: !model.isSaving) {
                     onDone()

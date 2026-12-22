@@ -92,7 +92,7 @@ struct AssistantMemoryPane: View {
         }
         .readableColumn()
         .background(Theme.Color.appBg)
-        .sendsOnCommandReturn("Save", enabled: canSave) { Task { await save() } }
+        .sendsOnCommandReturn("Save", enabled: canSave, isSending: isSaving) { Task { await save() } }
         .mailClosesOnEscape("Cancel", dropsWords: draft != nil, perform: cancel)
         .onChange(of: draft) { _, _ in error = nil }
         .accessibilityElement(children: .contain)

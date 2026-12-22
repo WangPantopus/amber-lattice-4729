@@ -176,7 +176,11 @@ struct ProfilePieceEditor: View {
         ) {
             if await model.save(draft: false) { onFinished(.saved) }
         }
-        .sendsOnCommandReturn(model.isNew || model.isDraft ? "Add to Work" : "Save changes", enabled: canSave) {
+        .sendsOnCommandReturn(
+            model.isNew || model.isDraft ? "Add to Work" : "Save changes",
+            enabled: canSave,
+            isSending: model.saving
+        ) {
             Task { if await model.save(draft: false) { onFinished(.saved) } }
         }
         // The screen takes a wide iPad window's width: the button keeps a phone bar's width in its middle.

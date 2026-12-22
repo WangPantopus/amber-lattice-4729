@@ -436,7 +436,9 @@ struct ProfileShelfEditor: View {
             ) {
                 await save()
             }
-            .sendsOnCommandReturn("Save shelf", enabled: !model.loading && !model.loadFailed && !model.saving) { Task { await save() } }
+            .sendsOnCommandReturn("Save shelf", enabled: !model.loading && !model.loadFailed, isSending: model.saving) {
+                Task { await save() }
+            }
             .accessibilityIdentifier("profileShelfSave")
         }
         .padBottomActionWidth()
