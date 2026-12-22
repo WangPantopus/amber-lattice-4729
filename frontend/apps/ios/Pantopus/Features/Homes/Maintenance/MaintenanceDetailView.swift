@@ -306,20 +306,9 @@ private struct LoadedBody: View {
                         NotesBlock(notes: notes)
                     }
                     if task.documentId != nil {
-                        Button(action: onReceipt) {
-                            HStack(spacing: Spacing.s3) {
-                                Icon(.fileText, size: 20, color: Theme.Color.primaryInk)
-                                Text("View receipt")
-                                    .pantopusTextStyle(.body)
-                                Spacer()
-                                Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
-                            }
-                            .padding(Spacing.s4)
-                            .background(Theme.Color.appSurface)
-                            .clipShape(RoundedRectangle(cornerRadius: Radii.md))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("maintenanceDetail_receipt")
+                        Button(action: onReceipt) { ReceiptRow() }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("maintenanceDetail_receipt")
                     }
                     if let actionError {
                         Text(actionError)
@@ -344,6 +333,41 @@ private struct LoadedBody: View {
 }
 
 // MARK: - Sub-views
+
+/// What the entry's page says, for the form that writes it (`FormShell.livePreview`): a picture, with nothing to press.
+struct MaintenanceEntryPicture: View {
+    let task: MaintenanceTaskDTO
+    let draft: MaintenanceDraft
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            MaintenanceHeader(task: task, projection: MaintenanceListViewModel.project(task: task, now: Date()))
+            DetailGrid(task: task, draft: draft)
+            if let notes = task.notes, !notes.isEmpty {
+                NotesBlock(notes: notes)
+            }
+            if task.documentId != nil {
+                ReceiptRow()
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct ReceiptRow: View {
+    var body: some View {
+        HStack(spacing: Spacing.s3) {
+            Icon(.fileText, size: 20, color: Theme.Color.primaryInk)
+            Text("View receipt")
+                .pantopusTextStyle(.body)
+            Spacer()
+            Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+    }
+}
 
 private struct MaintenanceHeader: View {
     let task: MaintenanceTaskDTO

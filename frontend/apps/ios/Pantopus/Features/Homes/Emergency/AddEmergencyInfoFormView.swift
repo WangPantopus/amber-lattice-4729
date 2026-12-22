@@ -60,6 +60,11 @@ public struct AddEmergencyInfoFormView: View {
                 }
             }
         )
+        .livePreview {
+            if canManage {
+                AddEmergencyInfoPreview(viewModel: viewModel, example: titlePlaceholder)
+            }
+        }
         .background(Theme.Color.appBg)
         .disabled(viewModel.isSaving)
         .interactiveDismissDisabled(viewModel.isSaving || viewModel.isDirty)

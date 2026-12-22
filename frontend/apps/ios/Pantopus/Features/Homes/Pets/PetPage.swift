@@ -13,20 +13,16 @@ struct PetPage: View {
     let viewModel: PetsListViewModel
     let petId: String
 
-    /// Large, with room for the name under it.
-    private static let photoHeight: CGFloat = 320
-
     var body: some View {
         let pet = viewModel.cachedPet(withId: petId)
         // Who it is, and past it what to know when looking after it.
         TwoPartPage {
             if let pet {
-                photo(pet)
-                header(pet)
+                PetPortrait(pet: pet)
             }
         } rest: {
             if let pet {
-                care(pet)
+                PetCare(pet: pet)
                 VStack(spacing: Spacing.s3) {
                     PrimaryButton(title: "Edit \(pet.name)") {
                         viewModel.pendingEvent = .openEdit(petId: petId)
@@ -42,8 +38,23 @@ struct PetPage: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("petPage")
     }
+}
 
-    private func photo(_ pet: PetDTO) -> some View {
+/// The photo large, with the name and the kind of pet under it. The wizard that adds a pet shows it too.
+struct PetPortrait: View {
+    let pet: PetDTO
+    /// The name is an example yet: nothing is typed.
+    var nameIsExample = false
+
+    /// Large, with room for the name under it.
+    private static let photoHeight: CGFloat = 320
+
+    var body: some View {
+        photo
+        header
+    }
+
+    private var photo: some View {
         let palette = PetSpecies.parse(pet.species).palette
         let shape = RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
         return LinearGradient(
@@ -65,12 +76,12 @@ struct PetPage: View {
         .accessibilityHidden(true)
     }
 
-    private func header(_ pet: PetDTO) -> some View {
+    private var header: some View {
         let species = PetSpecies.parse(pet.species)
         return VStack(alignment: .leading, spacing: Spacing.s1) {
             Text(pet.name)
                 .pantopusTextStyle(.h2)
-                .foregroundStyle(Theme.Color.appText)
+                .foregroundStyle(nameIsExample ? Theme.Color.appTextMuted : Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text([species.label, pet.breed].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · "))
@@ -80,9 +91,13 @@ struct PetPage: View {
         }
         .accessibilityElement(children: .combine)
     }
+}
 
-    /// The vet to call and the notes in full; what to add while there are neither.
-    @ViewBuilder private func care(_ pet: PetDTO) -> some View {
+/// The vet to call and the notes in full; what to add while there are neither.
+struct PetCare: View {
+    let pet: PetDTO
+
+    var body: some View {
         let facts = [("Vet", pet.vetName), ("Phone", pet.vetPhone)].compactMap { label, value in
             value.flatMap { $0.isEmpty ? nil : KeyFactRow(id: label, label: label, value: $0) }
         }

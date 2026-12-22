@@ -34,6 +34,7 @@ public struct AddPetWizardView: View {
                 AddPetErrorBanner(message: error)
             }
         }
+        .livePreview { AddPetPreview(form: viewModel.form) }
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
         }
