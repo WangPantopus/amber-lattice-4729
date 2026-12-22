@@ -14,6 +14,8 @@ import SwiftUI
 @MainActor
 public struct SlotEditorSheet: View {
     @State private var editor: ManageSlotEditorState
+    /// The date as it was opened, so Esc closes only while nothing is changed.
+    private let opened: ManageSlotEditorState
     private let allowGroceries: Bool
     private let isSubmitting: Bool
     private let onSave: @MainActor (ManageSlotEditorState) -> Void
@@ -27,6 +29,7 @@ public struct SlotEditorSheet: View {
         onCancel: @escaping @MainActor () -> Void
     ) {
         _editor = State(initialValue: editor)
+        opened = editor
         self.allowGroceries = allowGroceries
         self.isSubmitting = isSubmitting
         self.onSave = onSave
@@ -65,19 +68,22 @@ public struct SlotEditorSheet: View {
                         identifierPrefix: "slotEditorMode"
                     ) { editor.supportMode = $0 }
 
-                    DatePicker(
-                        "Window opens",
-                        selection: $editor.startTime,
-                        displayedComponents: .hourAndMinute
-                    )
-                    .accessibilityIdentifier("slotEditorStartPicker")
+                    // The two times on one line where the sheet holds both.
+                    FittingColumns(minimum: 240, spacing: Spacing.s3, columnSpacing: Spacing.s5) {
+                        DatePicker(
+                            "Window opens",
+                            selection: $editor.startTime,
+                            displayedComponents: .hourAndMinute
+                        )
+                        .accessibilityIdentifier("slotEditorStartPicker")
 
-                    DatePicker(
-                        "Window closes",
-                        selection: $editor.endTime,
-                        displayedComponents: .hourAndMinute
-                    )
-                    .accessibilityIdentifier("slotEditorEndPicker")
+                        DatePicker(
+                            "Window closes",
+                            selection: $editor.endTime,
+                            displayedComponents: .hourAndMinute
+                        )
+                        .accessibilityIdentifier("slotEditorEndPicker")
+                    }
 
                     if editor.endTime <= editor.startTime {
                         Text("The window has to close after it opens.")
@@ -92,6 +98,8 @@ public struct SlotEditorSheet: View {
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("slotEditorSheet")
+        .sendsOnCommandReturn(editor.isEditing ? "Save date" : "Add date", enabled: canSave) { onSave(editor) }
+        .closesOnEscape(enabled: !isSubmitting && editor == opened, perform: onCancel)
     }
 
     private var header: some View {
@@ -100,6 +108,7 @@ public struct SlotEditorSheet: View {
                 Icon(.x, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(isSubmitting)
@@ -138,6 +147,7 @@ public struct SlotEditorSheet: View {
                     .frame(height: 48)
                     .background(canSave ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(!canSave)
@@ -187,6 +197,7 @@ public struct SlotEditorSheet: View {
                                     lineWidth: 1
                                 )
                             )
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("\(identifierPrefix)-\(option)")
