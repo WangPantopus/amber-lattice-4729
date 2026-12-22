@@ -6,13 +6,15 @@
 //     which, so no lot size is given. No terms but that the lots are "for planning purposes"; the lots' own numbers are the map's, not the Assessor's, so none is given
 //   St. Tammany (Slidell, Covington, Mandeville): the Assessor's parcels and the parish's 911 addresses, no terms stated
 //   Calcasieu (Lake Charles, Sulphur): the Police Jury's open data parcels and addresses, no terms stated
-// The last two's addresses don't say which parcel they're on, so each is matched to the parcel it stands on. Owner and occupant columns are never asked for.
+//   Bossier (Bossier City): the parish's parcels on the City of Bossier City's account; the parish calls its information public domain
+// St. Tammany's and Calcasieu's addresses don't say which parcel they're on, so each is matched to the parcel it stands on. Owner and occupant columns are never asked for.
 
 const path = require('node:path');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
 const { parcelRecords } = require('../lib/parcel-addresses.cjs');
 const { addressPoints, addressesByParcel, addressesByPlace } = require('../lib/address-lists.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { mapped } = require('../lib/mapped-layer.cjs');
 const { put, word } = require('../lib/values.cjs');
 
 const ASSESSOR = 'https://services5.arcgis.com/Ph2T7y7nG3DrfrQ1/arcgis/rest/services/';
@@ -136,4 +138,10 @@ module.exports = severalLayers('la-parishes', [
     },
     facts: { lot_sqft: 'Shape__Area' },
   },
+  mapped({
+    fips: '22015', state: 'LA', name: 'Bossier Parish', publisher: 'Bossier Parish and the City of Bossier City', dataset: 'parcels',
+    layer: 'https://services1.arcgis.com/jh7pbmmfSzUSNziy/arcgis/rest/services/parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('710', '711'), least: 38000,
+    // StreetNumb, StreetName and Suffix are often where the owner's mail goes: PhysicalAd is the property's own address.
+    number: 'Assessment', line: 'PhysicalAd', acres: 'Acreage',
+  }),
 ]);

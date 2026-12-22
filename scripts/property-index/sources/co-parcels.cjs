@@ -100,6 +100,8 @@ async function* entries(work, only, own) {
     const records = [...byId.values()];
     log(`${name}: ${records.length} records, ${noAddress} without a street number`);
     if (!records.length) continue;
+    // A county that states no use for any parcel (San Miguel) doesn't say what stands on one.
+    if (!records.some(({ facts }) => facts.land_use || facts.county_use_code)) for (const record of records) Object.assign(record, { id: record.id.replace(':other:', ':property:'), kind: 'property' });
     for (const building of condoBuildings(records, { fips, county: name })) records.push(building);
     yield {
       fips, state: 'CO', name, publisher: `${name} Assessor, through the State of Colorado (OIT)`, dataset: 'Colorado Public Parcels', method: 'state', source: 'co-parcels', title: 'State records', as_of: newest, stale_after_days: 450, records,

@@ -14,6 +14,21 @@ const { placeRecords, placeNearby } = require('./address-places.cjs');
 const { zoneRecords } = require('./zip-zones.cjs');
 const { log } = require('./log.cjs');
 
+// Some counties redo their layer only now and then. It says what a home is worth and last sold for while it's under two years old, and what was built, and on how much land, until it's four.
+const WORTH_DAYS = 731;
+const BUILT_DAYS = 1461;
+/** { aged: whether a layer of that date is too old for values and sales, stale_after_days: how long its records stand } */
+function slowly(asOf, day) {
+  const aged = (Date.parse(day) - Date.parse(asOf)) / 86400000 > WORTH_DAYS;
+  return { aged, stale_after_days: aged ? BUILT_DAYS : WORTH_DAYS };
+}
+/** The same for a state's file, whose counties each send theirs in their own time: takes a too-old county's values and sales off its records, and says how long they stand. */
+function standing(records, asOf, day) {
+  const { aged, stale_after_days: days } = slowly(asOf, day);
+  if (aged) for (const { facts } of records) for (const name of Object.keys(facts)) if (/^(?:market|assessed|sale)_|^value_year$/.test(name)) delete facts[name];
+  return days;
+}
+
 /** A count, or null when it's none or more than a home has. */
 const inRange = (value, most) => {
   const count = positive(value);
@@ -30,7 +45,7 @@ const inRange = (value, most) => {
  *   year, effective, sqft, stories, beds, full, half, baths (a total, where the county gives only that)
  *   market or assessed, land, building, valueYear: the county's values, of the kind it says they are
  *   acres, sqftLot: the lot as the county states it; drawnAcres, drawnSqft: as its map measures it; shared: the land is a condominium's or its complex's
- *   zoning; sale: { price, date, deed, market, words: what the county calls the deed }
+ *   zoning; sale: { price, date, deed, market, words: what the county calls the deed }; aged: the layer is too old for values and sales
  * @param {string} today  YYYY-MM-DD
  */
 function homeRecord(said, today) {
@@ -58,7 +73,7 @@ function homeRecord(said, today) {
     if (full) Object.assign(facts, { bathrooms: full + (half || 0) * 0.5, full_baths: full }, half ? { half_baths: half } : {});
     else if (!said.full && inRange(said.baths, 12) && Number.isInteger(Number(said.baths) * 4)) facts.bathrooms = Number(said.baths);
   }
-  for (const type of ['market', 'assessed']) {
+  for (const type of said.aged ? [] : ['market', 'assessed']) {
     if (said[type] === undefined) continue;
     put(facts, `${type}_value`, positive(said[type]));
     put(facts, `${type}_land_value`, positive(said.land));
@@ -74,7 +89,7 @@ function homeRecord(said, today) {
     else if (drawnSqft > 200) mapped = mapLot(Object.assign(facts, { lot_sqft: Math.round(drawnSqft) }), 'lot_sqft');
   }
   const sold = isoDate(said.sale?.date);
-  if (sold && sold <= today && isHomeSale(said.sale.price, ...(said.sale.words || []))) {
+  if (sold && !said.aged && sold <= today && isHomeSale(said.sale.price, ...(said.sale.words || []))) {
     facts.sale_price = Number(said.sale.price);
     facts.sale_date = sold;
     put(facts, 'sale_document', word(said.sale.deed));
@@ -91,8 +106,9 @@ function homeRecord(said, today) {
  *                                                       column it's asked for
  *   dir                                                 Where its rows are kept while a build runs, when a connector has several
  *   key: (row) => string                                The parcel's number: a parcel's first row is read, and later ones are pieces of its shape
- *   record: (row, { today, rows, pieces }) => object|object[]|null   Its record (or its records, from parcel-addresses.cjs), or null when it has no
- *                                                       address; `today` as YYYY-MM-DD, `rows` every row by number, `pieces` how many shapes the parcel is drawn in
+ *   record: (row, { today, rows, pieces, aged }) => object|object[]|null   Its record (or its records, from parcel-addresses.cjs), or null when it has
+ *                                                       no address; `today` as YYYY-MM-DD, `rows` every row by number, `pieces` how many shapes the parcel is drawn in,
+ *                                                       `aged` for homeRecord
  *   least                                               Fewer records than this, and the layer has changed
  *   read                                                layerRows' options (oid, pageSize, where)
  *   asOf: (description) => string                       The day the data is from, where the layer's own edit date isn't it
@@ -106,16 +122,18 @@ function homeRecord(said, today) {
  *   before: async (work) => void                        Reads the county's other tables, which `record` joins
  *   finish: async (records, { work, today }) => void           What else the county needs, once every record is made
  *   notice                                              The line its license asks to be shown with every record
+ *   slow                                                The county redoes its layer only now and then: slowly() says for how long its records stand
  *   stale_after_days, title, method, parcelShapes, facts: the fact each column gives, for the dictionary
  */
 function oneLayer(county) {
-  const { fips, state, name, publisher, dataset, source, dir = source, layer: at, columns, key, record, least, read = {}, place = false, zones = null, areas = null, pointOf, asOf: dated, before, finish, stale_after_days: stale = 450, notice, title, method = 'county', parcelShapes, facts } = county;
+  const { fips, state, name, publisher, dataset, source, dir = source, layer: at, columns, key, record, least, read = {}, place = false, zones = null, areas = null, pointOf, asOf: dated, before, finish, stale_after_days: stale = 450, slow = false, notice, title, method = 'county', parcelShapes, facts } = county;
   async function* build({ work, today }) {
     const day = today.toISOString().slice(0, 10);
     // A layer that doesn't say when it changed is as of the day it's read.
     const { url: layer, date: posted } = typeof at === 'function' ? await at() : { url: at };
     const about = await getJson(`${layer}?f=json`, 'The parcel layer\'s description');
     const asOf = (dated && isoDate(dated(about, posted))) || isoDate(about.editingInfo?.dataLastEditDate || about.editingInfo?.lastEditDate) || day;
+    const { aged, stale_after_days: stands } = slow ? slowly(asOf, day) : { aged: false, stale_after_days: stale };
     const { count } = await getJson(`${layer}/query?${new URLSearchParams({ where: read.where || '1=1', returnCountOnly: 'true', f: 'json' })}`, 'The parcel layer\'s count');
     const rows = new Map();
     const pieces = new Map();
@@ -131,12 +149,12 @@ function oneLayer(county) {
     if (count > 0 && total < 0.99 * count) throw new Error(`Only ${total} of ${name}'s ${count} rows were there to read`);
     if (before) await before(work);
     const drawn = new Map();
-    if (areas) for await (const { OBJECTID: id, area } of cached(path.join(work, dir, 'areas.jsonl.gz'), () => layerAreas(layer, areas, { pageSize: read.pageSize || 1000 }))) drawn.set(id, area);
+    if (areas) for await (const { OBJECTID: id, area } of cached(path.join(work, dir, 'areas.jsonl.gz'), () => layerAreas(layer, areas, { pageSize: read.pageSize || 1000, oid: read.oid }))) drawn.set(id, area);
     const records = [];
     const middles = new Map();
     for (const [number, row] of rows) {
-      if (areas && pieces.get(number) === 1) row.area = drawn.get(row.OBJECTID);
-      for (const made of [record(row, { today: day, rows, pieces: pieces.get(number) })].flat()) {
+      if (areas && pieces.get(number) === 1) row.area = drawn.get(row[read.oid || 'OBJECTID']);
+      for (const made of [record(row, { today: day, rows, pieces: pieces.get(number), aged })].flat()) {
         if (!made) continue;
         records.push(made);
         const point = made.point || (pointOf ? pointOf(row) : row.centroid);
@@ -157,7 +175,7 @@ function oneLayer(county) {
     if (typeof zones === 'function') placeNearby(records, ({ id }) => middles.get(id), { work, fips, state, name });
     if (zones) await zoneRecords(records, ({ id }) => middles.get(id), { name, ...(typeof zones === 'function' ? { zones: await zones() } : zones) });
     yield {
-      fips, state, name, publisher, dataset, method, source, as_of: asOf > day ? day : asOf, stale_after_days: stale, ...(title ? { title } : {}), ...(notice ? { notice } : {}), records,
+      fips, state, name, publisher, dataset, method, source, as_of: asOf > day ? day : asOf, stale_after_days: stands, ...(title ? { title } : {}), ...(notice ? { notice } : {}), records,
     };
   }
   return { build, ...(parcelShapes ? { parcelShapes } : {}), dictionary: { layer: typeof at === 'function' ? 'the newest of its parcel layers' : at, facts } };
@@ -193,4 +211,4 @@ function severalLayers(source, counties) {
   return { build, dictionary: { layer: 'each county\'s parcel layer', facts } };
 }
 
-module.exports = { oneLayer, severalLayers, homeRecord, inRange };
+module.exports = { oneLayer, severalLayers, homeRecord, inRange, slowly, standing };

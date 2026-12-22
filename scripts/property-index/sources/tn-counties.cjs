@@ -1,10 +1,11 @@
 'use strict';
-// Eight Tennessee counties, from the parcel layers their own offices or a city or emergency communications district in them publish on ArcGIS Online, each
-// parcel joined to the assessment system the counties share with the state: the main building's kind, year, living area and stories, the county's
-// appraised values (Tennessee appraises at full market value) and the last sale it accepted. No bedrooms or baths. Blount's layer says its maps are for
-// assessment and not surveys; the others state no terms, and none limits use. The Comptroller's own files say any company may use them for any
-// purpose, but ask a person to fill in a form for each county, so they aren't read (all read December 22, 2026). Owner, mailing and tax relief
-// columns are in the layers and never asked for: the only ZIP in them is the owner's, so ZIPs come from Pantopus's address registry.
+// Tennessee counties, from the parcel layers their own offices, or a city, a utility, an emergency communications district or a regional development district in them, publish on ArcGIS
+// Online, each parcel joined to the assessment system the counties share with the state: the main building's kind, year, living area and stories, the county's appraised values
+// (Tennessee appraises at full market value) and the last sale it accepted. No bedrooms or baths. Blount's layer says its maps are for assessment and not surveys; the others state no
+// terms, and none limits use. The Comptroller's own files say any company may use them for any purpose, but ask a person to fill in a form for each county, so they aren't read (all
+// read December 22, 2026). Owner, mailing and tax relief columns are in the layers and never asked for: the only ZIP in them is the owner's, so ZIPs come from Pantopus's address
+// registry. A layer whose assessments are from before 2024, or more than two years old, gives its buildings and lots, not values and sales
+// that have changed since.
 
 const path = require('node:path');
 const { parse } = require('../../../backend/services/propertyRecords/addressKey');
@@ -14,16 +15,44 @@ const { positive, put, word } = require('../lib/values.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { slowly } = require('../lib/one-layer.cjs');
 const { placeRecords } = require('../lib/address-places.cjs');
 const { log } = require('../lib/log.cjs');
 
+const SOUTHEAST = 'services8.arcgis.com/wdIYdjK0MpdHUMcM/arcgis/rest/services/';
+const DISTRICT = 'the Southeast Tennessee Development District';
+// `least`: fewer records and the layer has changed. `parts`: the parcel's number is in pieces. `acres`: the lot's column. `flat`: a table without shapes. `lower`: its columns'
+// names are in small letters. `old`: its assessments are from before 2024. `dash`: its addresses are "STREET-NUMBER".
 const COUNTIES = {
+  47003: { name: 'Bedford', layer: 'services5.arcgis.com/stdeQLycoro1cFrh/arcgis/rest/services/ParcelsNEW/FeatureServer/0', oid: 'FID', least: 13000, old: true },
   47009: { name: 'Blount', layer: 'services3.arcgis.com/NIOS5f3vobGvnGtD/arcgis/rest/services/BlountParcels/FeatureServer/0' },
+  47015: { name: 'Cannon', and: 'the Upper Cumberland Development District', layer: 'services1.arcgis.com/EMZFDxQzNQloLbAf/arcgis/rest/services/Parcels_Cannon_CAMA/FeatureServer/0', oid: 'FID', read: 'plain', least: 4500, old: true },
+  47031: { name: 'Coffee', and: 'the City of Manchester\u2019s water and sewer department', layer: 'services8.arcgis.com/zy33d4XAzkBSw7Ve/arcgis/rest/services/Coffee_County_Parcels/FeatureServer/0', oid: 'FID', read: 'export', least: 20000, parts: true },
+  47035: { name: 'Cumberland', and: 'the Upper Cumberland Development District', layer: 'services1.arcgis.com/EMZFDxQzNQloLbAf/arcgis/rest/services/Parcels_CAMA/FeatureServer/0', oid: 'FID', read: 'plain', least: 25000, old: true },
+  47041: { name: 'DeKalb', and: 'its emergency communications district', layer: 'services.arcgis.com/2QY00t5f63eKIqeg/arcgis/rest/services/Parcels/FeatureServer/0', read: 'plain', least: 8000, lower: true },
+  47051: { name: 'Franklin', and: 'the City of Winchester', layer: 'services8.arcgis.com/wdfTR9YtFQnql9l3/arcgis/rest/services/Parcels_Countywide/FeatureServer/0', oid: 'FID', least: 15000 },
+  47053: { name: 'Gibson', and: 'the Gibson County Utility District', layer: 'services2.arcgis.com/NFbnhi2zVCqLZSH6/arcgis/rest/services/Parcels/FeatureServer/0', least: 18000 },
+  47059: { name: 'Greene', layer: 'services8.arcgis.com/wJODWgtP5NZSwn3k/arcgis/rest/services/Greene_County_Official_Zoning_Map_WFL1/FeatureServer/19', read: 'export', least: 25000 },
+  47085: { name: 'Humphreys', and: 'the Greater Nashville Regional Council', layer: 'services3.arcgis.com/pXGyp7DHTIE4RXOJ/arcgis/rest/services/Humphreys_Parcels_2025/FeatureServer/0', oid: 'FID', read: 'export', least: 6500 },
+  47089: { name: 'Jefferson', layer: 'services7.arcgis.com/in9ruKxwZKI20efQ/arcgis/rest/services/Parcel_Upload/FeatureServer/0', oid: 'FID', least: 20000 },
+  47099: { name: 'Lawrence', and: 'its emergency communications district', layer: 'services9.arcgis.com/5SWQTB2G8AH9RQYE/arcgis/rest/services/Layers/FeatureServer/24', oid: 'FID', least: 14000 },
+  47105: { name: 'Loudon', and: 'the City of Loudon', layer: 'services9.arcgis.com/vVqbdpdhMjxB9HeC/arcgis/rest/services/Parcels_CAMA_A_05042022/FeatureServer/0', oid: 'FID', least: 20000, old: true },
+  47107: { name: 'McMinn', and: DISTRICT, layer: `${SOUTHEAST}McMinn_Parcels_Joined_3_7_25/FeatureServer/0`, oid: 'FID', read: 'export', least: 18000, dash: true },
+  47113: { name: 'Madison', and: 'the City of Jackson', layer: 'services3.arcgis.com/k6aQP9AQncZQEtBv/arcgis/rest/services/Cadastral/FeatureServer/46', least: 32000, acres: 'CAMADEEDAC', flat: true },
+  47115: { name: 'Marion', and: DISTRICT, layer: `${SOUTHEAST}Parcels_Joined_372025/FeatureServer/0`, oid: 'FID', read: 'export', least: 9000 },
+  47117: { name: 'Marshall', and: 'the City of Lewisburg', layer: 'services8.arcgis.com/E68Q0SbRw4wetYwA/arcgis/rest/services/Marshall_Co_Parcels_w_Assessment/FeatureServer/0', read: 'export', least: 11000 },
   47119: { name: 'Maury', and: 'the City of Columbia', layer: 'services6.arcgis.com/ubRvNDgGwwJuZMcL/arcgis/rest/services/Parcels/FeatureServer/1', oid: 'FID' },
+  47121: { name: 'Meigs', and: DISTRICT, layer: `${SOUTHEAST}Meigs_Parcels_Joined_3_7_25/FeatureServer/0`, oid: 'FID', read: 'export', least: 4500 },
+  47131: { name: 'Obion', and: 'Union City', layer: 'services2.arcgis.com/DbbLhLFEB4kIrNAR/arcgis/rest/services/Parcels/FeatureServer/0', least: 11000, old: true },
+  47139: { name: 'Polk', and: DISTRICT, layer: `${SOUTHEAST}Polk_Parcels_424/FeatureServer/0`, oid: 'FID', read: 'export', least: 6500 },
+  47143: { name: 'Rhea', and: DISTRICT, layer: `${SOUTHEAST}Rhea_Parcels_Joined_3_7_25/FeatureServer/0`, oid: 'FID', read: 'export', least: 11000 },
   47149: { name: 'Rutherford', layer: 'services.arcgis.com/36I6IHIdr660pAyH/arcgis/rest/services/ParcelsCAMA1/FeatureServer/0', oid: 'OBJECTID_1', read: 'rutherford' },
+  47153: { name: 'Sequatchie', and: DISTRICT, layer: `${SOUTHEAST}Parcels_Joined_1625/FeatureServer/0`, oid: 'FID', read: 'export', least: 5000 },
   47155: { name: 'Sevier', layer: 'services1.arcgis.com/Qu4yM4JJvNoC2GKw/arcgis/rest/services/Parcel_Sevier_County/FeatureServer/0', read: 'export' },
   47163: { name: 'Sullivan', and: 'the City of Bristol', layer: 'services5.arcgis.com/nnPdUHKQP39nTRCn/arcgis/rest/services/Parcels/FeatureServer/0', read: 'export' },
   47165: { name: 'Sumner', and: 'its emergency communications district', layer: 'services8.arcgis.com/8jhIZBvwlxdbJdGN/arcgis/rest/services/ParcelsCAMA/FeatureServer/0' },
+  47167: { name: 'Tipton', layer: 'services3.arcgis.com/dpcWjCfPyDdLMs5n/arcgis/rest/services/Parcels_COT/FeatureServer/53', oid: 'FID', read: 'export', least: 19000, parts: true },
+  47177: { name: 'Warren', and: 'the City of McMinnville', layer: 'services3.arcgis.com/u2GVj9XBeyjTKkMn/arcgis/rest/services/2024_Parcel_Data/FeatureServer/0', oid: 'FID', least: 13000, old: true },
   47179: { name: 'Washington', layer: 'services3.arcgis.com/nLnrKGwI08veJ5uu/arcgis/rest/services/Parcels/FeatureServer/0' },
   47189: { name: 'Wilson', layer: 'services2.arcgis.com/0lW6bjFI0RIjy5uB/arcgis/rest/services/Wilson_Parcels/FeatureServer/0' },
 };
@@ -33,6 +62,8 @@ const BUILDING = ['PARCELID', 'IMPTYPE', 'YRBLT', 'STORIES', 'SFLA', 'BLDGS', 'N
 const COLUMNS = {
   view: [...BUILDING, 'ST_NUM', 'STREET', 'PROPTYPE', 'EFFYRBLT', 'LANDVAL', 'AR', 'DEEDBKPG', 'UPDATED'],
   export: [...BUILDING, 'ADDRESS', 'CLASS', 'LANDMKTVAL', 'DEED_BOOK', 'DEED_PAGE', 'LASTUPDATE'],
+  // As the export, with nothing of the building.
+  plain: ['PARCELID', 'BLDGS', 'NUM_MH', 'ZONING', 'CALC_ACRE', 'IMPVAL', 'APPRAISAL', 'SALEDATE', 'PRICE', 'VI', 'ADDRESS', 'CLASS', 'LANDMKTVAL', 'DEED_BOOK', 'DEED_PAGE', 'LASTUPDATE'],
   rutherford: ['ParcelID', 'FormattedLocation', 'LocationCity', 'LocationZip', 'BuildingTypeDescription', 'YearBuilt', 'TotalFinishedArea', 'StoryHeight', 'CALCACRES', 'TotalValue', 'TotalLandValue', 'TotalBuildingValue', 'SaleDate', 'SalePrice', 'LegalReference'],
 };
 
@@ -51,6 +82,12 @@ function kindOf(type, unit, { vacant, mobile }) {
   return !type && vacant ? ['parcel', null] : ['other', null];
 }
 
+/** What stands on a parcel whose layer says nothing of its building: a value for one, on land classed 00 (homes), 10 or 11 (farms). */
+function plainKind(row) {
+  if (!positive(row.IMPVAL)) return positive(row.NUM_MH) ? ['property', 'mobile_home'] : ['parcel', null];
+  return /^(?:00|10|11|12|13)\b/.test(String(row.CLASS ?? '').trim()) ? ['property', null] : ['other', null];
+}
+
 // "059G A 007.00", with the interest's number after it when the parcel holds several: from "090 059G A 00700 000 2027", which ends in the tax year.
 const PARCEL = /^\d{3} (\d{3}[A-Z]?)\s+(?:([A-Z]{1,2})\s+)?(\d{3})(\d{2})([A-Z]?)\s*(\d{3})\s+\d{4}$/;
 function parcelNumber(text) {
@@ -60,13 +97,15 @@ function parcelNumber(text) {
 
 // The number is a column of its own ("123", "123 A", "123 -125"), or ends the line ("MAIN ST 123"), where a road's own number can stand alone ("HWY 66").
 const ROAD_ONLY = /^(?:OLD |NEW |US |U S |ST(?:ATE)? |TN )*(?:HWY|HIGHWAY|ROUTE|RTE?|SR|INTERSTATE|I)$/;
-function siteLine(row) {
+function siteLine(row, dash) {
   if (row.STREET !== undefined) {
     const [, number, letter = ''] = /^(\d+)(?:\s?([A-Z])$)?/.exec(String(row.ST_NUM ?? '').trim()) || [];
     return Number(number) && word(row.STREET) ? `${number}${letter} ${word(row.STREET)}` : null;
   }
-  const [, street, number, letter = ''] = /^(.*\S)\s+(\d+)(?:\s?([A-Z]))?$/.exec(String(row.ADDRESS ?? '').replace(/\s+/g, ' ').trim().toUpperCase()) || [];
-  return Number(number) && !ROAD_ONLY.test(street) ? `${number}${letter} ${street}` : null;
+  // McMinn puts a dash before it, since its roads have numbers: "COUNTY RD 609-145".
+  const ends = dash ? /^(.*\S)\s?-\s?(\d+)(?:\s?([A-Z]))?$/ : /^(.*\S)\s+(\d+)(?:\s?([A-Z]))?$/;
+  const [, street, number, letter = ''] = ends.exec(String(row.ADDRESS ?? '').replace(/\s+/g, ' ').trim().toUpperCase()) || [];
+  return Number(number) && (dash || !ROAD_ONLY.test(street)) ? `${number}${letter} ${street}` : null;
 }
 
 function addSale(facts, { date, price, deed, market }, today) {
@@ -78,13 +117,13 @@ function addSale(facts, { date, price, deed, market }, today) {
   if (market) facts.sale_market = true;
 }
 
-function sharedSystem(fips, county, row, { pieces, today }) {
+function sharedSystem(fips, county, row, { pieces, today, read, old, dash, acres: lot = 'CALC_ACRE' }) {
   const number = parcelNumber(row.PARCELID);
-  const line = number && siteLine(row);
+  const line = number && siteLine(row, dash);
   const address = line && parse(line);
   if (!address?.name) return null;
   const type = String(row.IMPTYPE ?? '').trim();
-  const [kind, homeType] = kindOf(type, address.unit, { vacant: !positive(row.BLDGS), mobile: positive(row.NUM_MH) });
+  const [kind, homeType] = read === 'plain' ? plainKind(row) : kindOf(type, address.unit, { vacant: !positive(row.BLDGS), mobile: positive(row.NUM_MH) });
   const home = kind === 'property' || kind === 'unit';
   // The columns describe the first building. Where a parcel has several, which one the address means isn't said.
   const one = Number(row.BLDGS) <= 1;
@@ -99,19 +138,21 @@ function sharedSystem(fips, county, row, { pieces, today }) {
     put(facts, 'stories', positive(row.STORIES));
     put(facts, home ? 'living_sqft' : 'gross_sqft', positive(row.SFLA));
   }
-  put(facts, 'market_value', positive(row.APPRAISAL));
-  put(facts, 'market_land_value', positive(row.LANDVAL ?? row.LANDMKTVAL));
-  put(facts, 'market_building_value', positive(row.IMPVAL));
+  if (!old) {
+    put(facts, 'market_value', positive(row.APPRAISAL));
+    put(facts, 'market_land_value', positive(row.LANDVAL ?? row.LANDMKTVAL));
+    put(facts, 'market_building_value', positive(row.IMPVAL));
+  }
   // The layer's own measure of the shape. A condominium's is its complex's, and a parcel drawn in pieces has one for each.
   let mapped = {};
-  const acres = positive(row.CALC_ACRE);
+  const acres = positive(row[lot]);
   if (kind !== 'unit' && !/^(?:08|12)$/.test(type) && pieces === 1 && acres > 0.005) {
     facts.lot_acres = Math.round(acres * 10000) / 10000;
     mapped = mapLot(facts, 'lot_acres');
   }
   const deed = word(row.DEEDBKPG)?.replace(/\s+/g, '') || [row.DEED_BOOK, row.DEED_PAGE].map((part) => word(part)).filter((part) => /[1-9]/.test(part || '')).join('/');
   // VI: vacant or improved when it sold. AR "A": the county accepted the sale as a market one.
-  addSale(facts, { date: row.SALEDATE, price: row.PRICE, deed: deed || null, market: row.AR === 'A' && row.VI === 'I' }, today);
+  if (!old) addSale(facts, { date: row.SALEDATE, price: row.PRICE, deed: deed || null, market: row.AR === 'A' && row.VI === 'I' }, today);
   return { id: `pp:${kind}:${fips}:${number.replace(/\s+/g, '-')}`, kind, home_type: homeType, address: { ...address, city: '', zip: '' }, facts, ...mapped };
 }
 
@@ -151,13 +192,16 @@ function rutherford(fips, county, row, { pieces, today }) {
 }
 
 async function countyRelease(work, fips, today) {
-  const { name, and, layer, oid = 'OBJECTID', read = 'view' } = COUNTIES[fips];
+  const { name, and, layer, oid = 'OBJECTID', read = 'view', least = 30000, parts, acres = 'CALC_ACRE', flat, lower, old, dash } = COUNTIES[fips];
   const county = `${name} County`;
   const rows = new Map();
   const pieces = new Map();
   let newest = '';
   const own = read === 'rutherford';
-  for await (const row of cached(path.join(work, 'tn-counties', `${fips}.jsonl.gz`), () => layerRows(`https://${layer}`, COLUMNS[read], { oid, ...(own ? {} : { centroids: '4326' }) }))) {
+  const columns = COLUMNS[read].flatMap((name) => (name === 'PARCELID' && parts ? ['CONUM', 'CMAP', 'GP', 'PARCEL', 'SI'] : name === 'CALC_ACRE' ? acres || [] : name)).map((name) => (lower ? name.toLowerCase() : name));
+  for await (const said of cached(path.join(work, 'tn-counties', `${fips}.jsonl.gz`), () => layerRows(`https://${layer}`, columns, { oid, ...(own || flat ? {} : { centroids: '4326' }) }))) {
+    const row = lower ? Object.fromEntries(Object.entries(said).map(([name, value]) => [name === 'centroid' ? name : name.toUpperCase(), value])) : said;
+    if (parts) row.PARCELID = [row.CONUM, row.CMAP, row.GP, String(row.PARCEL ?? '').replace('.', ''), row.SI || '000', '2026'].map((part) => String(part ?? '').trim()).filter(Boolean).join(' ');
     const number = own ? word(row.ParcelID) : parcelNumber(row.PARCELID);
     if (!number) continue;
     pieces.set(number, (pieces.get(number) || 0) + 1);
@@ -165,20 +209,21 @@ async function countyRelease(work, fips, today) {
     const updated = isoDate(row.UPDATED ?? row.LASTUPDATE);
     if (updated > newest && updated <= today) newest = updated;
   }
+  const { aged, stale_after_days: stands } = slowly(newest || today, today);
   const records = [];
   const points = new Map();
   for (const [number, row] of rows) {
-    const record = (own ? rutherford : sharedSystem)(fips, county, row, { pieces: pieces.get(number), today });
+    const record = (own ? rutherford : sharedSystem)(fips, county, row, { pieces: pieces.get(number), today, read, old: old || aged, dash, acres });
     if (!record) continue;
     records.push(record);
     if (row.centroid) points.set(record.id, row.centroid);
   }
   log(`${county}: ${records.length} of ${rows.size} parcels have an address`);
-  if (records.length < 0.6 * rows.size || records.length < 30000) throw new Error(`${county}'s layer no longer holds its addresses`);
+  if (records.length < 0.45 * rows.size || records.length < least) throw new Error(`${county}'s layer no longer holds its addresses`);
   for (const building of condoBuildings(records, { fips, county })) records.push(building);
   if (!own) placeRecords(records, ({ id }) => points.get(id), { work, fips, state: 'TN', name: county });
   return {
-    fips, state: 'TN', name: county, publisher: and ? `${county} and ${and}` : `${county} Property Assessor`, dataset: 'parcels and assessments', method: 'county', source: 'tn-counties', as_of: newest || today, stale_after_days: 450, records,
+    fips, state: 'TN', name: county, publisher: and ? `${county} and ${and}` : `${county} Property Assessor`, dataset: 'parcels and assessments', method: 'county', source: 'tn-counties', as_of: newest || today, stale_after_days: old ? 2200 : stands, records,
   };
 }
 
