@@ -102,10 +102,14 @@ struct WeeklyHoursEditorView: View {
                         if viewModel.allOff {
                             NoHoursWarningCard { viewModel.applyNineToFiveDefault() }
                         }
-                        nameGroup
-                        timezoneGroup
-                        weeklyHoursGroup
-                        linkGroup
+                        // Where the form holds two phone-wide columns, the week's hours sit beside the name,
+                        // timezone and links; elsewhere one column in this order.
+                        WideColumns {
+                            nameGroup.schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
+                            timezoneGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                            weeklyHoursGroup.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                            linkGroup.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                        }
                     }
                 }
             }
