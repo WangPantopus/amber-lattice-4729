@@ -24,7 +24,7 @@ final class AppScenes {
     /// body asks again. It never moves while the app has one window.
     private var linkTurn = 0
 
-    /// The window the person last touched, or the one the app came forward with.
+    /// The window the person last touched or moved the focus in, or the one the app came forward with.
     @ObservationIgnored private weak var inUse: UIWindowScene?
     /// A window was told that a waiting link isn't its to take.
     @ObservationIgnored private var linkWaits = false
@@ -56,6 +56,45 @@ final class AppScenes {
                 AppScenes.shared.lookAgain()
             }
         })
+        followFocus()
+    }
+
+    /// VoiceOver, Switch Control and a keyboard press buttons without a touch: the window their focus goes to is the one
+    /// in use. Where the app has one window nothing is added.
+    private func followFocus() {
+        guard UIApplication.shared.supportsMultipleScenes else { return }
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UIAccessibility.elementFocusedNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                AppScenes.shared.use(Self.windowScene(of: note.userInfo?[UIAccessibility.focusedElementUserInfoKey]))
+            }
+        })
+        observers.append(center.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                let move = note.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
+                // Moved by a key, not by a page that changed under it.
+                guard let move, !move.focusHeading.isEmpty else { return }
+                AppScenes.shared.use(Self.windowScene(of: move.nextFocusedItem))
+            }
+        })
+    }
+
+    /// The window of a view, or of something that isn't one and says what it is in: SwiftUI's accessibility elements
+    /// (plain objects, no `UIAccessibilityElement`) and its focus items.
+    private static func windowScene(of focused: Any?) -> UIWindowScene? {
+        let container = #selector(getter: UIAccessibilityElement.accessibilityContainer)
+        var place = focused as AnyObject?
+        // Further up than any screen is deep there is nothing to find.
+        for _ in 0..<200 {
+            guard let here = place else { return nil }
+            if let view = here as? UIView { return view.window?.windowScene }
+            if let parent = (here as? any UIFocusEnvironment)?.parentFocusEnvironment {
+                place = parent
+            } else {
+                place = here.responds(to: container) ? here.perform(container)?.takeUnretainedValue() : nil
+            }
+        }
+        return nil
     }
 
     // MARK: The windows
@@ -326,7 +365,8 @@ extension EnvironmentValues {
 
 extension View {
     /// Put once on a window's root: carries the window's scene id down (`\.appSceneID`), and tells `AppScenes` when
-    /// the person touches this window, so "the window in use" follows them between windows side by side.
+    /// the person touches this window, so "the window in use" follows them between windows side by side (`followFocus`
+    /// does it for those who don't touch the screen).
     func carriesAppScene() -> some View {
         modifier(CarriesAppScene())
     }
