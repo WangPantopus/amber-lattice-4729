@@ -267,13 +267,14 @@ public struct BusinessCustomersView: View {
         }
     }
 
-    /// The person already open stays as they are: their row may have changed since (a tag just saved).
+    /// The person already open is read again when their row is newer (a teammate's tag), as every tap on a phone does;
+    /// while something is typed about them they stay as they are.
     private func open(_ customer: BusinessCustomerDTO, beside: Bool) {
         guard beside else {
             selected = customer
             return
         }
-        if form.item?.id != customer.id { form.show(customer) }
+        if form.item?.id != customer.id || !form.hasChanges { form.show(customer) }
     }
 
     private var emptyHeadline: String {

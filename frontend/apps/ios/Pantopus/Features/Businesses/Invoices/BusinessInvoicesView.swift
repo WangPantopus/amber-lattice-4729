@@ -97,13 +97,13 @@ public struct BusinessInvoicesView: View {
                 canRefund: viewModel.canRefund
             ) { Task { await viewModel.refresh() } }
         }
-        .modifier(asksToVoid(when: opened == nil))
+        .modifier(voidQuestion(.screen))
         .overlay(alignment: .bottom) { actionToast }
     }
 
-    /// The Void confirmation: on an iPad it points at what it is on, so one open beside the list asks from its own card.
-    private func asksToVoid(when here: Bool) -> VoidConfirmation {
-        VoidConfirmation(target: $voidTarget, isHere: here) { id in
+    /// What Void asks first, from the screen on a phone and at the card's button on a big screen.
+    private func voidQuestion(_ place: DialogPlace) -> BusinessInvoiceVoidQuestion {
+        BusinessInvoiceVoidQuestion(target: $voidTarget, place: place) { id in
             Task {
                 // Not in what was read again: it has left this filter, or is on a later page. Nothing left to do with it.
                 if await viewModel.voidInvoice(id: id), opened?.id == id, !isListed(id) { opened = nil }
@@ -231,6 +231,7 @@ public struct BusinessInvoicesView: View {
             showsPayLinks: viewModel.showsPayLinks,
             showsExtras: viewModel.showsExtras,
             onVoid: voidAction,
+            voidQuestion: voidQuestion,
             onOpenPayment: openPaymentAction
         ) { viewModel.didCopyLink() }
     }
@@ -358,9 +359,9 @@ private extension BusinessInvoicesView {
                         showsPayLinks: viewModel.showsPayLinks,
                         showsExtras: viewModel.showsExtras,
                         onVoid: voidAction,
+                        voidQuestion: voidQuestion,
                         onOpenPayment: nil
                     ) { viewModel.didCopyLink() }
-                        .modifier(asksToVoid(when: opened != nil))
                 }
                 .padding(Spacing.s4)
             }
@@ -384,33 +385,6 @@ private extension BusinessInvoicesView {
             nothingYet
         case .loading, .error:
             EmptyView()
-        }
-    }
-}
-
-/// The confirmation a Void asks for, with the words of the one being voided.
-private struct VoidConfirmation: ViewModifier {
-    @Binding var target: BusinessInvoiceRow?
-    /// Asked from this view.
-    let isHere: Bool
-    let onVoid: @MainActor (String) -> Void
-
-    func body(content: Content) -> some View {
-        content.confirmationDialog(
-            target?.voidWords.title ?? "Void invoice?",
-            isPresented: Binding(get: { isHere && target != nil }, set: { if !$0 { target = nil } }),
-            titleVisibility: .visible,
-            presenting: target
-        ) { row in
-            Button(row.voidWords.confirm, role: .destructive) {
-                let id = row.id
-                target = nil
-                onVoid(id)
-            }
-            .accessibilityIdentifier("businessInvoices_voidConfirm")
-            Button(row.voidWords.keep, role: .cancel) { target = nil }
-        } message: { row in
-            Text(row.voidWords.message)
         }
     }
 }

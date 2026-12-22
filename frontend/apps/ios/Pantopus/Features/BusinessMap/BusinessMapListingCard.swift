@@ -83,8 +83,12 @@ struct BusinessMapListingCard: View {
             }
         }
         .task(id: listing.id) { await model.load() }
-        .modifier(BusinessMapReportDialog(listingId: listing.id, name: listing.name, isPresented: $reporting))
+        .modifier(reportDialog(.screen))
         .accessibilityIdentifier("businessMap.listingCard")
+    }
+
+    private func reportDialog(_ place: DialogPlace) -> BusinessMapReportDialog {
+        BusinessMapReportDialog(listingId: listing.id, name: listing.name, isPresented: $reporting, place: place)
     }
 
     /// The card's read, once it is in.
@@ -235,6 +239,7 @@ struct BusinessMapListingCard: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessMap.card.report")
+            .dialogsOpenHere { $0.modifier(reportDialog(.button(listing.id))) }
             if let sources = model.attribution ?? map.attribution {
                 BusinessMapSmallLine(text: sources)
             }

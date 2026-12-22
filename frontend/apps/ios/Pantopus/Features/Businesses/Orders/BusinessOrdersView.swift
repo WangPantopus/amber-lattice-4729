@@ -67,17 +67,7 @@ struct BusinessOrdersView: View {
         .task { await viewModel.follow() }
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
-        .confirmationDialog(
-            "Not picked up?",
-            isPresented: Binding(get: { missed != nil }, set: { if !$0 { missed = nil } }),
-            titleVisibility: .visible,
-            presenting: missed
-        ) { order in
-            Button("Mark as not picked up", role: .destructive) { Task { await viewModel.move(order, to: .noShow) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { order in
-            Text("\(order.customer.firstName) ordered to pay at pickup and didn't come.")
-        }
+        .modifier(missedQuestion(.screen))
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("businessOrders")
     }
@@ -486,7 +476,12 @@ private extension BusinessOrdersView {
             onDecline: { sheet = .decline(order) },
             onMove: { status in Task { await viewModel.move(order, to: status) } },
             onMissed: { missed = order },
-            onRefund: { sheet = .refund(order) }
+            onRefund: { sheet = .refund(order) },
+            missedQuestion: missedQuestion
         )
+    }
+
+    func missedQuestion(_ place: DialogPlace) -> OrderMissedQuestion {
+        OrderMissedQuestion(target: $missed, place: place) { order in Task { await viewModel.move(order, to: .noShow) } }
     }
 }
