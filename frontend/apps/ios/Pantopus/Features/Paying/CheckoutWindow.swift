@@ -26,7 +26,7 @@ final class CheckoutWindow {
         _ = NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { note in
             MainActor.assumeIsolated {
                 guard let closed = (note.object as? UIScene)?.session.persistentIdentifier else { return }
-                CheckoutWindow.shared.checkouts[closed] = nil
+                CheckoutWindow.shared.checkouts.removeValue(forKey: closed)?.windowClosed()
             }
         }
     }
@@ -128,6 +128,12 @@ final class Checkout {
     fileprivate func stepAside() {
         guard let screen = window?.rootViewController?.presentedViewController, screen.presentedViewController == nil else { return }
         leave?()
+    }
+
+    /// Its window has closed. The screen lets go of what it held, a booking's coupon above all, as its own Close does.
+    fileprivate func windowClosed() {
+        below = nil
+        stepAside()
     }
 
     fileprivate func putAwayAtOnce() {
