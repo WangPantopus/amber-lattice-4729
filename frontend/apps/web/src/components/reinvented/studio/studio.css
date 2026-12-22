@@ -1100,8 +1100,8 @@
   position: absolute;
   border: 2px dashed rgba(255, 255, 255, 0.85);
   border-radius: 6px;
-  backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 .st-blur-draft {
   border-color: #7dd3fc;

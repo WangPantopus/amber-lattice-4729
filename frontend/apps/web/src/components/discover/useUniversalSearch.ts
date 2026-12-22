@@ -7,6 +7,7 @@ import type { SearchScope, UnifiedResult } from './discoverTypes';
 import { SHOW_BEACON_RESULTS } from './discoverTypes';
 import { queryKeys } from '@/lib/query-keys';
 import { launchFeatures } from '@/lib/featureFlags';
+import { doorwayMapHref } from '@/lib/doorway';
 
 const NONE: UnifiedResult[] = [];
 const NONE_FOR_SALE: ItemSearchResult[] = [];
@@ -111,7 +112,7 @@ export function useUniversalSearch(
                 subtitle: l.category || undefined,
                 meta: l.city || (l.serves_area ? 'Serves this area' : undefined),
                 imageUrl: null,
-                href: '/app/discover',
+                href: doorwayMapHref({ words: trimmed, place: l.id, at: !l.serves_area && l.lat != null && l.lng != null ? { lat: l.lat, lng: l.lng } : null }),
               });
             }
           }).catch(() => {}),
