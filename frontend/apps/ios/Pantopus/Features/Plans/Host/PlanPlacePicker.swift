@@ -52,11 +52,7 @@ struct PlanPlacePicker: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanPlaceHeader(
-                title: "Where?",
-                escapeCloses: query.isEmpty && (chosen == nil || chosen == model.place),
-                onClose: onClose
-            )
+            PlanPlaceHeader(title: "Where?", escapeCloses: !holdsChoice, onClose: onClose)
             HStack(alignment: .top, spacing: Spacing.s4) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -83,6 +79,7 @@ struct PlanPlacePicker: View {
             footer
         }
         .background(Theme.Color.appBg)
+        .keepsTypedWords(holdsChoice)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .presentationSizingPageOnIPad()
         .task(id: nearbyRetry) { await loadNearby() }
@@ -97,6 +94,11 @@ struct PlanPlacePicker: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPlacePicker")
+    }
+
+    /// A name is typed, or another place chosen than the plan has.
+    private var holdsChoice: Bool {
+        !query.isEmpty || (chosen != nil && chosen != model.place)
     }
 
     private var searchText: String {

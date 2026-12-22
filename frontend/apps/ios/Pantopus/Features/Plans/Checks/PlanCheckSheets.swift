@@ -23,12 +23,17 @@ struct PlanSendCheckSheet: View {
     @State private var isSending = false
     @State private var problem: String?
 
+    /// An amount is typed that isn't sent yet.
+    private var holdsAmount: Bool {
+        !amount.isEmpty || noDeal != "0"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             PlanNavBar(
                 title: "Send a check",
                 leading: .close,
-                escapeCloses: amount.isEmpty && noDeal == "0" && !isSending
+                escapeCloses: !holdsAmount && !isSending
             ) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -70,6 +75,7 @@ struct PlanSendCheckSheet: View {
                 .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
+        .keepsTypedWords(holdsAmount || isSending)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planSendCheckSheet")
@@ -143,6 +149,7 @@ struct PlanRefundCheckSheet: View {
             }
         }
         .background(Theme.Color.appBg)
+        .keepsTypedWords(!part.isEmpty || isWorking)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .alert("Refund all of it?", isPresented: $confirmsAll) {
             Button("Refund all", role: .destructive) { run(nil) }

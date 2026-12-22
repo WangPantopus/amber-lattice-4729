@@ -163,6 +163,7 @@ private struct PlanChangeDealSheet: View {
             .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
         }
         .background(Theme.Color.appBg)
+        .keepsTypedWords(isChanged || isSaving)
         .onAppear {
             guard opened == nil else { return }
             // The form puts a deadline that has passed right as it opens; that isn't the host's change.

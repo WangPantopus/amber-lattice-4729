@@ -199,7 +199,7 @@ struct PlanRepeatAddDaySheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Add another day", leading: .close, onLeading: onClose)
+            PlanNavBar(title: "Add another day", leading: .close, escapeCloses: !isChanged, onLeading: onClose)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     PlanSegmented(
@@ -232,9 +232,15 @@ struct PlanRepeatAddDaySheet: View {
             .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
         }
         .background(Theme.Color.appBg)
+        .keepsTypedWords(isChanged)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planRepeatAddDaySheet")
+    }
+
+    /// Another day than the one the sheet opens on is picked and isn't added yet.
+    private var isChanged: Bool {
+        rule != .weekday(week: 1, weekday: draft.lockedWeekday)
     }
 
     private var rule: PlanMonthDay {

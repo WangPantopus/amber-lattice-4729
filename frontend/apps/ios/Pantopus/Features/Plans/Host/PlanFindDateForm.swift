@@ -117,19 +117,28 @@ private struct PlanAddTimeSheet: View {
 
     @State private var start: Date
     @State private var end: Date
+    /// The time the sheet opened on.
+    @State private var opened: [Date]
     @Environment(\.dismiss) private var dismiss
 
     init(daysAhead: Int, last: PlanDateOptionDraft, onAdd: @escaping (PlanDateOptionDraft) -> Void) {
         self.daysAhead = daysAhead
         self.onAdd = onAdd
         // The day after the last time offered, as long as it.
-        _start = State(initialValue: last.start.addingTimeInterval(86400))
-        _end = State(initialValue: last.end.addingTimeInterval(86400))
+        let next = [last.start.addingTimeInterval(86400), last.end.addingTimeInterval(86400)]
+        _start = State(initialValue: next[0])
+        _end = State(initialValue: next[1])
+        _opened = State(initialValue: next)
+    }
+
+    /// A day or a time is picked that isn't added yet.
+    private var isChanged: Bool {
+        [start, end] != opened
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Add a time", leading: .close) { dismiss() }
+            PlanNavBar(title: "Add a time", leading: .close, escapeCloses: !isChanged) { dismiss() }
             ScrollView {
                 PlanAddTimeCard(start: $start, end: $end, daysAhead: daysAhead)
                     .padding(.horizontal, Spacing.s4)
@@ -143,6 +152,7 @@ private struct PlanAddTimeSheet: View {
                 .accessibilityIdentifier("planFindDateAddThis")
         }
         .background(Theme.Color.appBg)
+        .keepsTypedWords(isChanged)
         .presentationDetentsFittingContentOnIPad([.medium])
         .onChange(of: start) { old, new in end = end.addingTimeInterval(new.timeIntervalSince(old)) }
     }
