@@ -81,7 +81,7 @@ import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
 import { doorwayHref } from '@/lib/doorway';
-import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
+import { useChristmasMail, useMenuCardRow, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
 import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
@@ -974,7 +974,7 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   const startsWith = (prefix: string) => currentPath.startsWith(prefix);
   // Christmas cards (TABCARD): the red envelope on Mail and "Send a Christmas card" under it, while cards are open.
   const christmasMail = useChristmasMail();
-  const cardsOpen = useCardsOpenInChrome();
+  const cardRow = useMenuCardRow();
   const plansOn = useFeatureFlagState('plans').enabled;
   const momentsOn = useMomentsAccess().data?.enabled;
   const newMoments = useMomentBadge(!!momentsOn);
@@ -1061,12 +1061,22 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
       <SidebarItem icon={NavIcons.pulse} label="Pulse" active={startsWith('/app/feed') || startsWith('/app/beacons') || startsWith('/app/gigs') || startsWith('/app/marketplace')} onClick={() => go('/app/feed')} onPrefetch={prefetchNearby} showLabel={showLabels} testId="sidebar-nearby" />
       {momentsOn && !reinventedOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments', { kind: 'full' })} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
       {plansOn && <SidebarItem icon={NavIcons.plans} label="Plans" active={startsWith('/app/plans')} onClick={() => go('/app/plans')} onPrefetch={() => router.prefetch('/app/plans', { kind: 'full' })} showLabel={showLabels} testId="sidebar-plans" />}
-      {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(cardsOpen && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
+      {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(part === 'all' && cardRow && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
       {/* While Christmas cards are open (Mail's "Send a Christmas card" row shows), the send flow is one step away,
           right under Mail (TABCARD 2d, founder 2026-11-13). */}
       </>}
       {/* The phone menu shows the card under the switcher instead (components/nav/MenuExtras SeasonalPromo). */}
-      {part === 'all' && cardsOpen ? <SidebarItem icon={NavIcons.christmasMail} label={cardsOpen} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" /> : null}
+      {part === 'all' && cardRow ? (
+        <div className="relative">
+          <SidebarItem icon={NavIcons.christmasMail} label={cardRow.label} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" />
+          {showLabels && (
+            <button type="button" onClick={cardRow.hide} aria-label="Hide until next season" title="Hide until next season"
+              className="absolute right-0.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-app-muted transition hover-bg-app hover:text-app">
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
+        </div>
+      ) : null}
       {extras && <>
       <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />
       {/* Discover (the business map while `business_map` is on) is DO → "Order, book & shop" now (spec 2.2). */}

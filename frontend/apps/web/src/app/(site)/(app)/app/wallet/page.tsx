@@ -56,7 +56,7 @@ function ToPayCard() {
           {bills.slice(0, 3).map((item) => <TransactionRow key={item.key} item={item} onReview={null} />)}
         </ul>
       ) : waiting.isPending ? (
-        <div className="flex justify-center py-4" aria-label="Loading"><div className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" /></div>
+        <div role="status" className="flex justify-center py-4" aria-label="Loading"><div className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" /></div>
       ) : (
         <Link href={activityHref("active")} className="block text-sm text-app-text-secondary hover:underline">
           Open what you owe in Orders, bookings &amp; rewards.
