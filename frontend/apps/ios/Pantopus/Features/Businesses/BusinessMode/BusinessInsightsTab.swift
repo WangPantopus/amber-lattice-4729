@@ -64,7 +64,7 @@ struct BusinessInsightsTab: View {
     private var sendMailer: (@MainActor () -> Void)? {
         let mailOffers = NavigationDrawerDestination.businessMailOffers
         guard mailOffers.isAvailableAtLaunch, mailOffers.isSwitchedOn, mailOffers.isAllowed(by: context.access) else { return nil }
-        return { context.push(.businessOwnerAt(businessId: context.businessId, opening: .mailOffers)) }
+        return { context.push(.businessMailOffers(businessId: context.businessId)) }
     }
 
     private func readMomentOption() async {

@@ -98,8 +98,8 @@ struct OrderBookShopView: View {
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             if let openMap = actions.openMap {
-                // What is typed goes with it.
-                Button { openMap(model.query.isEmpty ? nil : .nearby(words: model.query, around: model.here)) } label: {
+                // What is typed and picked goes with it.
+                Button { openMap(model.mapOpening(words: model.query)) } label: {
                     HStack(spacing: 5) {
                         Icon(.map, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryInk)
                         Text("Map")
@@ -222,6 +222,9 @@ struct OrderBookShopView: View {
     @ViewBuilder private var results: some View {
         if model.loading, model.businesses.isEmpty, model.items.isEmpty, model.listings.isEmpty {
             ForEach(0..<3, id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
+        } else if model.needsPlace {
+            needsPlace
+            globalSearch
         } else if model.failed {
             EmptyState(
                 icon: .alertCircle,
@@ -229,9 +232,6 @@ struct OrderBookShopView: View {
                 subcopy: "Check your connection and try again.",
                 cta: EmptyState.CTA(title: "Try again") { await model.search() }
             )
-        } else if model.needsPlace {
-            needsPlace
-            globalSearch
         } else {
             if !model.shownItems.isEmpty {
                 heading("Items")

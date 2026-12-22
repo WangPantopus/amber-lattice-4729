@@ -442,9 +442,11 @@ public struct RootTabView: View {
     /// The side menu's model, made once (a view model made in `body` can
     /// write observed state while the bar draws: the Xcode 16.4 render loop).
     @State private var drawerModel = NavigationDrawerViewModel(context: .personal(name: ""))
-    /// A link or push opened a screen in a tab (not Messages) since launch: a relaunch kept in Business Mode doesn't come
-    /// back over it.
+    /// A personal link or push opened a screen in a tab (not Messages) since launch: a relaunch kept in Business Mode
+    /// doesn't come back over it.
     @State private var openedLink = false
+    /// The first 4 seconds are over: what comes later no longer takes the person anywhere.
+    @State private var openingIsOver = false
     private let mailBadgeStore = MailBadgeStore.shared
 
     public init() {}
@@ -482,6 +484,11 @@ public struct RootTabView: View {
                 if momentsFlags.moments { MomentsUploader.shared.resume(account: signedInUserID) }
                 // Every invite shares the person's own link; read it before anyone taps one.
                 await PersonalInviteLink.shared.load(account: signedInUserID)
+            }
+            // The answer to signing in has no photo: one read brings it for the menu's card (a later launch has it itself).
+            .task(id: signedInUserID) {
+                guard auth.lastInteractiveSignInAt != nil, signedInUserPhoto == nil else { return }
+                await auth.refreshCurrentUser()
             }
             // "Pulse, reinvented" (founder, 2026-11-26): its one server switch, read beside the others, never ahead of them.
             .task(id: signedInUserID) { await PulseReinventedFlags.shared.refresh(account: signedInUserID) }
@@ -882,7 +889,7 @@ extension RootTabView {
     /// returns to Place. The person's own profile is the Profile tab's.
     private var navigationMenu: some View {
         // "Send a Christmas card" above Manage while cards are open (TABCARD).
-        let sendCard: (@MainActor () -> Void)? = cardDoors.isOpen ? sendChristmasCardFromMenu : nil
+        let sendCard: (@MainActor () -> Void)? = cardDoors.isOpen && !cardDoors.menuRowHidden ? sendChristmasCardFromMenu : nil
         return NavigationDrawerView(
             viewModel: drawerModel,
             isPresented: Binding(
@@ -902,6 +909,7 @@ extension RootTabView {
             },
             onSwitcherOpened: { Task { await drawerModel.loadSwitchTargets() } },
             onSendChristmasCard: sendCard,
+            personalPhoto: signedInUserPhoto,
             onOpenLivePage: openLivePage
         )
     }
@@ -986,7 +994,8 @@ extension RootTabView {
             access: drawerModel.accessByContext["business:\(target.id)"],
             sellsFood: target.sellsFood,
             isPublished: target.isPublished,
-            username: target.username
+            username: target.username,
+            isVerified: target.isVerified
         )
         if underMessages, model.selected == .messages {
             model.openBusinessTabUnderMessages(tab)
@@ -1024,6 +1033,7 @@ extension RootTabView {
         business.sellsFood = target.sellsFood
         business.isPublished = target.isPublished
         business.username = target.username
+        business.isVerified = target.isVerified
         if business != model.businessMode { model.businessMode = business }
     }
 
@@ -1061,30 +1071,38 @@ extension RootTabView {
         model.selected = model.openingTab
     }
 
-    /// The launch is as it opened: no link took the person to a screen, and they went nowhere themselves (a chat a push
-    /// opened stays over the business).
+    /// The launch is as it opened, and just now: no link took the person to a screen, and they went nowhere themselves (a
+    /// chat a push opened stays over the business).
     private var isAtItsOpening: Bool {
-        guard !openedLink, !model.showsNavigationMenu, !model.showsCreateSheet, !model.composingPost, !model.askingForHelp else {
-            return false
-        }
+        guard !openingIsOver, !openedLink, !model.showsNavigationMenu, !model.showsCreateSheet, !model.composingPost,
+              !model.askingForHelp else { return false }
         return model.selected == .messages
             || model.selected == model.openingTab && (model.selected != .place || model.placeAtRoot)
     }
 
     /// A cold launch kept on a business: Business Mode again only while the person still has access there (R6); while
-    /// that is read the app is in Personal, and a refusal or failed read stays there. So does a launch that opened a link
-    /// or push (with the app open, a personal one leaves Business Mode), one the person already went somewhere in, and one
-    /// whose businesses came after the launch's wait (`inTime`): nothing pulls them out of what they are doing.
-    private func restoreBusinessMode(inTime: Bool) async {
+    /// that is read the app is in Personal. A refusal leaves the business, and so does a link or push that opened a
+    /// personal screen, as with the app open. A launch whose answers came after its wait (`openingIsOver`), whose read
+    /// failed or in which the person already went somewhere stays Personal, so nothing pulls them out of what they are
+    /// doing, and the next one tries again.
+    private func restoreBusinessMode() async {
         guard model.businessMode == nil, case let .business(id, _, _) = drawerModel.context else { return }
-        guard inTime, isAtItsOpening, let target = drawerModel.businesses.first(where: { $0.id == id }) else {
+        guard !openedLink, let target = drawerModel.businesses.first(where: { $0.id == id }) else {
             drawerModel.pick(.personal)
+            return
+        }
+        guard isAtItsOpening else {
+            drawerModel.stayPersonalForNow()
             return
         }
         let read = await NavigationDrawerAccess.read(for: drawerModel.context)
         guard model.businessMode == nil, case .business = drawerModel.context else { return }
-        guard isAtItsOpening, let read, read.hasAccess else {
+        guard !openedLink, read?.hasAccess != false else {
             drawerModel.pick(.personal)
+            return
+        }
+        guard isAtItsOpening, let read else {
+            drawerModel.stayPersonalForNow()
             return
         }
         drawerModel.accessByContext["business:\(id)"] = read
@@ -1094,12 +1112,14 @@ extension RootTabView {
 
     /// A link or push waiting in the router: a business's link waits for the person's businesses, then opens in Business
     /// Mode where they have a seat (spec 3.1); any other is handed to its tab, and one that opened a screen there (not a
-    /// chat, nor what opens over the tabs) keeps a relaunch kept in Business Mode in Personal.
+    /// chat, nor what opens over the tabs) keeps a relaunch kept in Business Mode in Personal: a business's link only this
+    /// time, as with the app open.
     func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         guard let pending, pending == router.pending else { return }
         guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
         dispatchLink(pending)
-        if !pending.opensOverTabs, model.selected != .messages { openedLink = true }
+        guard !pending.opensOverTabs, model.selected != .messages else { return }
+        if pending.isBusinessLink { drawerModel.stayPersonalForNow() } else { openedLink = true }
     }
 
     /// The person's businesses are known (read, or the wait is over): a business link held for them opens in Business
@@ -1180,13 +1200,8 @@ extension RootTabView {
         case .legal: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessLegal(businessId: id)])
         case .file: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessFile(businessId: id)])
         case .mail:
-            BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty, routes: [
-                .businessOwnerAt(businessId: id, opening: .mailOffers)
-            ])
-        case .reviews:
-            BusinessLink(businessId: id, tab: .businessCustomers, subTab: .reviews, routes: [
-                .businessOwnerAt(businessId: id, opening: .reviews)
-            ])
+            BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty, routes: [.businessMailOffers(businessId: id)])
+        case .reviews: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .reviews)
         case .bookings: BusinessLink(businessId: id, tab: .businessOrders, subTab: .bookings)
         case .inbox: BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox)
         case .catalog: BusinessLink(businessId: id, tab: .businessCatalog, subTab: .items)
@@ -1351,15 +1366,15 @@ extension RootTabView {
             // Back in Business Mode after a relaunch, only while the person still has access (R6).
             .onChange(of: drawerModel.businessesLoaded) { _, loaded in
                 guard loaded else { return }
-                let inTime = !model.businessesKnown
                 businessesAreKnown()
-                Task { await restoreBusinessMode(inTime: inTime) }
+                Task { await restoreBusinessMode() }
             }
             // A business's link that opened the app waits for the person's businesses, up to about 4 s; a failed or
-            // slow read lets it open as before.
+            // slow read lets it open as before. The business kept by the last launch has the same 4 s.
             .task(id: signedInUserID) {
                 try? await Task.sleep(for: .seconds(4))
                 guard !Task.isCancelled else { return }
+                openingIsOver = true
                 businessesAreKnown()
             }
             // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab.
@@ -1377,6 +1392,7 @@ extension RootTabView {
                 model.ownBusinessIds = []
                 model.businessesKnown = false
                 openedLink = false
+                openingIsOver = false
                 if model.selected.isBusinessTab { model.selected = model.openingTab }
             }
     }
@@ -1901,6 +1917,10 @@ extension RootTabView {
     /// The name the side menu shows; empty until the person has one.
     private var signedInUserName: String {
         if case let .signedIn(user) = auth.state { user.displayName ?? "" } else { "" }
+    }
+
+    private var signedInUserPhoto: URL? {
+        if case let .signedIn(user) = auth.state { user.avatarURL } else { nil }
     }
 
     /// A photo, video, link or words shared to Pantopus from another app's share sheet opens here: this tells the

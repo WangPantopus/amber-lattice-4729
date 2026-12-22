@@ -30,9 +30,6 @@ struct BusinessCommandCenter: View {
     let pendingOrders: Int
     let actions: BusinessHomeActions
     let onPostMoment: (@MainActor () -> Void)?
-    /// What else waits: read once this is on screen, and again on every return; a failed read shows nothing.
-    @State private var bookingRequests = 0
-    @State private var quotesAsked = 0
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -48,17 +45,18 @@ struct BusinessCommandCenter: View {
 
     private var waiting: [Waiting] {
         let orders = ActiveNowStore.shared.knownNewOrders(businessId: businessId) ?? pendingOrders
+        let asked = ActiveNowStore.shared.asked(businessId: businessId)
         var rows: [Waiting] = []
         if orders > 0, let open = actions.openOrders {
             let words = orders == 1 ? "1 new order waiting" : "\(orders) new orders waiting"
             rows.append(Waiting(words: words, isUrgent: true, identifier: "urgent", open: open))
         }
-        if bookingRequests > 0, let open = actions.openBookingRequests {
-            let words = bookingRequests == 1 ? "1 booking request" : "\(bookingRequests) booking requests"
+        if asked.bookings > 0, let open = actions.openBookingRequests {
+            let words = asked.bookings == 1 ? "1 booking request" : "\(asked.bookings) booking requests"
             rows.append(Waiting(words: words, isUrgent: false, identifier: "urgent.bookings", open: open))
         }
-        if quotesAsked > 0, let open = actions.openQuoteRequests {
-            let words = quotesAsked == 1 ? "1 quote asked" : "\(quotesAsked) quotes asked"
+        if asked.quotes > 0, let open = actions.openQuoteRequests {
+            let words = asked.quotes == 1 ? "1 quote asked" : "\(asked.quotes) quotes asked"
             rows.append(Waiting(words: words, isUrgent: false, identifier: "urgent.quotes", open: open))
         }
         return rows
@@ -129,20 +127,15 @@ struct BusinessCommandCenter: View {
         .padding(.top, 14)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("business.home.commandCenter")
-        .task(id: scenePhase) { if scenePhase == .active { await readWaiting() } }
-    }
-
-    /// Booking requests and quote requests, side by side, each only for someone who may open it.
-    private func readWaiting() async {
-        let id = businessId
-        let mayBook = actions.openBookingRequests != nil, mayQuote = actions.openQuoteRequests != nil
-        async let requests: [BookingDTO]? = await mayBook
-            ? (try? BookingActions(owner: .business(id: id)).list(status: .pending, search: nil)) : nil
-        async let asked = mayQuote ? DispatchInviteRows.load(businessId: id, filter: "sent", api: .shared).invites : []
-        let (bookings, quotes) = await (requests, asked)
-        guard !Task.isCancelled else { return }
-        bookingRequests = bookings?.count ?? 0
-        quotesAsked = quotes.count { $0.status == "sent" && $0.dispatchId != nil }
+        // What else waits: read once this is on screen, and again on every return.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await ActiveNowStore.shared.readAsked(
+                businessId: businessId,
+                bookings: actions.openBookingRequests != nil,
+                quotes: actions.openQuoteRequests != nil
+            )
+        }
     }
 
     private func waitingRow(_ row: Waiting) -> some View {

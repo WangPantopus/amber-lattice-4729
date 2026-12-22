@@ -347,6 +347,12 @@ private struct SearchBarRow: View {
 
 private struct ChipStripRow: View {
     let config: ChipStripConfig
+    @Environment(\.mainButtonKind) private var mainButtonKind
+
+    /// The lit chip: violet on a business's own tabs.
+    private var lit: Color {
+        mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primary600
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -394,7 +400,7 @@ private struct ChipStripRow: View {
     }
 
     private func background(for id: String) -> Color {
-        isOn(id) ? Theme.Color.primary600 : Theme.Color.appSurface
+        isOn(id) ? lit : Theme.Color.appSurface
     }
 
     private func foreground(for id: String) -> Color {
@@ -402,7 +408,7 @@ private struct ChipStripRow: View {
     }
 
     private func borderColor(for id: String) -> Color {
-        isOn(id) ? Theme.Color.primary600 : Theme.Color.appBorder
+        isOn(id) ? lit : Theme.Color.appBorder
     }
 }
 
@@ -495,6 +501,9 @@ private struct LoadedList: View {
     /// 10 pt above and below the title, 16 pt either side), owned explicitly
     /// so the header can paint its own background edge to edge.
     static let headerInsets = EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
+
+    /// A free-standing card's margins in an `.inset` section.
+    private static let insetRow = EdgeInsets(top: Spacing.s1, leading: Spacing.s4, bottom: Spacing.s1, trailing: Spacing.s4)
 
     let sections: [RowSection]
     let hasMore: Bool
@@ -600,11 +609,11 @@ private struct LoadedList: View {
 
     @ViewBuilder private func sectionBody(_ section: RowSection) -> some View {
         switch section.style {
-        case .flat:
+        case .flat, .inset:
             ForEach(section.rows) { row in
                 flatRow(row)
                     .closesKeyboardFirst(isTyping)
-                    .listRowInsets(EdgeInsets())
+                    .listRowInsets(section.style == .inset ? Self.insetRow : EdgeInsets())
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                     .rowDestructiveSwipe(row.destructiveAction)

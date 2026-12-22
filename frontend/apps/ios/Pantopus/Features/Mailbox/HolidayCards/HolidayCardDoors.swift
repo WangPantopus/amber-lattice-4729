@@ -38,6 +38,9 @@ final class HolidayCardDoors {
     /// 2026-11-29). Remembered per account like `isOpen`; false signed out.
     private(set) var improved = false
 
+    /// The side menu's row was put away with its ✕, for this season on this phone; Mail keeps its own (2026-12-21).
+    private(set) var menuRowHidden = false
+
     static let christmasEntry = "Send a Christmas card"
     static let christmasUntil = "Until December 31"
 
@@ -53,6 +56,7 @@ final class HolidayCardDoors {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        menuRowHidden = defaults.string(forKey: Self.hiddenSeasonKey) == season
     }
 
     /// The doors' launch keys: Mail's row needs both.
@@ -124,6 +128,20 @@ final class HolidayCardDoors {
         }
     }
 
+    /// Puts the side menu's row away until next Christmas's cards.
+    func hideMenuRow() {
+        defaults.set(season, forKey: Self.hiddenSeasonKey)
+        menuRowHidden = true
+    }
+
+    /// Which Christmas the cards are for, as the server last said; before it has, the last one that came or is coming.
+    private var season: String {
+        if let said = defaults.string(forKey: Self.seasonKey) { return said }
+        let day = Calendar.current.dateComponents([.year, .month], from: ChristmasClock.now)
+        let year = day.year ?? 0
+        return "christmas_\((day.month ?? 12) >= 7 ? year : year - 1)"
+    }
+
     private func check(account checked: String) async {
         let answer: HolidayCardsResponse? = try? await APIClient.shared.request(HolidayCardEndpoints.cards())
         // An account switch while the check ran: its answer isn't this account's.
@@ -145,6 +163,9 @@ final class HolidayCardDoors {
             // Only the year-round photo card open (G5.3): its entry, and no last day.
             ?? cards.onlyEverydayPhoto.map { ($0.entry, nil) }
         showEntry(thanks)
+        defaults.set("\(cards.holiday)_\(cards.year)", forKey: Self.seasonKey)
+        let hidden = defaults.string(forKey: Self.hiddenSeasonKey) == season
+        if menuRowHidden != hidden { menuRowHidden = hidden }
         defaults.set(thanks?.0, forKey: Self.entryKey(account))
         defaults.set(thanks?.1, forKey: Self.untilKey(account))
     }
@@ -156,6 +177,9 @@ final class HolidayCardDoors {
         if entryTitle != title { entryTitle = title }
         if entryUntil != until { entryUntil = until }
     }
+
+    private static let seasonKey = "pantopus.holidayCards.season"
+    private static let hiddenSeasonKey = "pantopus.holidayCards.menuRowHidden"
 
     private static func key(_ account: String) -> String {
         "pantopus.holidayCards.open.\(account)"

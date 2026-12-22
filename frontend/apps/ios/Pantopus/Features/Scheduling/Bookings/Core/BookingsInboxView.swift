@@ -23,6 +23,7 @@ struct BookingsInboxView: View {
     private let embedded: Bool
     /// What Business Mode last asked its Orders tab for: "1 booking request" opens on the requests.
     private let asked: BusinessTabRequest?
+    @Environment(\.mainButtonKind) private var mainButtonKind
 
     init(viewModel: BookingsInboxViewModel, embedded: Bool = false, asked: BusinessTabRequest? = nil) {
         _viewModel = State(wrappedValue: viewModel)
@@ -53,6 +54,11 @@ struct BookingsInboxView: View {
             Task { await viewModel.selectTab(.pending) }
         }
         .onBookingsChanged { await viewModel.reread() }
+        // Business Mode's "Bookings 1" is this list's own number, also right after an answer on it.
+        .onChange(of: viewModel.pendingCount) { _, count in
+            guard embedded, case let .business(id) = viewModel.owner else { return }
+            ActiveNowStore.shared.keep(bookingRequests: count, businessId: id)
+        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(
@@ -293,13 +299,13 @@ extension BookingsInboxView {
             }
             .padding(.horizontal, Spacing.s4)
             .frame(height: 46)
-            // Design (bookings-inbox-frames.jsx:222): FAB background is fixed
-            // PRIMARY (0284c7) regardless of the active owner pillar — not
-            // accent-polymorphic. Use the stable operational token so a
-            // Home/Business host's FAB stays primary blue, not green/violet.
-            .background(SchedulingIdentityTheme.operationalPrimary)
+            // Design (bookings-inbox-frames.jsx:222): the FAB is PRIMARY
+            // (0284c7) for every owner, also a Home's or a business's. Only
+            // on Business Mode's own tabs it is violet, as their other main
+            // buttons (2026-12-21).
+            .background(mainButtonKind == .business ? Theme.Color.businessSolid : SchedulingIdentityTheme.operationalPrimary)
             .clipShape(Capsule())
-            .pantopusShadow(.primary)
+            .pantopusShadow(mainButtonKind == .business ? .sm : .primary)
         }
         .buttonStyle(.plain)
         .padding(.trailing, Spacing.s4)

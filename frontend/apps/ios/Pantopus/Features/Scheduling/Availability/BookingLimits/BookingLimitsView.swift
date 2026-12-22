@@ -72,14 +72,14 @@ struct BookingLimitsView: View {
         )
     }
 
-    /// Left-aligned sky overline beneath the top bar — FormShell only offers a
+    /// Left-aligned overline beneath the top bar, in its owner's colour — FormShell only offers a
     /// centered title, so the design's "PERSONAL · WORKING HOURS" overline
     /// rides above the cards as a leading label.
     private var sheetOverline: some View {
-        Text("PERSONAL · WORKING HOURS")
+        Text(viewModel.overline.uppercased())
             .font(.system(size: 9.5, weight: .bold))
             .tracking(0.8)
-            .foregroundStyle(Theme.Color.personal)
+            .foregroundStyle(viewModel.owner.theme.accent)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Spacing.s3)
             .accessibilityIdentifier("scheduling.bookingLimits.overline")
