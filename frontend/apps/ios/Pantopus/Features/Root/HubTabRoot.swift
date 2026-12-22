@@ -1502,7 +1502,8 @@ public struct HubTabRoot: View {
     /// on top opens nothing twice.
     private func openMenuRow(_ route: HubRoute) {
         guard rootTabs.showsSidebar else {
-            path.append(route)
+            // ⌘F again, on the search it opened.
+            if route != .universalSearch || path.last != route { path.append(route) }
             return
         }
         guard path.last != route else { return }
@@ -1540,6 +1541,10 @@ public struct HubTabRoot: View {
             path.removeAll { _ in true }
         case let .route(route):
             openMailboxScreen(route)
+        case .search:
+            // As the Mailbox's own search button does: what is open (a letter, a card being written) keeps its place
+            // under it, or beside it.
+            if path.last != .mailboxSearch { openFromMailbox(.mailboxSearch) }
         }
     }
 

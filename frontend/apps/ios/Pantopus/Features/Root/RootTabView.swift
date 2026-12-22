@@ -183,6 +183,8 @@ public enum RootTab: Hashable, CaseIterable {
 enum MailTabRequest: Equatable {
     case top
     case route(HubRoute)
+    /// Mail's search, over what is open there (⌘F).
+    case search
 }
 
 /// Observable state for the root tab view. Holds the selected tab and a
@@ -309,6 +311,10 @@ public final class RootTabModel {
     var pendingMenuAction: NavigationMenuAction?
     /// A screen for the Mail tab's stack, taken when the Mail tab shows.
     var pendingMailRequest: MailTabRequest?
+    /// A key pressed in Messages, taken by its stack (`RootTabView.Keys`).
+    var messagesRequest: MessagesTabRequest?
+    /// What the pages that are showing do on ⌘F and ⌘N, the newest last (`offersKeys(search:create:)`).
+    var pageKeys: [RootTabPageKeys] = []
     /// Screens showing that hide the drawn bar (`hidesTabBar()`).
     var barHiders: Set<UUID> = []
     /// The drawn bar has slid away while a page scrolls down
@@ -1294,6 +1300,8 @@ extension RootTabView {
         // The keyboard covers the bar, as it covers the system one; each
         // tab's screens make room for it in their own hosting controller.
         .ignoresSafeArea(.keyboard)
+        // A hardware keyboard's ⌘1–⌘9, ⌘F and ⌘N.
+        .modifier(Keys(model: model, onBar: onBar, select: select))
         // Another tab, or the bar back after a screen that hid it, starts
         // with the bar and the header in view.
         .onChange(of: model.selected) { _, _ in showChrome() }

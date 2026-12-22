@@ -72,6 +72,7 @@ public struct InboxTabRoot: View {
         .onChange(of: currentUserId) { _, userId in
             conversationModels.retain(routes: [], userId: userId)
         }
+        .takesMessagesKeys($path, sideBySide: isSideBySide)
     }
 
     private var navigationPathBinding: Binding<NavigationPath> {
