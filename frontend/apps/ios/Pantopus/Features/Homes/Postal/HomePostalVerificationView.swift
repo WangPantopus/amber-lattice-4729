@@ -28,6 +28,7 @@ struct HomePostalVerificationView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
+        .wideColumnsScreen()
         .submitLabel(.done)
         .onSubmit(dismissKeyboard)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -95,8 +96,9 @@ struct HomePostalVerificationView: View {
         } else if let status = viewModel.status {
             section(VStack(alignment: .leading, spacing: Spacing.s5) { postcardStatus(status) }, .leading, order: 2)
             // The card as it will be addressed, while its address is typed beside it.
-            if status.canRequest, WideLayout.isBigScreen {
-                section(writtenPostcard, .leading, order: 3)
+            if status.canRequest {
+                BesideOnly { writtenPostcard.padding(.top, Spacing.s5) }
+                    .placeColumn(.leading, order: 3)
             }
             section(VStack(alignment: .leading, spacing: Spacing.s5) { currentActions(status) }, .trailing, order: 4)
         } else {
@@ -353,5 +355,15 @@ extension HomePostalVerificationView {
         guard let address = HomePostalValidation.address(value) else { return "The original address could not be checked." }
         return [address.line1, address.line2, address.city, address.state, address.postalCode, address.country]
             .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// Shown only while the page has its two columns: in one column it would push what is typed below the screen.
+private struct BesideOnly<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
+        if isBeside { content() }
     }
 }

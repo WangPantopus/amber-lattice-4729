@@ -130,10 +130,11 @@ public struct ClaimOwnershipWizardView: View {
             .accessibilityIdentifier("claimOwnershipWizard")
     }
 
-    /// The upload step has the picked document beside it on a big screen; the other steps keep the room.
+    /// The upload step has the picked document beside it on a big screen; the other steps keep the room, and so does the
+    /// bill check, whose step draws the photo itself.
     private var shell: WizardShell<some View> {
         let shell = WizardShell(model: viewModel, scrollResetID: viewModel.currentStep) { stepContent }
-        guard viewModel.currentStep == .upload else { return shell }
+        guard viewModel.currentStep == .upload, !viewModel.isBillCheck else { return shell }
         return shell.livePreview {
             ClaimFilesBeside(files: viewModel.activeSlots.compactMap { viewModel.slots[$0]?.pickedFile })
         }
