@@ -21,18 +21,22 @@ protocol AccessCodeReader: AnyObject {
     func readAgain() async
     var revealedIds: Set<String> { get }
     var canManage: Bool { get }
-    /// The one code to read: it shows and the others hide.
-    func showOnly(_ secretId: String)
+    /// The page was opened from a row: the others hide. From the list the code shows, as a tap on its row does on a phone;
+    /// from the search it stays hidden until Show code.
+    func opened(_ secretId: String)
     func toggleReveal(_ secretId: String)
     func copyValue(for secretId: String)
     func editCode(_ secretId: String)
+    /// The codes were read again without this one, and the screen has no row to notice it by: the page closes itself.
+    func hasLost(_ secretId: String) -> Bool
 }
 
 struct AccessCodePage<Reader: AccessCodeReader>: View {
     let viewModel: Reader
     let codeId: String
-    /// The row was tapped to read its code, as on a phone; after that Show and Hide decide.
-    @State private var hasShown = false
+    @Environment(\.besideList) private var besideList
+    /// The screen was told once that the page is open; after that Show and Hide decide.
+    @State private var hasOpened = false
     @State private var copies = 0
     @State private var justCopied = false
 
@@ -59,9 +63,12 @@ struct AccessCodePage<Reader: AccessCodeReader>: View {
         }
         .background(Theme.Color.appBg)
         .onAppear {
-            guard !hasShown else { return }
-            hasShown = true
-            viewModel.showOnly(codeId)
+            guard !hasOpened else { return }
+            hasOpened = true
+            viewModel.opened(codeId)
+        }
+        .onChange(of: viewModel.hasLost(codeId)) { _, isLost in
+            if isLost { besideList?.close() }
         }
         .task(id: copies) {
             guard copies > 0 else { return }

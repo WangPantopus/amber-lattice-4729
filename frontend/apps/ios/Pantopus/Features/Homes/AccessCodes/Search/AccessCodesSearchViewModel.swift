@@ -6,8 +6,8 @@
 //  scaffold; the only per-surface customization is the data-source
 //  filter (this VM) and the row template (type tile + label + masked
 //  value + chevron). Values stay masked in the transient search surface
-//  — tapping a result opens the code's editor where it can be revealed
-//  and copied.
+//  — tapping a result opens the code's editor (on a big screen its page
+//  beside the results), masked too, where it can be revealed and copied.
 //
 //  The corpus is the same `GET /api/homes/:id/access` roster the Access
 //  codes list loads; filtering is client-side over label / notes /
@@ -42,12 +42,10 @@ final class AccessCodesSearchViewModel {
     private let api: APIClient
     private let onOpenCode: @MainActor (String) -> Void
     private let onCancelSearch: @MainActor () -> Void
-    private let clipboard: @MainActor (String) -> Void
 
     init(
         homeId: String,
         api: APIClient = .shared,
-        clipboard: @escaping @MainActor (String) -> Void = { SensitivePasteboard.copy($0) },
         onOpenCode: @escaping @MainActor (String) -> Void = { _ in },
         onCancel: @escaping @MainActor () -> Void = {}
     ) {
@@ -55,7 +53,6 @@ final class AccessCodesSearchViewModel {
         self.api = api
         self.onOpenCode = onOpenCode
         onCancelSearch = onCancel
-        self.clipboard = clipboard
     }
 
     /// Codes matching the current query, case-insensitive over the label /
@@ -174,8 +171,9 @@ extension AccessCodesSearchViewModel: AccessCodeReader {
         corpus.first { $0.id == secretId }
     }
 
-    func showOnly(_ secretId: String) {
-        revealedIds = [secretId]
+    /// A found code opens hidden, as its editor does.
+    func opened(_: String) {
+        revealedIds = []
     }
 
     func toggleReveal(_ secretId: String) {
@@ -184,11 +182,16 @@ extension AccessCodesSearchViewModel: AccessCodeReader {
 
     func copyValue(for secretId: String) {
         guard let code = code(secretId) else { return }
-        clipboard(code.secretValue)
+        SensitivePasteboard.copy(code.secretValue)
     }
 
     func editCode(_ secretId: String) {
         guard let code = code(secretId) else { return }
         openResult(code)
+    }
+
+    /// Deleted from its editor. With no word typed there are no results to miss it in.
+    func hasLost(_ secretId: String) -> Bool {
+        loadedOnce && code(secretId) == nil
     }
 }

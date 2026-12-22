@@ -62,7 +62,8 @@ struct AccessCodesSearchView: View {
         // Nothing on the code's page changes it: Edit pushes, and the codes are read again on the way back.
         .opensBeside(
             placeholder: "Pick a code to see it here.",
-            searchFailed: viewModel.errorMessage != nil,
+            // Refused: there is no code to keep open.
+            searchFailed: viewModel.errorMessage != nil && !viewModel.accessDenied,
             onItemChanged: {},
             { code in AnyView(AccessCodePage(viewModel: viewModel, codeId: code.id)) }
         )

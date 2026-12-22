@@ -213,7 +213,8 @@ final class AccessCodesViewModel: ListOfRowsDataSource {
         rebuild()
     }
 
-    func showOnly(_ secretId: String) {
+    /// A tap on a row shows its code.
+    func opened(_ secretId: String) {
         revealedIds = [secretId]
         rebuild()
     }
@@ -454,5 +455,10 @@ extension AccessCodesViewModel: AccessCodeReader {
 
     func editCode(_ secretId: String) {
         openKebab(for: secretId)
+    }
+
+    /// The list closes a row it lost.
+    func hasLost(_: String) -> Bool {
+        false
     }
 }
