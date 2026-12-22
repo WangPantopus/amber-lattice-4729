@@ -151,7 +151,8 @@ sealed interface BusinessCard {
 
     data class Loading(override val pin: BusinessPin) : BusinessCard
 
-    data class Failed(override val pin: BusinessPin) : BusinessCard
+    /** Its read failed; [gone] when the server says there is no such listing (any more), so asking again is no use. */
+    data class Failed(override val pin: BusinessPin, val gone: Boolean = false) : BusinessCard
 
     data class Listing(override val pin: BusinessPin, val detail: BusinessListingDetail, val attribution: String?) : BusinessCard
 
@@ -1178,7 +1179,7 @@ class BusinessMapViewModel
                         )
                     }
                 }
-                is NetworkResult.Failure -> BusinessCard.Failed(pin)
+                is NetworkResult.Failure -> BusinessCard.Failed(pin, gone = answer.error is NetworkError.NotFound)
             }
 
         /** A read's answer. One that failed keeps what the card had ([kept]), unless the server says it is gone. */

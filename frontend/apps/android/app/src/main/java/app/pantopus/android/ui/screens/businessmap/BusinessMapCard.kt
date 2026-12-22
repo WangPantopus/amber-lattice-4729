@@ -99,7 +99,7 @@ internal fun BusinessCardView(
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 24.dp).testTag(tag)) {
         when (card) {
             is BusinessCard.Loading -> CardLoading(card.pin, origin)
-            is BusinessCard.Failed -> CardFailed(card.pin, actions)
+            is BusinessCard.Failed -> CardFailed(card, actions)
             is BusinessCard.Listing -> ListingCard(card.detail, card.pin, origin, actions)
             is BusinessCard.OnPantopus -> PantopusCard(card, origin, actions)
         }
@@ -130,16 +130,17 @@ private fun CardLoading(
 
 @Composable
 private fun CardFailed(
-    pin: BusinessPin,
+    card: BusinessCard.Failed,
     actions: BusinessCardActions,
 ) {
-    if (pin.name.isNotBlank()) Title(pin.name)
+    if (card.pin.name.isNotBlank()) Title(card.pin.name)
     Text(
-        "Couldn't load this business.",
+        if (card.gone) "This listing isn't on the map any more." else "Couldn't load this business.",
         fontSize = 15.sp,
         color = PantopusColors.appTextSecondary,
         modifier = Modifier.padding(top = 6.dp),
     )
+    if (card.gone) return
     CardButton("Try again", primary = true, modifier = Modifier.padding(top = 12.dp).fillMaxWidth(), onClick = actions.retry)
 }
 
