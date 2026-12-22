@@ -67,6 +67,7 @@ struct GigSavedSearchesSection: View {
             RefreshNotice(text: "Couldn't load your saved searches.") {
                 Task { await viewModel.refresh() }
             }
+            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
     }
 
@@ -137,6 +138,8 @@ struct GigSavedSearchRow: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        // Its own group, so the row's name isn't written over its switch's and Delete's.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("savedSearches.row_\(row.id)")
     }
 }
