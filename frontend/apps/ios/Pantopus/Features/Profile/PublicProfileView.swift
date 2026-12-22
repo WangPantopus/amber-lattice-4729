@@ -59,6 +59,9 @@ public struct PublicProfileView: View {
     @State var showOwnerPieces = false
     @Environment(\.dynamicTypeSize) var typeSize
     @Environment(\.openURL) var openURL
+    /// The list this page is open beside, on a big screen. Told of a change made here, it keeps the page open when the
+    /// person leaves its rows.
+    @Environment(\.besideList) private var besideList
     /// Where a person's Moments play from the "Moments" row (as a tap on their ring plays them).
     @Environment(\.momentsRingStage) var momentsStage
     /// The row's own stage, for when the tabs' stage can't show the viewer (this page is itself shown over the tabs).
@@ -341,6 +344,7 @@ public struct PublicProfileView: View {
                         }
                     }
                 )
+                .sheetLeavesScreenColumn()
             }
         )
         // Your own profile: Preview as, your month, sharing, Log out (`PublicProfileView+Owner.swift`).
@@ -387,6 +391,7 @@ public struct PublicProfileView: View {
             Task { await viewModel.reloadPinned() }
         }
         .accessibilityIdentifier("publicProfile")
+        .onChange(of: viewModel.edgeChanges) { besideList?.itemChanged() }
         .task { await viewModel.load() }
         // A fold or a turn makes this screen anew around the same model: it
         // reads again only once the profile has left the screen.

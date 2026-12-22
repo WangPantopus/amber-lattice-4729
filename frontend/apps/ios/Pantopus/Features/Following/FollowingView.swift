@@ -55,9 +55,10 @@ public struct FollowingView: View {
                 onMarkSeen: { Task { await viewModel.markSeen(target) } },
                 onMute: { days in Task { await viewModel.mute(target, days: days) } },
                 onUnfollow: {
-                    // The Beacon beside the list goes with its row: its page would still say Following.
-                    if openedHandle == target.handle { openedHandle = nil }
-                    Task { await viewModel.unfollow(target) }
+                    Task {
+                        await viewModel.unfollow(target)
+                        closeOpenedOnceUnfollowed()
+                    }
                 },
                 onNotificationLevel: { level in
                     Task { await viewModel.setNotificationLevel(target, level: level) }
@@ -75,8 +76,10 @@ public struct FollowingView: View {
             presenting: bindable.pendingBulkUnfollow
         ) { request in
             Button("Unfollow", role: .destructive) {
-                openedHandle = nil
-                Task { await viewModel.confirmBulkUnfollow(request) }
+                Task {
+                    await viewModel.confirmBulkUnfollow(request)
+                    closeOpenedOnceUnfollowed()
+                }
             }
             .accessibilityIdentifier("followingBulkUnfollow.confirm")
             Button("Cancel", role: .cancel) { viewModel.cancelBulkUnfollow() }
@@ -190,6 +193,20 @@ public struct FollowingView: View {
     /// The Beacon's page as the tab root pushes it.
     private func beaconBeside(_ handle: String, from openBeside: OpenBeside) -> AnyView? {
         openBeside(HubRoute.beaconProfile(handle: handle), YouRoute.beaconProfile(handle: handle))
+    }
+
+    /// The Beacon beside the list goes with its row once it is unfollowed from the list: its page would still say
+    /// Following. One the server kept, or another one, stays open.
+    private func closeOpenedOnceUnfollowed() {
+        guard let openedHandle else { return }
+        switch viewModel.state {
+        case let .loaded(sections, _, _):
+            if !sections.contains(where: { $0.rows.contains { $0.handle == openedHandle } }) { self.openedHandle = nil }
+        case .empty:
+            self.openedHandle = nil
+        case .loading, .error:
+            break
+        }
     }
 
     private var hasRows: Bool {
