@@ -292,7 +292,8 @@ struct ReinventedPostWindowHost: View {
             .background(Theme.Color.appBg)
         }
         .modifier(chrome(size: frame))
-        .background { closeKey }
+        // Escape (an iPad with a keyboard) closes a post's window; a playing Moment's keys are the viewer's (`MomentsViewerKeys`).
+        .closesOnEscape { model.close() }
     }
 
     /// The window's shape, shadow, top bar handle and name.

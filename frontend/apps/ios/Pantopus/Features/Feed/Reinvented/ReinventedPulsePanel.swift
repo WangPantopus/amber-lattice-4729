@@ -116,7 +116,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         .onChange(of: folded) { _, _ in report(in: self.area) }
         .onDisappear { place.rested(nil) }
         // ⌘L on an iPad with a keyboard: the list in and out.
-        .pulseShortcut("Show or put away the list", KeyboardShortcut("l")) { folded ? bringIn() : putAway(right: awayRight) }
+        .unseenShortcut("Show or put away the list", KeyboardShortcut("l")) { folded ? bringIn() : putAway(right: awayRight) }
     }
 
     // MARK: - Where it is
