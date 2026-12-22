@@ -1,30 +1,30 @@
 // "+ Ask / Kind" in the Studio (Pulse, reinvented, phase 1 piece 11; coord CONTRACT 6d): the picture or the words become
 // one of today's Pulse posts, the October 13 kinds (LEAD-2, 02:28), posted with today's request (`POST /api/posts`) plus
-// the Studio's `studio` field. Nothing here is a new kind: each is a post type today's composer already makes.
+// the Studio's `studio` field. Nothing here is a new kind: each is a post type today's composer already makes. What each is
+// called is in one place for the whole of the new Pulse: ../pulse/kindNames.
 
 import type { PostType } from '@pantopus/types';
 
 export type StudioKind = 'ask_local' | 'alert' | 'lost_found' | 'recommendation' | 'local_update' | 'event' | 'neighborhood_win';
 
-export const STUDIO_KINDS: { kind: StudioKind; name: string; hint: string }[] = [
-  { kind: 'ask_local', name: 'Question', hint: 'Answers will show under it' },
-  { kind: 'alert', name: 'Heads-up', hint: 'Shows first, in red, on the map' },
-  { kind: 'lost_found', name: 'Lost and found', hint: 'Stays until it’s claimed' },
-  { kind: 'recommendation', name: 'Spot', hint: 'Stays on the map and in your Atlas' },
-  { kind: 'local_update', name: 'Learning', hint: 'Stays on the map and in your Atlas' },
-  { kind: 'event', name: 'Event', hint: 'Shows on the map until it happens' },
+export const STUDIO_KINDS: { kind: StudioKind; hint: string }[] = [
+  { kind: 'ask_local', hint: 'Answers will show under it' },
+  { kind: 'alert', hint: 'Shows first, in red, on the map' },
+  { kind: 'lost_found', hint: 'Stays until it’s claimed' },
+  { kind: 'recommendation', hint: 'Stays on the map and in your Atlas' },
+  { kind: 'local_update', hint: 'Stays on the map and in your Atlas' },
+  { kind: 'event', hint: 'Shows on the map until it happens' },
   // Offered only under a made-up name, which takes these four (made-up-names contract; LEAD-2 03:03).
-  { kind: 'neighborhood_win', name: 'Local win', hint: 'Stays on the map and in your Atlas' },
+  { kind: 'neighborhood_win', hint: 'Stays on the map and in your Atlas' },
 ];
 
 // The kinds a post under one's own name may be, and under a made-up name (words only, people nearby).
 export const OWN_NAME_KINDS: StudioKind[] = ['ask_local', 'alert', 'lost_found', 'recommendation', 'local_update', 'event'];
 export const MADE_UP_NAME_KINDS: StudioKind[] = ['ask_local', 'recommendation', 'local_update', 'neighborhood_win'];
 
-export const kindName = (kind: StudioKind) => STUDIO_KINDS.find((k) => k.kind === kind)!.name;
 export const kindHint = (kind: StudioKind) => STUDIO_KINDS.find((k) => k.kind === kind)!.hint;
 
-// The kinds that may go to Explore (CONTRACT 6d/6f: a Spot, Learning or Event with a place, under one's own name).
+// The kinds that may go to Explore (CONTRACT 6d/6f: a Spot, Update or Event with a place, under one's own name).
 export const EXPLORE_KINDS: StudioKind[] = ['recommendation', 'local_update', 'event'];
 
 // What a Heads-up is about (today's SafetyAlertFields, in its words).

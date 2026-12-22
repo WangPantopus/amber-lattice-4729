@@ -6,6 +6,8 @@ import type { FeedComposerDraft } from '@/lib/feedComposerEvents';
 import PostLayersBar from '@/components/reinvented/pulse/PostLayersBar';
 import type { PostLayersDraft } from '@/components/reinvented/pulse/postLayers';
 import { usePulseReinvented } from '@/components/reinvented/usePulseReinvented';
+import { useReinventedOn } from '@/components/reinvented/pulse/useReinventedOn';
+import { kindNameOf, kindOf } from '@/components/reinvented/pulse/kindNames';
 import { Camera, Home, Link2, MapPin, Store, Tag, User, type LucideIcon } from 'lucide-react';
 import type {
   Audience,
@@ -22,7 +24,7 @@ import PostLocationPicker from './PostLocationPicker';
 import type { SportsComposerMetadata, TopicKey } from '@/constants/feedTopics';
 import { SPORTS_COMPOSER_INLINE_INTENTS, SPORTS_SCOPE_LABELS } from '@/constants/feedTopics';
 import { usePostForm, type PostFormState, type ProfileVisibilityScope } from './composer/usePostForm';
-import IntentSelector, { INTENTS } from './composer/IntentSelector';
+import IntentSelector, { INTENTS, type IntentDef } from './composer/IntentSelector';
 import EventFields from './composer/EventFields';
 import SafetyAlertFields from './composer/SafetyAlertFields';
 import DealFields from './composer/DealFields';
@@ -352,6 +354,9 @@ export default function PostComposer({
   studioBar = false,
 }: PostComposerProps) {
   const isEdit = editPost != null;
+  // The new Pulse's one name for each kind while the switch is on for the person; off, today's names.
+  const newNames = useReinventedOn(false);
+  const nameOf = (intent: IntentDef) => (newNames ? kindNameOf(intent.key) : intent.label);
   // An edit never quotes: the edit screen keeps working as it did and sends no quotedPostId.
   const quoting = quotedPost != null && !isEdit;
   const [editSeed] = useState(() => (editPost ? formStateFromPost(editPost) : undefined));
@@ -1093,6 +1098,7 @@ export default function PostComposer({
         <IntentSelector
           onSelect={selectIntent}
           promptTestId={textBoxTestId}
+          nameOf={nameOf}
           user={user}
           activeSurface={activeSurface}
           // Match submission rules in both the Place and global composers.
@@ -1111,8 +1117,8 @@ export default function PostComposer({
               <span>{activeIntent.icon}</span>
               <span className="text-sm font-semibold" style={{ color: activeIntent.textColor }}>
                 {editPost
-                  ? getPostTypeConfig(editPost.post_type).label
-                  : activeIntent.label === 'Share' ? 'General Post' : activeIntent.label}
+                  ? newNames ? kindOf(editPost) : getPostTypeConfig(editPost.post_type).label
+                  : !newNames && activeIntent.label === 'Share' ? 'General Post' : nameOf(activeIntent)}
               </span>
             </div>
             {!isNetworkSurface && !isEdit && (
@@ -1123,7 +1129,7 @@ export default function PostComposer({
                     onClick={() => { setField('selectedIntent', intent.key); setShowPurposePicker(false); }}
                     className="flex h-7 w-7 items-center justify-center rounded-full text-xs transition hover:scale-110"
                     style={{ background: `${intent.color}15` }}
-                    title={intent.label}
+                    title={nameOf(intent)}
                   >
                     {intent.icon}
                   </button>
@@ -1372,7 +1378,7 @@ export default function PostComposer({
                         style={{ background: intent.bgLight, color: intent.textColor, borderColor: `${intent.color}30` }}
                       >
                         <span className="text-base">{intent.icon}</span>
-                        {intent.label}
+                        {nameOf(intent)}
                       </button>
                     ))
                   : sportsTopicActive && !isNetworkSurface
@@ -1424,7 +1430,7 @@ export default function PostComposer({
                           style={{ background: item.bg, color: item.color, borderColor: `${item.color}30` }}
                         >
                           <span className="text-base">{item.icon}</span>
-                          {item.label}
+                          {newNames ? kindNameOf(PURPOSE_TO_POST_TYPE[item.purpose]) : item.label}
                         </button>
                       ))}
               </div>
