@@ -147,7 +147,7 @@ public struct ComposeBroadcastView: View {
                     errorBanner(message)
                 }
                 // On a big screen wide enough: the composer, with the broadcast as it will look and the earlier ones
-                // beside it. One stack elsewhere.
+                // beside it, or under it where one column fits. A phone's stack has no preview.
                 PadSectionStack {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
                         editor
@@ -156,7 +156,8 @@ public struct ComposeBroadcastView: View {
                     }
                     .padSectionColumn(.leading, order: 0)
                     ComposeBroadcastPreview(draft: viewModel.draft)
-                        .padSectionColumn(.trailing, order: 1)
+                        .padding(.top, WideLayout.isBigScreen ? Spacing.s4 : Spacing.s0)
+                        .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                     recentBroadcastsSection
                         .padding(.top, Spacing.s4)
                         .padSectionColumn(.trailing, order: 2)
