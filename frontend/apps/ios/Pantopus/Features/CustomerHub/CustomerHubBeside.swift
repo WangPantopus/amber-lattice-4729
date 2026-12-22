@@ -90,7 +90,7 @@ extension CustomerHubViewModel {
         let elsewhere = row.id.hasPrefix("customerHub.row.package:") ? "Open packages" : "Open plan"
         return BesideListNote(
             icon: icon,
-            title: hasTime ? "Up next" : status,
+            title: hasTime ? "Up next" : status.isEmpty ? nil : status,
             line: lines.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"),
             action: BesideListNote.Action(title: opening?.openWords ?? elsewhere, identifier: "customerHub.openNext") { open(row) },
             identifier: "customerHub.besideNote"
