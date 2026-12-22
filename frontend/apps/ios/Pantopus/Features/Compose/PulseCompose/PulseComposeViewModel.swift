@@ -420,6 +420,12 @@ public final class PulseComposeViewModel {
     var postLayers: ReinventedPostLayers?
     /// The post went out without them because the switch had gone off: the toast says so.
     @ObservationIgnored private var postLayersLeftOff = false
+    /// Opened from the new Pulse's +: the post leads its list there, which says that it went out.
+    @ObservationIgnored var fromPulse = false
+    /// What is counted about it; nil unless the new Pulse's + started it.
+    @ObservationIgnored var making: ReinventedMaking?
+    /// Why the last press on Post was refused; nil when it wasn't (a question first, or the post was saved).
+    @ObservationIgnored private var refusal: ReinventedMaking.Refusal?
     /// The new post this composer made whose attachments still have to go up (their upload failed, and Post is tapped
     /// again as an edit of it): the try that finishes it is announced as the new post it is.
     @ObservationIgnored private var createdAwaitingMedia: PulsePostCreated?
@@ -996,12 +1002,20 @@ public final class PulseComposeViewModel {
 
     /// Send the create or update body. Returns true on success.
     @discardableResult
-    public func submit() async -> Bool { // swiftlint:disable:this cyclomatic_complexity
+    public func submit() async -> Bool {
         if isSubmitting { return false }
+        refusal = .server
+        let sent = await send()
+        if sent { making?.sent(from: .form) } else if let refusal { making?.refused(refusal, in: .form) }
+        return sent
+    }
+
+    private func send() async -> Bool { // swiftlint:disable:this cyclomatic_complexity
         // Earlier answers still on their way would only arrive behind the post.
         earlierAnswersTask?.cancel()
         earlierAnswersQuery = ""
         if let invalidField = validateAll() {
+            refusal = invalidField.refusal
             shakeTrigger &+= 1
             toast = ToastMessage(text: "Fix the highlighted field.", kind: .error)
             Analytics.track(.formPulseComposeValidationError(
@@ -1020,7 +1034,12 @@ public final class PulseComposeViewModel {
         }
         // A live posting restriction refuses the draft; AI-suggested words wait for "Post this?"; the check before
         // posting may hold it for Edit or Post anyway.
-        guard !isBlockedByPrecheck(), !needsAIConfirmation(), await !needsSecondLook() else { return false }
+        guard !isBlockedByPrecheck() else { return false }
+        guard !needsAIConfirmation() else {
+            refusal = nil
+            return false
+        }
+        guard await !needsSecondLook() else { return false }
         state = .submitting
         if editingPostId == nil {
             await refreshGPSFixIfNeeded()
@@ -1089,8 +1108,10 @@ public final class PulseComposeViewModel {
                             postId: postId,
                             toConnections: postedToConnections,
                             latitude: createdLatitude,
-                            longitude: createdLongitude
+                            longitude: createdLongitude,
+                            fromPulse: fromPulse
                         )
+                        making?.sent(from: .form)
                     }
                     toast = ToastMessage(
                         text: wasEditing
@@ -1116,6 +1137,8 @@ public final class PulseComposeViewModel {
                     kind: .success
                 )
             }
+            // Pulse says it once it is in front: one line, not two.
+            if fromPulse, !postLayersLeftOff { toast = nil }
             shouldDismiss = true
             // A post whose attachments needed a second try is new all the same: told as an edit, one for connections
             // stayed off the list on screen, as if it hadn't posted.
@@ -1124,7 +1147,8 @@ public final class PulseComposeViewModel {
                     postId: postId,
                     toConnections: postedToConnections,
                     latitude: createdLatitude,
-                    longitude: createdLongitude
+                    longitude: createdLongitude,
+                    fromPulse: fromPulse
                 ) : createdAwaitingMedia
             if let created {
                 // A new post: the new Pulse opens the list it is in and says where it went.
@@ -1137,6 +1161,7 @@ public final class PulseComposeViewModel {
         } catch {
             // No made-up name yet: the name screen opens and the post goes out once a name is taken.
             if opensPenNameSetup(for: error) {
+                refusal = nil
                 state = .idle
                 return false
             }

@@ -28,6 +28,7 @@ extension MomentsComposerModel {
         defer { (isPosting, isSending) = (false, false) }
         let posted = await send(draft)
         if posted { hasPosted = true }
+        if posted { countStudioSent(as: .moment) } else { countStudioRefusal() }
         return posted
     }
 
@@ -78,6 +79,8 @@ extension MomentsComposerModel {
             do {
                 let sent = try await MomentsAPI.send(createEndpoint(body, part: index), as: MomentEnvelope.self)
                 made.append(sent.moment)
+                // A long video's last part goes up last: the list goes to its top once, for that one.
+                if offersPost, index == ready.count - 1 { ReinventedOwnPost.shared.made(moment: sent.moment.id) }
                 ReinventedHomePrompt.shared.offer(if: sent.homePrompt)
             } catch let failure as MomentsFailure {
                 refused(failure)
@@ -136,6 +139,7 @@ extension MomentsComposerModel {
             let created = sent.moment
             ReinventedHomePrompt.shared.offer(if: sent.homePrompt)
             saveChoices()
+            if offersPost { ReinventedOwnPost.shared.made(moment: created.id) }
             MomentsUploader.shared.wentLive(created)
             return true
         } catch let failure as MomentsFailure {

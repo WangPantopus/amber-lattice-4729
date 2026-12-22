@@ -74,8 +74,10 @@ extension ReinventedPulseModel {
     func arrive(_ page: ReinventedListResponse, revision: Int) async {
         let same = place.shown?.list == listKey
         let again = same && place.shown?.box == box
-        if again, place.isAtTop { return showAgain(page, revision: revision) }
-        guard again || same && place.shown?.box != nil && box != nil else { return land([page], keeping: [], revision: revision) }
+        let toTop = place.startsAtTop
+        place.startsAtTop = false
+        if again, !toTop, place.isAtTop { return showAgain(page, revision: revision) }
+        guard !toTop, again || same && place.shown?.box != nil && box != nil else { return land([page], keeping: [], revision: revision) }
         place.arriving += 1
         defer { place.arriving -= 1 }
         var pages = [page]
