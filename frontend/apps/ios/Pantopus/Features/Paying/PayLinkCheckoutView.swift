@@ -26,31 +26,16 @@ struct PayLinkCheckoutView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    if let stopped = viewModel.stoppedText {
-                        notice(icon: .circleCheck, text: stopped, ink: Theme.Color.success)
-                            .accessibilityIdentifier("payLink.stopped")
+            PayingPage(hasTwoSides: hasTwoSides) { content }
+                .navigationTitle("Payment")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(isPaid ? "Done" : "Close") { close() }
+                            .disabled(viewModel.isPaying)
+                            .accessibilityIdentifier("payLink.close")
                     }
-                    content
                 }
-                .padding(Spacing.s4)
-                .readableColumnBesideFold()
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg)
-            // The reading column goes inside the stack, where it reaches the page (padding outside a stack doesn't),
-            // and keeps beside the Duo's fold: a column of fields and buttons. Close stays in the corner.
-            .readableColumn()
-            .navigationTitle("Payment")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(isPaid ? "Done" : "Close") { close() }
-                        .disabled(viewModel.isPaying)
-                        .accessibilityIdentifier("payLink.close")
-                }
-            }
         }
         .task { await viewModel.load() }
         .dismissesKeyboardOnTapOutside()
@@ -61,18 +46,26 @@ struct PayLinkCheckoutView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.phase {
         case .loading:
-            Shimmer(height: 64, cornerRadius: Radii.lg)
-            Shimmer(height: 160, cornerRadius: Radii.lg)
+            PayingSides {
+                stopped
+                PayingBlocks(alone: [64, 160], beside: [52, 126])
+            } due: {
+                PayingBlocks(beside: [150, 84, 44])
+            }
         case let .failed(message):
-            notice(icon: .alertCircle, text: message, ink: Theme.Color.appTextSecondary)
-            GhostButton(title: "Try again") { await viewModel.retry() }
+            stopped
+            PayingSign(icon: .alertCircle, text: message, ink: Theme.Color.appTextSecondary) {
+                GhostButton(title: "Try again") { await viewModel.retry() }
+            }
         case let .unsettled(message):
-            notice(icon: .clock, text: message, ink: Theme.Color.warningStrong)
-                .accessibilityIdentifier("payLink.unsettled")
-            PrimaryButton(title: "Check again") { await viewModel.retry() }
+            stopped
+            PayingSign(icon: .clock, text: message, ink: Theme.Color.warningStrong, identifier: "payLink.unsettled") {
+                PrimaryButton(title: "Check again") { await viewModel.retry() }
+            }
         case let .ready(preview):
             asked(preview)
         case let .paid(screen):
+            stopped
             // On a big screen the receipt shown to the staff is one centred card, its button as wide under it.
             PaidScreenView(paid: screen) { problem in
                 close()
@@ -83,7 +76,16 @@ struct PayLinkCheckoutView: View {
                 .accessibilityIdentifier("payLink.done")
                 .padBottomActionWidth()
         case .confirming:
+            stopped
             confirming
+        }
+    }
+
+    /// What is asked stands beside paying it. Anything else is one thing to read.
+    private var hasTwoSides: Bool {
+        switch viewModel.phase {
+        case .loading, .ready: true
+        case .failed, .unsettled, .paid, .confirming: false
         }
     }
 
@@ -99,29 +101,42 @@ struct PayLinkCheckoutView: View {
 
     // MARK: - What is asked
 
-    @ViewBuilder
     private func asked(_ preview: PayLinkPreviewDTO) -> some View {
-        business(preview.business)
-        MoneyLinesCard(lines: preview.lineItems.enumerated().map { index, item in
-            MoneyLineDTO(
-                key: "item-\(index)",
-                label: item.quantity > 1 ? "\(item.description) \u{00D7} \(item.quantity)" : item.description,
-                cents: 0,
-                text: item.amountText
-            )
-        })
-        if let memo = preview.memo, !memo.isEmpty { quiet(memo) }
-        if let due = preview.dueDate.flatMap(Self.day), preview.status == "open" { quiet("Due \(due)") }
+        PayingSides {
+            stopped
+            business(preview.business)
+            MoneyLinesCard(lines: preview.lineItems.enumerated().map { index, item in
+                MoneyLineDTO(
+                    key: "item-\(index)",
+                    label: item.quantity > 1 ? "\(item.description) \u{00D7} \(item.quantity)" : item.description,
+                    cents: 0,
+                    text: item.amountText
+                )
+            })
+            if let memo = preview.memo, !memo.isEmpty { quiet(memo) }
+            if let due = preview.dueDate.flatMap(Self.day), preview.status == "open" { quiet("Due \(due)") }
+        } due: {
+            answer(preview)
+        }
+    }
+
+    /// Paying it, or why it can't be.
+    @ViewBuilder
+    private func answer(_ preview: PayLinkPreviewDTO) -> some View {
         switch preview.status {
         case "paid":
-            notice(icon: .circleCheck, text: "This has already been paid.", ink: Theme.Color.appText)
+            PayingNotice(icon: .circleCheck, text: "This has already been paid.", ink: Theme.Color.appText)
         case "void":
-            notice(icon: .alertCircle, text: "The business cancelled this payment request.", ink: Theme.Color.warningStrong)
+            PayingNotice(
+                icon: .alertCircle,
+                text: "The business cancelled this payment request.",
+                ink: Theme.Color.warningStrong
+            )
         case "open":
             if PayLinkCheckoutViewModel.canPay(preview) {
                 paying
             } else {
-                notice(
+                PayingNotice(
                     icon: .alertCircle,
                     text: preview.checkout?.text ?? "This can't be paid right now.",
                     ink: Theme.Color.warningStrong
@@ -131,7 +146,7 @@ struct PayLinkCheckoutView: View {
                 }
             }
         default:
-            notice(icon: .alertCircle, text: "This payment link isn't available.", ink: Theme.Color.warningStrong)
+            PayingNotice(icon: .alertCircle, text: "This payment link isn't available.", ink: Theme.Color.warningStrong)
         }
     }
 
@@ -176,7 +191,7 @@ struct PayLinkCheckoutView: View {
             if let note = quote.noFeeText, !quote.tipsOn { quiet(note) }
         }
         if let message = viewModel.message {
-            notice(icon: .alertTriangle, text: message, ink: Theme.Color.warningStrong)
+            PayingNotice(icon: .alertTriangle, text: message, ink: Theme.Color.warningStrong)
                 .accessibilityIdentifier("payLink.message")
         }
         PrimaryButton(
@@ -197,9 +212,17 @@ struct PayLinkCheckoutView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
             if WideLayout.isBigScreen {
-                // All the choices in one row where each keeps a phone button's width, else two across as on a phone.
+                // All the choices in one row where each keeps a phone button's width, else the business's own in one row
+                // over the other two, else two across as on a phone.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Spacing.s2) { tipButtons(quote, minWidth: 110) }
+                    HStack(spacing: Spacing.s2) {
+                        offeredTips(quote, minWidth: 110)
+                        ownTips(quote, minWidth: 110)
+                    }
+                    VStack(spacing: Spacing.s2) {
+                        HStack(spacing: Spacing.s2) { offeredTips(quote, minWidth: 104) }
+                        HStack(spacing: Spacing.s2) { ownTips(quote, minWidth: 104) }
+                    }
                     tipGrid(quote)
                 }
             } else {
@@ -213,15 +236,21 @@ struct PayLinkCheckoutView: View {
 
     private func tipGrid(_ quote: InvoicePayQuoteDTO) -> some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible())], spacing: Spacing.s2) {
-            tipButtons(quote)
+            offeredTips(quote)
+            ownTips(quote)
         }
     }
 
-    @ViewBuilder
-    private func tipButtons(_ quote: InvoicePayQuoteDTO, minWidth: CGFloat? = nil) -> some View {
+    /// The tips the business offers.
+    private func offeredTips(_ quote: InvoicePayQuoteDTO, minWidth: CGFloat? = nil) -> some View {
         ForEach(quote.tipChoices) { choice in
             tipButton(choice.label, detail: choice.tipText, selection: .preset(key: choice.key), minWidth: minWidth)
         }
+    }
+
+    /// The payer's own amount, or none.
+    @ViewBuilder
+    private func ownTips(_ quote: InvoicePayQuoteDTO, minWidth: CGFloat? = nil) -> some View {
         tipButton("Custom", detail: "Your amount", selection: .custom, minWidth: minWidth)
         if quote.noTip != nil { tipButton("No tip", detail: " ", selection: .noTip, minWidth: minWidth) }
     }
@@ -310,6 +339,14 @@ struct PayLinkCheckoutView: View {
 // MARK: - Pieces
 
 extension PayLinkCheckoutView {
+    /// What "Don't send me payment requests" answered, over whatever the link shows.
+    @ViewBuilder private var stopped: some View {
+        if let text = viewModel.stoppedText {
+            PayingNotice(icon: .circleCheck, text: text, ink: Theme.Color.success)
+                .accessibilityIdentifier("payLink.stopped")
+        }
+    }
+
     private var confirming: some View {
         VStack(spacing: Spacing.s3) {
             Icon(.clock, size: 44, color: Theme.Color.warningStrong)
@@ -324,9 +361,11 @@ extension PayLinkCheckoutView {
                 .padding(.top, Spacing.s2)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, Spacing.s8)
+        .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("payLink.confirming")
+        // The page's own margins above and below it (`PayingPage`).
+        .shortPageCard(padding: Spacing.s5, pageInsets: 2 * Spacing.s4)
     }
 
     private func quiet(_ text: String) -> some View {
@@ -334,21 +373,6 @@ extension PayLinkCheckoutView {
             .font(.system(size: 12.5))
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func notice(icon: PantopusIcon, text: String, ink: Color) -> some View {
-        HStack(alignment: .top, spacing: Spacing.s2) {
-            Icon(icon, size: 16, color: ink)
-            Text(text)
-                .font(.system(size: 13))
-                .foregroundStyle(ink)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Spacing.s0)
-        }
-        .padding(Spacing.s3)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
     }
 
     /// "2026-12-24" as "Dec 24, 2026": a due day is a date, in no time zone.
