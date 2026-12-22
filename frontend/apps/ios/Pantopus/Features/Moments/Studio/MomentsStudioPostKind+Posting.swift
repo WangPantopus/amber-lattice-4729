@@ -104,7 +104,10 @@ extension MomentsComposerModel {
         defer { (isPosting, isSending) = (false, false) }
         error = nil
         let placed = studioPostPlaced
-        if placed { await freshenStudioFix() }
+        if placed {
+            await freshenStudioFix()
+            await readStudioPlaceAtPin()
+        }
         guard !placed || pin != nil else {
             error = "Turn on location for Pantopus in Settings, or choose Friends."
             return false
@@ -222,7 +225,7 @@ extension MomentsComposerModel {
             postAs: madeUp ? "pen_name" : "personal",
             latitude: placed ? pin?.latitude : nil,
             longitude: placed ? pin?.longitude : nil,
-            locationName: placed ? pickedVenue?.name : nil,
+            locationName: placed ? studioPlaceName : nil,
             gpsTimestamp: gps.map { MomentTime.string($0.at) },
             gpsLatitude: gps?.coordinate.latitude,
             gpsLongitude: gps?.coordinate.longitude,
@@ -286,9 +289,20 @@ extension MomentsComposerModel {
     /// A fix at most four and a half minutes old, as a Moment's Post takes (`+Posting`).
     private func freshenStudioFix() async {
         guard capture == nil, fix == nil || Date().timeIntervalSince(fix?.at ?? .distantPast) > 270 else { return }
+        let picked = pickedVenue
         if let fresh = await location.requestCurrent(timeoutSeconds: 6) {
             fix = (fresh, Date())
             fixHeight = location.cachedHeight()
+            // A picked place is kept for the spot it was picked around: the new fix, a few steps off, dropped it.
+            if let picked, let basePin {
+                venue = MomentVenue(
+                    placeId: picked.placeId,
+                    name: picked.name,
+                    latitude: picked.latitude,
+                    longitude: picked.longitude,
+                    around: basePin
+                )
+            }
         }
     }
 
