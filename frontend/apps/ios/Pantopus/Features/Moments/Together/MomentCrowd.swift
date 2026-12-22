@@ -151,6 +151,16 @@ final class MomentCrowdPrompt {
 struct MomentCrowdView: View {
     /// The picture's box: room for the heading, the picture and the slider on the smallest iPhone.
     static let pictureHeight: CGFloat = 400
+    /// The heading, the slider and the margins around the picture, when the picture takes the rest of the sheet.
+    private static let besidePicture: CGFloat = 180
+
+    /// The picture's box in a sheet `length` tall whose content is `width` wide. On a big screen (an iPad's page
+    /// sheet, the open Duo): the sheet's height less the heading and the slider, no taller than a tall Moment at that
+    /// width (9:16) and never under the phone's box. On phones the phone's box.
+    static func sceneBox(in length: CGFloat, width: CGFloat, bigScreen: Bool) -> CGFloat {
+        guard bigScreen else { return pictureHeight }
+        return max(pictureHeight, min(length - besidePicture, width * 16 / 9).rounded(.down))
+    }
 
     let id: String
     @State private var scene: MomentCrowdStore.Scene?
@@ -159,6 +169,8 @@ struct MomentCrowdView: View {
     /// The name tapped: that person's profile, shown in the scene's place; its back returns to the scene. (A sheet over
     /// this one closed the scene on the simulator.)
     @State private var profile: MomentsViewerProfile?
+    /// The scene's width, for its picture's box on a big screen.
+    @State private var width: CGFloat = 0
 
     var body: some View {
         if let profile {
@@ -189,6 +201,7 @@ struct MomentCrowdView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
@@ -206,14 +219,17 @@ struct MomentCrowdView: View {
         let start = scene.moments.firstIndex { $0.id == scene.center } ?? 0
         let index = min(last, max(0, Int((at ?? Double(start)).rounded())))
         let moment = scene.moments[index]
+        let bigScreen = WideLayout.isBigScreen
+        let boxWidth = width
         // One box for every phone's picture, so a tall one never pushes "Walk around it" off the screen while scrubbing.
+        // On a big screen the box takes the sheet's height, so the scene is large with the slider under it.
         AsyncImage(url: moment.kind == .video ? moment.poster : moment.media) { image in
             image.resizable().scaledToFit()
         } placeholder: {
             Theme.Color.appSurfaceSunken
         }
         .frame(maxWidth: .infinity)
-        .frame(height: Self.pictureHeight)
+        .containerRelativeFrame(.vertical) { length, _ in Self.sceneBox(in: length, width: boxWidth, bigScreen: bigScreen) }
         .background(Color.black)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
         .accessibilityLabel(moment.caption ?? "\(moment.author.name)’s view")
