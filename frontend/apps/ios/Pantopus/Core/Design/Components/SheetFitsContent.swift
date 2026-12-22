@@ -99,24 +99,62 @@ private struct PageFittedSheetOnIPad: ViewModifier {
     @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), SheetFitsContentOnIPad.fitsContent(sheetWidthClass, in: sceneID) {
-            content
-                .sheetLeavesScreenColumn()
-                .environment(\.sheetIsFittedCard, true)
-                .presentationSizing(.page.fitted(horizontal: false, vertical: true))
-                .presentationDragIndicator(.hidden)
+        content.sheetRules(SheetRules(
+            isFitted: SheetFitsContentOnIPad.fitsContent(sheetWidthClass, in: sceneID),
+            isPageWide: true,
+            detents: detents,
+            selection: selection,
+            dragIndicator: dragIndicator
+        ))
+    }
+}
+
+/// A sheet's size and handle: fitted to its content in a card, else its detents.
+private struct SheetRules: ViewModifier {
+    let isFitted: Bool
+    let isPageWide: Bool
+    let detents: Set<PresentationDetent>?
+    let selection: Binding<PresentationDetent>?
+    let dragIndicator: Visibility
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *), isFitted {
+            if isPageWide {
+                content
+                    .presentationSizing(.page.fitted(horizontal: false, vertical: true))
+                    .presentationDragIndicator(.hidden)
+            } else {
+                content
+                    .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+                    .presentationDragIndicator(.hidden)
+            }
         } else if let detents, let selection {
             content
-                .sheetLeavesScreenColumn()
                 .presentationDetents(detents, selection: selection)
                 .presentationDragIndicator(dragIndicator)
         } else if let detents {
             content
-                .sheetLeavesScreenColumn()
                 .presentationDetents(detents)
                 .presentationDragIndicator(dragIndicator)
         } else {
-            content.sheetLeavesScreenColumn()
+            content
+        }
+    }
+}
+
+private extension View {
+    /// On an iPad the rules are on an empty view behind the content (the system reads them from anywhere in a sheet): they
+    /// change when the window is resized across the regular/compact line, and on the content itself that made it anew, with
+    /// its text, focus and scroll place lost. Elsewhere they never change and are on the content.
+    @ViewBuilder
+    func sheetRules(_ rules: SheetRules) -> some View {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            sheetLeavesScreenColumn()
+                .environment(\.sheetIsFittedCard, rules.isFitted)
+                .background { Color.clear.modifier(rules) }
+        } else {
+            sheetLeavesScreenColumn()
+                .modifier(rules)
         }
     }
 }
@@ -149,30 +187,21 @@ private struct SheetFitsContentOnIPad: ViewModifier {
     @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), Self.fitsContent(sheetWidthClass, in: sceneID) {
-            content
-                .sheetLeavesScreenColumn()
-                .environment(\.sheetIsFittedCard, true)
-                .presentationSizing(.form.fitted(horizontal: false, vertical: true))
-                .presentationDragIndicator(.hidden)
-        } else if let selection {
-            content
-                .sheetLeavesScreenColumn()
-                .presentationDetents(detents, selection: selection)
-                .presentationDragIndicator(dragIndicator)
-        } else {
-            content
-                .sheetLeavesScreenColumn()
-                .presentationDetents(detents)
-                .presentationDragIndicator(dragIndicator)
-        }
+        content.sheetRules(SheetRules(
+            isFitted: Self.fitsContent(sheetWidthClass, in: sceneID),
+            isPageWide: false,
+            detents: detents,
+            selection: selection,
+            dragIndicator: dragIndicator
+        ))
     }
 
     /// An iPad whose app window is regular width. The sheet's own width class isn't the window's: a form sheet can be compact
     /// inside a regular window. `sceneID` is the window the sheet is in (`\.appSceneID`): two windows side by side can
     /// differ. Where it isn't known, the window in use, which is the one that just opened the sheet.
     static func fitsContent(_: UserInterfaceSizeClass?, in sceneID: String?) -> Bool {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return false }
+        // The fitted sizes are iOS 18's.
+        guard #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad else { return false }
         let scene = sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
         return scene?.traitCollection.horizontalSizeClass != .compact
     }
