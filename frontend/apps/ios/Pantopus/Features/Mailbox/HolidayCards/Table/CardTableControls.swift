@@ -251,6 +251,13 @@ struct CardTableControls: View {
             // Over an enlarged card the hint needs its glass to read.
             hintOnGlass: model.isZoomed
         ) { model.primary() }
+            // A card by link: "Send the link" and "Send it again" open the share here on an iPad; phones and the Duo keep
+            // the sheet.
+            .systemShareSheet(
+                isPresented: Binding(get: { model.linkShareText != nil }, set: { if !$0 { model.linkShareText = nil } }),
+                onCompleted: { model.linkSent() },
+                items: { [model.linkShareText ?? ""] }
+            )
             .frame(width: max(0, contentWidth - 32))
             .padding(.leading, 16)
             .padding(.bottom, safeArea.bottom + 8)
