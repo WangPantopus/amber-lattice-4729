@@ -51,16 +51,16 @@ open class BusinessPosRepository
 
         private val _without = MutableStateFlow<Set<String>>(emptySet())
 
-        /** Businesses whose server knows no registers (it answered 404, as an older one does): there is nothing to open. */
+        /** Businesses whose server knows no registers, an older one: there is nothing to open. */
         val without: StateFlow<Set<String>> = _without.asStateFlow()
 
         open suspend fun connections(businessId: String): NetworkResult<List<PosProviderDto>> {
-            val answer = safeApiCall { api.connections(businessId).providers.orEmpty() }
-            when {
-                answer is NetworkResult.Success -> _without.update { it - businessId }
-                answer is NetworkResult.Failure && answer.error == NetworkError.NotFound -> _without.update { it + businessId }
-            }
-            return answer
+            val answer = safeApiCall(surfaceNotFoundBody = true) { api.connections(businessId).providers.orEmpty() }
+            if (answer is NetworkResult.Success) _without.update { it - businessId }
+            val missing = (answer as? NetworkResult.Failure)?.error?.takeIf { it.code == NetworkError.NotFound.code } ?: return answer
+            // A server that knows registers gives its reason a code; without one it doesn't know the address itself.
+            if (missing.refusalCode() == null) _without.update { it + businessId }
+            return NetworkResult.Failure(NetworkError.NotFound)
         }
 
         open suspend fun connect(

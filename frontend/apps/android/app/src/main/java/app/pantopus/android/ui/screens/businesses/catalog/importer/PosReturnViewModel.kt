@@ -23,7 +23,7 @@ class PosReturnViewModel
         /** Businesses whose server knows no registers. */
         val without: StateFlow<Set<String>> = pos.without
 
-        /** Asks once whether this business's server knows registers, so that the Catalog tab offers them only then, as the web does. */
+        /** Asks whether this business's server knows registers, so that the Catalog tab offers them only then, as the web does. */
         fun look(businessId: String) {
             viewModelScope.launch { pos.connections(businessId) }
         }
