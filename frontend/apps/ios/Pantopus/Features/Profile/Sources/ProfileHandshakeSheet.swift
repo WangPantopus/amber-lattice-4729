@@ -48,7 +48,8 @@ struct ProfileHandshakeSheet: View {
         .frame(idealHeight: cardHeight)
         .task { if case .starting = model.phase { await model.open() } }
         .onChange(of: shownCode, initial: true) { _, code in model.holdTogether(showing: code) }
-        .onDisappear { model.close() }
+        .onAppear { model.sheetAppeared() }
+        .onDisappear { model.sheetDisappeared() }
         .sensoryFeedback(.success, trigger: model.touch.passed)
         .onChange(of: model.problem) { _, problem in
             if let problem { AccessibilityNotification.Announcement(problem).post() }

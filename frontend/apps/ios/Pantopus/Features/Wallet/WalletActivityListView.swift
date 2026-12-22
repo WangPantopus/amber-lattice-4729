@@ -114,31 +114,13 @@ public struct WalletActivityListView: View {
     }
 }
 
-/// A big screen's list: each day's payments as cards, as many across as fit, under the day. Where one column fits (and on
-/// the closed Duo) it is the phone's one card of rows, in the same grid, so folding or turning keeps the place.
+/// A big screen's list: a card for each payment, its day on it, running on across as many columns as fit (most days have
+/// one payment, so a row for each day would leave the other columns blank). Where one column fits (and on the closed Duo)
+/// it is the phone's one card of rows under their days, in the same grid, so folding or turning keeps the place.
 private struct WalletActivityGrid: View {
     let items: [WalletActivityItem]
     let columns: [GridItem]?
     let onAppearLast: (WalletActivityItem) -> Void
-
-    private struct Day: Identifiable {
-        let title: String
-        var items: [WalletActivityItem]
-        /// The day's first payment: two days far apart can share a title.
-        var id: String {
-            items[0].id
-        }
-    }
-
-    private var days: [Day] {
-        items.reduce(into: []) { days, item in
-            if days.last?.title == item.day {
-                days[days.count - 1].items.append(item)
-            } else {
-                days.append(Day(title: item.day, items: [item]))
-            }
-        }
-    }
 
     var body: some View {
         let cards = columns != nil
@@ -148,18 +130,17 @@ private struct WalletActivityGrid: View {
             alignment: .leading,
             spacing: cards ? Spacing.s3 : Spacing.s0
         ) {
-            ForEach(days) { day in
-                Section {
-                    ForEach(day.items) { item in
-                        WalletActivityRow(item: item, isLast: cards || item.id == items.last?.id)
-                            .background(cards ? Theme.Color.appSurface : Color.clear, in: card)
-                            .overlay(card.stroke(cards ? Theme.Color.appBorder : Color.clear, lineWidth: 1))
-                            .onAppear {
-                                if item.id == items.last?.id { onAppearLast(item) }
-                            }
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    if cards || index == 0 || items[index - 1].day != item.day {
+                        WalletActivityDay(title: item.day, isFirst: cards || index == 0)
                     }
-                } header: {
-                    WalletActivityDay(title: day.title, isFirst: day.id == items.first?.id)
+                    WalletActivityRow(item: item, isLast: cards || index == items.count - 1)
+                }
+                .background(cards ? Theme.Color.appSurface : Color.clear, in: card)
+                .overlay(card.stroke(cards ? Theme.Color.appBorder : Color.clear, lineWidth: 1))
+                .onAppear {
+                    if index == items.count - 1 { onAppearLast(item) }
                 }
             }
         }

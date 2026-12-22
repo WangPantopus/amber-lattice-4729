@@ -102,6 +102,8 @@ struct ProfileCardColumns<Item, ID: Hashable, Card: View>: View {
                         .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index, trimsTop: top)
                 }
             }
+            // The cards' order is theirs alone: without this VoiceOver reads what follows the list before its second card.
+            .accessibilityElement(children: .contain)
         } else {
             ForEach(items, id: id) { card($0) }
         }
@@ -125,6 +127,8 @@ struct ProfileHalves<Leading: View, Trailing: View>: View {
                     .padding(.top, spacing)
                     .placeColumn(.trailing, order: 1, trimsTop: spacing)
             }
+            // As in `ProfileCardColumns`: what follows the halves is read after both.
+            .accessibilityElement(children: .contain)
         } else {
             leading()
             trailing()
