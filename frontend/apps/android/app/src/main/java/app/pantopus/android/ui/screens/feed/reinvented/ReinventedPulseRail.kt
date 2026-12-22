@@ -229,7 +229,7 @@ private fun WhenCard(
 }
 
 /**
- * The one small glass pill under the top line: the filters that are on ("Ask · Tonight"), what Ask the map lit (or found
+ * The one small glass pill under the top line: the filters that are on ("Questions · Tonight"), what Ask the map lit (or found
  * nothing, or could not ask) and what Listen hears, with ✕ to clear them all. Nothing shows while none is on.
  */
 @Composable
