@@ -203,9 +203,20 @@ private struct WideColumnsMargins: ViewModifier {
 final class BigScreenWatch {
     static let shared = BigScreenWatch()
 
-    private(set) var duoIsOpen = false
+    /// The Duo is open now.
+    var duoIsOpen: Bool {
+        lookOnce()
+        return seenOpen
+    }
+
     /// This iPhone is a Duo (seen open, or closed with its side strip), whether it is open now or not.
-    private(set) var isFoldable = false
+    var isFoldable: Bool {
+        lookOnce()
+        return seenFoldable
+    }
+
+    private var seenOpen = false
+    private var seenFoldable = false
     /// The iPhone model the app was last open on with a fold in its window. The fold is only reported once a window is
     /// laid out, after a launch has drawn its first frames, so the next launch starts from this and a screen's tree
     /// (`WideLayout.mayBeBigScreen`) is right from the first one. The model, not a yes: a backup restored to another
@@ -214,12 +225,19 @@ final class BigScreenWatch {
 
     @ObservationIgnored private var watched: [ObjectIdentifier: NSKeyValueObservation] = [:]
     @ObservationIgnored private var tokens: [NSObjectProtocol] = []
+    /// The windows have been looked at (`lookOnce()`), or never need to be.
+    @ObservationIgnored private var hasLooked = false
 
+    /// Asks nothing of a window: UIKit may draw a view to answer, that view asks `shared` whether the screen is big, and
+    /// `shared`, still being made here, would stop the app (every start on an iPhone, 2026-12-22).
     private init() {
         // Only an iPhone can be a Duo; an iPad and the Mac never need the watch.
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            hasLooked = true
+            return
+        }
         if let model = UserDefaults.standard.string(forKey: Self.foldedModelKey) {
-            isFoldable = model == DeviceDescriptor.modelIdentifier
+            seenFoldable = model == DeviceDescriptor.modelIdentifier
         }
         // A window's fold is reported once it is on screen and laid out, which can come after its scene connects or
         // activates (a launch on the open Duo), so a window becoming visible or key reads it again too.
@@ -232,6 +250,13 @@ final class BigScreenWatch {
                 MainActor.assumeIsolated { BigScreenWatch.shared.watchScenes() }
             })
         }
+    }
+
+    /// The first look, with the first question, so the first frame is right on the open Duo. Marked before it looks: a
+    /// view drawn meanwhile gets what is known so far, and is drawn again if that changes.
+    private func lookOnce() {
+        guard !hasLooked else { return }
+        hasLooked = true
         watchScenes()
     }
 
@@ -250,7 +275,8 @@ final class BigScreenWatch {
     @ObservationIgnored private var settling: Task<Void, Never>?
 
     /// Reads the fold now, once the move to the other screen has settled (the regions arrive with the new layout), and
-    /// again a moment later in case the layout took longer. One pending look at a time.
+    /// again a moment later in case the layout took longer. One pending look at a time. The side strip waits for the
+    /// settled looks: this can run while a view is being drawn, and asking a window for its margins draws views.
     private func refresh() {
         readFold()
         settling?.cancel()
@@ -275,22 +301,18 @@ final class BigScreenWatch {
 
     private func readFold() {
         let open = windows.contains { Self.hasFold($0) }
-        if open != duoIsOpen {
-            duoIsOpen = open
-            if open { UserDefaults.standard.set(DeviceDescriptor.modelIdentifier, forKey: Self.foldedModelKey) }
-        }
-        // Once seen, folded or open, the device is a Duo for the rest of the run; only the fold itself is certain enough
-        // to keep for the next one.
-        if open, !isFoldable { isFoldable = true }
+        if open, !seenFoldable { seenFoldable = true }
+        guard open != seenOpen else { return }
+        seenOpen = open
+        if open { UserDefaults.standard.set(DeviceDescriptor.modelIdentifier, forKey: Self.foldedModelKey) }
     }
 
     /// Closed, the Duo's side strip is the window's trailing safe area while it stands upright (it never turns closed); no
-    /// other iPhone has one. Only in the later looks, never in `init`: a window asked for its margins can draw its views
-    /// again at once, and the first to need this watch is a view being drawn. It would ask for the watch while it is
-    /// still being made, and iOS ends the app.
+    /// other iPhone has one. Once seen, folded or open, the device is a Duo for the rest of the run; only the fold itself
+    /// is certain enough to keep for the next one.
     private func readSideStrip() {
-        guard !isFoldable else { return }
-        if windows.contains(where: { $0.safeAreaInsets.right >= 60 && $0.safeAreaInsets.left < 20 }) { isFoldable = true }
+        guard !seenFoldable else { return }
+        if windows.contains(where: { $0.safeAreaInsets.right >= 60 && $0.safeAreaInsets.left < 20 }) { seenFoldable = true }
     }
 
     /// The window has a fold: the open Duo's inner screen, flat or half folded, either way up.
