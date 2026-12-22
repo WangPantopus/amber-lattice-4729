@@ -302,7 +302,8 @@ final class ShareInArrival: Identifiable {
             let url = folder.appendingPathComponent(file.name)
             guard let photo = try? await PulseComposePhoto.shared(file: url, isVideo: file.kind == .video) else { continue }
             read.append(photo)
-            if file.kind == .video, WideLayout.mayBeBigScreen {
+            // For the chat and plan pickers; Pulse's composer shows its own.
+            if file.kind == .video, payload.destination != .pulse, WideLayout.mayBeBigScreen {
                 firstFrames[photo.id.uuidString] = await firstFrame(of: url)
             }
         }
