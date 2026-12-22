@@ -2227,6 +2227,12 @@ Repaired:
 
 **Not checked:** real phones and real pushes; staging and production themselves; Pay & Wallet past the iPhone's own passcode prompt (it asks for the phone's passcode first, as Wallet & Payments did).
 
+**The second round, checked** (December 22) on a local server brought to `dev`'s newest code and database changes, with the same made-up people and businesses and production's own switches, each of them also off for one person: the web's production build at phone, tablet and computer widths, the iPhone app in a simulator, and the Android app in an emulator on a GitHub machine, as you allowed. Every row of the web's old menus and pages, and every text and way into a screen of the two older apps, was compared with the new ones: nothing is gone that wasn't meant to move. Old links and notifications still open the right place. The new web and the new Android app were also used against production's server of today: what it doesn't have yet stays away. Details: `~/pantopus-nav-simplification/status/walk-round2.md`.
+
+**Where it stands on December 22.** The server's and the web's part are in `dev`, and most of the iPhone's. The iPhone's last pull request ([6662](https://github.com/WangPantopus/amber-lattice-4729/pull/6662)) and Android's ([6513](https://github.com/WangPantopus/amber-lattice-4729/pull/6513), [6661](https://github.com/WangPantopus/amber-lattice-4729/pull/6661)) are built and go in when their last pictures are read and their checks on GitHub are green. One last pass over both phones is still to come, from December 28: the iPhone app once more from end to end, also against production's server, and on Android the real map, "View" on a place and the pages that lead to Stripe.
+
+**Not checked in the second round:** real phones and real pushes; staging and production themselves (a search over the whole country on staging needs your own sign-in); a real Stripe account.
+
 These are yours:
 
 - [ ] **Walk it on staging** (staging.pantopus.com; the phones need a build made from `dev`): the side menu, Orders, bookings & rewards, Pay & Wallet, 🔍 and + on Today and Pulse, Order, book & shop, and Business Mode with your own business (and a staff account without Money access, if you have one).
@@ -2248,7 +2254,7 @@ These are yours:
 - [ ] **A pickup order's receipt is on the order,** under Orders, and not in Receipts, which holds bills, bookings, quotes, session packages and plans. Say if you want it in both.
 - [ ] **Gift cards on the phones.** People can buy and use them there; a business can set them up only on the web. Say if you want that screen in the apps.
 - [ ] **One sentence in both phone apps' cookie policy** says "Analytics is opt-in via Settings → Privacy", and there is no such setting. It is live today. Your wording to change, or a setting to add.
-- [ ] **Small things left for later:** on a phone-wide browser about one screen of filters comes before the first result in Order, book & shop; the arrow keys don't move along a strip of tabs; the small "CHRISTMAS" line on the Christmas card is a little faint; in dark, the new Pulse's blue is faint on a searched place; in a window 1,024 to about 1,180 px wide the messages button covers the right end of `Save package` (as before this build); on the web, someone who may not change a business's services still finds `Limits & notice` on the hours page and is refused only at `Done` (also older).
+- [ ] **Small things left for later:** on a phone-wide browser about one screen of filters comes before the first result in Order, book & shop; the arrow keys don't move along a strip of tabs; the small "CHRISTMAS" line on the Christmas card is a little faint; in dark, the new Pulse's blue is faint on a searched place; in a window 1,024 to about 1,180 px wide the messages button covers the right end of `Save package` (as before this build); on the web, someone who may not change a business's services still finds `Limits & notice` on the hours page and is refused only at `Done` (also older); a new Android app that still meets today's production server reads "We couldn't find this order." under Catalog → Registers, until that server is promoted.
 
 ## Big screens: iPad and the iPhone Duo (added December 21)
 
