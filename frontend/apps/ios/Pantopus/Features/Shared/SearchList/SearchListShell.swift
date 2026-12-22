@@ -84,6 +84,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// The field takes the keyboard when the search opens, not again on the
     /// way back from a result (it came back by itself, founder report 2026-10-29).
     @State private var focusedOnOpen = false
+    /// It took the cursor over a list, for an attached keyboard: until something is typed, a tap on a row opens it.
+    @State private var tookCursorOverList = false
 
     public init(
         placeholder: String,
@@ -174,6 +176,14 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         .onAppear {
             guard focusesOnOpen, !focusedOnOpen else { return }
             focusedOnOpen = true
+            fieldFocused = true
+        }
+        // A search that lists before typing leaves the cursor until the field is tapped, so the keyboard doesn't cover
+        // the list; with one attached nothing covers it, and typing starts at once.
+        .onOpeningWithKeyboard {
+            guard WideLayout.isBigScreen, listsBeforeTyping, query.isEmpty, openedResult == nil, !focusedOnOpen else { return }
+            focusedOnOpen = true
+            tookCursorOverList = true
             fieldFocused = true
         }
     }
@@ -295,9 +305,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                         resultsFooter
                     }
                 }
-                // While the field has the keyboard, a tap on the results only
-                // closes it (founder request 2026-10-29); tap again to open one.
-                .closesKeyboardFirst(fieldFocused)
+                // While the field has the keyboard, a tap only closes it (founder request 2026-10-29); tap again to open.
+                .closesKeyboardFirst(fieldFocused && !(tookCursorOverList && query.isEmpty))
             }
             .modifier(SearchListTopResult(topResult: topResult))
             .scrollDismissesKeyboard(.immediately)
