@@ -4,8 +4,8 @@
 //
 //  The new Pulse's list (PHASE-1 §2 pieces 3 and 4): two looks for two lifetimes. A Moment that fades is a borderless
 //  tile, two to a row, with its time left (`ReinventedMomentTiles.swift`); a post that stays is today's Pulse card
-//  (`PulsePostCard`, its reactions, Save, Repost and Reply as everywhere) under a status line ("Question, 3 answers",
-//  "Solved", "Spot", "Plan"). The band's label where the distance band changes ("Your street", "Camas", "2 mi"); the
+//  (`PulsePostCard`, its reactions, Save, Repost and Reply as everywhere) under a status line ("Question · 3 answers",
+//  "Heads-up · Road hazard", "Spot", "Plan"). The band's label where the distance band changes ("Your street", "Camas", "2 mi"); the
 //  end line from the server ("Caught up around you. Keep exploring?").
 //
 
@@ -185,12 +185,15 @@ struct ReinventedPulseList: View {
             here = DeviceLocationProvider.shared.lastKnown().map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
         }
         // A post edited or deleted on its own page, or someone blocked there: the list reads again, as today's Pulse does
-        // (coming back no longer reads it). A reaction, a save or a reply leaves the list and its pages as they are, and
-        // a new post is shown by `ReinventedPostedNote`.
+        // (coming back no longer reads it). A reaction, a save or a reply changes its card where it is ("1 answer") and
+        // leaves the list and its pages, and a new post is shown by `ReinventedPostedNote`.
         .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { note in
             guard note.userInfo?[PulsePostsRefresh.createdKey] == nil else { return }
-            let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange
-            if change?.removed ?? true { Task { await model.refresh(forgettingKept: true) } }
+            if let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange, !change.removed {
+                model.cards.apply(change)
+            } else {
+                Task { await model.refresh(forgettingKept: true) }
+            }
         }
         .accessibilityIdentifier("reinventedPulse.list")
     }
@@ -314,14 +317,12 @@ struct ReinventedPulseList: View {
         let reply: @MainActor () -> Void = { onOpenPost(postId) }
         let going: @MainActor () -> Void = { Task { await cards.tapReaction(postId: postId) } }
         return VStack(alignment: .leading, spacing: 0) {
-            if let status = Self.status(of: card) {
-                Text(status)
-                    .pulseFont(12.5, weight: .bold)
-                    .foregroundStyle(Theme.Color.primaryTint)
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.top, Spacing.s3)
-                    .accessibilityIdentifier("reinventedPulse.status.\(postId)")
-            }
+            Text(Self.status(of: card))
+                .pulseFont(12.5, weight: .bold)
+                .foregroundStyle(Theme.Color.primaryTint)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.top, Spacing.s3)
+                .accessibilityIdentifier("reinventedPulse.status.\(postId)")
             if let line = model.travel(of: postId)?.line {
                 Text(line)
                     .pulseFont(12.5, weight: .semibold)
@@ -332,6 +333,7 @@ struct ReinventedPulseList: View {
             }
             PulsePostCard(
                 content: card,
+                showsKind: false,
                 onTap: { onOpenPost(postId) },
                 onPickReaction: { emoji in Task { await cards.pickReaction(postId: postId, emoji: emoji) } },
                 onRSVP: card.attendees == nil ? nil : going,
@@ -359,23 +361,14 @@ struct ReinventedPulseList: View {
         .padding(.horizontal, Spacing.s3)
     }
 
-    /// The status line for a post that stays, from the kinds today's Pulse has.
-    static func status(of card: PulsePostCardContent) -> String? {
-        let replies = card.commentCount
-        switch card.intent {
-        case .ask:
-            if card.actions.isSolved { return "Solved" }
-            return replies == 1 ? "Question, 1 answer" : "Question, \(replies) answers"
-        case .recommend:
-            // "Spot, 8 want to go" (PHASE-1 §2.3): the Want to go signal's count, on a post that carries signals.
-            let want = card.reaction.signals?.count(of: .wantToGo) ?? 0
-            return want > 0 ? "Spot, \(want) want to go" : "Spot"
-        case .event:
-            let going = card.reaction.likeCount
-            return going > 0 ? "Plan, \(going) going" : "Plan"
-        default:
-            return nil
-        }
+    /// The one line over a post that stays, and the only place its card says its kind (`ReinventedPostKind`); a story from
+    /// Around you says its topic.
+    static func status(of card: PulsePostCardContent) -> String {
+        card.story?.topic ?? card.postKind.line(
+            answers: card.commentCount,
+            wantToGo: card.reaction.signals.map { PostSignalStore.shared.shown($0).count(of: .wantToGo) } ?? 0,
+            going: card.reaction.likeCount
+        )
     }
 }
 

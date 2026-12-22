@@ -8,7 +8,8 @@
 // personal; tz renders the schedule zone.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import * as api from "@pantopus/api";
 import { getAuthToken } from "@pantopus/api";
 import type {
@@ -71,7 +72,7 @@ function blocksValid(days: DayModel[]): boolean {
 }
 
 export default function AvailabilityEditorPage() {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const owner = useSchedulingOwner();
   const params = useParams<{ id: string }>();
   const id = params.id;

@@ -86,8 +86,8 @@ import coil.compose.AsyncImage
 /**
  * The new Pulse's list (PHASE-1 §2 pieces 3 and 4): two looks for two lifetimes. A Moment that fades is a borderless
  * tile, two to a row, with its time left (`ReinventedMomentTiles.kt`); a post that stays is today's Pulse card
- * ([PulsePostCard], its reactions, Save, Repost and the post menu as everywhere) under a status line ("Question, 3
- * answers", "Solved", "Spot", "Plan, 4 going"), in a border. The band's label where the distance band changes ("Your
+ * ([PulsePostCard], its reactions, Save, Repost and the post menu as everywhere) under a line that says what it is and
+ * how it stands ("Question · 3 answers", "Lost · claimed", "Plan · 4 going"), in a border. The band's label where the distance band changes ("Your
  * street", "Camas", "2 mi"), and the server's end line ("Caught up around you. Keep exploring?"). [top] is what the
  * strip draws over the rows.
  */
@@ -501,15 +501,13 @@ private fun PostThatStays(
                 .border(1.dp, PantopusColors.appBorder, shape)
                 .testTag("reinventedPulse.post.${card.id}"),
     ) {
-        reinventedStatus(card)?.let { status ->
-            Text(
-                text = status,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.primary600,
-                modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("reinventedPulse.status.${card.id}"),
-            )
-        }
+        Text(
+            text = reinventedStatus(card),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = PantopusColors.primary600,
+            modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("reinventedPulse.status.${card.id}"),
+        )
         // Who carried it here, who passed it on, or an Eyes-on Ask's window (CONTRACT 8f).
         PulseTravelLine(travel, Modifier.padding(horizontal = Spacing.s4).padding(top = 2.dp))
         val going = { actions.onReact(card.id) }
@@ -526,6 +524,8 @@ private fun PostThatStays(
             // The author's photo and name open their profile, as in today's Pulse.
             onOpenAuthor = card.authorLink?.let { link -> onOpenAuthor?.let { open -> { open(link) } } },
             onOpenQuoted = { id -> origin.openFrom(rowKey) { actions.onOpenQuoted(id) } },
+            // The line above has said the kind.
+            showsKind = false,
         )
         PulsePassItOn(card.id, travel, viewer)
     }

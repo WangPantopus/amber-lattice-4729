@@ -44,6 +44,8 @@ public struct ContentDetailTopBarAction: Sendable {
 public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View>: View {
     private let title: String?
     private let onBack: (() -> Void)?
+    /// The page is open beside a list on a big screen and goes away on its own: the bar's Back is an ✕ that says Close.
+    private let backCloses: Bool
     private let topBarAction: ContentDetailTopBarAction?
     private let topBarSecondaryAction: ContentDetailTopBarAction?
     private let onRefresh: (@Sendable () async -> Void)?
@@ -72,6 +74,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     public init(
         title: String? = nil,
         onBack: (() -> Void)? = nil,
+        backCloses: Bool = false,
         topBarAction: ContentDetailTopBarAction? = nil,
         topBarSecondaryAction: ContentDetailTopBarAction? = nil,
         onRefresh: (@Sendable () async -> Void)? = nil,
@@ -85,6 +88,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     ) {
         self.title = title
         self.onBack = onBack
+        self.backCloses = backCloses
         self.topBarAction = topBarAction
         self.topBarSecondaryAction = topBarSecondaryAction
         self.onRefresh = onRefresh
@@ -143,6 +147,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
                     ContentDetailTopBar(
                         title: title,
                         onBack: onBack,
+                        backCloses: backCloses,
                         action: topBarAction,
                         secondaryAction: topBarSecondaryAction,
                         scalesType: scalesType
@@ -202,6 +207,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
                 ContentDetailTopBar(
                     title: title,
                     onBack: onBack,
+                    backCloses: backCloses,
                     action: topBarAction,
                     secondaryAction: topBarSecondaryAction,
                     scalesType: scalesType
@@ -272,6 +278,8 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
 public struct ContentDetailTopBar: View {
     let title: String?
     let onBack: (() -> Void)?
+    /// Back is an ✕ that says Close (`ContentDetailShell`).
+    let backCloses: Bool
     let action: ContentDetailTopBarAction?
     var secondaryAction: ContentDetailTopBarAction?
     var scalesType: Bool
@@ -279,12 +287,14 @@ public struct ContentDetailTopBar: View {
     public init(
         title: String?,
         onBack: (() -> Void)?,
+        backCloses: Bool = false,
         action: ContentDetailTopBarAction?,
         secondaryAction: ContentDetailTopBarAction? = nil,
         scalesType: Bool = false
     ) {
         self.title = title
         self.onBack = onBack
+        self.backCloses = backCloses
         self.action = action
         self.secondaryAction = secondaryAction
         self.scalesType = scalesType
@@ -302,14 +312,14 @@ public struct ContentDetailTopBar: View {
         HStack(spacing: Spacing.s2) {
             if let onBack {
                 Button(action: onBack) {
-                    Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
+                    Icon(backCloses ? .x : .chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Back")
-                .backHiddenBesideList()
+                .accessibilityLabel(backCloses ? "Close" : "Back")
+                .backHiddenBesideList(when: !backCloses)
             } else {
                 Spacer().frame(width: 44, height: 44)
             }
@@ -401,14 +411,14 @@ public struct ContentDetailTopBar: View {
 
     private var backControl: some View {
         Button { onBack?() } label: {
-            Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
+            Icon(backCloses ? .x : .chevronLeft, size: 22, color: Theme.Color.appText)
                 .frame(width: 44, height: 44)
                 .pointerHighlight()
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Back")
+        .accessibilityLabel(backCloses ? "Close" : "Back")
         .disabled(onBack == nil)
-        .backHiddenBesideList()
+        .backHiddenBesideList(when: !backCloses)
     }
 
     private func scalableAction(_ action: ContentDetailTopBarAction) -> some View {

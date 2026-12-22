@@ -89,8 +89,12 @@ Every key incorporates `catalog.release` + `ex.version` so monthly swaps and adm
   - One lightweight `pg` listener per API process subscribes to `LISTEN business_catalog_events`.
   - Admin accept/override, submission approve, and business claim commit `SELECT pg_notify('business_catalog_events', json_build_object('kind', ..., 'pantopus_id', ...)::text)`.
   - Every API instance evicts the targeted L1 card key and triggers `exclusions.invalidate()` within **<100 ms** (with the existing 60 s `TTL_MS` kept as an automatic safety fallback if the listener reconnects).
-- **Tier 2 (Scale-out >4 instances or >500 req/s):**
-  - Swap `backend/services/businessMap/cache.js` from L1-only to L1 + Redis/Valkey (`get/set/del/publish`) with zero changes to `map.js`, `search.js`, or `listing.js`.
+- **Tier 2 (Scale-out >4 instances or >500 req/s) — built, off until `BUSINESS_MAP_REDIS_URL` is set:**
+  - `backend/services/businessMap/sharedCache.js`, asked by `cache.js#fill` when a server's own L1 has nothing. Any Redis or Valkey server works (`redis://` or `rediss://`; single-key `GET` and `SET … PX` only).
+  - The keys carry the catalog release and a fingerprint of the hides, claims, corrections and approved suggestions, the same on every server, so an accepted report changes the key instead of needing an eviction. The same fingerprint keeps L1 across the 60-second re-read when nothing changed.
+  - Not shared: cells and searches over 1,000 rows (the server's own file is quicker than reading the JSON back), a claimed business's card, and the card of a listing that serves an area.
+  - A server waits at most 40 ms for it. Down, slow or full counts as a miss.
+  - The hosted server itself is a founder step. One API server gains nothing from it.
 
 ---
 

@@ -89,7 +89,7 @@ enum CheckoutLinks {
             return AnyView(ServiceBookingFlow(start: .page(slug: slug), onClose: onClose))
         case let .bookService(slug, service, coupon, slot):
             if let slot { BookingSlotAsk.want(slot, slug: slug, eventTypeSlug: service) }
-            if let coupon {
+            let riding = coupon.map { coupon in
                 BookingCoupon.shared.attach(BookingCoupon.Attached(
                     pageSlug: slug,
                     eventTypeSlug: service,
@@ -101,7 +101,7 @@ enum CheckoutLinks {
             let start = ServiceBookingStart.service(BusinessServiceBooking(pageSlug: slug, eventTypeSlug: service, payText: nil))
             return AnyView(ServiceBookingFlow(start: start) {
                 onClose()
-                if let coupon { releaseCoupon(coupon) }
+                if let riding { releaseCoupon(riding) }
             })
         case let .bookOnce(token):
             return AnyView(ServiceBookingFlow(start: .once(token: token), onClose: onClose))
@@ -116,8 +116,8 @@ enum CheckoutLinks {
 
     /// The booking flow closed: the coupon stops riding along, and one a checkout still holds is let go. A used one
     /// stays used; the server knows which.
-    private static func releaseCoupon(_ coupon: DeepLinkRouter.LinkCoupon) {
-        BookingCoupon.shared.clear()
+    private static func releaseCoupon(_ coupon: BookingCoupon.Attached) {
+        BookingCoupon.shared.clear(coupon)
         Task {
             _ = try? await APIClient.shared.request(
                 MailOffersEndpoints.release(deliveryId: coupon.deliveryId),
