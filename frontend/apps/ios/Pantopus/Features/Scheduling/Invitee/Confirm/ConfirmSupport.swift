@@ -181,6 +181,8 @@ struct InviteeReviewContext {
     /// Nil for a link made for one booking, which has no page of its own.
     let page: PublicPageView?
     var draft: InviteeBookingDraft
+    /// Who the customer picked for this booking; nil is anyone.
+    var host: BookingHostDTO?
 }
 
 /// In-memory bridge for the D1 → D2 hand-off (not persisted — this is a
@@ -442,16 +444,17 @@ struct ConfirmBanner: View {
 
 /// The sticky bottom action dock (blurred surface + top hairline).
 struct ConfirmFooter<Content: View>: View {
+    /// Where the page is in two columns, the buttons sit under the right-hand one, whose step they finish.
+    var underTrailingColumn = false
+    /// The page's side margin in one column.
+    var pageMargin: CGFloat = 13
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(spacing: Spacing.s2) {
             content()
         }
-        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-        .padBottomActionWidth()
-        .besideFold()
-        .padding(.horizontal, Spacing.s3)
+        .dockedAction(margin: Spacing.s3, underTrailingColumn: underTrailingColumn, pageMargin: pageMargin)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s5)
         .background(.ultraThinMaterial)

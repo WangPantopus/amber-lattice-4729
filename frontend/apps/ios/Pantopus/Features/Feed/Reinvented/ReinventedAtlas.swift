@@ -161,7 +161,7 @@ struct ReinventedAtlasView: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 160)
             case .loaded:
-                ScrollView { loaded }
+                ScrollView { loaded.modifier(ReinventedRaisesSheet()) }
                     .refreshable {
                         await model.load()
                         await strands.load()
@@ -225,6 +225,7 @@ struct ReinventedAtlasView: View {
                         .padding(5)
                 }
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Self.spoken(moment))

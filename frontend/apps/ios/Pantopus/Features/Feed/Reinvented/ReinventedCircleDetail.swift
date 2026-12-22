@@ -122,6 +122,7 @@ struct ReinventedCircleDetail: View {
                 .padding(.horizontal, Spacing.s4)
                 .frame(height: 44)
                 .background(Capsule().fill(Theme.Color.primarySolid))
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reinventedCircles.magazine")

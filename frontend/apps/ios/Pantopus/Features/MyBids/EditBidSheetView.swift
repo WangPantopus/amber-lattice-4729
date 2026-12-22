@@ -337,7 +337,7 @@ public struct EditBidSheetView: View {
     }
 
     private func submit() async {
-        guard let value = parsedAmount() else { return }
+        guard !submitting, let value = parsedAmount() else { return }
         submitting = true
         defer { submitting = false }
         errorText = nil

@@ -38,6 +38,8 @@ final class MomentsWatchSession: Identifiable {
     /// On a table, the big pause button (board T1): it stays paused until it's tapped again. Off the table it plays on
     /// (the viewer clears it).
     var paused = false
+    /// The Studio or the camera is open over the card or the window this plays in: it waits until that closes.
+    var isUnderStudio = false
     /// The reply box has the keyboard (as far as the screen showing it last said).
     @ObservationIgnored var replyFocused = false
     /// When the reply box lost the keyboard without being closed: closing or half folding the Duo takes the

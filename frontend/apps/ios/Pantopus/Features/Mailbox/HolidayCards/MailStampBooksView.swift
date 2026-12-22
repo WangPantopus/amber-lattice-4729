@@ -274,31 +274,6 @@ struct StampPostageLine: View {
     }
 }
 
-/// A fanned book of stamps; bigger books fan more stamps.
-private struct StampBooklet: View {
-    let credits: Int
-
-    var body: some View {
-        let shown = credits >= 50 ? 4 : credits >= 20 ? 3 : 2
-        ZStack {
-            ForEach(0..<shown, id: \.self) { index in
-                let turn = (Double(index) - Double(shown - 1) / 2) * 9
-                if let art = StampArt.image(index) {
-                    Image(uiImage: art)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 38, height: 47)
-                        .shadow(color: MailPaper.cardShadow.opacity(0.28), radius: 1.5, y: 2)
-                        .rotationEffect(.degrees(turn), anchor: .bottom)
-                        .offset(x: turn * 0.9)
-                }
-            }
-        }
-        .frame(width: 60, height: 58)
-        .accessibilityHidden(true)
-    }
-}
-
 /// The stamp books: what's left, the three books, and what a stamp does.
 struct StampBooksSheet: View {
     let store: MailStampStore
@@ -309,6 +284,7 @@ struct StampBooksSheet: View {
     /// The words while a thank-you card can be sent (Wave 5); nil: as before.
     var season: StampSeasonWords?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let lede = "Send a little Christmas joy to everyone on your list. One stamp sends one digital card to one person."
     private static let finePrint = "Digital delivery only. Christmas cards can be sent until December 31; "
@@ -366,35 +342,39 @@ struct StampBooksSheet: View {
                 } else if store.products.isEmpty {
                     note("Stamp books are unavailable in the App Store right now.")
                 } else {
-                    VStack(spacing: 10) {
-                        ForEach(store.products) { product in
-                            if let book = store.balance?.books.first(where: { $0.id == product.id }) {
-                                row(book, product)
-                            }
-                        }
+                    books
+                }
+                // What a book is, with help for one already paid beside it where the card holds two columns.
+                MailSheetColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        Text("One-time purchase · No subscription. Your free cards are used first.")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(MailPaper.cardTextSoft)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(season?.finePrint ?? Self.finePrint)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(MailPaper.cardFooter)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .placeColumn(.leading, order: 0)
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        if let message = store.message {
+                            Text(message)
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(MailPaper.cardTextSoft)
+                                .accessibilityAddTraits(.updatesFrequently)
+                        }
+                        Button("Already paid? Check for your stamps") { Task { await store.recover() } }
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(MailPaper.wax)
+                            .mailWordHighlight(vertical: 6)
+                            .disabled(store.busy)
+                            .accessibilityIdentifier("stampBooksCheck")
+                        StampPurchaseHelp(store: store)
+                    }
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                 }
-                Text("One-time purchase · No subscription. Your free cards are used first.")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(MailPaper.cardTextSoft)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(season?.finePrint ?? Self.finePrint)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(MailPaper.cardFooter)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let message = store.message {
-                    Text(message)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(MailPaper.cardTextSoft)
-                        .accessibilityAddTraits(.updatesFrequently)
-                }
-                Button("Already paid? Check for your stamps") { Task { await store.recover() } }
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(MailPaper.wax)
-                    .mailWordHighlight(vertical: 6)
-                    .disabled(store.busy)
-                    .accessibilityIdentifier("stampBooksCheck")
-                StampPurchaseHelp(store: store)
             }
             .padding(Spacing.s5)
         }
@@ -411,6 +391,35 @@ struct StampBooksSheet: View {
         if paid > 0, free > 0 { return "You have \(plural(paid, "stamp")) and \(plural(free, "free card"))." }
         if paid > 0 { return "You have \(plural(paid, "stamp"))." }
         return "You have \(plural(free, "free card")) left."
+    }
+
+    /// The books on sale, each with its product: rows on a phone, side by side to compare where the card holds the three
+    /// across (an iPad, the open Duo).
+    @ViewBuilder private var books: some View {
+        let onSale = store.products.compactMap { product in
+            store.balance?.books.first { $0.id == product.id }.map { (book: $0, product: product) }
+        }
+        let rows = VStack(spacing: 10) {
+            ForEach(onSale, id: \.product.id) { row($0.book, $0.product) }
+        }
+        if WideLayout.mayBeBigScreen, !dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.s3) {
+                    ForEach(onSale, id: \.product.id) { book, product in
+                        StampBookTile(
+                            credits: book.credits,
+                            perCard: perCard(product, book),
+                            price: product.displayPrice,
+                            isBusy: store.busy
+                        ) { Task { await store.buy(product) } }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                rows
+            }
+        } else {
+            rows
+        }
     }
 
     private func note(_ text: String) -> some View {

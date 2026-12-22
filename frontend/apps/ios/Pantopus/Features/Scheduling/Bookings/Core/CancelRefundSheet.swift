@@ -324,7 +324,14 @@ struct CancelRefundSheet: View {
         .background(Theme.Color.appSurface)
         .task { await viewModel.readCancelText() }
         .opensSupportMail()
+        .dismissesOnEscape(enabled: closesOnEsc)
         .accessibilityIdentifier("scheduling.cancelSheet")
+    }
+
+    /// Esc closes the sheet as a swipe does, while nothing is typed or being sent. Once it is done, Done has the key.
+    private var closesOnEsc: Bool {
+        let isDone = viewModel.alreadyCancelled || viewModel.succeeded || viewModel.quoteDone != nil
+        return !isDone && viewModel.note.isEmpty && viewModel.otherDetail.isEmpty && !viewModel.submitting && viewModel.quoteBusyKey == nil
     }
 
     // MARK: - Form
@@ -629,6 +636,7 @@ private extension CancelRefundSheet {
         }
         .padding(Spacing.s6)
         .frame(maxWidth: .infinity)
+        .closesOnEscape("Done") { Task { await onCompleted() } }
     }
 
     func inlineError(_ message: String) -> some View {

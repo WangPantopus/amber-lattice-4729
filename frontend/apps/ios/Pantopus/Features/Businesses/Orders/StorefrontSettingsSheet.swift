@@ -59,7 +59,7 @@ struct StorefrontSettingsSheet: View {
 
     /// A sheet wide enough for two forms side by side (the shared rule).
     private var isWide: Bool {
-        WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize)
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
     var body: some View {

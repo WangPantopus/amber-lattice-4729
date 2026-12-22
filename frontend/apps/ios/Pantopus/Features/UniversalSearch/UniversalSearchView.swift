@@ -29,6 +29,8 @@ public struct UniversalSearchView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The room the chips scroll in, for their margin.
     @State private var stripWidth: CGFloat = 0
+    /// How many of the "Items" tab's cards lie side by side.
+    @State private var itemColumns = 1
 
     init(
         viewModel: UniversalSearchViewModel = UniversalSearchViewModel(),
@@ -236,35 +238,9 @@ public struct UniversalSearchView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private var shimmerSection: some View {
-        ScrollView {
-            // In the results' own places.
-            WideColumns {
-                ForEach(0..<6, id: \.self) { index in
-                    HStack(spacing: Spacing.s3) {
-                        Shimmer(width: 40, height: 40, cornerRadius: Radii.lg)
-                        VStack(alignment: .leading, spacing: Spacing.s1) {
-                            Shimmer(width: 180, height: 14)
-                            Shimmer(width: 120, height: 12)
-                        }
-                        Spacer()
-                    }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-                    .padding(.top, index == 0 ? 0 : Spacing.s3)
-                    .placeColumn(
-                        index.isMultiple(of: 2) ? .leading : .trailing,
-                        order: index,
-                        trimsTop: index == 1 ? Spacing.s3 : 0
-                    )
-                }
-            }
-            .wideColumnsMargins()
-            .padding(.vertical, Spacing.s4)
-        }
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("universalSearchShimmer")
+    /// The "Items" tab's cards, or their shapes while they load.
+    private var showsItemCards: Bool {
+        viewModel.activeTab == .items && UniversalSearchItemList.showsCards(typeSize)
     }
 
     private func resultsSection(_ sections: [UniversalSearchSection]) -> some View {
@@ -339,7 +315,12 @@ public struct UniversalSearchView: View {
             case .all:
                 UniversalSearchItemStrip(items: viewModel.items, onOpen: open) { viewModel.selectTab(.items) }
             case .items:
-                UniversalSearchItemList(items: viewModel.items, hasMore: viewModel.itemsHaveMore, onOpen: open) {
+                UniversalSearchItemList(
+                    items: viewModel.items,
+                    hasMore: viewModel.itemsHaveMore,
+                    columnCount: $itemColumns,
+                    onOpen: open
+                ) {
                     await viewModel.loadMoreItems()
                 }
             default:
@@ -364,12 +345,10 @@ private extension UniversalSearchView {
     /// turn across two columns where the window holds them; or the groups, one column each. The strip of items over them
     /// in "All" has its tab for that.
     func resultLines(_ sections: [UniversalSearchSection], width: CGFloat) -> [[String]] {
-        let split = WideLayout.splits(width: width, dynamicTypeSize: typeSize)
         if viewModel.activeTab == .items {
-            let room = width - 2 * (split ? WideLayout.margin : Spacing.s4)
-            let columns = WideLayout.gridColumnCount(width: room, phone: 1, minimum: 190, spacing: Spacing.s3)
-            return viewModel.items.shown.map(\.id).inLines(of: typeSize.isAccessibilitySize ? 1 : columns)
+            return viewModel.items.shown.map(\.id).inLines(of: showsItemCards ? itemColumns : 1)
         }
+        let split = WideLayout.splits(width: width, dynamicTypeSize: typeSize)
         let groups = sections.map { $0.results.map(\.rowId) }
         guard groups.count > 1, split else {
             return groups.flatMap { $0.inLines(of: split ? 2 : 1) }
@@ -386,6 +365,54 @@ private extension UniversalSearchView {
             open(item)
         } else if let result = sections.flatMap(\.results).first(where: { $0.rowId == id }) {
             open(result.destination)
+        }
+    }
+}
+
+// MARK: - Loading
+
+private extension UniversalSearchView {
+    var shimmerSection: some View {
+        ScrollView {
+            Group {
+                if showsItemCards {
+                    LazyVGrid(columns: UniversalSearchItemList.columns, spacing: Spacing.s3) {
+                        ForEach(0..<12, id: \.self) { _ in Shimmer(height: 244, cornerRadius: Radii.xl) }
+                    }
+                    .besideFold()
+                } else {
+                    shimmerRows
+                }
+            }
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
+        }
+        .background(Theme.Color.appBg)
+        .accessibilityIdentifier("universalSearchShimmer")
+    }
+
+    var shimmerRows: some View {
+        // In the results' own places.
+        WideColumns {
+            ForEach(0..<6, id: \.self) { index in
+                HStack(spacing: Spacing.s3) {
+                    Shimmer(width: 40, height: 40, cornerRadius: Radii.lg)
+                    VStack(alignment: .leading, spacing: Spacing.s1) {
+                        Shimmer(width: 180, height: 14)
+                        Shimmer(width: 120, height: 12)
+                    }
+                    Spacer()
+                }
+                .padding(Spacing.s3)
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                .padding(.top, index == 0 ? 0 : Spacing.s3)
+                .placeColumn(
+                    index.isMultiple(of: 2) ? .leading : .trailing,
+                    order: index,
+                    trimsTop: index == 1 ? Spacing.s3 : 0
+                )
+            }
         }
     }
 }

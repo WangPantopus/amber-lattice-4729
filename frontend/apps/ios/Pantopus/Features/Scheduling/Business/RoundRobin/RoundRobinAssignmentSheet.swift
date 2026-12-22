@@ -37,7 +37,8 @@ struct RoundRobinAssignmentSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        // A page's width on an iPad, so the members stand beside the rule; as tall as what it holds.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .task { await model.load() }
     }
 
@@ -52,16 +53,22 @@ struct RoundRobinAssignmentSheet: View {
 
     private var readyBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
+            // Where the card holds two phone-wide columns: the rule and what it does on the left, the members it goes
+            // round on the right; elsewhere one column in this order.
+            WideColumns {
                 ruleCard(.balanced, name: "Balanced", desc: "Spread bookings by weight", icon: .scale)
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s2)
                 ruleCard(.priority, name: "Priority order", desc: "Fill the top of the list first", icon: .listOrdered)
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s2)
                 ruleCard(.strict, name: "Strict round-robin", desc: "One each, strictly in turn", icon: .arrowsRepeat)
+                    .schedulingSection(.leading, order: 2, spacing: Spacing.s2)
 
                 BizOverline(text: "Bookable members", color: Theme.Color.appTextSecondary)
-                    .padding(.top, Spacing.s2)
+                    .schedulingSection(.trailing, order: 3, spacing: Spacing.s2 + Spacing.s2)
 
                 if model.checkedCount == 0 {
                     BizNote(tone: .warning, icon: .alertTriangle, text: "Pick at least one member to take bookings.")
+                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s2)
                 }
 
                 BizCard {
@@ -72,6 +79,7 @@ struct RoundRobinAssignmentSheet: View {
                         }
                     }
                 }
+                .schedulingSection(.trailing, order: 5, spacing: Spacing.s2)
 
                 if model.isSingleMember {
                     BizNote(
@@ -79,22 +87,24 @@ struct RoundRobinAssignmentSheet: View {
                         icon: .info,
                         text: "Rotation needs two or more members. Bookings go to \(model.firstCheckedName ?? "this member") for now."
                     )
+                    .schedulingSection(.leading, order: 6, spacing: Spacing.s2)
                 } else if model.checkedCount >= 2 {
                     BizNote(
                         tone: .biz,
                         icon: .arrowsRepeat,
                         text: "New bookings rotate across \(model.checkedCount) members, weighted by your settings."
                     )
+                    .schedulingSection(.leading, order: 6, spacing: Spacing.s2)
                 }
 
                 if let saveError = model.saveError {
                     BizNote(tone: .error, icon: .alertTriangle, text: saveError)
+                        .schedulingSection(.trailing, order: 7, spacing: Spacing.s2)
                 }
-
-                Color.clear.frame(height: Spacing.s2)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
+            .padding(.bottom, Spacing.s2 + Spacing.s2)
         }
     }
 
@@ -214,9 +224,13 @@ struct RoundRobinAssignmentSheet: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                ForEach(0..<3, id: \.self) { _ in Shimmer(height: 56, cornerRadius: Radii.xl) }
-                BizOverline(text: "Bookable members", color: Theme.Color.appTextSecondary).padding(.top, Spacing.s2)
+            WideColumns {
+                ForEach(0..<3, id: \.self) { index in
+                    Shimmer(height: 56, cornerRadius: Radii.xl)
+                        .schedulingSection(.leading, order: index, spacing: Spacing.s2)
+                }
+                BizOverline(text: "Bookable members", color: Theme.Color.appTextSecondary)
+                    .schedulingSection(.trailing, order: 3, spacing: Spacing.s2 + Spacing.s2)
                 BizCard {
                     VStack(spacing: Spacing.s0) {
                         ForEach(0..<4, id: \.self) { idx in
@@ -225,8 +239,9 @@ struct RoundRobinAssignmentSheet: View {
                         }
                     }
                 }
+                .schedulingSection(.trailing, order: 4, spacing: Spacing.s2)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
         }
     }

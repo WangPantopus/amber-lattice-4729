@@ -83,11 +83,8 @@ enum BookingLinkActions {
     /// Presents the system `UIActivityViewController` via UIKit topmost-VC so it
     /// works from inside another SwiftUI sheet.
     static func presentShare(_ items: [Any]) {
-        guard let scene = UIApplication.shared.connectedScenes
-            .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
-            let root = scene.keyWindow?.rootViewController
-        else { return }
-        var top = root
+        // The window the person is using: an iPad can show more than one.
+        guard var top = AppScenes.currentWindow?.rootViewController else { return }
         while let presented = top.presentedViewController {
             top = presented
         }

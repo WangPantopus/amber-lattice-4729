@@ -181,6 +181,9 @@ public struct CeremonialMailOpenView: View {
                 isVoicePlaying: viewModel.isVoicePlaying,
                 isSaved: viewModel.isSaved,
                 actionInFlight: viewModel.actionInFlight,
+                // A phone has one layout: coming back from a reply starts at the top there, as before.
+                keptScrollOffset: WideLayout.mayBeBigScreen ? viewModel.keptScrollOffset : 0,
+                onScrollOffset: { viewModel.keptScrollOffset = $0 },
                 onToggleVoice: { viewModel.toggleVoicePlayback() },
                 onReply: {
                     viewModel.enterReplying()
@@ -483,6 +486,8 @@ private struct ReadingFrame: View {
     let isVoicePlaying: Bool
     let isSaved: Bool
     let actionInFlight: Bool
+    let keptScrollOffset: CGFloat
+    let onScrollOffset: (CGFloat) -> Void
     let onToggleVoice: @MainActor () -> Void
     let onReply: @MainActor () -> Void
     let onClose: @MainActor () -> Void
@@ -495,33 +500,92 @@ private struct ReadingFrame: View {
                 .ignoresSafeArea()
             VStack(spacing: Spacing.s0) {
                 readingTopBar
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s0) {
-                        senderRow
-                        CeremonialLetterWords(letter: letter)
-                        if letter.voicePostscriptUri != nil {
-                            voicePostscript
-                                .padding(.top, 18)
-                        }
-                        endOrnament
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.top, Spacing.s4)
-                    .padding(.bottom, 110)
-                    // A letter's reading width on an iPad, centered on its paper.
-                    .mailPadFormWidth()
-                    .opacity(opacity)
-                    .offset(y: slideOffset)
-                    .accessibilityIdentifier("ceremonialMailOpenContent")
+                // On an iPad page wide enough the words have the paper, and who sent them and the letter's buttons sit
+                // in a panel beside them, as on a plain letter's page.
+                MailPadPanelPage { panelWidth in
+                    paneled(panelWidth: panelWidth)
+                } narrow: {
+                    oneColumn
                 }
-                .scrollIndicators(.hidden)
             }
+        }
+        .foregroundColor(letter.ink.color)
+    }
+
+    private var oneColumn: some View {
+        ZStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    CeremonialSenderRow(letter: letter)
+                    CeremonialLetterWords(letter: letter)
+                    if letter.voicePostscriptUri != nil {
+                        voicePostscript
+                            .padding(.top, 18)
+                    }
+                    endOrnament
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, Spacing.s4)
+                .padding(.bottom, 110)
+                // A letter's reading width on an iPad, centered on its paper.
+                .mailPadFormWidth()
+                .opacity(opacity)
+                .offset(y: slideOffset)
+                .accessibilityIdentifier("ceremonialMailOpenContent")
+            }
+            .scrollIndicators(.hidden)
+            .modifier(MailPageScrollPlace(offset: keptScrollOffset, onChange: onScrollOffset))
             VStack {
                 Spacer()
                 stickyBottomBar
             }
         }
-        .foregroundColor(letter.ink.color)
+    }
+
+    private func paneled(panelWidth: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    CeremonialLetterWords(letter: letter)
+                    endOrnament
+                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, Spacing.s10)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+                .opacity(opacity)
+                .offset(y: slideOffset)
+                .accessibilityIdentifier("ceremonialMailOpenContent")
+            }
+            .scrollIndicators(.hidden)
+            .modifier(MailPageScrollPlace(offset: keptScrollOffset, onChange: onScrollOffset))
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s5) {
+                    CeremonialSenderRow(letter: letter)
+                    if letter.voicePostscriptUri != nil { voicePostscript }
+                    VStack(spacing: Spacing.s2) {
+                        replyButton
+                        HStack(spacing: Spacing.s2) {
+                            saveButton(fillsWidth: true)
+                            archiveButton
+                        }
+                    }
+                }
+                .padding(Spacing.s4)
+                .background(Color.white.opacity(0.35), in: RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
+                        .strokeBorder(letter.ink.color.opacity(0.10), lineWidth: 1)
+                )
+                .padding(.top, Spacing.s5)
+                .padding(.bottom, Spacing.s8)
+                .padding(.trailing, WideLayout.margin)
+                .opacity(opacity)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(width: panelWidth + WideLayout.margin)
+        }
     }
 
     private var readingTopBar: some View {
@@ -572,79 +636,6 @@ private struct ReadingFrame: View {
             Rectangle().fill(letter.ink.color.opacity(0.10)).frame(height: 1)
         }
         .topBarSpansWindow()
-    }
-
-    private var senderRow: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ZStack(alignment: .bottomTrailing) {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 194 / 255, green: 146 / 255, blue: 48 / 255),
-                                Color(red: 122 / 255, green: 79 / 255, blue: 27 / 255)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 44, height: 44)
-                    .overlay(Circle().stroke(Color.white.opacity(0.55), lineWidth: 2))
-                Text(String(letter.sender.displayName.prefix(1)))
-                    .font(.system(size: 18, weight: .medium, design: .serif))
-                    .foregroundColor(.white)
-                Icon(.check, size: 8, color: .white)
-                    .frame(width: 16, height: 16)
-                    .background(Theme.Color.successSolid)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(letter.stationery.paperColor, lineWidth: 2))
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(letter.sender.displayName)
-                    .font(.system(size: 14, weight: .semibold, design: .serif))
-                Text("· \(letter.sender.trustLabel ?? "Ceremonial") ·".uppercased())
-                    .font(.system(size: 9, weight: .bold))
-                    .tracking(1.2)
-                    .foregroundStyle(letter.ink.color.opacity(0.7))
-            }
-            Spacer()
-            postmark
-        }
-    }
-
-    private var postmark: some View {
-        VStack(spacing: 2) {
-            Text("PANTOPUS")
-                .font(.system(size: 6, weight: .bold))
-                .tracking(1.5)
-            Text(receivedDay ?? "·")
-                .font(.system(size: 18, weight: .semibold, design: .serif))
-            Text("POST")
-                .font(.system(size: 6, weight: .bold))
-                .tracking(1.2)
-        }
-        .foregroundStyle(letter.seal.color)
-        .frame(width: 56, height: 56)
-        .overlay(
-            Circle()
-                .stroke(letter.seal.color, style: StrokeStyle(lineWidth: 1.2, dash: [3, 2.5]))
-                .opacity(0.85)
-        )
-        .overlay(
-            Circle()
-                .stroke(letter.seal.color, lineWidth: 0.8)
-                .padding(6)
-                .opacity(0.7)
-        )
-        .rotationEffect(.degrees(-8))
-    }
-
-    private var receivedDay: String? {
-        guard let iso = letter.receivedAt,
-              let date = ISO8601DateFormatter().date(from: iso) else { return nil }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "d"
-        return formatter.string(from: date)
     }
 
     private var voicePostscript: some View {
@@ -719,51 +710,9 @@ private struct ReadingFrame: View {
 
     private var stickyBottomBar: some View {
         HStack(spacing: Spacing.s2) {
-            Button(action: onReply) {
-                HStack(spacing: 7) {
-                    Icon(.send, size: 14, color: .white)
-                    Text("Reply")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.white)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 46)
-                .background(Theme.Color.primarySolid)
-                .clipShape(Capsule())
-                .shadow(color: Theme.Color.primary600.opacity(0.30), radius: 8, y: 4)
-                .pointerLift(cornerRadius: Radii.pill)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("ceremonialMailOutcome_write_back")
-            Button(action: onSave) {
-                HStack(spacing: 6) {
-                    Icon(.bookmark, size: 14, color: letter.ink.color)
-                    Text(isSaved ? "Saved" : "Save")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(letter.ink.color)
-                }
-                .padding(.horizontal, Spacing.s4)
-                .frame(height: 46)
-                .background(Color.white.opacity(0.65))
-                .overlay(Capsule().stroke(letter.ink.color.opacity(0.13), lineWidth: 1))
-                .clipShape(Capsule())
-                .pointerLift(cornerRadius: Radii.pill)
-            }
-            .buttonStyle(.plain)
-            .disabled(actionInFlight || isSaved)
-            .accessibilityIdentifier("ceremonialMailOutcome_save")
-            Button(action: onArchive) {
-                Icon(.archive, size: 15, color: letter.ink.color)
-                    .frame(width: 46, height: 46)
-                    .background(Color.white.opacity(0.65))
-                    .overlay(Circle().stroke(letter.ink.color.opacity(0.13), lineWidth: 1))
-                    .clipShape(Circle())
-                    .pointerLift(cornerRadius: Radii.pill)
-            }
-            .buttonStyle(.plain)
-            .disabled(actionInFlight)
-            .accessibilityIdentifier("ceremonialMailOutcome_archive")
-            .accessibilityLabel("Archive letter")
+            replyButton
+            saveButton(fillsWidth: false)
+            archiveButton
         }
         // Not stretched across an iPad window.
         .mailPadBarWidth()
@@ -779,6 +728,61 @@ private struct ReadingFrame: View {
                 endPoint: .center
             )
         )
+    }
+
+    private var replyButton: some View {
+        Button(action: onReply) {
+            HStack(spacing: 7) {
+                Icon(.send, size: 14, color: .white)
+                Text("Reply")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(.white)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
+            .background(Theme.Color.primarySolid)
+            .clipShape(Capsule())
+            .shadow(color: Theme.Color.primary600.opacity(0.30), radius: 8, y: 4)
+            .pointerLift(cornerRadius: Radii.pill)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("ceremonialMailOutcome_write_back")
+    }
+
+    private func saveButton(fillsWidth: Bool) -> some View {
+        Button(action: onSave) {
+            HStack(spacing: 6) {
+                Icon(.bookmark, size: 14, color: letter.ink.color)
+                Text(isSaved ? "Saved" : "Save")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(letter.ink.color)
+            }
+            .padding(.horizontal, Spacing.s4)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
+            .frame(height: 46)
+            .background(Color.white.opacity(0.65))
+            .overlay(Capsule().stroke(letter.ink.color.opacity(0.13), lineWidth: 1))
+            .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
+        }
+        .buttonStyle(.plain)
+        .disabled(actionInFlight || isSaved)
+        .accessibilityIdentifier("ceremonialMailOutcome_save")
+    }
+
+    private var archiveButton: some View {
+        Button(action: onArchive) {
+            Icon(.archive, size: 15, color: letter.ink.color)
+                .frame(width: 46, height: 46)
+                .background(Color.white.opacity(0.65))
+                .overlay(Circle().stroke(letter.ink.color.opacity(0.13), lineWidth: 1))
+                .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
+        }
+        .buttonStyle(.plain)
+        .disabled(actionInFlight)
+        .accessibilityIdentifier("ceremonialMailOutcome_archive")
+        .accessibilityLabel("Archive letter")
     }
 
     static func shortDate(_ iso: String) -> String? {

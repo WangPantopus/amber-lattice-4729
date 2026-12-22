@@ -33,6 +33,7 @@ struct FindATimeSetupView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Find a time")
             .navigationBarTitleDisplayMode(.inline)
@@ -79,24 +80,25 @@ struct FindATimeSetupView: View {
 
     // MARK: - Form body
 
-    @ViewBuilder
+    /// Where the form holds two phone-wide columns, the title and who's needed sit beside the options; elsewhere one
+    /// column in this order, at the form's spacing.
     private var formBody: some View {
-        explainer
-        if let message = viewModel.noOverlapMessage {
-            noOverlapBanner(message)
-        }
-        // Where the form holds two phone-wide columns, the title and who's needed sit beside the options; elsewhere one
-        // column in this order, at the form's spacing.
         WideColumns {
-            titleCard.schedulingSection(.leading, order: 0, spacing: Spacing.s5)
-            whosNeededSection.schedulingSection(.leading, order: 1, spacing: Spacing.s5)
-            howItWorksSection.schedulingSection(.trailing, order: 2, spacing: Spacing.s5)
-            if viewModel.mode == .roundRobin {
-                ruleSection.schedulingSection(.trailing, order: 3, spacing: Spacing.s5)
+            explainer.schedulingSection(.leading, order: 0, spacing: Spacing.s5)
+            if let message = viewModel.noOverlapMessage {
+                noOverlapBanner(message).schedulingSection(.leading, order: 1, spacing: Spacing.s5)
             }
-            durationSection.schedulingSection(.trailing, order: 4, spacing: Spacing.s5)
-            dateWindowSection.schedulingSection(.trailing, order: 5, spacing: Spacing.s5)
+            titleCard.schedulingSection(.leading, order: 2, spacing: Spacing.s5)
+            whosNeededSection.schedulingSection(.leading, order: 3, spacing: Spacing.s5)
+            howItWorksSection.schedulingSection(.trailing, order: 4, spacing: Spacing.s5)
+            if viewModel.mode == .roundRobin {
+                ruleSection.schedulingSection(.trailing, order: 5, spacing: Spacing.s5)
+            }
+            durationSection.schedulingSection(.trailing, order: 6, spacing: Spacing.s5)
+            dateWindowSection.schedulingSection(.trailing, order: 7, spacing: Spacing.s5)
         }
+        // Phones keep the cards at the screen's edges, as they are.
+        .wideColumnsMargins(WideLayout.isBigScreen ? Spacing.s4 : Spacing.s0)
     }
 
     // MARK: Explainer
@@ -526,6 +528,7 @@ struct FindATimeSetupView: View {
                     }
                 }
             }
+            .centeredNoteWidth()
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Spacing.s10)
@@ -538,9 +541,10 @@ struct FindATimeSetupView: View {
 
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Shimmer(height: 56, cornerRadius: Radii.lg)
-                ForEach(0..<2, id: \.self) { _ in
+            // In the form's two columns where the window holds them; elsewhere one column in this order.
+            WideColumns {
+                Shimmer(height: 56, cornerRadius: Radii.lg).schedulingSection(.leading, order: 0)
+                ForEach(0..<2, id: \.self) { index in
                     VStack(alignment: .leading, spacing: Spacing.s3) {
                         Shimmer(width: 100, height: 11, cornerRadius: Radii.xs)
                         ForEach(0..<3, id: \.self) { _ in
@@ -550,9 +554,11 @@ struct FindATimeSetupView: View {
                     .padding(Spacing.s4)
                     .background(Theme.Color.appSurface)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                    .schedulingSection(index == 0 ? .leading : .trailing, order: 1 + index)
                 }
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
     }
 

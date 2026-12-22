@@ -48,6 +48,7 @@ struct PulsePageHeader: View {
             .padding(.vertical, Spacing.s2)
             .frame(minHeight: 44)
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -106,6 +107,7 @@ struct PulsePageModePicker: View {
                         .background(isSelected ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         .shadow(color: isSelected ? Theme.Color.appText.opacity(0.08) : .clear, radius: 2, x: 0, y: 1)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -198,6 +200,7 @@ struct PulsePageShowEarlierButton: View {
                 .pulseFont(.button)
                 .foregroundStyle(Theme.Color.primary600)
                 .frame(minHeight: 44)
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("pulseShowEarlier")
@@ -244,6 +247,7 @@ struct PulsePageQuietDay: View {
                         .pulseFont(.button)
                         .foregroundStyle(Theme.Color.primary600)
                         .frame(minHeight: 44)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("pulseTopicShowAll")
@@ -253,6 +257,7 @@ struct PulsePageQuietDay: View {
                         .pulseFont(.button)
                         .foregroundStyle(Theme.Color.primary600)
                         .frame(minHeight: 44)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("pulseStartConversation")
@@ -288,6 +293,7 @@ struct PulsePageErrorCard: View {
                     .frame(minHeight: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulsePageRetry")

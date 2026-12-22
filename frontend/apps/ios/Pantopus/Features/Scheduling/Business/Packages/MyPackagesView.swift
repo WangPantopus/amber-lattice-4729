@@ -23,6 +23,7 @@ struct MyPackagesView: View {
             PkgTopBar(title: "My packages") { dismiss() }
             content
         }
+        .cardGridScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
@@ -65,28 +66,25 @@ struct MyPackagesView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.horizontal, Spacing.s1)
-                if !model.credits.isEmpty {
-                    // Two across where the window holds two phone-wide columns; one under another elsewhere.
-                    WideColumns {
-                        ForEach(Array(model.credits.enumerated()), id: \.element.id) { index, credit in
-                            CreditCard(
-                                credit: credit,
-                                ownerTheme: model.theme(for: credit),
-                                remaining: model.remaining(credit),
-                                total: model.total(credit),
-                                progress: model.progress(credit),
-                                spent: model.isSpent(credit),
-                                purchased: PackagesFormat.dayString(credit.purchasedAt),
-                                onUse: { model.useCredit(credit) },
-                                onBuyAgain: { model.buyAgain(credit) }
-                            )
-                            .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s3)
-                        }
+                // As many across as fit on a big screen; one under another on phones.
+                SchedulingCardGrid(spacing: Spacing.s3) {
+                    ForEach(model.credits) { credit in
+                        CreditCard(
+                            credit: credit,
+                            ownerTheme: model.theme(for: credit),
+                            remaining: model.remaining(credit),
+                            total: model.total(credit),
+                            progress: model.progress(credit),
+                            spent: model.isSpent(credit),
+                            purchased: PackagesFormat.dayString(credit.purchasedAt),
+                            onUse: { model.useCredit(credit) },
+                            onBuyAgain: { model.buyAgain(credit) }
+                        )
                     }
                 }
                 Color.clear.frame(height: Spacing.s8)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
@@ -94,10 +92,10 @@ struct MyPackagesView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            SchedulingCardGrid(spacing: Spacing.s3) {
                 ForEach(0..<2, id: \.self) { _ in Shimmer(height: 180, cornerRadius: Radii.xl) }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
     }

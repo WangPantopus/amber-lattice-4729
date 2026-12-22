@@ -71,8 +71,9 @@ public final class GigDraftQueue: GigDraftQueueing {
         self.defaults = defaults
         if let data = defaults.data(forKey: Self.storageKey),
            let stored = try? Self.decoder.decode([GigPendingDraft].self, from: data) {
-            // One that doesn't say whose it is could be anybody's: it goes.
+            // One that doesn't say whose it is could be anybody's: it goes, from the phone too.
             all = stored.filter { $0.owner != nil }
+            if all.count < stored.count { persist() }
         } else {
             all = []
         }

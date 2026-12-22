@@ -20,6 +20,20 @@ public extension Notification.Name {
     static let mailboxShowOffers = Notification.Name("mailboxShowOffers")
 }
 
+/// The window whose Mailbox is asked to show something (Sent, the offers) once it is up. Another window's Mailbox never
+/// takes it, also when the one asked closed first.
+struct MailboxAsk {
+    /// The window's `\.appSceneID`.
+    let sceneID: String?
+
+    /// A window that has just opened may not know its id yet: with one window it is the one asked.
+    @MainActor
+    func isFor(_ sceneID: String?) -> Bool {
+        guard self.sceneID != nil, sceneID != nil else { return AppScenes.windowScenes.count < 2 }
+        return self.sceneID == sceneID
+    }
+}
+
 /// The four mailbox drawers. `business` carries the "Biz" short label
 /// per the design; `earn` (B.1) is new.
 public enum MailboxDrawer: String, CaseIterable, Hashable, Sendable, Identifiable {
@@ -251,6 +265,9 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// How far the Mailbox is scrolled, for the Mailbox a new layout draws
     /// (folding, unfolding or turning the open Duo). Not drawn from here.
     @ObservationIgnored var keptScrollOffset: CGFloat = 0
+    /// The mail from the first piece in view on, when the person last scrolled there, for a layout with other columns.
+    /// The next one has the place of a piece that has left the list since.
+    @ObservationIgnored var keptPieceIds: [String] = []
 
     /// The vacation hold in effect or coming (the banner on the Mailbox).
     private(set) var vacationHold: DrawerListResponse.MailVacationHold?
@@ -325,6 +342,11 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// The Home drawer is a closed box: every Home here waits for proof.
     var showsClosedHome: Bool {
         selectedDrawer == .home && !homes.isEmpty && homes.allSatisfy { !$0.isOpen }
+    }
+
+    /// The Home whose proof the closed box asks for, while it stands where the mail would be.
+    var closedHome: DrawerListResponse.MailboxHome? {
+        isLive && !showsSent && showsClosedHome ? homesWaitingForProof.first : nil
     }
 
     public var mailTabs: [MailboxTab] {
@@ -864,23 +886,29 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
 
     /// Set when a card notice opens a card's page over a Mailbox that may not
     /// be open yet, so Back lands on Sent.
-    static var pendingShowSent = false
+    static var pendingShowSent: MailboxAsk?
 
     /// Sent, once, for a card notice: this Mailbox was open or opens now.
-    func showSentIfPending() {
-        guard Self.pendingShowSent else { return }
-        Self.pendingShowSent = false
+    func showSentIfPending(in sceneID: String?) {
+        guard let ask = Self.pendingShowSent, ask.isFor(sceneID) else { return }
+        Self.pendingShowSent = nil
         openedCardFlow = false
         if LaunchFeatures.mailbox { selectSent() }
     }
 
     /// Set when a coupon opens a Mailbox that may not be open yet.
-    static var pendingShowOffers = false
+    static var pendingShowOffers: MailboxAsk?
+
+    /// Signed out: the next person's Mailbox opens as it is.
+    static func signedOut() {
+        pendingShowSent = nil
+        pendingShowOffers = nil
+    }
 
     /// The incoming mail of the Home drawer, once, with the offers under it.
-    func showOffersIfPending() {
-        guard Self.pendingShowOffers else { return }
-        Self.pendingShowOffers = false
+    func showOffersIfPending(in sceneID: String?) {
+        guard let ask = Self.pendingShowOffers, ask.isFor(sceneID) else { return }
+        Self.pendingShowOffers = nil
         guard LaunchFeatures.mailbox else { return }
         selectDrawer(.home)
         selectTab(.incoming)

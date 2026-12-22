@@ -42,6 +42,7 @@ struct CardTableJoinedPage: View {
     @State private var sounds = CardTableSounds()
     @State private var haptics = CardTableHaptics()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var linkSize: CGFloat = 15
     @ScaledMetric(relativeTo: .subheadline) private var primarySize: CGFloat = 15
 
@@ -56,6 +57,18 @@ struct CardTableJoinedPage: View {
         let width = min(470, (size.width - 64 - besideGap) / 2, (size.height - 56 - besideBottom) / 1.2).rounded(.down)
         // An iPhone held sideways is short: the two lie smaller there, still side by side.
         return width >= (size.height < 600 ? 160 : 300) ? width : nil
+    }
+
+    /// Where "Read it in print" comes up on a big screen, so the reply stays in view: over the card's half where the two
+    /// lie side by side, or beside the pair where the window leaves it a column. Nil for the middle, as on a phone, and
+    /// on the half-folded Duo, where the bookmark takes the page beside the fold itself.
+    private func printColumn(_ geo: GeometryProxy, pairWidth: CGFloat, sideBySide: Bool) -> ClosedRange<CGFloat>? {
+        guard WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize else { return nil }
+        if case .sideways(_, true) = CardTableFoldReader.fold(geo, insets: EdgeInsets()) { return nil }
+        let width = geo.size.width
+        if sideBySide { return 0...width / 2 }
+        let start = (width + pairWidth) / 2
+        return width - start >= CardTableBookmark.narrowestColumn ? start...width : nil
     }
 
     private var card: MailCard? {
@@ -188,7 +201,8 @@ struct CardTableJoinedPage: View {
                 if readsInPrint {
                     CardTableVerseBookmark(
                         words: .print(note: pair.reply.note ?? "", from: HolidayCardWords.firstName(pair.reply.fromName), mailedOn: day),
-                        bottomInset: geo.safeAreaInsets.bottom
+                        bottomInset: geo.safeAreaInsets.bottom,
+                        column: printColumn(geo, pairWidth: width, sideBySide: beside != nil)
                     ) { readsInPrint = false }
                         .transition(.opacity)
                         .zIndex(40)

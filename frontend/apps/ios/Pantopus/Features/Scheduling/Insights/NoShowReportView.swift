@@ -29,6 +29,8 @@ struct NoShowReportView: View {
             })
             content
         }
+        // On the whole screen, loading too, so nothing changes place when the page arrives.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
@@ -39,7 +41,7 @@ struct NoShowReportView: View {
                 memberOptions: [],
                 accent: model.accent
             ) { applied in Task { await model.apply(applied) } }
-                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+                .insightsFilterSheetSize(hasChoices: false)
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
@@ -48,7 +50,7 @@ struct NoShowReportView: View {
     private var content: some View {
         switch model.phase {
         case .loading:
-            InsightsSkeleton(kind: .list)
+            InsightsSkeleton(kind: .report)
         case .celebratory:
             celebratory
         case .loaded:
@@ -72,7 +74,6 @@ struct NoShowReportView: View {
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
-        .wideColumnsScreen()
     }
 
     // MARK: Header

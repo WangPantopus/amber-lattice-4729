@@ -24,6 +24,7 @@ struct AvailabilityScheduleListView: View {
 
     var body: some View {
         content
+            .cardGridScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Availability")
             .navigationBarTitleDisplayMode(.inline)
@@ -72,20 +73,20 @@ struct AvailabilityScheduleListView: View {
         switch viewModel.displayPhase {
         case .loading:
             VStack(spacing: Spacing.s0) {
-                AvailabilityHeaderPill()
+                headerPill
                 helperHeader
                 loadingList
             }
         case let .loaded(rows):
             VStack(spacing: Spacing.s0) {
-                AvailabilityHeaderPill()
+                headerPill
                 helperHeader
                 loadedList(rows)
             }
         case .empty:
             // Design omits the helper line on the empty frame but keeps the HeaderPill.
             VStack(spacing: Spacing.s0) {
-                AvailabilityHeaderPill()
+                headerPill
                 EmptyState(
                     icon: .calendarClock,
                     headline: "You don't have a schedule yet",
@@ -107,13 +108,17 @@ struct AvailabilityScheduleListView: View {
 
     // MARK: Helper header
 
+    private var headerPill: some View {
+        AvailabilityHeaderPill().wideColumnsMargins(Spacing.s3)
+    }
+
     private var helperHeader: some View {
         Text("Times here are the source your home and business pages build from.")
             .font(.system(size: 11.5))
             .lineSpacing(2)
             .foregroundStyle(Theme.Color.appTextSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
+            .overColumnsReadingWidth()
+            .wideColumnsMargins(14)
             .padding(.top, Spacing.s2)
             .padding(.bottom, Spacing.s1)
             .accessibilityIdentifier("scheduling.availability.helper")
@@ -123,25 +128,15 @@ struct AvailabilityScheduleListView: View {
 
     private func loadedList(_ rows: [AvailabilityScheduleListViewModel.ScheduleRowDisplay]) -> some View {
         ScrollView {
-            VStack(spacing: 10) {
-                if !rows.isEmpty {
-                    // Two across where the window holds two phone-wide columns; one under another elsewhere.
-                    WideColumns {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            ScheduleCard(
-                                row: row,
-                                onOpen: { viewModel.openEditor(id: row.id) },
-                                onMenu: { viewModel.openMenu(id: row.id) },
-                                menuDialog: actionsDialog(for: row.id, isOn: WideLayout.isBigScreen)
-                            )
-                            .schedulingSection(
-                                index.isMultiple(of: 2) ? .leading : .trailing,
-                                order: index,
-                                spacing: 10,
-                                alignment: .center
-                            )
-                        }
-                    }
+            // As many across as fit on a big screen; one under another on phones.
+            SchedulingCardGrid(spacing: 10) {
+                ForEach(rows) { row in
+                    ScheduleCard(
+                        row: row,
+                        onOpen: { viewModel.openEditor(id: row.id) },
+                        onMenu: { viewModel.openMenu(id: row.id) },
+                        menuDialog: actionsDialog(for: row.id, isOn: WideLayout.isBigScreen)
+                    )
                 }
                 if rows.count == 1 {
                     scheduleNote(
@@ -149,7 +144,7 @@ struct AvailabilityScheduleListView: View {
                     )
                 }
             }
-            .padding(.horizontal, 14)
+            .wideColumnsMargins(14)
             .padding(.top, Spacing.s1)
             .padding(.bottom, Spacing.s6)
         }
@@ -183,28 +178,34 @@ struct AvailabilityScheduleListView: View {
     /// Two skeleton rows matching the loaded card geometry (36pt md-radius tile).
     private var loadingList: some View {
         VStack(spacing: 10) {
-            ForEach(0..<2, id: \.self) { _ in
-                HStack(alignment: .center, spacing: 11) {
-                    Shimmer(width: 36, height: 36, cornerRadius: Radii.md)
-                    VStack(alignment: .leading, spacing: 7) {
-                        Shimmer(width: 130, height: 12, cornerRadius: Radii.sm)
-                        Shimmer(width: 180, height: 10, cornerRadius: Radii.sm)
-                    }
-                    Spacer()
-                    Shimmer(width: 4, height: 18, cornerRadius: Radii.xs)
+            SchedulingCardGrid(spacing: 10) {
+                ForEach(0..<2, id: \.self) { _ in
+                    loadingCard
                 }
-                .padding(Spacing.s3)
-                .background(Theme.Color.appSurface)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
             }
             Spacer()
         }
-        .padding(.horizontal, 14)
+        .wideColumnsMargins(14)
         .padding(.top, Spacing.s1)
+    }
+
+    private var loadingCard: some View {
+        HStack(alignment: .center, spacing: 11) {
+            Shimmer(width: 36, height: 36, cornerRadius: Radii.md)
+            VStack(alignment: .leading, spacing: 7) {
+                Shimmer(width: 130, height: 12, cornerRadius: Radii.sm)
+                Shimmer(width: 180, height: 10, cornerRadius: Radii.sm)
+            }
+            Spacer()
+            Shimmer(width: 4, height: 18, cornerRadius: Radii.xs)
+        }
+        .padding(Spacing.s3)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
     }
 
     // MARK: Overflow menu
@@ -309,12 +310,14 @@ private struct ScheduleCard<MenuDialog: ViewModifier>: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topTrailing) {
             Button(action: onMenu) {
                 Icon(.ellipsisVertical, size: 18, color: Theme.Color.appTextMuted)
                     .frame(width: 30, height: 30)
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("More actions for \(row.name)")

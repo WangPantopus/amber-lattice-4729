@@ -19,6 +19,10 @@ struct PlanChecksScreen: View {
     @State private var sending: PlanChecksRowDTO?
     @State private var picksGuest = false
     @State private var refunding: PlanChecksRowDTO?
+    /// Beside the plan (`PlansPagesBeside`) it isn't the whole screen, so the tab bar stays.
+    @Environment(\.plansListBesideMap) private var besidePlan
+    /// Room for two columns or more (a big screen): the guests are a table.
+    @State private var columns = 1
 
     init(planId: String, onBack: @escaping () -> Void) {
         _model = State(initialValue: PlanChecksModel(planId: planId))
@@ -37,9 +41,10 @@ struct PlanChecksScreen: View {
                 if let list = model.list { content(list) }
             }
         }
+        .readsPlanPageColumns($columns)
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
-        .hidesTabBar(true)
+        .hidesTabBar(!besidePlan)
         .task { await model.watch() }
         .sheet(item: $sending) { row in
             PlanSendCheckSheet(row: row, dealOnBill: model.list?.dealOnBill == true) { amount, noDeal in
@@ -70,6 +75,7 @@ struct PlanChecksScreen: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .frame(maxWidth: columns > 1 ? 420 : nil)
                 .accessibilityIdentifier("planChecksFilter")
                 if model.rows.isEmpty {
                     Text(list.rows.isEmpty ? "Nobody is in yet." : "Nobody here yet.")
@@ -79,9 +85,15 @@ struct PlanChecksScreen: View {
                 } else {
                     PlanCardBox(padding: 0) {
                         VStack(spacing: 0) {
+                            if columns > 1 { PlanChecksHeader() }
                             ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
-                                if index > 0 { Divider().overlay(Theme.Color.appBorder).padding(.leading, 64) }
-                                PlanChecksRow(row: row, onSend: { sending = row }, onOpenPaid: { refunding = row })
+                                if index > 0 || columns > 1 { Divider().overlay(Theme.Color.appBorder).padding(.leading, 64) }
+                                PlanChecksRow(
+                                    row: row,
+                                    isTable: columns > 1,
+                                    onSend: { sending = row },
+                                    onOpenPaid: { refunding = row }
+                                )
                             }
                         }
                     }
@@ -100,6 +112,8 @@ struct PlanChecksScreen: View {
                 .planButton(.primary)
                 .disabled(list.rows.isEmpty)
                 .accessibilityIdentifier("planSendCheck")
+                .padBottomActionWidth()
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
                 .background(Theme.Color.appSurface)
@@ -173,30 +187,50 @@ struct PlanChecksScreen: View {
     }
 }
 
-/// C3 item 3: a guest, who brought them, and their check's state.
-struct PlanChecksRow: View {
-    let row: PlanChecksRowDTO
-    let onSend: () -> Void
-    let onOpenPaid: () -> Void
+/// The widths a guest's columns share with their header, where the list is a table.
+private enum PlanChecksTable {
+    /// The avatar's place, before the name.
+    static let avatar: CGFloat = 40
+    /// Who brought them.
+    static let brought: CGFloat = 96
+    /// Their check's state, or "Send a check".
+    static let state: CGFloat = 132
+}
+
+/// The table's header on a big screen. A row reads the same words aloud itself.
+private struct PlanChecksHeader: View {
+    @ScaledMetric(relativeTo: .footnote) private var brought = PlanChecksTable.brought
+    @ScaledMetric(relativeTo: .footnote) private var state = PlanChecksTable.state
 
     var body: some View {
         HStack(spacing: Spacing.s3) {
-            Circle()
-                .fill(Theme.Color.primary100)
-                .frame(width: 40, height: 40)
-                .overlay(Text(String(row.name.prefix(1))).planFont(.bodyStrong).foregroundStyle(Theme.Color.primary700))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Spacing.s2) {
-                    Text(row.name).planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
-                    if let brought = row.broughtByText { broughtChip(brought) }
-                }
-                if let line = row.check?.text, row.state != "none" {
-                    Text(line).planFont(.small).monospacedDigit().foregroundStyle(Theme.Color.appTextSecondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            trailing
+            word("Guest").padding(.leading, PlanChecksTable.avatar + Spacing.s3).frame(maxWidth: .infinity, alignment: .leading)
+            word("Brought by").frame(width: brought, alignment: .leading)
+            word("Check").frame(maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: state, height: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, Spacing.s2)
+        .accessibilityHidden(true)
+    }
+
+    private func word(_ text: String) -> some View {
+        Text(text).planFont(.footnote).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+    }
+}
+
+/// C3 item 3: a guest, who brought them, and their check's state. In a table (`isTable`), each in its own column.
+struct PlanChecksRow: View {
+    let row: PlanChecksRowDTO
+    var isTable = false
+    let onSend: () -> Void
+    let onOpenPaid: () -> Void
+    @ScaledMetric(relativeTo: .footnote) private var brought = PlanChecksTable.brought
+    @ScaledMetric(relativeTo: .footnote) private var state = PlanChecksTable.state
+
+    var body: some View {
+        HStack(spacing: Spacing.s3) {
+            if isTable { cells } else { stacked }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, Spacing.s3)
@@ -207,6 +241,52 @@ struct PlanChecksRow: View {
             row.state == "paid" ? onOpenPaid() : onSend()
         }
         .accessibilityIdentifier("planChecksRow.\(row.requestId)")
+    }
+
+    private var initial: some View {
+        Circle()
+            .fill(Theme.Color.primary100)
+            .frame(width: PlanChecksTable.avatar, height: PlanChecksTable.avatar)
+            .overlay(Text(String(row.name.prefix(1))).planFont(.bodyStrong).foregroundStyle(Theme.Color.primary700))
+            .accessibilityHidden(true)
+    }
+
+    private var name: some View {
+        Text(row.name).planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
+    }
+
+    @ViewBuilder private var checkLine: some View {
+        if let line = row.check?.text, row.state != "none" {
+            Text(line).planFont(.small).monospacedDigit().foregroundStyle(Theme.Color.appTextSecondary)
+        }
+    }
+
+    @ViewBuilder private var stacked: some View {
+        initial
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Spacing.s2) {
+                name
+                if let brought = row.broughtByText { broughtChip(brought) }
+            }
+            checkLine
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        trailing
+    }
+
+    /// Under the header's words (`PlanChecksHeader`), column by column.
+    @ViewBuilder private var cells: some View {
+        HStack(spacing: Spacing.s3) {
+            initial
+            name
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 0) { if let brought = row.broughtByText { broughtChip(brought) } }
+            .frame(width: brought, alignment: .leading)
+        VStack(spacing: 0) { checkLine }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        trailing
+            .frame(width: state, alignment: .trailing)
     }
 
     @ViewBuilder private var trailing: some View {

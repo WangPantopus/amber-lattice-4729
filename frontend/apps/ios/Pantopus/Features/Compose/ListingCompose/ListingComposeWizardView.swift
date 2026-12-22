@@ -132,14 +132,18 @@ public struct ListingComposeWizardView: View {
     }
 
     /// Prepared as the photo button's picks are (made smaller, without the place they were taken), away from the main
-    /// thread.
+    /// thread, and added together as those are: "Review suggestions" sends the AI all of them.
     private func addDropped(_ dropped: [DroppedPhoto]) {
         Task {
+            var images: [Data] = []
             for photo in dropped {
                 let data = photo.data
                 let image = await Task.detached(priority: .userInitiated) { ListingPhotoProcessor.uploadData(from: data) }.value
-                if let image { viewModel.addLibraryPhotos([image]) }
+                if let image { images.append(image) }
             }
+            // A second drop on the camera step may have taken its last places meanwhile.
+            let room = viewModel.isCameraCaptureStep ? viewModel.photoRoom : images.count
+            viewModel.addLibraryPhotos(Array(images.prefix(room)))
         }
     }
 

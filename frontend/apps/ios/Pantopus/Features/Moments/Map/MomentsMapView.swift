@@ -372,13 +372,16 @@ private struct MomentsFan: View {
                 .shadow(color: .black.opacity(0.3), radius: 1.5, x: 0, y: 1)
             ForEach(Array(rings.enumerated()), id: \.element.id) { index, ring in
                 let offset = MomentsClustering.fanOffset(index: index, of: rings.count)
-                Button { onOpen(ring) } label: { MomentRingPin(ring: ring, playing: ring.moments.contains { playing.contains($0.id) }) }
-                    .buttonStyle(.plain)
-                    // The tail's tip toward the point: the pin stands on its spot round it.
-                    .offset(x: offset.width, y: offset.height - 35)
-                    .accessibilityLabel(MomentsSpeech.label(for: ring))
-                    .accessibilityHint("Plays their Moments")
-                    .accessibilityIdentifier("moments.ring.\(ring.id)")
+                Button { onOpen(ring) } label: {
+                    MomentRingPin(ring: ring, playing: ring.moments.contains { playing.contains($0.id) })
+                        .pointerHighlight(cornerRadius: Radii.md)
+                }
+                .buttonStyle(.plain)
+                // The tail's tip toward the point: the pin stands on its spot round it.
+                .offset(x: offset.width, y: offset.height - 35)
+                .accessibilityLabel(MomentsSpeech.label(for: ring))
+                .accessibilityHint("Plays their Moments")
+                .accessibilityIdentifier("moments.ring.\(ring.id)")
             }
         }
         .frame(width: reach * 2, height: reach * 2)

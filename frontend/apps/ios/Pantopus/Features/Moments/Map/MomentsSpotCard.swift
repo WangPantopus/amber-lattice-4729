@@ -86,6 +86,7 @@ struct MomentsSpotCard: View {
                 Icon(.x, size: 18, strokeWidth: 2.4, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appText.opacity(colorScheme == .dark ? 0.10 : 0.07)))
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -114,6 +115,7 @@ struct MomentsSpotCard: View {
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(Capsule().fill(Theme.Color.primarySolid))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(.top, 14)
@@ -174,6 +176,7 @@ struct MomentsSpotCard: View {
             .padding(.trailing, Spacing.s3)
             .frame(height: 72)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(MomentsSpeech.label(for: person))

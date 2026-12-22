@@ -171,6 +171,7 @@ struct FeedMapView: View {
                                         style: loaded.pinStyles[entity.id] ?? Self.plainPin,
                                         isActive: loaded.selectedId == entity.id
                                     )
+                                    .pointerHighlight(cornerRadius: Radii.pill)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("pulseMapPin_\(entity.id)")
@@ -183,6 +184,7 @@ struct FeedMapView: View {
                                     openCluster(cluster)
                                 } label: {
                                     PulseMapClusterBubble(cluster: cluster, styles: loaded.pinStyles)
+                                        .pointerLift(cornerRadius: Radii.pill)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("pulseMapCluster_\(cluster.id)")
@@ -466,6 +468,7 @@ struct FeedMapView: View {
             .background(Theme.Color.primarySolid)
             .clipShape(Capsule())
             .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 4)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("pulseMapSearchThisArea")
@@ -519,6 +522,7 @@ struct FeedMapView: View {
                 .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .clipShape(Circle())
                 .shadow(color: .black.opacity(0.10), radius: 4, x: 0, y: 4)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Recenter map")
@@ -584,6 +588,7 @@ struct FeedMapView: View {
                 .clipShape(Capsule())
                 .shadow(color: .black.opacity(0.10), radius: 4, x: 0, y: 4)
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Shows them as a list")
@@ -641,6 +646,7 @@ struct FeedMapView: View {
                     .frame(height: 40)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulseMapRetry")
@@ -686,6 +692,7 @@ struct FeedMapView: View {
                         .frame(height: 40)
                         .background(Theme.Color.primarySolid)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("pulseMapNearestActivity")
@@ -718,6 +725,7 @@ struct FeedMapView: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.10), radius: 8, x: 0, y: 4)
+                .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
@@ -762,6 +770,7 @@ struct FeedMapView: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
                         .frame(width: 40, height: 40)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 // Into the card's padding, so the X lines up with the rows' chevrons.
@@ -810,6 +819,7 @@ struct FeedMapView: View {
                     postSummary(post)
                         .padding(.vertical, Spacing.s2)
                         .contentShape(Rectangle())
+                        .pointerTextRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("\(id)Row_\(post.id)")

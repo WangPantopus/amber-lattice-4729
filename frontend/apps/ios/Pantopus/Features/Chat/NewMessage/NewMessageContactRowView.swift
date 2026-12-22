@@ -11,7 +11,14 @@ import SwiftUI
 /// A person in the New message picker: photo, name, where they are and how you know them.
 struct NewMessageContactRowView: View {
     let row: NewMessageContactRow
+    var minHeight: CGFloat = 56
     let onTap: @MainActor () -> Void
+    @Environment(\.selectedConversationRowId) private var selectedRowId
+
+    /// This person's or group's chat is open beside the picker on a big screen.
+    private var isSelected: Bool {
+        selectedRowId != nil && selectedRowId == (row.roomId ?? row.userId)
+    }
 
     var body: some View {
         Button(action: onTap) {
@@ -49,12 +56,13 @@ struct NewMessageContactRowView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .contentShape(Rectangle())
-            .frame(minHeight: 56)
+            .frame(minHeight: minHeight)
+            .background(isSelected ? Theme.Color.primary100 : Color.clear)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("newMessageRow_\(row.userId)")
     }
 

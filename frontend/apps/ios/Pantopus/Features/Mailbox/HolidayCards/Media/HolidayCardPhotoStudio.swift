@@ -81,7 +81,7 @@ struct HolidayCardPhotoStudio: View {
                 WideColumns {
                     card(width: shownCardWidth)
                         .padding(.top, Spacing.s2)
-                        .frame(maxWidth: .infinity)
+                        .frame(minWidth: 0, maxWidth: .infinity)
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardColumn = $0 }
                         .placeColumn(.leading, order: 0)
                     VStack(spacing: Spacing.s5) {
@@ -106,16 +106,16 @@ struct HolidayCardPhotoStudio: View {
                     .placeColumn(.trailing, order: 1, trimsTop: Spacing.s5)
                 }
                 .frame(maxWidth: split ? HolidayCardPad.twoColumnsWidth : 560)
-                .padding(.horizontal, split ? WideLayout.margin : Spacing.s4)
+                .padding(.horizontal, split ? WideLayout.margin(in: size.width) : Spacing.s4)
                 .padding(.bottom, Spacing.s8)
                 .frame(maxWidth: .infinity)
                 // One column on the Duo half folded like a book (the accessibility sizes, where the columns don't
                 // split): on the larger side of the fold, not across it. Two columns already sit either side of it.
                 .padding(.leading, foldInsets.leading)
                 .padding(.trailing, foldInsets.trailing)
-                .readsActiveFold($fold)
             }
         }
+        .readsActiveFold($fold)
         .scrollDismissesKeyboard(.interactively)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         // Turned or resized into a card of another size: the crop keeps showing the same part of the photo.
@@ -162,7 +162,7 @@ struct HolidayCardPhotoStudio: View {
     private var shownCardWidth: CGFloat {
         guard isSplit else { return max(0, min(size.width - Spacing.s8 * 2, 340)) }
         // The column as laid out (each side of the Duo's fold there), else half the room before it is measured.
-        let half = (min(HolidayCardPad.twoColumnsWidth, size.width - 2 * WideLayout.margin) - WideLayout.gap) / 2
+        let half = (min(HolidayCardPad.twoColumnsWidth, size.width - 2 * WideLayout.margin(in: size.width)) - WideLayout.gap) / 2
         let column = cardColumn > 0 ? min(cardColumn, half) : half
         // The window's height, not the screen's: the keyboard coming up for the caption leaves the card as it is.
         let byHeight = ((AppWindow.height ?? size.height) - Self.aboveAndBelowCard) * CardTableShape.aspect

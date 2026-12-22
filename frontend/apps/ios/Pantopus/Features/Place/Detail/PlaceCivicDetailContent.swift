@@ -89,7 +89,7 @@ struct PlaceCivicDetailContent: View {
             if let governments {
                 BallotGovernmentsView(governments: governments, address: intel.place.line1) { showGovernments = false }
                     .presentationDragIndicator(.hidden)
-                    .presentationSizingPageOnIPad()
+                    .presentationSizingPageFittedOnIPad()
             }
         }
     }

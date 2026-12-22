@@ -268,6 +268,7 @@ struct MomentsStudioStage: View {
             Icon(.x, size: 18, strokeWidth: 2.4, color: .white)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.black.opacity(0.42)).padding(4))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

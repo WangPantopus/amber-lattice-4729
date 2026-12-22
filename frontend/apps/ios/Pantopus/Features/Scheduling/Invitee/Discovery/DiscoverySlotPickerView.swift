@@ -76,6 +76,7 @@ struct DiscoverySlotPickerView: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s5)
         .accessibilityLabel("That time was just taken. Please select another.")
+        .besideFoldKeepingSize()
     }
 
     @ViewBuilder
@@ -92,10 +93,15 @@ struct DiscoverySlotPickerView: View {
 
     private var pickerScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                summaryHeader
-                if !viewModel.hosts.isEmpty { hostPicker }
+            // Where the screen holds two phone-wide columns: the service, who does it and the month on the left, the
+            // day's times on the right; elsewhere one column in this order.
+            WideColumns {
+                summaryHeader.schedulingSection(.leading, order: 0)
+                if !viewModel.hosts.isEmpty {
+                    hostPicker.schedulingSection(.leading, order: 1)
+                }
                 SlotPicker(
+                    firstOrder: 2,
                     state: viewModel.slotPickerState,
                     slots: viewModel.daySlots,
                     timeZoneIdentifier: viewModel.timezoneId,
@@ -113,9 +119,10 @@ struct DiscoverySlotPickerView: View {
                     onJumpNextAvailable: { Task { await viewModel.jumpNextAvailable() } }
                 )
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
     }
 
     /// "Who would you like?": anyone first, then each person who does this service.
@@ -124,18 +131,27 @@ struct DiscoverySlotPickerView: View {
             Text("Who would you like?")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.s2) {
-                    hostChip("Anyone", isOn: viewModel.host == nil, id: "anyone") { viewModel.pickHost(nil) }
-                    ForEach(viewModel.hosts) { host in
-                        hostChip(host.name, isOn: viewModel.host == host, id: host.id) { viewModel.pickHost(host) }
-                    }
+            if WideLayout.isBigScreen {
+                // Everyone in sight, on as many lines as it takes: scrolled past the column's edge they would run over
+                // the day's times beside it.
+                ExtrasFlowLayout { hostChips }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.s2) { hostChips }
                 }
+                .scrollClipDisabled()
             }
-            .scrollClipDisabled()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("scheduling.slotPicker.hosts")
+    }
+
+    @ViewBuilder
+    private var hostChips: some View {
+        hostChip("Anyone", isOn: viewModel.host == nil, id: "anyone") { viewModel.pickHost(nil) }
+        ForEach(viewModel.hosts) { host in
+            hostChip(host.name, isOn: viewModel.host == host, id: host.id) { viewModel.pickHost(host) }
+        }
     }
 
     private func hostChip(_ name: String, isOn: Bool, id: String, pick: @escaping () -> Void) -> some View {

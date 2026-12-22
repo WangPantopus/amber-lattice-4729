@@ -126,6 +126,7 @@ struct MomentGuessPill: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(Capsule().fill(Theme.Color.primarySolid))
+                .pointerLift(cornerRadius: Radii.pill)
                 .hitArea(horizontal: 4, vertical: 8)
             }
             .buttonStyle(.plain)
@@ -180,7 +181,7 @@ struct MomentGuessSheet: View {
 
     /// The sheet holds two phone-wide halves edge to edge (`WideColumns`' two columns, less their margins).
     private var showsMoment: Bool {
-        pictureURL != nil && WideLayout.splits(width: width + 2 * WideLayout.margin, dynamicTypeSize: dynamicTypeSize)
+        pictureURL != nil && WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: dynamicTypeSize)
     }
 
     var body: some View {
@@ -275,6 +276,7 @@ struct MomentGuessSheet: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.primarySolid))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(answer == nil && (pin == nil || sending))
@@ -289,7 +291,7 @@ struct MomentGuessSheet: View {
     private func startCamera() {
         // With location off there is no fix, and the map opened on the whole country: then the area the person was
         // looking at on the Pulse map, which says no more about the spot than the list that offered it.
-        guard let here = DeviceLocationProvider.shared.lastKnown() ?? ReinventedLivingMap.shared.region?.center else { return }
+        guard let here = DeviceLocationProvider.shared.lastKnown() ?? ReinventedLivingMap.current.region?.center else { return }
         let span = MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
         position = .region(MKCoordinateRegion(center: here, span: span))
     }

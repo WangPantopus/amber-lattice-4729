@@ -55,48 +55,80 @@ private struct MailCounterRow: View {
     let onAction: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            Button(action: onOpen) {
-                MailPieceView(model: item.piece)
-                    .mailOpenOutline(id: item.id)
-                    .padding(.trailing, 44)
-                    .overlay(alignment: .topTrailing) { MailDueTag(text: item.tag) }
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(item.spokenLabel)
-            .accessibilityAddTraits(.isButton)
-            .mailOpenSelection(id: item.id)
-            .accessibilityIdentifier("mailCounterPiece.\(item.id)")
-            // The letter opens out of this piece and goes back into it.
-            .itemZoomSource(.mailPiece, id: item.id)
-            .mailRowEffects(id: item.id)
-            HStack(alignment: .center, spacing: Spacing.s2) {
-                (Text(item.lineTitle).fontWeight(.semibold)
-                    + Text(item.lineDetail.map { " · \($0)" } ?? "")
-                    .foregroundColor(item.isPressing ? Theme.Color.warning : Theme.Color.appTextSecondary))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: onAction) {
-                    Text(item.actionLabel)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .padding(.horizontal, Spacing.s4)
-                        .frame(minHeight: 44)
-                        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                        )
-                        .pointerLift()
+        if WideLayout.mayBeBigScreen {
+            // Where the tray holds both, what is due and its button stand beside the piece, which keeps a phone's width.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: Spacing.s4) {
+                    piece
+                        .frame(minWidth: 320, idealWidth: 320, maxWidth: 400)
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        line
+                        action
+                    }
+                    .frame(minWidth: 200, idealWidth: 200, maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("mailCounterAction.\(item.id)")
+                stacked
+            }
+        } else {
+            stacked
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            piece
+            HStack(alignment: .center, spacing: Spacing.s2) {
+                line
+                action
             }
         }
+    }
+
+    private var piece: some View {
+        Button(action: onOpen) {
+            MailPieceView(model: item.piece)
+                .mailOpenOutline(id: item.id)
+                .padding(.trailing, 44)
+                .overlay(alignment: .topTrailing) { MailDueTag(text: item.tag) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.spokenLabel)
+        .accessibilityAddTraits(.isButton)
+        .mailOpenSelection(id: item.id)
+        .accessibilityIdentifier("mailCounterPiece.\(item.id)")
+        // The letter opens out of this piece and goes back into it.
+        .itemZoomSource(.mailPiece, id: item.id)
+        .mailRowEffects(id: item.id)
+    }
+
+    private var line: some View {
+        (Text(item.lineTitle).fontWeight(.semibold)
+            + Text(item.lineDetail.map { " · \($0)" } ?? "")
+            .foregroundColor(item.isPressing ? Theme.Color.warning : Theme.Color.appTextSecondary))
+            .font(.system(size: 14))
+            .foregroundStyle(Theme.Color.appText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var action: some View {
+        Button(action: onAction) {
+            Text(item.actionLabel)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.Color.primaryInk)
+                .padding(.horizontal, Spacing.s4)
+                .frame(minHeight: 44)
+                .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .pointerLift()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("mailCounterAction.\(item.id)")
     }
 }
 
@@ -142,11 +174,12 @@ struct MailVaultShelf: View {
     let hasMore: Bool
     /// The search box has the keyboard: a tap on the shelf below only closes it.
     @FocusState private var searchFocused: Bool
+    @Environment(\.mailListTakesKeys) private var takesKeys
 
     /// The folders two across on a phone; on a big screen as many across as fit at a phone folder's width, instead of
     /// two stretched folders.
     private static var folderColumns: [GridItem] {
-        WideLayout.gridColumns(phone: 2, minimum: 170, spacing: Spacing.s3)
+        WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s3)
     }
 
     var body: some View {
@@ -195,6 +228,8 @@ struct MailVaultShelf: View {
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, 14)
+        // ⌘F types in the shelf's own box; all mail's search while something covers the Mailbox.
+        .offersKeys(search: takesKeys ? AppCommandAction(title: "Search Vault") { searchFocused = true } : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailboxVault")
     }
@@ -285,7 +320,7 @@ struct MailVaultShelf: View {
 
     /// `pagesMore`: the filed list, whose last piece asks for the next page.
     private func pieceRows(_ pieces: [MailPieceModel], pagesMore: Bool = false) -> some View {
-        LazyVStack(alignment: .leading, spacing: Spacing.s4) {
+        MailPieceGrid {
             ForEach(pieces) { piece in
                 MailPieceRow(piece: piece) { viewModel.openMail(piece.id) }
                     .onAppear {

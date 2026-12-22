@@ -226,7 +226,7 @@ struct PrivateHomeFilePreview: View {
 enum PrivateClaimImagePreview {
     static let maximumPixelSize = 1600
 
-    static func decode(_ data: Data) -> UIImage? {
+    static func decode(_ data: Data, maximumPixelSize: Int = maximumPixelSize) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,

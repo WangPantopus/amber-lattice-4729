@@ -489,11 +489,11 @@ private extension SearchListShell {
     }
 
     func besideNote(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("searchListBesidePlaceholder")
+        BesideListNote(
+            icon: .search,
+            // With nothing found yet there is nothing to pick.
+            line: results.isEmpty ? "What you find opens here." : text,
+            identifier: "searchListBesidePlaceholder"
+        )
     }
 }

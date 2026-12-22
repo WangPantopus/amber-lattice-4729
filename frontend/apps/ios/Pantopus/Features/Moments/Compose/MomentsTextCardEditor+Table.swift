@@ -42,6 +42,7 @@ extension MomentsTextCardEditor {
                     Icon(.x, size: 22, strokeWidth: 2.2, color: .white)
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(Color.white.opacity(0.12)))
+                        .pointerHighlight(cornerRadius: Radii.pill)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)

@@ -132,6 +132,7 @@ struct MomentsStudioRail: View {
                     .frame(width: 44, height: 44)
             }
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -215,6 +216,7 @@ struct MomentsStudioBar: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Capsule().fill(Color.white.opacity(0.08)))
             .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -280,6 +282,7 @@ struct MomentsStudioBar: View {
             // A post (CONTRACT 6d): a detail it still needs opens the drawer at it, with the reason.
             if let blocker = model.studioKindBlocker {
                 model.error = blocker.message
+                model.countStudioBlocker()
                 if blocker.inDrawer { openDrawer() }
                 return
             }
@@ -288,6 +291,7 @@ struct MomentsStudioBar: View {
             send()
         } label: {
             postLabel
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!model.canPost || blocksPost || model.studioBlurring)
@@ -307,7 +311,7 @@ struct MomentsStudioBar: View {
         model.drawInStudioCutouts()
         Task {
             if model.studioPostKind != nil {
-                if await model.postStudioKind() { onPosted() }
+                if await model.postStudioKind() { onPosted() } else { model.countStudioRefusal() }
             } else if await model.post() {
                 onPosted()
             } else if !model.studioStamps.isEmpty {
@@ -388,6 +392,7 @@ struct MomentsStudioAudienceRow: View {
             .frame(height: 28)
             .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.08)))
             .overlay(Capsule().stroke(Color.white.opacity(selected ? 0 : 0.22), lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
     }

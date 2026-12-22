@@ -65,6 +65,8 @@ enum GiftCardClaim {
             let answer: GiftCardResponse = try await StorefrontAPI.send(
                 GiftCardEndpoints.claim(code: code.trimmingCharacters(in: .whitespacesAndNewlines)), api: api
             )
+            // Added in the bag beside Rewards, its cards read themselves again.
+            NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
             return .added(answer.giftCard)
         } catch let failure as StorefrontFailure {
             return .refused(failure.message(or: "We couldn't find a gift card with that code."))

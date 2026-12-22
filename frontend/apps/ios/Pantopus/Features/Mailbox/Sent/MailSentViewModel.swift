@@ -26,16 +26,6 @@ struct MailSentDay: Identifiable, Equatable {
     let pieces: [MailSentPiece]
 }
 
-/// A sent piece as the list draws it, under its day's title when it's that day's first.
-struct MailSentDayRow: Identifiable {
-    let dayTitle: String?
-    let piece: MailSentPiece
-
-    var id: String {
-        piece.id
-    }
-}
-
 @Observable
 @MainActor
 final class MailSentViewModel {
@@ -77,13 +67,6 @@ final class MailSentViewModel {
             }
         }
         return days
-    }
-
-    /// The days' pieces one after another.
-    var dayRows: [MailSentDayRow] {
-        days.flatMap { day in
-            day.pieces.map { MailSentDayRow(dayTitle: $0.id == day.pieces.first?.id ? day.title : nil, piece: $0) }
-        }
     }
 
     /// The first page, once; a second visit reads it again keeping the rows.

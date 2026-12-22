@@ -17,6 +17,8 @@ struct ClaimStartStep: View {
     let onSelectMethod: @MainActor (ClaimStartMethod) -> Void
     /// Nil until it is tapped: closed on phones, open on a big screen, where it stands beside what is needed.
     @State private var isWhyExpanded: Bool?
+    /// The wizard shows this Home beside the step already.
+    @Environment(\.livePreviewIsShown) private var showsHomeBeside
 
     init(
         content: ClaimOwnershipStartContent = ClaimOwnershipSampleData.canonicalStart,
@@ -34,18 +36,20 @@ struct ClaimStartStep: View {
         // Where the step holds two columns: this Home and what is needed on the left, the ways to verify and why we ask on
         // the right. One column (phones, narrow windows) keeps this order and spacing.
         WideColumns {
-            ClaimHomeChip(label: content.homeLabel)
-                .placeColumn(.leading, order: 0)
+            if !showsHomeBeside {
+                ClaimHomeChip(label: content.homeLabel)
+                    .placeColumn(.leading, order: 0)
+            }
             if let contestedClaim = content.contestedClaim {
                 ContestedClaimNotice(claim: contestedClaim)
-                    .padding(.top, Spacing.s5)
+                    .padding(.top, showsHomeBeside ? 0 : Spacing.s5)
                     .placeColumn(.leading, order: 1)
             }
             HeadlineBlock(
                 content.isContested ? "File a competing claim" : "Let's verify you own this home",
                 subtitle: content.isContested ? contestedSubcopy : canonicalSubcopy
             )
-            .padding(.top, Spacing.s5)
+            .padding(.top, showsHomeBeside && content.contestedClaim == nil ? 0 : Spacing.s5)
             .placeColumn(.leading, order: 2)
             if showsAskVerifiedOwner {
                 ClaimMethodPicker(

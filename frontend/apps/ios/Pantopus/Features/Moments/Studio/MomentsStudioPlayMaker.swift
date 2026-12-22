@@ -162,6 +162,7 @@ struct MomentsStudioPlayMaker: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
                 .background(Capsule().fill(Theme.Color.primarySolid))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(item(kind) == nil)
@@ -181,7 +182,11 @@ struct MomentsStudioPlayMaker: View {
                 .accessibilityIdentifier("moments.studio.play.lift")
                 ForEach(Array(lifted.prefix(8).enumerated()), id: \.offset) { _, line in
                     Button { words[0] = (words[0].isEmpty ? line : words[0] + " " + line).studioCut(280) } label: {
-                        Text(line).font(.system(size: 14)).foregroundStyle(Theme.Color.appText).multilineTextAlignment(.leading)
+                        Text(line)
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.Color.appText)
+                            .multilineTextAlignment(.leading)
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                 }
@@ -201,6 +206,7 @@ struct MomentsStudioPlayMaker: View {
                             .fill(paint.color)
                             .frame(width: 32, height: 32)
                             .overlay(Circle().stroke(Theme.Color.appText, lineWidth: swatches.contains(index) ? 3 : 0))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(paint.name)
@@ -217,6 +223,7 @@ struct MomentsStudioPlayMaker: View {
                     if withRight {
                         Button { right = index } label: {
                             Icon(right == index ? .check : .circleDot, size: 18, strokeWidth: 2.2, color: Theme.Color.primaryTint)
+                                .pointerHighlight(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Option \(index + 1) is the answer")
@@ -293,6 +300,7 @@ struct MomentsStudioPlayMaker: View {
             .frame(height: 28)
             .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
+            .pointerLift(cornerRadius: Radii.pill)
             // One step smaller to the eye (PHASE-6 C), 44 pt to the finger.
             .frame(minHeight: 44)
             .contentShape(Rectangle())

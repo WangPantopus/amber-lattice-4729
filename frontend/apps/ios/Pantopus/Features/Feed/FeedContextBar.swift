@@ -321,6 +321,7 @@ struct FeedContextBar: View {
             )
             // The guidance pointer "Your area" (on the Pulse tab's feed: `GuidanceCardID.pointerVisit`).
             .guidanceAnchor(.tipPulseArea, cornerRadius: Radii.lg)
+            .pointerCardHover(cornerRadius: Radii.lg)
             .hitArea(vertical: 3)
         }
         .buttonStyle(.plain)
@@ -329,7 +330,7 @@ struct FeedContextBar: View {
             if WideLayout.mayBeBigScreen {
                 Color.clear.popover(isPresented: switcherOpen(underBar: true), arrowEdge: .top) {
                     FeedLocationSwitcherSheet(viewModel: viewModel)
-                        .frame(idealWidth: 380, idealHeight: 480) // a list has no height of its own
+                        .frame(idealWidth: 380, idealHeight: viewModel.sheetHeight) // a list has no height of its own
                 }
             }
         }
@@ -348,6 +349,14 @@ struct FeedContextBar: View {
             get: { viewModel.isSheetPresented && WideLayout.isBigScreen == underBar },
             set: { shown in if !shown, WideLayout.isBigScreen == underBar { viewModel.isSheetPresented = false } }
         )
+    }
+}
+
+private extension FeedContextBarViewModel {
+    /// Its bar, a title per section and its rows, 480 at most; then it scrolls.
+    var sheetHeight: CGFloat {
+        guard case let .loaded(options) = sheetState else { return 400 }
+        return min(480, 170 + CGFloat(Set(options.map(\.kind)).count) * 52 + CGFloat(options.count) * 60 + (sheetNotice == nil ? 0 : 60))
     }
 }
 
@@ -448,6 +457,7 @@ struct FeedLocationSwitcherSheet: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isLocating)
@@ -476,6 +486,7 @@ struct FeedLocationSwitcherSheet: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("pulseLocationOption_\(option.id)")
@@ -484,7 +495,5 @@ struct FeedLocationSwitcherSheet: View {
 
 extension FeedLocationOption.Kind {
     /// Section order rendered by the switcher.
-    static var allSections: [FeedLocationOption.Kind] {
-        [.home, .savedPlace, .recent]
-    }
+    static let allSections: [FeedLocationOption.Kind] = [.home, .savedPlace, .recent]
 }

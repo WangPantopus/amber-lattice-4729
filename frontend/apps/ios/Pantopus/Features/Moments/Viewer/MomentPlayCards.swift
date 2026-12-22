@@ -60,6 +60,7 @@ struct MomentPollCard: View {
                     .background(Capsule().fill(Color.white.opacity(0.12)))
                     .clipShape(Capsule())
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .disabled(!item.open || sending)
@@ -169,6 +170,7 @@ struct MomentQuestionCard: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
                         .underline()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.play.question.answers")
@@ -225,6 +227,7 @@ struct MomentGuessRevealCard: View {
                         .frame(height: 38)
                         .background(Capsule().fill(Color.white.opacity(item.mine?.choice == index ? 0.36 : 0.14)))
                         .contentShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .disabled(item.mine != nil || !item.open || sending)

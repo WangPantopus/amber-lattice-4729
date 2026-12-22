@@ -109,15 +109,24 @@ public struct MembershipDetailView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            // In the loaded page's columns, so nothing moves when it arrives.
+            PadSectionStack {
                 Shimmer(height: 64, cornerRadius: Radii.lg)
+                    .padSectionColumn(.leading, order: 0)
                 Shimmer(height: 184, cornerRadius: Radii.xl)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.leading, order: 1)
                 Shimmer(height: 176, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 2, trimsTop: Spacing.s4)
                 Shimmer(height: 50, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.leading, order: 3)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
         }
+        .padSectionScreen()
         .accessibilityIdentifier("membershipDetailLoading")
     }
 

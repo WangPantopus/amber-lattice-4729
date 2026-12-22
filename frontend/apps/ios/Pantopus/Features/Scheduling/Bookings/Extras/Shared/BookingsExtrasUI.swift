@@ -33,6 +33,7 @@ struct ExtrasDialog<Content: View>: View {
                 .padding(.horizontal, Spacing.s5)
                 .centeredClearOfFold()
         }
+        .closesOnEscape(enabled: isDismissable, perform: onDismiss)
         .transition(.opacity)
     }
 

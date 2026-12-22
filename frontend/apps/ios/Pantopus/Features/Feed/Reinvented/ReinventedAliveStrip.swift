@@ -73,6 +73,7 @@ struct ReinventedAliveStrip: View {
             .frame(width: 98, height: 136)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: 16)
     }
 
     private func liveTile(_ moment: MomentDTO) -> some View {
@@ -149,6 +150,7 @@ struct ReinventedAliveStrip: View {
             }
             .frame(width: 68)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(ring.author.shortName)'s Moments")
