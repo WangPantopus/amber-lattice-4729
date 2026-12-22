@@ -167,8 +167,9 @@ struct ReinventedAtlasSearch: View {
     /// The reader's own Moment that has ended opens as its Atlas item (X-H1): a Moment kept only in My Atlas has no kept
     /// card, so the link's reads both answer "ended" for it, while the search already holds all of it.
     var onOpenOwn: ((MomentDTO) -> Void)?
-    @State private var model = ReinventedAtlasSearchModel()
-    @State private var text = ""
+    /// Both live as long as My Atlas is open (`ReinventedAtlasModel`).
+    let model: ReinventedAtlasSearchModel
+    @Binding var text: String
     @State private var guide = false
 
     var body: some View {

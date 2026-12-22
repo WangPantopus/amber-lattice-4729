@@ -99,6 +99,7 @@ struct InsightsPeriodFilterSheet: View {
                 Button(action: { dismiss() }, label: {
                     Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                         .frame(width: 32, height: 32)
+                        .clickTakesAll()
                         .pointerHighlight()
                 })
                 .accessibilityLabel("Close")
@@ -150,6 +151,7 @@ struct InsightsPeriodFilterSheet: View {
             .padding(.vertical, 12)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(working.period == period ? [.isButton, .isSelected] : .isButton)
@@ -219,6 +221,7 @@ struct InsightsPeriodFilterSheet: View {
             .padding(.vertical, 12)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -301,6 +304,41 @@ extension View {
     /// card for the dates alone. Phones keep the half and full sheet.
     func insightsFilterSheetSize(hasChoices: Bool) -> some View {
         modifier(InsightsFilterSheetSize(hasChoices: hasChoices))
+    }
+
+    /// On the period of a report that has only dates to filter: they open at the period they change on an iPad, as the
+    /// half and full sheet on phones.
+    func insightsDatesFilter(
+        isPresented: Binding<Bool>,
+        filter: InsightsFilter,
+        accent: Color,
+        onApply: @escaping (InsightsFilter) -> Void
+    ) -> some View {
+        modifier(InsightsDatesFilter(isPresented: isPresented, filter: filter, accent: accent, onApply: onApply))
+    }
+}
+
+private struct InsightsDatesFilter: ViewModifier {
+    @Binding var isPresented: Bool
+    let filter: InsightsFilter
+    let accent: Color
+    let onApply: (InsightsFilter) -> Void
+    /// The page's: inside a popover it says compact.
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    func body(content: Content) -> some View {
+        content.pickerPopover(isPresented: $isPresented, idealWidth: 380) {
+            InsightsPeriodFilterSheet(
+                initial: filter,
+                eventTypeOptions: [],
+                memberOptions: [],
+                accent: accent,
+                onApply: onApply
+            )
+            .insightsFilterSheetSize(hasChoices: false)
+            // At its button on the open Duo too, where nothing can be dragged; a sheet, with its handle, on phones.
+            .environment(\.sheetIsFittedCard, widthClass == .regular)
+        }
     }
 }
 

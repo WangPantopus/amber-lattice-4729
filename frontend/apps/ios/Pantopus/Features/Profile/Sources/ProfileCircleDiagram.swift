@@ -159,6 +159,7 @@ struct ProfileCircleDiagram: View {
                 ProfileCircleFace(person: person, size: Geo.radius * 2, chosen: chosen == person)
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityLabel(person.spokenInCircle)
             .accessibilityHint("Shows the pieces you share")
             .accessibilityAddTraits(chosen == person ? [.isButton, .isSelected] : .isButton)

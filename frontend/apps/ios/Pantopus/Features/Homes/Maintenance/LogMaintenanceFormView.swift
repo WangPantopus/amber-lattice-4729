@@ -69,6 +69,7 @@ struct LogMaintenanceFormView: View {
                     .accessibilityIdentifier("logMaintenance_error")
             }
         }
+        .livePreview { LogMaintenancePreview(viewModel: viewModel) }
         .photosPicker(
             isPresented: $photoPickerShown,
             selection: $photoPickerSelection,

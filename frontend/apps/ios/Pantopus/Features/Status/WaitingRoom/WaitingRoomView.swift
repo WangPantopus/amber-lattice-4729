@@ -66,6 +66,8 @@ public struct WaitingRoomView: View {
                     onPrimary: { viewModel.handlePrimary($0) },
                     onSecondary: { viewModel.handleSecondary($0) }
                 )
+                // One column: half folded like a book, the page keeps to one side of the fold.
+                .readableColumnBesideFold()
                 .accessibilityIdentifier("waitingRoomApproved")
             case .loaded:
                 loadedFrame

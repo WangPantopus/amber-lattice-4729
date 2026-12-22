@@ -256,10 +256,13 @@ struct ReinventedLensField: View {
     var pickers = ReinventedPulseLensPickers()
     /// Where nothing on the map can be asked (Explore): the field finds places only.
     var placesOnly = false
+    /// Over the map beside the list window.
+    var sideBySide = false
     @State private var text = ""
     @State private var suggest = ReinventedPulseSuggestModel()
+    /// How tall the suggestions are together, read only where a big screen is possible.
+    @State private var listed: CGFloat = 0
     @FocusState private var typing: Bool
-    private let ask = ReinventedMapAsk.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -277,7 +280,7 @@ struct ReinventedLensField: View {
                         }
                     }
                     .accessibilityIdentifier("reinventedPulse.lens.field")
-                if ask.asking || suggest.loading { ProgressView().controlSize(.small) }
+                if map.ask.asking || suggest.loading { ProgressView().controlSize(.small) }
                 Button("Cancel") {
                     text = ""
                     suggest.reset()
@@ -319,8 +322,9 @@ struct ReinventedLensField: View {
                             onSearchAtlas(words)
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if WideLayout.mayBeBigScreen { listed = $0 } }
                 }
-                .frame(maxHeight: 340)
+                .frame(maxHeight: suggestionsHeight)
                 .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(.regularMaterial))
             }
         }
@@ -328,6 +332,13 @@ struct ReinventedLensField: View {
             suggest.loadRecents()
             typing = true
         }
+    }
+
+    /// On a big screen as tall as what they list (at 340 pt, one place stood over a blank card), beside the list as far as
+    /// the room above the keyboard goes.
+    private var suggestionsHeight: CGFloat {
+        guard WideLayout.isBigScreen else { return 340 }
+        return sideBySide ? listed : min(listed, 340)
     }
 
     private var wrappedPickers: ReinventedPulseLensPickers {
@@ -358,7 +369,7 @@ struct ReinventedLensField: View {
         let words = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !placesOnly else { return }
         suggest.recordRecent(words)
-        ask.ask(words, on: map)
+        map.ask.ask(words, on: map)
         onClose()
     }
 

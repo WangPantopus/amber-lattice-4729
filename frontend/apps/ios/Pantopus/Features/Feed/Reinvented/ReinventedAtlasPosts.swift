@@ -220,7 +220,7 @@ struct ReinventedAtlasShelfPill: View {
                 .frame(height: 28)
                 // The side that is on is filled, so it shows in dark mode too.
                 .background(Capsule().fill(lit ? Theme.Color.primarySolid : Color.clear))
-                .pointerHighlight(cornerRadius: Radii.pill)
+                .pointerControl(filled: lit, cornerRadius: Radii.pill)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -234,8 +234,26 @@ struct ReinventedAtlasShelfPill: View {
 struct ReinventedAtlasPostsView: View {
     let model: ReinventedAtlasPostsModel
     let onOpenPost: (String) -> Void
+    @State private var keys = ReinventedListKeys()
 
     var body: some View {
+        ScrollViewReader { proxy in
+            list.modifier(ReinventedListArrowKeys(
+                keys: keys,
+                lines: model.phase == .loaded ? model.rows.map { ReinventedKeyLine(id: $0.id, rows: [Self.key($0)]) } : [],
+                proxy: proxy
+            ) { key in
+                if let row = model.rows.first(where: { Self.key($0) == key }) { onOpenPost(row.id) }
+            })
+        }
+    }
+
+    /// The row's name for the keys and for the window that shows its post (`ReinventedPostWindowModel.openRow`).
+    private static func key(_ row: ReinventedAtlasPostsModel.Row) -> String {
+        "post-\(row.id)"
+    }
+
+    private var list: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s2) {
                 shelves
@@ -271,6 +289,7 @@ struct ReinventedAtlasPostsView: View {
                     }
                     ForEach(model.rows) { row in
                         rowView(row)
+                            .reinventedKeyLine(row.id, keys)
                             .task { await model.loadMoreIfNeeded(after: row) }
                     }
                     if model.loadingMore {
@@ -311,7 +330,10 @@ struct ReinventedAtlasPostsView: View {
     }
 
     private func rowView(_ row: ReinventedAtlasPostsModel.Row) -> some View {
-        Button { onOpenPost(row.id) } label: {
+        Button {
+            keys.opened(Self.key(row))
+            onOpenPost(row.id)
+        } label: {
             HStack(spacing: Spacing.s3) {
                 tile(row)
                 VStack(alignment: .leading, spacing: 2) {
@@ -327,7 +349,7 @@ struct ReinventedAtlasPostsView: View {
                 Spacer(minLength: 0)
             }
             .padding(Spacing.s2)
-            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.appSurface))
+            .background(ReinventedCardFill().clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous)))
             .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
             .pointerCardHover(cornerRadius: Radii.md)
@@ -336,7 +358,9 @@ struct ReinventedAtlasPostsView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.title). \(row.meta)")
         .accessibilityAddTraits(.isButton)
+        .modifier(ReinventedOpenTrait())
         .accessibilityIdentifier("reinventedAtlas.post.\(row.id)")
+        .reinventedKeyRing(keys, row: Self.key(row), cornerRadius: Radii.md)
     }
 
     private func tile(_ row: ReinventedAtlasPostsModel.Row) -> some View {

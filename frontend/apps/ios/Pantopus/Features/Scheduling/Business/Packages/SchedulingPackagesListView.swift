@@ -76,6 +76,7 @@ struct SchedulingPackagesListView: View {
                 stateForFilter
                 Color.clear.frame(height: Spacing.s8)
             }
+            .singleCardColumn(model.packages.count == 1)
             .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
@@ -192,6 +193,7 @@ struct SchedulingPackagesListView: View {
                         .frame(height: 38)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .pointerLift(cornerRadius: 9)
                     }
                 )
                 .buttonStyle(.plain)
@@ -288,6 +290,11 @@ private struct PackagePill: View {
         package.isActive == false
     }
 
+    /// A tap opens it to edit.
+    private var opens: Bool {
+        !isArchived && canEdit
+    }
+
     private var accessibilityLabel: String {
         var parts = [package.name, subtitle, isArchived ? "archived" : "active"]
         if let sold = package.soldCount, sold > 0 { parts.append("\(sold) sold") }
@@ -325,10 +332,10 @@ private struct PackagePill: View {
             if canEdit { trailing }
         }
         .padding(.vertical, 12)
-        .cardRowKeysAndPointer(inset: PkgRowCardInset.side)
+        .cardRowKeysAndPointer(inset: PkgRowCardInset.side, opens: opens)
         .opacity(isArchived ? 0.6 : 1)
         .contentShape(Rectangle())
-        .onTapGesture { if !isArchived, canEdit { onTap() } }
+        .onTapGesture { if opens { onTap() } }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
     }
@@ -343,6 +350,8 @@ private struct PackagePill: View {
                     .padding(.horizontal, 12)
                     .frame(height: 28)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Restore \(package.name)")
@@ -357,7 +366,10 @@ private struct PackagePill: View {
                 }
                 }
             } label: {
-                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted).frame(width: 32, height: 32).pointerHighlight()
+                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted)
+                    .frame(width: 32, height: 32)
+                    .clickTakesAll()
+                    .pointerHighlight()
             }
             .accessibilityLabel("More actions for \(package.name)")
         }

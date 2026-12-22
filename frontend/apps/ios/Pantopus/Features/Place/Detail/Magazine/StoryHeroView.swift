@@ -309,6 +309,7 @@ private struct StoryMapHero: View {
             .padding(.vertical, Spacing.s1 + 1)
             .background(ink.surface, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).strokeBorder(ink.border, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.md)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -440,6 +441,7 @@ private struct StoryMapSheet: View {
                     .padding(.bottom, Spacing.s8)
                 }
         }
+        .dismissesOnEscape()
     }
 }
 

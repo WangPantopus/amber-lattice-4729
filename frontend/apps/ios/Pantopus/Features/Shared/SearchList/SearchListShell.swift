@@ -48,6 +48,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// a turn of the iPhone Duo) passes false once it has opened, so the
     /// rebuilt screen doesn't put the keyboard back over what was being read.
     private let focusesOnOpen: Bool
+    /// `results` show before anything is typed too: the search opens on everything there is to find.
+    private let listsBeforeTyping: Bool
     /// The result at the top of the list, kept by a caller whose search
     /// outlives this screen: the rebuilt list opens there, not at its top.
     private let topResult: Binding<Result?>?
@@ -61,12 +63,15 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     @State private var returnTopResult: Result?
     /// How a result opens beside the results on a big screen, nil where it always pushes (`opensBeside`).
     private var beside: Beside?
-    /// The result open beside the results.
-    @State private var openedResult: OpenedResult?
+    /// What ↩ does with a result that doesn't open beside the others, nil where the search has no keys (`opensFromKeys`).
+    private var openFromKeys: (@MainActor (Result) -> Void)?
+    @State private var keys = SearchListKeys<Result>()
+    /// The result open beside the results. Another one asks first while words typed in it weren't sent.
+    @State private var openItem = BesideForm<SearchListOpened<Result>>()
     /// The open result, just changed from its own screen: when that takes it out of the results, it stays open this once.
-    @State private var openedChange: OpenedResultChange?
+    @State private var openedChange: SearchListOpenedChange?
     /// The last change the results were read again for.
-    @State private var readChange: OpenedResultChange?
+    @State private var readChange: SearchListOpenedChange?
     /// Results showed before the ones being read now, so the note beside them doesn't blink with every letter typed.
     @State private var hadResults = false
 
@@ -75,9 +80,12 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// doesn't see an empty-result flash on every keystroke.
     @State private var debouncedQuery: String = ""
     @FocusState private var fieldFocused: Bool
+    @Environment(\.keysRest) private var keysRest
     /// The field takes the keyboard when the search opens, not again on the
     /// way back from a result (it came back by itself, founder report 2026-10-29).
     @State private var focusedOnOpen = false
+    /// It took the cursor over a list, for an attached keyboard: until something is typed, a tap on a row opens it.
+    @State private var tookCursorOverList = false
 
     public init(
         placeholder: String,
@@ -89,6 +97,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         filters: AnyView? = nil,
         emptyState: EmptyStateContent,
         focusesOnOpen: Bool = true,
+        listsBeforeTyping: Bool = false,
         topResult: Binding<Result?>? = nil,
         resultColumns: [GridItem]? = nil,
         resultsFooter: AnyView? = nil,
@@ -96,6 +105,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         onCancel: @escaping () -> Void
     ) {
         self.focusesOnOpen = focusesOnOpen
+        self.listsBeforeTyping = listsBeforeTyping
         self.topResult = topResult
         self.resultColumns = resultColumns
         self.resultsFooter = resultsFooter
@@ -138,6 +148,15 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         return copy
     }
 
+    /// From an iPad's keyboard ↓ in the field goes to the first result, ↑ ↓ through them, and ↩ opens the one they are on:
+    /// beside the others where it does (`opensBeside`), else by `open`, what a tap on it does. A `ListRowCard` shows the
+    /// keys by itself, a row of the search's own with `searchResultKeyTint(cornerRadius:)`.
+    public func opensFromKeys(_ open: @escaping @MainActor (Result) -> Void) -> Self {
+        var copy = self
+        copy.openFromKeys = open
+        return copy
+    }
+
     public var body: some View {
         Group {
             if let beside {
@@ -149,16 +168,22 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("searchListShell")
         .task(id: query) {
-            // Wait 250ms before promoting the live `query` into the
-            // debounced echo. If the user keeps typing, `task(id:)`
-            // cancels the prior task before `Task.sleep` returns —
-            // the cancellation throws and `try?` swallows it.
+            // Wait 250ms before promoting the live `query` into the debounced echo. If the user keeps typing, `task(id:)`
+            // cancels the prior task before `Task.sleep` returns — the cancellation throws and `try?` swallows it.
             try? await Task.sleep(nanoseconds: 250_000_000)
             debouncedQuery = query
         }
         .onAppear {
             guard focusesOnOpen, !focusedOnOpen else { return }
             focusedOnOpen = true
+            fieldFocused = true
+        }
+        // A search that lists before typing leaves the cursor until the field is tapped, so the keyboard doesn't cover
+        // the list; with one attached nothing covers it, and typing starts at once.
+        .onOpeningWithKeyboard {
+            guard WideLayout.isBigScreen, listsBeforeTyping, query.isEmpty, openedResult == nil, !focusedOnOpen else { return }
+            focusedOnOpen = true
+            tookCursorOverList = true
             fieldFocused = true
         }
     }
@@ -172,8 +197,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                 filters
             }
             switch phase {
-            case .recent: recentSection
-            case .typing: shimmerSection
+            case .recent: SearchListRecents(queries: recentQueries, onTap: onRecentTap)
+            case .typing: SearchResultsShimmer(columns: resultColumns)
             case .results: resultsSection(opensBeside: opensBeside)
             case .empty: emptySection
             }
@@ -184,7 +209,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
 
     private var header: some View {
         HStack(spacing: Spacing.s2) {
-            Button(action: onCancel) {
+            Button { if openItem.canLeave() { onCancel() } } label: {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -202,6 +227,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                     .foregroundStyle(Theme.Color.appText)
                     .submitLabel(.search)
                     .focused($fieldFocused)
+                    .onKeyPress(.downArrow) { goToResults() }
+                    .onChange(of: fieldFocused) { _, isTyping in if isTyping { keys.row = nil } }
                     // The placeholder disappears once a query is typed; keep it as the field's name.
                     .accessibilityLabel(placeholder)
                     .accessibilityIdentifier("searchListField")
@@ -250,69 +277,16 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// debounced echo settles").
     private var phase: BodyPhase {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return .recent }
+        if trimmed.isEmpty, !listsBeforeTyping || (!isLoading && results.isEmpty) { return .recent }
         if isLoading { return .typing }
         if !results.isEmpty { return .results }
-        // After the debounce echo catches up, an empty result set is
-        // genuinely empty; before it catches up, keep shimmering so
-        // the user doesn't see an empty-result flash on every keystroke.
+        // After the debounce echo catches up, an empty result set is genuinely empty; before it catches up, keep
+        // shimmering so the user doesn't see an empty-result flash on every keystroke.
         if debouncedQuery == query { return .empty }
         return .typing
     }
 
     // MARK: - Phases
-
-    private var recentSection: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                if !recentQueries.isEmpty {
-                    Text("Recent", style: .overline)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s4)
-                        .padding(.bottom, Spacing.s2)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(Array(recentQueries.enumerated()), id: \.offset) { _, entry in
-                        Button { onRecentTap(entry) } label: {
-                            HStack(spacing: Spacing.s3) {
-                                Icon(.history, size: 18, color: Theme.Color.appTextSecondary)
-                                Text(entry)
-                                    .pantopusTextStyle(.body)
-                                    .foregroundStyle(Theme.Color.appText)
-                                Spacer(minLength: Spacing.s0)
-                            }
-                            .padding(.horizontal, Spacing.s4)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                            .pointerRowHover()
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Search for \(entry)")
-                        .accessibilityIdentifier("searchListRecent.\(entry)")
-                        Divider()
-                            .background(Theme.Color.appBorderSubtle)
-                            .padding(.leading, Spacing.s4 + 18 + Spacing.s3)
-                    }
-                }
-            }
-        }
-        .scrollDismissesKeyboard(.immediately)
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("searchListRecentSection")
-    }
-
-    private var shimmerSection: some View {
-        ScrollView {
-            SearchResultRows(columns: resultColumns) {
-                ForEach(0..<6, id: \.self) { _ in
-                    SearchResultShimmerRow()
-                }
-            }
-            .padding(.vertical, Spacing.s4 - Spacing.s3 / 2)
-        }
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("searchListShimmer")
-    }
 
     private func resultsSection(opensBeside: Bool) -> some View {
         ScrollViewReader { proxy in
@@ -322,23 +296,50 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                         ForEach(results, id: \.self) { result in
                             row(result)
                                 .environment(\.searchResultOpener, opensBeside ? opener(ownResult: result) : nil)
+                                .modifier(SearchListKeyPlace(result: result, keys: keys))
                         }
                     }
                     .scrollTargetLayout(isEnabled: topResult != nil)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { keys.width = $0 }
                     if let resultsFooter {
                         resultsFooter
                     }
                 }
-                // While the field has the keyboard, a tap on the results only
-                // closes it (founder request 2026-10-29); tap again to open one.
-                .closesKeyboardFirst(fieldFocused)
+                // While the field has the keyboard, a tap only closes it (founder request 2026-10-29); tap again to open.
+                .closesKeyboardFirst(fieldFocused && !(tookCursorOverList && query.isEmpty))
             }
             .modifier(SearchListTopResult(topResult: topResult))
             .scrollDismissesKeyboard(.immediately)
             .background(Theme.Color.appBg)
             .accessibilityIdentifier("searchListResults")
             .task { await returnToTopResult(proxy) }
+            .background { keyButtons(opensBeside: opensBeside, proxy: proxy) }
         }
+    }
+
+    @ViewBuilder private func keyButtons(opensBeside: Bool, proxy: ScrollViewProxy) -> some View {
+        if let openFromKeys {
+            SearchListKeyButtons(
+                keys: keys,
+                results: results,
+                columns: resultColumns,
+                opened: opensBeside ? results.first { openedResult?.id == beside?.id($0) } : nil,
+                // The opened result covers the others in a narrow window: the keys are its own.
+                isOn: opensBeside || openedResult == nil,
+                proxy: proxy
+            ) { result in
+                if !(opensBeside && openBeside(result)) { openFromKeys(result) }
+            }
+        }
+    }
+
+    /// ↓ in the field.
+    private func goToResults() -> KeyPress.Result {
+        guard openFromKeys != nil, WideLayout.isBigScreen, phase == .results, let first = results.first,
+              TextEditingState.arrowMayLeaveField(keysRest: keysRest) else { return .ignored }
+        fieldFocused = false
+        keys.row = first
+        return .handled
     }
 
     /// A caller's kept list goes back to its top result once this screen's
@@ -375,38 +376,16 @@ private extension SearchListShell {
         let detail: @MainActor (Result) -> AnyView?
     }
 
-    /// The result open beside the results, the same one while its id is.
-    struct OpenedResult: Hashable {
-        let result: Result
-        let id: AnyHashable
-
-        static func == (lhs: OpenedResult, rhs: OpenedResult) -> Bool {
-            lhs.id == rhs.id
-        }
-
-        func hash(into hasher: inout Hasher) {
-            hasher.combine(id)
-        }
-    }
-
-    /// The open result changed from its own screen. A later change, of the same result too, is another one.
-    struct OpenedResultChange: Equatable {
-        let id: AnyHashable
-        private let token = UUID()
-    }
-
-    /// The results as the screen has them now, with the change they were read again for: seen together, so a change is
-    /// never judged by the results from before it.
-    struct ReadResults: Equatable {
-        let ids: [AnyHashable]?
-        let change: OpenedResultChange?
+    /// The result open beside the results.
+    var openedResult: SearchListOpened<Result>? {
+        openItem.item
     }
 
     func resultsBesideDetail(_ beside: Beside) -> some View {
         ListBesideDetail(
-            opened: $openedResult,
-            hasRows: phase == .results || (phase == .typing && hadResults),
+            opened: $openItem.opened,
             onItemChanged: { openedItemChanged(beside) },
+            onItemClosed: { openItem.close() },
             // The bar goes with the results: the field stays over them, not across the window.
             list: { isBeside in
                 searchColumn(opensBeside: isBeside)
@@ -414,9 +393,10 @@ private extension SearchListShell {
                     .onChange(of: isBeside) { if !isBeside, openedResult != nil { fieldFocused = false } }
             },
             detail: { opened in beside.detail(opened.result) ?? AnyView(besideNote(beside.placeholder)) },
-            placeholder: { besideNote(beside.placeholder) }
+            placeholder: { besideNote(hasResults ? beside.placeholder : "What you find opens here.") }
         )
-        .onChange(of: ReadResults(ids: readResultIDs(beside), change: readChange)) { before, now in
+        .asksBeforeTypedWordsGo(from: $openItem, leave: onCancel)
+        .onChange(of: SearchListReadResults(ids: readResultIDs(beside), change: readChange)) { before, now in
             guard let ids = now.ids else { return }
             let changeIsRead = openedChange != nil && openedChange == now.change
             if ids != before.ids || changeIsRead { closeOpenedResultOnceGone(from: ids) }
@@ -429,6 +409,11 @@ private extension SearchListShell {
             if let ids = readResultIDs(beside) { closeOpenedResultOnceGone(from: ids) }
         }
         .onChange(of: phase) { before, now in keepHadResults(before: before, now: now) }
+    }
+
+    /// Something to pick, or there was until the results being read now: the note stays the same from letter to letter.
+    private var hasResults: Bool {
+        phase == .results || (phase == .typing && hadResults)
     }
 
     /// Results stay "there" while the next ones are read.
@@ -448,10 +433,12 @@ private extension SearchListShell {
         )
     }
 
-    /// Opens a result beside the results when the screen has a view for it; false for one that pushes as before.
+    /// Opens a result beside the results when the screen has a view for it, or asks first (`openItem`); false for one that
+    /// pushes as before.
     func openBeside(_ result: Result) -> Bool {
         guard let beside, beside.detail(result) != nil else { return false }
-        openedResult = OpenedResult(result: result, id: beside.id(result))
+        openItem.show(SearchListOpened(result: result, id: beside.id(result)))
+        keys.row = nil
         fieldFocused = false
         return true
     }
@@ -466,34 +453,29 @@ private extension SearchListShell {
         }
     }
 
-    /// The open result closes when a search (or a filter) no longer finds it. It stays while the results are read, and
-    /// when its own change took it out of them, until the next search.
+    /// The open result closes when a search (or a filter) no longer finds it. It stays while the results are read, while
+    /// words typed in it weren't sent, and when its own change took it out of them, until the next search.
     func closeOpenedResultOnceGone(from ids: [AnyHashable]) {
-        guard let id = openedResult?.id, !ids.contains(id) else { return }
+        guard let id = openedResult?.id, !ids.contains(id), !openItem.hasChanges else { return }
         if openedChange?.id == id {
             openedChange = nil
         } else {
-            openedResult = nil
+            openItem.close()
         }
     }
 
     /// The open result changed from its own screen, or closed itself: the results are read again.
     func openedItemChanged(_ beside: Beside) {
-        let change = openedResult.map { OpenedResultChange(id: $0.id) }
+        let change = openedResult.map { SearchListOpenedChange(id: $0.id) }
         openedChange = change
         Task {
             await beside.onItemChanged()
-            // The shell held here still has the results from before: the screen looks at the new ones (`ReadResults`).
+            // The shell held here still has the results from before: the screen looks at the new ones (`SearchListReadResults`).
             readChange = change
         }
     }
 
     func besideNote(_ text: String) -> some View {
-        BesideListNote(
-            icon: .search,
-            // With nothing found yet there is nothing to pick.
-            line: results.isEmpty ? "What you find opens here." : text,
-            identifier: "searchListBesidePlaceholder"
-        )
+        BesideListNote(icon: .search, line: text, identifier: "searchListBesidePlaceholder")
     }
 }

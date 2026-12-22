@@ -32,6 +32,9 @@ struct PerEventTypePerformanceView: View {
         VStack(spacing: Spacing.s0) {
             InsightsTopBar(title: model.title, onBack: { dismiss() }, trailing: {
                 InsightsPeriodChip(label: model.filter.chipLabel(), accent: model.accent) { model.openFilter() }
+                    .insightsDatesFilter(isPresented: $model.showFilterSheet, filter: model.filter, accent: model.accent) { applied in
+                        Task { await model.apply(applied) }
+                    }
             })
             content
         }
@@ -40,15 +43,6 @@ struct PerEventTypePerformanceView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
-        .sheet(isPresented: $model.showFilterSheet) {
-            InsightsPeriodFilterSheet(
-                initial: model.filter,
-                eventTypeOptions: [],
-                memberOptions: [],
-                accent: model.accent
-            ) { applied in Task { await model.apply(applied) } }
-                .insightsFilterSheetSize(hasChoices: false)
-        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
 
@@ -186,7 +180,7 @@ struct PerEventTypePerformanceView: View {
 
     private var emptyBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            VStack(spacing: Spacing.s4) {
                 headerCard
                 VStack(spacing: Spacing.s4) {
                     ZStack {
@@ -213,9 +207,11 @@ struct PerEventTypePerformanceView: View {
                             .clipShape(Capsule())
                     })
                 }
-                .frame(maxWidth: .infinity)
                 .padding(.top, Spacing.s8)
             }
+            // On a big screen a card over the note, not one across the window; half folded, both beside the Duo's fold.
+            .frame(maxWidth: WideLayout.isBigScreen ? 560 : .infinity)
+            .centeredClearOfFold(minHeight: 0)
             .padding(.horizontal, Spacing.s3)
             .padding(.top, Spacing.s3)
         }

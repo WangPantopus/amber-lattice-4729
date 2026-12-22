@@ -55,6 +55,7 @@ public struct NewMessageView: View {
         .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .mailClosesOnEscape(cancelTitle) { viewModel.tapCancel() }
         .task { await viewModel.load() }
         .onDisappear { viewModel.stopSearch() }
         .accessibilityIdentifier("newMessage")
@@ -72,6 +73,7 @@ public struct NewMessageView: View {
                     .frame(height: 36)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityLabel(cancelTitle)
             .accessibilityIdentifier("newMessageCancel")
             Spacer(minLength: Spacing.s0)
@@ -124,7 +126,7 @@ public struct NewMessageView: View {
             if hasText {
                 Button { viewModel.clearSearch() } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextMuted)
-                        .hitArea(horizontal: 8, vertical: 8)
+                        .pointerHighlightsIcon()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -224,6 +226,7 @@ public struct NewMessageView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityIdentifier("newMessageInvite")
             .systemShareSheet(isPresented: $isInviting) { inviteItems?() ?? [] }
             Spacer()
@@ -269,44 +272,35 @@ public struct NewMessageView: View {
             .padding(.top, Spacing.s1)
             .padding(.bottom, 10)
             .accessibilityIdentifier("newMessageSection_\(section.id.rawValue)")
-            if WideLayout.isBigScreen {
-                // A card for each person, two side by side where they fit.
-                WideColumns {
-                    ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
-                        contactCard {
-                            NewMessageContactRowView(row: row, minHeight: 68) { viewModel.tap(row: row) }
-                        }
-                        .padding(.bottom, 10)
-                        .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
-                    }
-                }
-                // Its own container: the cards' order counts within their section, so VoiceOver reads one section
-                // after the other.
-                .accessibilityElement(children: .contain)
-            } else {
-                contactCard {
-                    ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
-                        NewMessageContactRowView(row: row) { viewModel.tap(row: row) }
-                        if index < section.rows.count - 1 {
-                            Rectangle()
-                                .fill(Theme.Color.appBorder.opacity(0.6))
-                                .frame(height: 1)
-                                .padding(.leading, 14)
-                        }
-                    }
-                }
-            }
+            contactRows(section.rows)
         }
     }
 
-    private func contactCard(@ViewBuilder rows: () -> some View) -> some View {
-        VStack(spacing: Spacing.s0) { rows() }
-            .background(Theme.Color.appSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                    .stroke(Theme.Color.appBorder, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+    /// One card with a line between the people; on a big screen a card for each, two side by side where they fit. The
+    /// same rows either way, so folding the Duo keeps the place.
+    private func contactRows(_ rows: [NewMessageContactRow]) -> some View {
+        let cards = WideLayout.isBigScreen
+        return PadSectionStack {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                VStack(spacing: Spacing.s0) {
+                    NewMessageContactRowView(row: row, minHeight: cards ? 68 : 56) { viewModel.tap(row: row) }
+                        .pointerRowHover()
+                    if !cards, index < rows.count - 1 {
+                        Rectangle()
+                            .fill(Theme.Color.appBorder.opacity(0.6))
+                            .frame(height: 1)
+                            .padding(.leading, 14)
+                    }
+                }
+                .cardLook(cards, cornerRadius: Radii.xl, hairline: true)
+                .padding(.bottom, cards ? 10 : Spacing.s0)
+                .padSectionColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+            }
+        }
+        .cardLook(!cards, cornerRadius: Radii.xl, hairline: true)
+        // Its own container: the cards' order counts within their section, so VoiceOver reads one section after the
+        // other.
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -318,7 +312,8 @@ private extension NewMessageView {
                 // The cards the people come in.
                 WideColumns {
                     ForEach(0..<6, id: \.self) { index in
-                        contactCard { rowSkeleton.frame(minHeight: 68) }
+                        rowSkeleton.frame(minHeight: 68)
+                            .cardLook(true, cornerRadius: Radii.xl, hairline: true)
                             .padding(.bottom, 10)
                             .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
                     }
@@ -414,6 +409,7 @@ private struct InviteBusinessLink: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("newMessageInviteBusiness")
         }
     }
@@ -449,6 +445,7 @@ extension NewMessageView {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("newMessageRetry")
             Spacer()
         }

@@ -79,6 +79,19 @@ struct PlanFormCard<Content: View>: View {
     }
 }
 
+extension View {
+    /// A row's words in a card with a margin of its own: what marks it, while the pointer is over it and while it is
+    /// open beside the list, reaches a little past the words. The words stay where they are.
+    func planRowInCard(isOpen: Bool = false) -> some View {
+        padding(.horizontal, Spacing.s2)
+            .background {
+                if isOpen { RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.primary100) }
+            }
+            .pointerRowHover(cornerRadius: Radii.md)
+            .padding(.horizontal, -Spacing.s2)
+    }
+}
+
 /// "Starts  Sun, Oct 18 · 1:25 PM" with the system picker.
 struct PlanDateRow: View {
     let label: String
@@ -143,6 +156,7 @@ struct PlanSegmented<Value: Hashable>: View {
                         .shadow(color: .black.opacity(isOn ? 0.06 : 0), radius: 3, x: 0, y: 2)
                 )
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(option.1)
@@ -210,6 +224,7 @@ struct PlanApprovalOptions: View {
                         }
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
+                        .planRowInCard()
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
@@ -253,6 +268,7 @@ struct PlanApprovalOptions: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .disabled(locked)

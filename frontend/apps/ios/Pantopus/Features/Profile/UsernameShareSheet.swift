@@ -79,6 +79,7 @@ struct UsernameShareSheet: View {
     let model: UsernameShareSheetModel
     let onShareAsIs: () -> Void
     let onSaved: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
@@ -107,6 +108,9 @@ struct UsernameShareSheet: View {
                 PrimaryButton(title: "Save and share", isLoading: model.isSaving, isEnabled: model.canSave) {
                     if let username = await model.save() { onSaved(username) }
                 }
+                .sendsOnCommandReturn("Save and share", enabled: model.canSave, isSending: model.isSaving) {
+                    Task { if let username = await model.save() { onSaved(username) } }
+                }
                 .accessibilityIdentifier("usernameShareSave")
                 GhostButton(title: "Share as is", isEnabled: !model.isSaving) {
                     onShareAsIs()
@@ -116,6 +120,8 @@ struct UsernameShareSheet: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
+        // As a swipe down: it closes and shares nothing.
+        .mailClosesOnEscape(dropsWords: !model.text.isEmpty || model.isSaving) { dismiss() }
         .interactiveDismissDisabled(model.isSaving)
         .presentationDetentsFittingContentOnIPad([.large])
     }

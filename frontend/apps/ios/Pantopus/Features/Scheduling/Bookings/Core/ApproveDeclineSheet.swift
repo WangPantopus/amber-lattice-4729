@@ -179,6 +179,7 @@ struct ApproveDeclineSheet: View {
                             .font(.system(size: 12.5, weight: .bold))
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s1)
@@ -199,6 +200,8 @@ struct ApproveDeclineSheet: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.Color.error)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .clickTakesAll()
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .disabled(viewModel.submitting)
@@ -229,6 +232,7 @@ struct ApproveDeclineSheet: View {
                     Text("View conflict")
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(Theme.Color.warning)
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
             }

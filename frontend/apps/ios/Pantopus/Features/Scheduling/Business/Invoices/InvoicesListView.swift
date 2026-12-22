@@ -41,9 +41,27 @@ struct InvoicesListView: View {
                 ) { model.open($0) }
                     .readableColumn()
             },
-            placeholder: { SchedulingPickNote(icon: .receipt, text: "Pick an invoice") }
+            placeholder: { besideNote }
         )
         .accessibilityIdentifier("scheduling.invoices.list")
+    }
+
+    /// Beside the list while nothing is open: the invoice that waits longest to be paid, with a button that opens it.
+    private var besideNote: BesideListNote {
+        guard let waiting = model.waitsLongest else {
+            return BesideListNote(icon: .receipt, title: "Invoices", line: "Pick one to see it here.")
+        }
+        return BesideListNote(
+            icon: .receipt,
+            title: waiting.shownStatus == "overdue" ? "Overdue" : "Waiting to be paid",
+            line: "\(model.service(waiting)) · \(model.amount(waiting))\n\(model.reference(waiting))",
+            counts: [InvoicesListViewModel.InvoiceFilter.overdue, .sent].map { filter in
+                BesideListNote.Count(label: filter.rawValue, value: model.invoices.count(where: filter.matches))
+            },
+            action: BesideListNote.Action(title: "Open invoice", identifier: "scheduling.invoices.openWaiting") {
+                model.openInvoice(waiting)
+            }
+        )
     }
 
     private var invoices: some View {
@@ -163,6 +181,7 @@ struct InvoicesListView: View {
                                 }
                             }
                             .clipShape(Capsule())
+                            .pointerCardHover(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

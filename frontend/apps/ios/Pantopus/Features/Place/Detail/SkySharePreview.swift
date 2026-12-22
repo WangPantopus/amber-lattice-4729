@@ -34,6 +34,7 @@ struct SkyShareButton: View {
             .foregroundStyle(Theme.Color.primaryInk)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Share today's sky")
@@ -118,10 +119,12 @@ struct SkySharePreview: View {
                     Icon(.x, size: 18, strokeWidth: 2.2, color: Theme.Color.appTextMuted)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("todaySkyShareClose")
+                .closesOnEscape { dismiss() }
             }
             arrangement {
                 picture

@@ -74,20 +74,19 @@ struct WorkflowEditorView: View {
                 .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
-        .confirmationDialog(
-            "Delete \"\(model.name.isEmpty ? "this workflow" : model.name)\"?",
-            isPresented: $model.showDeleteConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Delete workflow", role: .destructive) {
-                Task { if await model.delete() { dismiss() } }
-            }
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("This workflow will be permanently removed and can't be undone.")
-        }
+        .asks(deleteQuestion, from: .page)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.workflows.editor")
+    }
+
+    private var deleteQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Delete \"\(model.name.isEmpty ? "this workflow" : model.name)\"?",
+            message: "This workflow will be permanently removed and can't be undone.",
+            yes: "Delete workflow",
+            no: "Keep",
+            isAsked: $model.showDeleteConfirm
+        ) { Task { if await model.delete() { dismiss() } } }
     }
 
     private func saveAndDismiss() {
@@ -118,23 +117,33 @@ struct WorkflowEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     // Where the screen holds two phone-wide columns: the name, trigger and action on the left, the
-                    // message and its switch on the right; elsewhere one column in this order.
+                    // message, how it arrives and its switch on the right; elsewhere one column in this order, without
+                    // how it arrives (Preview shows it).
                     WideColumns {
                         nameSection.schedulingSection(.leading, order: 0, spacing: 16)
                         triggerSection.schedulingSection(.leading, order: 1, spacing: 16)
                         actionSection.schedulingSection(.leading, order: 2, spacing: 16)
                         messageSection.schedulingSection(.trailing, order: 3, spacing: 16)
-                        enableSection.schedulingSection(.trailing, order: 4, spacing: 16)
+                        SchedulingSplitOnly {
+                            MessageAsItArrives(
+                                channel: model.channel,
+                                message: model.message,
+                                accent: model.accent,
+                                accentBg: model.accentBg
+                            )
+                        }
+                        .schedulingSection(.trailing, order: 4, spacing: 16)
+                        enableSection.schedulingSection(.trailing, order: 5, spacing: 16)
                         if let saveError = model.saveError {
                             AutoNote(tone: .error, icon: .alertTriangle, text: saveError)
-                                .schedulingSection(.trailing, order: 5, spacing: 16)
+                                .schedulingSection(.trailing, order: 6, spacing: 16)
                         }
                         if let deleteError = model.deleteError {
                             AutoNote(tone: .error, icon: .alertTriangle, text: deleteError)
-                                .schedulingSection(.trailing, order: 6, spacing: 16)
+                                .schedulingSection(.trailing, order: 7, spacing: 16)
                         }
                         if !model.isNew {
-                            deleteWorkflowButton.schedulingSection(.leading, order: 7, spacing: 16)
+                            deleteWorkflowButton.schedulingSection(.leading, order: 8, spacing: 16)
                         }
                     }
                     Color.clear.frame(height: Spacing.s4)
@@ -182,6 +191,7 @@ struct WorkflowEditorView: View {
                     }
                     .padding(.vertical, 11)
                     .contentShape(Rectangle())
+                    .marginRowPointer()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("workflowEditor.triggerRow")
@@ -269,6 +279,7 @@ struct WorkflowEditorView: View {
             .background(Theme.Color.appSurface)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(Theme.Color.appBorderStrong))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("workflowEditor.insertVariable")
@@ -303,8 +314,11 @@ struct WorkflowEditorView: View {
                     .foregroundStyle(Theme.Color.error)
             }
             .frame(maxWidth: .infinity, minHeight: 38)
+            .clickTakesAll()
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
+        .asks(deleteQuestion, from: .button)
         .padding(.horizontal, Spacing.s2)
         .accessibilityIdentifier("workflowEditor.delete")
     }

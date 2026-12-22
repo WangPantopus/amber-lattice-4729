@@ -68,7 +68,6 @@ struct ClaimStartStep: View {
                     .placeColumn(.trailing, order: 5, trimsTop: Spacing.s5)
             }
         }
-        .accessibilityElement(children: .contain)
     }
 
     private var whyExpanded: Binding<Bool> {

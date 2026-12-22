@@ -98,6 +98,7 @@ struct ResourceListView: View {
                     }
                 }
             }
+            .singleCardColumn(viewModel.items.count == 1)
             .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s16)

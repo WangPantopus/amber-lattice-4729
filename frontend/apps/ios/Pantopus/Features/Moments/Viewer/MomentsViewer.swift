@@ -149,7 +149,7 @@ struct MomentsViewer: View {
             // Folding or turning the Duo takes the keyboard just before the new layout: the reply box gets it back.
             .onChange(of: duo.pose) { _, _ in giveReplyFocusBack() }
             // The pause button is the table's (board T1): lifted off the table, the Moment plays on.
-            .onChange(of: duo.pose, initial: true) { _, pose in if pose != .table { session.paused = false } }
+            .onChange(of: duo.pose, initial: true) { _, pose in session.stands(onTable: pose == .table) }
             .alert("Block \(model.ring?.author.shortName ?? "")?", isPresented: $showsBlock) {
                 Button("Block", role: .destructive) { Task { await model.blockAuthor(onHide: onHideAuthor) } }
                     .accessibilityIdentifier("moments.blockConfirm")

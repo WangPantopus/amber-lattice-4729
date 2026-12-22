@@ -14,6 +14,8 @@ struct CounterPaySheet: View {
     @State private var viewModel: CounterPayViewModel
     @FocusState private var amountFocused: Bool
     @Environment(\.dismiss) private var dismiss
+    /// How tall what is shown is, for the card it is on an iPad.
+    @State private var height: CGFloat = 0
     /// Opens the business's chat about a payment, after the sheet has closed; nil leaves the row out.
     private let onProblem: (@MainActor (PaidScreenDTO.Problem) -> Void)?
 
@@ -33,39 +35,16 @@ struct CounterPaySheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    switch viewModel.phase {
-                    case .checking:
-                        Shimmer(height: 56, cornerRadius: Radii.lg)
-                        Shimmer(height: 140, cornerRadius: Radii.lg)
-                    case let .unavailable(message):
-                        notice(icon: .store, text: message, ink: Theme.Color.appTextSecondary)
-                    case let .unsettled(message):
-                        unsettled(message)
-                    case .ready:
-                        ready
-                    case let .paid(paid):
-                        paidView(paid)
+            PayingPage(hasTwoSides: hasTwoSides, contentHeight: $height) { content }
+                .navigationTitle("Pay \(viewModel.target.businessName)")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(isPaid ? "Done" : "Cancel") { close() }
+                            .disabled(viewModel.isPaying)
+                            .accessibilityIdentifier("counterPay.close")
                     }
                 }
-                .padding(Spacing.s4)
-                .readableColumnBesideFold()
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg)
-            // The reading column goes inside the stack, where it reaches the page (padding outside a stack doesn't),
-            // and keeps beside the Duo's fold: a column of fields and buttons. Close stays in the corner.
-            .readableColumn()
-            .navigationTitle("Pay \(viewModel.target.businessName)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(isPaid ? "Done" : "Cancel") { close() }
-                        .disabled(viewModel.isPaying)
-                        .accessibilityIdentifier("counterPay.close")
-                }
-            }
         }
         .task { await viewModel.load() }
         // The server's answer to a payment is read on this sheet, and its receipt is closed with Done.
@@ -73,9 +52,38 @@ struct CounterPaySheet: View {
         .dismissesKeyboardOnTapOutside()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("counterPay")
-        // As a sheet (business page, local offer): page-sized on an iPad, not a fitted card (its reading column measures
-        // the space it is given, so a card sized to the content would come out short); phones keep their sheet.
-        .presentationSizingPageOnIPad()
+        // As a sheet (business page, local offer): on an iPad a card a page wide and as tall as what it shows, so the
+        // amount and the total stand side by side; phones keep their sheet.
+        .quoteCardHeight(height)
+        .presentationSizingPageFittedOnIPad()
+    }
+
+    @ViewBuilder private var content: some View {
+        switch viewModel.phase {
+        case .checking:
+            CounterPayLoading()
+        case let .unavailable(message):
+            PayingSign(icon: .store, text: message, ink: Theme.Color.appTextSecondary, isInSheet: isSheet) { EmptyView() }
+        case let .unsettled(message):
+            unsettled(message)
+        case .ready:
+            PayingSides { bought } due: { due }
+        case let .paid(paid):
+            paidView(paid)
+        }
+    }
+
+    /// The amount stands beside what it comes to. Anything else is one thing to read.
+    private var hasTwoSides: Bool {
+        switch viewModel.phase {
+        case .checking, .ready: true
+        case .unavailable, .unsettled, .paid: false
+        }
+    }
+
+    /// Shown as a sheet, not from its link (`CounterPayDoor`).
+    private var isSheet: Bool {
+        onClose == nil
     }
 
     /// The payer closed it themselves, so a receipt on it has been seen. One that goes any other way is shown again the
@@ -90,7 +98,8 @@ struct CounterPaySheet: View {
         return false
     }
 
-    @ViewBuilder private var ready: some View {
+    /// The amount and what it is for.
+    @ViewBuilder private var bought: some View {
         if let label = viewModel.coupon?.label {
             HStack(spacing: Spacing.s2) {
                 Icon(.ticket, size: 16, color: Theme.Color.warningStrong)
@@ -141,9 +150,19 @@ struct CounterPaySheet: View {
             }
         }
         memoField
+    }
+
+    /// What it comes to, and paying it.
+    @ViewBuilder private var due: some View {
         if let message = viewModel.message {
-            notice(icon: .alertTriangle, text: message, ink: Theme.Color.warningStrong)
-                .accessibilityIdentifier("counterPay.message")
+            Group {
+                if viewModel.quote == nil, !viewModel.isQuoting {
+                    CounterTotalToCome(problem: message)
+                } else {
+                    PayingNotice(icon: .alertTriangle, text: message, ink: Theme.Color.warningStrong)
+                }
+            }
+            .accessibilityIdentifier("counterPay.message")
         }
         if let quote = viewModel.quote {
             OfferQuoteLines(lines: quote.lines)
@@ -156,7 +175,9 @@ struct CounterPaySheet: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
             }
         } else if viewModel.isQuoting {
-            Shimmer(height: 150, cornerRadius: Radii.lg)
+            Shimmer(height: CounterTotalToCome.height, cornerRadius: Radii.lg)
+        } else if viewModel.message == nil {
+            CounterTotalToCome()
         }
         PrimaryButton(
             title: viewModel.quote.map { "Pay \($0.totalText)" } ?? "Pay",
@@ -237,9 +258,13 @@ struct CounterPaySheet: View {
 
     /// The last payment here is still being checked: nothing new can be paid until the server has answered.
     private func unsettled(_ message: String) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            notice(icon: .clock, text: message, ink: Theme.Color.warningStrong)
-                .accessibilityIdentifier("counterPay.unsettled")
+        PayingSign(
+            icon: .clock,
+            text: message,
+            ink: Theme.Color.warningStrong,
+            identifier: "counterPay.unsettled",
+            isInSheet: isSheet
+        ) {
             PrimaryButton(title: "Check again") { await viewModel.checkAgain() }
                 .accessibilityIdentifier("counterPay.checkAgain")
         }
@@ -248,8 +273,12 @@ struct CounterPaySheet: View {
     @ViewBuilder
     private func paidView(_ paid: CounterPayViewModel.Paid) -> some View {
         if paid.isEarlier {
-            notice(icon: .circleCheck, text: "Your last payment here went through. Here is its receipt.", ink: Theme.Color.success)
-                .accessibilityIdentifier("counterPay.earlier")
+            PayingNotice(
+                icon: .circleCheck,
+                text: "Your last payment here went through. Here is its receipt.",
+                ink: Theme.Color.success
+            )
+            .accessibilityIdentifier("counterPay.earlier")
         }
         if let screen = paid.screen {
             // On a big screen the receipt shown to the staff is one centred card, its buttons as wide under it.
@@ -294,22 +323,51 @@ struct CounterPaySheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("counterPay.paid")
     }
+}
 
-    private func notice(icon: PantopusIcon, text: String, ink: Color) -> some View {
-        HStack(alignment: .top, spacing: Spacing.s2) {
-            Icon(icon, size: 16, color: ink)
-            Text(text)
-                .font(.system(size: 13))
-                .foregroundStyle(ink)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Spacing.s0)
+/// The counter still being read, in the shape it opens in.
+@MainActor
+struct CounterPayLoading: View {
+    var body: some View {
+        PayingSides {
+            PayingBlocks(alone: [56, 140], beside: [71, 65])
+        } due: {
+            PayingBlocks(beside: [CounterTotalToCome.height, 44])
         }
-        .padding(Spacing.s3)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
+    }
+}
+
+/// Where the total goes, before there is an amount or when the one typed can't be paid (`problem` says why): only beside
+/// the amount, so Pay keeps its place when the total comes and goes. In one column Pay follows the fields, or the line
+/// about them.
+@MainActor
+private struct CounterTotalToCome: View {
+    static let height: CGFloat = 150
+    var problem: String?
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
+        if isBeside {
+            VStack(spacing: Spacing.s2) {
+                Icon(
+                    problem == nil ? .receiptText : .alertTriangle,
+                    size: 24,
+                    color: problem == nil ? Theme.Color.appTextMuted : Theme.Color.warning
+                )
+                Text(problem ?? "What you'll pay shows here once you enter the amount.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(problem == nil ? Theme.Color.appTextSecondary : Theme.Color.appText)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: .infinity, minHeight: Self.height)
+            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .accessibilityElement(children: .combine)
+        } else if let problem {
+            PayingNotice(icon: .alertTriangle, text: problem, ink: Theme.Color.warningStrong)
+        }
     }
 }

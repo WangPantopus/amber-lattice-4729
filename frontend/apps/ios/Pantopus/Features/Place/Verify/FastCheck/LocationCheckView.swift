@@ -137,6 +137,7 @@ struct LocationCheckView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("locationCheck.settings")
@@ -171,6 +172,7 @@ struct LocationCheckView: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("locationCheck.otherWays")

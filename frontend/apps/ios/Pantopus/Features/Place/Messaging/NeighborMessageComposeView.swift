@@ -5,8 +5,7 @@
 //  D1 — the verified-neighbor composer. Template-only (no free-text field
 //  exists), delivered anonymously ("from a verified neighbor nearby"),
 //  scoped to an address on your block, rate-limited, and blockable —
-//  the trust-and-safety constraints ARE the UI. Ported from the design kit
-//  `place-message-compose.jsx` / web `NeighborMessageComposeView`.
+//  the trust-and-safety constraints ARE the UI. Ported from the design kit `place-message-compose.jsx` / web `NeighborMessageComposeView`.
 //
 
 import SwiftUI
@@ -41,10 +40,13 @@ struct NeighborMessageComposeView: View {
             switch viewModel.state {
             case .loading:
                 ComposeSkeleton()
+                    .placeColumnsWiden()
             case let .error(message):
                 ErrorState(message: message) { await viewModel.load() }
             case .loaded:
                 composer
+                    // Two columns take the window: a side of the open Duo's fold each.
+                    .placeColumnsWiden()
             }
         }
     }
@@ -53,7 +55,8 @@ struct NeighborMessageComposeView: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 // One column on a phone; where two fit (an iPad's column), who and which note on the left, how it
-                // arrives and the safety card on the right, so the preview stays in view while a note is picked.
+                // arrives and the safety card on the right, moving down with the page: the preview stays in view while
+                // a note is picked.
                 PlaceColumns {
                     VStack(alignment: .leading, spacing: 0) {
                         PlaceDetailSectionLabel(text: "To")
@@ -90,8 +93,10 @@ struct NeighborMessageComposeView: View {
                         PlaceDetailSectionLabel(text: "Good to know")
                         SafetyCard()
                     }
+                    .modifier(PlanSectionStaysInView(stays: true, above: PlaceDetailSectionLabel.topSpace))
                     .placeColumn(.trailing, order: 1)
                 }
+                .coordinateSpace(.named(PlanSectionStaysInView.page))
                 .padding(.horizontal, 16)
                 .padding(.bottom, viewModel.sendError == nil ? 132 : 220)
             }
@@ -128,10 +133,13 @@ private struct ComposeRecipientCard: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Button("Change", action: onChange)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .buttonStyle(.plain)
+                Button(action: onChange) {
+                    Text("Change")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlightsWords()
+                }
+                .buttonStyle(.plain)
             }
             TextField("Apt or unit (optional)", text: $unit)
                 .autocorrectionDisabled()
@@ -216,6 +224,7 @@ private struct TemplateRow: View {
                     )
             )
             .shadow(color: .black.opacity(0.04), radius: 3, x: 0, y: 1)
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -413,9 +422,12 @@ private struct SendBar: View {
                 .frame(height: 52)
                 .background(enabled ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .pointerLift(cornerRadius: 12)
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
+            .sendsOnCommandReturn(enabled: enabled, perform: onSend)
+            .padBottomActionWidth()
             HStack(spacing: 6) {
                 Icon(.eyeOff, size: 13, strokeWidth: 2, color: Theme.Color.appTextMuted)
                 Text("Sent anonymously · a few messages a week")
@@ -423,6 +435,7 @@ private struct SendBar: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
             }
         }
+        .besideFold()
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 8)
@@ -465,6 +478,7 @@ private struct SentConfirmation: View {
                         .frame(height: 44)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .pointerLift(cornerRadius: 12)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 20)
@@ -476,25 +490,5 @@ private struct SentConfirmation: View {
             .padding(.top, 24)
             Spacer(minLength: 0)
         }
-    }
-}
-
-// MARK: - Compose skeleton
-
-private struct ComposeSkeleton: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            PlaceSkeleton(height: 64, radius: 16)
-            PlaceSkeleton(height: 48, radius: 12)
-            VStack(spacing: 10) {
-                ForEach(0..<4, id: \.self) { _ in
-                    PlaceSkeleton(height: 64, radius: 16)
-                }
-            }
-            .padding(.top, 12)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
     }
 }

@@ -48,6 +48,7 @@ struct PlanPinCard: View {
                             .foregroundStyle(Theme.Color.appText)
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .planRowInCard()
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the plan")
@@ -85,20 +86,24 @@ struct PlanPinCard: View {
     }
 
     private var closeButton: some View {
-        Button {
-            withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.86)) {
-                viewModel.clearSelection()
-            }
-        } label: {
+        Button(action: close) {
             Icon(.x, size: 16, color: Theme.Color.appText)
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close")
         .accessibilityIdentifier("planPinCardClose")
+        .closesOnEscape(perform: close)
+    }
+
+    private func close() {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.86)) {
+            viewModel.clearSelection()
+        }
     }
 
     @ViewBuilder

@@ -44,8 +44,22 @@ final class DocumentSearchViewModel {
     /// Pop the search surface — wired to the shell's back control.
     let onCancel: @Sendable () -> Void
 
+    /// Every document, for a search that opens on all of them (a big screen).
+    var allDocuments: [HomeDocumentDTO] {
+        corpus
+    }
+
+    /// Nothing typed yet.
+    var isBlank: Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The documents couldn't be read and none are known. A big screen says so, where a phone has "No documents match".
+    private(set) var couldNotRead = false
+
     private var corpus: [HomeDocumentDTO] = []
     private var didLoad = false
+    private var hasRead = false
 
     let homeId: String
     private let api: APIClient
@@ -80,16 +94,26 @@ final class DocumentSearchViewModel {
         await read()
     }
 
+    /// "Try again" after `couldNotRead`.
+    func tryAgain() async {
+        guard !isLoading else { return }
+        isLoading = true
+        await read()
+    }
+
     private func read() async {
         do {
             let response: GetHomeDocumentsResponse = try await api.request(
                 HomesEndpoints.documents(homeId: homeId)
             )
             corpus = response.documents
+            hasRead = true
+            couldNotRead = false
         } catch {
             // The shell has no error phase; an unreachable vault simply
             // yields no matches rather than spinning forever.
             if !didLoad { corpus = [] }
+            couldNotRead = !hasRead
         }
         didLoad = true
         isLoading = false

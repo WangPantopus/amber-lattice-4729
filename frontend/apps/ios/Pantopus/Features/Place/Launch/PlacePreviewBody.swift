@@ -14,8 +14,6 @@
 
 import SwiftUI
 
-// swiftlint:disable multiline_function_chains
-
 struct PlacePreviewBody: View {
     let preview: PlacePreview
     /// Signed-in "Save a place": Cancel instead of Sign in, and the wall
@@ -36,7 +34,8 @@ struct PlacePreviewBody: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let place = PlaceSaveWall.Place(width: width, typeSize: typeSize)
+        // On a big screen the wall waits for the page's width, so it never starts as a phone's bar.
+        let place = width == 0 && WideLayout.mayBeBigScreen ? nil : PlaceSaveWall.Place(width: width, typeSize: typeSize)
         VStack(spacing: 0) {
             header
             ScrollViewReader { proxy in
@@ -57,13 +56,15 @@ struct PlacePreviewBody: View {
                 }
             }
             .overlay(alignment: place == .beside ? .topTrailing : .bottom) {
-                PlaceSaveWall(place: place, signedInEntry: signedInEntry, onContinue: onCreateAccount)
+                if let place {
+                    PlaceSaveWall(place: place, signedInEntry: signedInEntry, onContinue: onCreateAccount)
+                }
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // The facts' two columns, and the wall beside them, take the window; the address before them stays in the column.
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         .sheet(item: $reading) { request in
             PlaceReadingSheet(
                 request: request,
@@ -91,7 +92,10 @@ struct PlacePreviewBody: View {
         HStack(alignment: .top) {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 20, strokeWidth: 2.5, color: Theme.Color.appTextStrong)
-                    .frame(width: 34, height: 34).background(Theme.Color.appSurface).clipShape(Circle())
+                    .frame(width: 34, height: 34)
+                    .background(Theme.Color.appSurface)
+                    .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .shadow(color: .black.opacity(0.06), radius: 1, x: 0, y: 1)
             }
             .buttonStyle(.plain)
@@ -428,7 +432,10 @@ struct PlaceComingRegionBody: View {
             HStack {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 20, strokeWidth: 2.5, color: Theme.Color.appTextStrong)
-                        .frame(width: 34, height: 34).background(Theme.Color.appSurface).clipShape(Circle())
+                        .frame(width: 34, height: 34)
+                        .background(Theme.Color.appSurface)
+                        .clipShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 Spacer()

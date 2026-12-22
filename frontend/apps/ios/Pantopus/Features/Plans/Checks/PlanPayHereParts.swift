@@ -128,6 +128,7 @@ struct PlanChecksEntryCard: View {
                     }
                 }
             }
+            .pointerCardHover(cornerRadius: Radii.xl2)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

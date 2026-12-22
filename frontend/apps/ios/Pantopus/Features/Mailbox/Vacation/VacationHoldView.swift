@@ -148,6 +148,7 @@ public struct VacationHoldView: View {
                     label: {
                         Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                             .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                             .pointerHighlight(cornerRadius: Radii.pill)
                     }
                 )
@@ -161,6 +162,7 @@ public struct VacationHoldView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(viewModel.trailingActionTint)
                             .frame(minWidth: 60, minHeight: 44)
+                            .contentShape(Rectangle())
                             .pointerHighlight()
                     }
                 )
@@ -808,6 +810,8 @@ private struct ToastBanner: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
             // Dark under white words in dark mode too (appText is near white there).
             .environment(\.colorScheme, .light)
+            // Half folded like a book, the Duo shows it beside the fold rather than across it.
+            .besideFoldKeepingSize()
             .accessibilityLabel(message)
     }
 }

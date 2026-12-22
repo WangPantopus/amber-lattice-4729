@@ -42,6 +42,9 @@ public final class MarketplaceViewModel {
     /// response — and is never silently dropped.
     private var fetchGeneration = 0
     private var firstPageInFlight = false
+    /// Goes up with every first page and every next one taken over: the grid's end asks for more anew after each, also
+    /// where it never left the screen (a big screen holds a whole page at once).
+    private(set) var pagesTaken = 0
 
     /// Radius widening steps for the empty-state hint pill.
     private static let radiusSteps: [Double] = [2, 5, 10, 25]
@@ -142,6 +145,7 @@ public final class MarketplaceViewModel {
             // Coordinates and rows belong to the same accepted first page.
             viewingCenter = center
             loadedItems = response.listings
+            pagesTaken += 1
             hasMore = response.pagination?.hasMore ?? false
             if response.listings.isEmpty {
                 state = .empty(MarketplaceEmpty(radiusMiles: radiusMiles))
@@ -175,7 +179,9 @@ public final class MarketplaceViewModel {
             let knownIds = Set(loadedItems.map(\.id))
             let fresh = response.listings.filter { !knownIds.contains($0.id) }
             loadedItems.append(contentsOf: fresh)
-            hasMore = (response.pagination?.hasMore ?? false) && !response.listings.isEmpty
+            // A page with nothing new ends the list: the next one would start at the same place.
+            if !fresh.isEmpty { pagesTaken += 1 }
+            hasMore = (response.pagination?.hasMore ?? false) && !fresh.isEmpty
             state = .loaded(loadedItems.map { Self.project($0, activeCategory: activeCategory) })
         } catch {
             // Non-blocking: keep the grid, allow a later retrigger.

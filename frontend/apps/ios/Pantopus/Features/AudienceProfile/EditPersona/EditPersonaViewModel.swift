@@ -173,6 +173,12 @@ public final class EditPersonaViewModel {
         clearStatus()
     }
 
+    /// A photo dropped in couldn't be read: the bar with Save says so.
+    public func photoWasUnreadable() {
+        statusMessage = nil
+        saveError = "Couldn't load that photo. Choose one under 10 MB, then try again."
+    }
+
     public func removeAvatarPick() {
         form.avatarPick = nil
         clearStatus()

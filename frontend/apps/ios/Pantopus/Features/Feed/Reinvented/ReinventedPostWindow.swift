@@ -31,6 +31,8 @@ final class ReinventedPostWindowModel {
     /// The post showing, read here too, so the window knows its pictures before it draws them beside the post.
     private(set) var postModel: PulsePostDetailViewModel?
     private(set) var kept: MomentDTO?
+    /// The kept Moment is one's own, opened from this Atlas: it can be deleted for good.
+    private(set) var atlas: ReinventedAtlasModel?
     /// A pinboard (its first Moment's id): its pieces play in the window and close back to it.
     private(set) var board: String?
     /// What a Moment playing in the window was opened from inside it (a face in a post, a board's piece): its close
@@ -61,11 +63,13 @@ final class ReinventedPostWindowModel {
         return true
     }
 
-    /// Someone's kept Moment that has ended (`ReinventedKeptItem`), in the window when the screen is wide.
-    func open(kept moment: MomentDTO) -> Bool {
+    /// A kept Moment that has ended, in the window when the screen is wide: someone's (`ReinventedKeptItem`), or one's own
+    /// from My Atlas (`ReinventedAtlasItem`).
+    func open(kept moment: MomentDTO, in atlas: ReinventedAtlasModel? = nil) -> Bool {
         guard wide else { return false }
         clear()
         kept = moment
+        self.atlas = atlas
         return true
     }
 
@@ -109,6 +113,15 @@ final class ReinventedPostWindowModel {
         return kept.map { "kept-\($0.id)" }
     }
 
+    /// The list's row of what shows here, marked beside the window on a big screen: a post's, a kept Moment's, or the
+    /// Moment's playing now (one opened from inside a post keeps that post's). None for a pinboard.
+    var openRow: String? {
+        guard WideLayout.isBigScreen else { return nil }
+        if let post = post ?? back?.post?.postId { return "post-\(post)" }
+        // By its place in the run, known before it has loaded: the mark goes straight from one Moment to the next.
+        return (kept?.id ?? watching?.model.brief?.id ?? watching?.model.moment?.id).map { "moment-\($0)" }
+    }
+
     /// What showed goes; the window stays where it was put.
     private func clear() {
         openedAt = Date()
@@ -117,6 +130,7 @@ final class ReinventedPostWindowModel {
         post = nil
         postModel = nil
         kept = nil
+        atlas = nil
         board = nil
         back = nil
     }
@@ -152,7 +166,9 @@ final class ReinventedPostWindowModel {
         guard !wide, isOpen else { return }
         let watching = watching
         self.watching = nil
-        close()
+        // With what the Moment was opened from, whose row stayed marked.
+        clear()
+        moved = .zero
         // The phone's full-screen viewer keeps today's end: past the last Moment it closes.
         watching?.model.restsAtEnd = false
         if let watching { ReinventedViewerPresenter.shared.watching = watching }
@@ -196,7 +212,7 @@ struct ReinventedPostWindowHost: View {
     static let rail: CGFloat = 56
     /// The column of words, signals and replies (`ReinventedPostWindowColumn`).
     static let column: CGFloat = 360
-    /// A post with words only, a plan, a Heads-up, a kept card: a window this wide (PHASE-6 §8 O).
+    /// A post with words only, a plan, a Heads-up: a window this wide (PHASE-6 §8 O).
     static let postWidth: CGFloat = 520
     /// The narrowest phone today's viewer is drawn for: its card in the window is at least this wide.
     static let phone: CGFloat = 375
@@ -251,7 +267,7 @@ struct ReinventedPostWindowHost: View {
         .modifier(chrome(size: frame))
     }
 
-    /// A post in today's post screen (unedited), or a kept Moment's card, in a window 520 pt wide.
+    /// A post in today's post screen (unedited), a pinboard or a kept Moment (`shownSize`).
     private func pageWindow(size frame: CGSize) -> some View {
         VStack(spacing: Spacing.s0) {
             topBar(width: frame.width)
@@ -286,8 +302,7 @@ struct ReinventedPostWindowHost: View {
                     MomentPinboardView(id: board, window: model) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
                         .id(board)
                 } else if let kept = model.kept {
-                    ReinventedKeptItem(moment: kept, onClose: { model.close() }, onAuthor: keptAuthor(kept))
-                        .id(kept.id)
+                    keptCard(kept).id(kept.id)
                 }
             }
             .frame(width: frame.width, height: frame.height - Self.bar)
@@ -425,22 +440,15 @@ struct ReinventedPostWindowHost: View {
         )
     }
 
-    /// A post's or a kept card's window: 520 pt wide (less on a narrow room), as tall as a Moment's.
-    private var pageSize: CGSize {
-        let room = halves.window
-        let height = max(min(room.height - 2 * Self.margin, Self.tallest), 320)
-        return CGSize(width: min(Self.postWidth, room.width - 2 * Self.gap), height: height)
-    }
-
     /// The open Duo's fold in this view's own points (the screen's, less the safe area's corner), nil on other screens.
-    private var fold: CGRect? {
+    var fold: CGRect? {
         guard duo.pose.isOpen, let fold = duo.fold else { return nil }
         return fold.offsetBy(dx: -duo.insets.leading, dy: -duo.insets.top)
     }
 
     /// Where the window may open: on the open Duo the screen half away from the list (held wide the right one, clear of
     /// the rail at its right edge; held tall the upper one), else the whole screen.
-    private var halves: (window: CGRect, whole: CGRect) {
+    var halves: (window: CGRect, whole: CGRect) {
         let whole = CGRect(origin: .zero, size: size)
         guard let fold else { return (whole, whole) }
         if fold.height > fold.width {
@@ -471,7 +479,7 @@ struct ReinventedPostWindowHost: View {
     /// under the tab bar or off an edge);
     /// on the open Duo a window dropped across the fold settles on the nearer screen.
     private func place(moved: CGSize) -> CGRect {
-        let window = model.watching == nil && model.postModel?.windowMedia == nil ? pageSize : layout.size
+        let window = shownSize
         let start = home(window).origin
         var x = start.x + moved.width
         var y = start.y + moved.height

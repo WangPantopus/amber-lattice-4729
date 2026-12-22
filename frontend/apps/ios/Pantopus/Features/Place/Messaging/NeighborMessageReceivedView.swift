@@ -185,6 +185,7 @@ private struct QuickReplyBar: View {
                             .background(Theme.Color.infoBg)
                             .clipShape(Capsule())
                             .overlay(Capsule().strokeBorder(Theme.Color.infoLight, lineWidth: 1))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .disabled(replying)
@@ -240,10 +241,13 @@ private struct ReplySent: View {
                 }
                 Spacer(minLength: 0)
                 if canChange {
-                    Button("Change reply", action: onChange)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .buttonStyle(.plain)
+                    Button(action: onChange) {
+                        Text("Change reply")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(Theme.Color.primaryInk)
+                            .pointerHighlightsWords()
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -382,6 +386,7 @@ private struct ManageCard: View {
             }
             .padding(14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(row.done)

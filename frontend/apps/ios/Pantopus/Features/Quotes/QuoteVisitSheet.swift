@@ -8,7 +8,7 @@
 //  hours don't apply; the server says when nobody who does the service is
 //  free then. One `client_request_id` goes with a time across its retries, so
 //  an answer that was lost books nothing twice. A big screen shows the month,
-//  with the time and the lengths beside it.
+//  with the time and the lengths beside it, and what else is on that day.
 //
 
 import Observation
@@ -171,32 +171,79 @@ struct QuoteVisitSheet: View {
     }
 }
 
-/// The visit on a big screen: the month, and beside it the job, the time it starts and every length one tap away. One
-/// under the other where the two don't fit (the half-folded Duo, a narrow window) and at the accessibility text sizes.
+/// The visit on a big screen: the month, and beside it the job, the time it starts and every length one tap away, then
+/// what is already on that day, in a column of its own on a page-wide card. One under the other where two don't fit (the
+/// half-folded Duo, a narrow window) and at the accessibility text sizes.
 private struct QuoteVisitMonth: View {
     @Bindable var viewModel: QuoteVisitViewModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var calendar = QuoteDayVisits()
+    @State private var hinge: PlaceHinge?
+
+    private var day: QuoteDayVisits.Day {
+        QuoteDayVisits.Day(businessId: viewModel.businessId, of: viewModel.startAt, in: viewModel.timeZone)
+    }
+
+    /// Where bookings are on, and unless the day can't be read.
+    private var showsOthers: Bool {
+        LaunchFeatures.publicScheduling && !calendar.couldNotRead(day)
+    }
 
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            stacked
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: Spacing.s5) {
-                    month
-                        .frame(minWidth: 340, idealWidth: 340, maxWidth: .infinity)
-                    time
-                        .frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity)
-                }
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
                 stacked
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    // Never three across a fold: the one in the middle would lie on it.
+                    if hinge == nil, showsOthers {
+                        HStack(alignment: .top, spacing: Spacing.s5) {
+                            month
+                                .frame(minWidth: 340, idealWidth: 340, maxWidth: .infinity)
+                            time
+                                .frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity)
+                            others
+                                .frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity)
+                        }
+                    }
+                    HStack(alignment: .top, spacing: Spacing.s5) {
+                        month
+                            .frame(minWidth: 340, idealWidth: 340, maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: Spacing.s4) {
+                            time
+                            others
+                        }
+                        .frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity)
+                    }
+                    stacked
+                }
             }
         }
+        .readsPlaceHinge($hinge)
+        .task(id: day) { if LaunchFeatures.publicScheduling { await calendar.read(day) } }
     }
 
     private var stacked: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             month
             time
+            others
+        }
+    }
+
+    @ViewBuilder private var others: some View {
+        if showsOthers {
+            QuoteDayList(
+                calendar: calendar,
+                day: day,
+                startAt: viewModel.startAt,
+                // "Not sure yet" leaves it to the quote's own length.
+                duration: viewModel.duration ?? viewModel.card.durationMin,
+                timeZone: viewModel.timeZone,
+                holdsTwo: true,
+                identifier: "quoteVisit"
+            )
+            .quotePanel()
         }
     }
 

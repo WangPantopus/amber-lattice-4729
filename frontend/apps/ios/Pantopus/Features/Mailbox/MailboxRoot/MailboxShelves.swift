@@ -176,12 +176,6 @@ struct MailVaultShelf: View {
     @FocusState private var searchFocused: Bool
     @Environment(\.mailListTakesKeys) private var takesKeys
 
-    /// The folders two across on a phone; on a big screen as many across as fit at a phone folder's width, instead of
-    /// two stretched folders.
-    private static var folderColumns: [GridItem] {
-        WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s3)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             searchField
@@ -200,6 +194,7 @@ struct MailVaultShelf: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
                             .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                             .mailWordHighlight()
                         }
                         .buttonStyle(.plain)
@@ -285,7 +280,9 @@ struct MailVaultShelf: View {
                 ForEach(viewModel.vaultCabinets) { cabinet in
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         if let title = cabinet.title { sectionTitle(title) }
-                        LazyVGrid(columns: Self.folderColumns, spacing: 14) {
+                        // Two across on a phone; on a big screen as many as fit at a phone folder's width, instead of
+                        // two stretched folders.
+                        MailCardGrid(phone: 2, minimum: 150, rowSpacing: 14, alignment: .center) {
                             ForEach(cabinet.folders) { folder in
                                 MailVaultFolder(folder: folder) { viewModel.openVaultFolder(folder) }
                             }
@@ -419,6 +416,7 @@ struct MailClosedHomeDrawer: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                     .mailWordHighlight()
             }
             .buttonStyle(.plain)
@@ -433,6 +431,7 @@ struct MailClosedHomeDrawer: View {
         .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailClosedHome")
+        .readsWaysToVerify(homeId: home.homeId)
     }
 }
 
@@ -462,6 +461,19 @@ struct MailHomeWaitingBanner: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailHomeWaiting")
+        .readsWaysToVerify(homeId: home.homeId)
+    }
+}
+
+extension View {
+    /// Asks for this Home's ways to verify while its "Verify your home" shows, as Your Place does, so on a big screen the
+    /// verify card opens with its rows in place instead of changing them once it is up. Phones ask nothing new.
+    func readsWaysToVerify(homeId: String?) -> some View {
+        task(id: homeId) {
+            guard let homeId, WideLayout.mayBeBigScreen,
+                  HomeVerifyOptionsStore.shared.cached(homeId: homeId) == nil else { return }
+            await HomeVerifyOptionsStore.shared.load(homeId: homeId)
+        }
     }
 }
 

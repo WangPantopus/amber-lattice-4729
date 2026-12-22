@@ -128,6 +128,7 @@ struct StoryTimeline: View {
                 }
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Living timeline, \(entries.count) updates")
@@ -333,6 +334,7 @@ struct StoryActionCard: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(added ? ink.emerald : Color.clear, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.lg, when: !added)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(added ? "Added to your calendar" : "Add \(action.title) to your calendar")
@@ -348,6 +350,7 @@ struct StoryActionCard: View {
                     .frame(minHeight: 44)
                     .background(ink.surface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(ink.border, lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the official page.")

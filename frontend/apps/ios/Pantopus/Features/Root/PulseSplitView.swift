@@ -51,6 +51,8 @@ struct PulseSplitView<Feed: View, Destination: View>: View {
     @Binding var path: RouteStack<PulseRoute>
     /// The feed's map, in the post column while no post is open there; nil with List picked.
     var map: AnyView?
+    /// False once the feed has no post to pick: the column stays blank then.
+    var mayHavePosts = true
     @ViewBuilder let feed: () -> Feed
     @ViewBuilder let destination: (PulseRoute) -> Destination
 
@@ -72,8 +74,10 @@ struct PulseSplitView<Feed: View, Destination: View>: View {
                         .environment(\.itemZoomNamespace, nil)
                 } else if let map {
                     map
-                } else {
+                } else if mayHavePosts {
                     PulsePostPlaceholder()
+                } else {
+                    Theme.Color.appBg
                 }
             } destination: { route in
                 destination(route)
@@ -94,26 +98,10 @@ struct PulsePostPlaceholder: View {
     var message = "Tap a post in Pulse to read it and its comments here."
 
     var body: some View {
-        VStack(spacing: 14) {
-            Icon(.fileText, size: 30, strokeWidth: 1.8, color: Theme.Color.primaryInk)
-                .frame(width: 72, height: 72)
-                .background(Theme.Color.primary50)
-                .clipShape(Circle())
-            Text("Pick a post")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(Theme.Color.appText)
-            Text(message)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
-        }
-        .padding(Spacing.s5)
-        // Half folded, beside the fold rather than on it.
-        .centeredClearOfFold()
-        .background(Theme.Color.appBg)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("pulsePostPlaceholder")
+        BesideListNote(icon: .fileText, title: "Pick a post", line: message, identifier: "pulsePostPlaceholder")
+            // Half folded, beside the fold rather than on it.
+            .centeredClearOfFold()
+            .background(Theme.Color.appBg)
     }
 }
 
@@ -125,17 +113,5 @@ extension RouteStack where Route == PulseRoute {
             return
         }
         replace(with: [route])
-    }
-
-    /// Opens a feed card's author: a person's profile as a post opens, or a business's page, which the router opens
-    /// in the Hub tab's stack (as the post page's business header does).
-    @MainActor
-    mutating func open(_ author: PulseAuthorLink, sideBySide: Bool) {
-        switch author {
-        case let .person(userId):
-            open(.publicProfile(userId: userId), sideBySide: sideBySide)
-        case let .business(businessId):
-            DeepLinkRouter.shared.handle(path: "/business/\(businessId)")
-        }
     }
 }

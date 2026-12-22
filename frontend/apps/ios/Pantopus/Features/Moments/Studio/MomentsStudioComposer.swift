@@ -48,6 +48,9 @@ struct MomentsComposerChoice: View {
         .restsWithItsWindow {
             request.model.camera.rest()
         } wakes: {
+            // Brought to another window meanwhile: the camera is that one's now.
+            let open = ReinventedStudioPresenter.shared.composing
+            if let open, open.model === request.model, open.id != request.id { return }
             if request.model.wantsCamera { Task { await request.model.camera.wake() } }
         }
         // Today's composer starts a photo from the album or another app whole (`placeWholeByDefault`); the Studio shows
@@ -132,6 +135,7 @@ struct MomentsStudioComposer: View {
     /// How the iPhone Duo is held, as this cover reads it; until then, as the Moments tab read it.
     @State private var ownScreen: MomentsDuoScreen?
     @Environment(\.momentsDuoScreen) private var openerScreen
+    @Environment(\.appSceneID) private var sceneID
 
     private var duo: MomentsDuoScreen {
         ownScreen ?? openerScreen
@@ -202,7 +206,11 @@ struct MomentsStudioComposer: View {
                 model.camera.stop()
             }
         }
-        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { model.asksAdult = $0 })) {
+        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { asks in
+            // Gone with its window, it is asked again where the Moment goes on.
+            if ReinventedStudioPresenter.shared.goesOn(model, elsewhereThan: sceneID) { return }
+            model.asksAdult = asks
+        })) {
             MomentsAdultSheet(model: model, onDecline: close)
                 .presentationDetentsFittingContentOnIPad([.height(300)])
                 .interactiveDismissDisabled()

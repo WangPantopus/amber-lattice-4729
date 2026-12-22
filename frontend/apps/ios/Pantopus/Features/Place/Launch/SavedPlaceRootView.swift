@@ -122,7 +122,7 @@ struct SavedPlaceRootView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         // The facts sit in two columns where both fit, the open iPhone Duo held sideways included.
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .refreshable { await viewModel.refresh() }
@@ -143,9 +143,11 @@ struct SavedPlaceRootView: View {
                 Icon(.menu, size: 20, color: Theme.Color.appText)
                     .frame(width: Spacing.s12, height: Spacing.s12)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Menu")
+            .menuButtonHint()
             .accessibilityIdentifier("place.menu")
             .guidanceAnchor(.tipMenu)
             VStack(alignment: .leading, spacing: 5) {
@@ -211,6 +213,7 @@ struct SavedPlaceRootView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("place.savedRoot.lookUp")
@@ -232,7 +235,7 @@ struct SavedPlaceRootView: View {
         .padding(.vertical, Spacing.s4)
         .placeCard()
         // One place in VoiceOver's order: its parts and the facts' sections below count from the same number.
-        .accessibilityElement(children: .contain)
+        .modifier(PlaceSectionsReadTogether())
     }
 
     /// The facts, in the server's order; a glance row's tap scrolls to its card.

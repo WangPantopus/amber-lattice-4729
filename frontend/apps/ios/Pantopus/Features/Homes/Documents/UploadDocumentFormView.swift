@@ -27,6 +27,8 @@ public struct UploadDocumentFormView: View {
     @State private var showsFilePicker = false
     @State private var showsLinkPicker = false
     @State private var hasClosed = false
+    /// The document over the whole screen, opened from its page beside the form on a big screen.
+    @State private var opened: OpenedDocument?
     @Environment(\.dismiss) private var dismiss
     private let onClose: (@MainActor () -> Void)?
 
@@ -60,7 +62,16 @@ public struct UploadDocumentFormView: View {
                 visibilitySection
             }
         )
-        .livePreview { UploadDocumentPreview(viewModel: viewModel) }
+        .livePreview {
+            UploadDocumentPreview(viewModel: viewModel) {
+                if let file = viewModel.pickedFile, let data = file.data { opened = OpenedDocument(file: file, data: data) }
+            }
+        }
+        .fullScreenCover(item: $opened) { opened in
+            PickedFileViewer(data: opened.data, mimeType: opened.file.mimeType, filename: opened.file.filename) {
+                self.opened = nil
+            }
+        }
         .formShakeOnChange(of: viewModel.shakeTrigger)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("uploadDocumentShell")
@@ -84,6 +95,12 @@ public struct UploadDocumentFormView: View {
             viewModel.acknowledgeDismiss()
             handleClose()
         }
+    }
+
+    private struct OpenedDocument: Identifiable {
+        let id = UUID()
+        let file: PickedFile
+        let data: Data
     }
 
     private func handleClose() {
@@ -573,6 +590,7 @@ private struct LinkedEntityPickerSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape(perform: onDismiss)
         .accessibilityIdentifier("uploadDocumentLinkSheet")
     }
 

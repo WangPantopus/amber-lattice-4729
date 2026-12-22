@@ -277,6 +277,11 @@ public final class GigDetailViewModel {
     public var newQuestionText = ""
     public var answeringQuestionId: String?
     public var answerDraftText = ""
+    /// A question or an answer is typed and not sent.
+    var holdsUnsentWords: Bool {
+        [newQuestionText, answerDraftText].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     public private(set) var questionSubmitting = false
     public private(set) var answerSubmitting = false
     /// Id of the question whose upvote / pin / delete round-trip is in

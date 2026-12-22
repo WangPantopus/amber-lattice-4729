@@ -181,6 +181,7 @@ struct PhoneCheckNoMatchView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("fastCheck.notNow")
@@ -253,7 +254,7 @@ extension View {
     /// like a book, the iPhone Duo has one column on each side of its fold.
     func placeWideSections() -> some View {
         wideColumnsMargins()
-            .accessibilityElement(children: .contain)
+            .modifier(PlaceSectionsReadTogether())
             .wideColumnsScreen()
             .placeKeepsBesideFoldInOneColumn()
     }
@@ -285,6 +286,7 @@ struct FastCheckRowList: View {
                         }
                         .padding(14)
                         .contentShape(Rectangle())
+                        .pointerRowHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)

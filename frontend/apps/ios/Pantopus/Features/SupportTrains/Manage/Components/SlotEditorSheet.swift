@@ -91,7 +91,7 @@ public struct SlotEditorSheet: View {
     /// Half the sheet each, so the open Duo's fold is between them.
     private var fieldsBesideCalendar: some View {
         HStack(alignment: .top, spacing: Spacing.s6) {
-            SlotEditorCalendar(day: $editor.slotDate, dates: otherDates, today: today)
+            SlotEditorCalendar(day: $editor.slotDate, openedDay: opened.slotDate, dates: otherDates, today: today)
                 .frame(
                     minWidth: TrainMonthCalendar.narrowest,
                     idealWidth: TrainMonthCalendar.narrowest,
@@ -118,7 +118,7 @@ public struct SlotEditorSheet: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             ForEach(there) { row in
-                Text("Already has \(row.metaLabel) (\(row.badge.lowercased()))")
+                Text("Already has \(row.metaLabel) (\(row.isEditable ? "open" : "covered"))")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -224,6 +224,7 @@ public struct SlotEditorSheet: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSave)
+            .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .accessibilityIdentifier("slotEditorSaveButton")
@@ -290,44 +291,30 @@ public struct SlotEditorSheet: View {
 private struct SlotEditorCalendar: View {
     /// The date being edited, at this device's midnight as the date picker keeps it.
     @Binding var day: Date
+    /// The day it had when the sheet opened: it can be chosen again also when it is over, as the server takes it.
+    let openedDay: Date
     let dates: [ManageSlotRow]
     let today: Date?
 
     var body: some View {
         let chosen = TrainDay.day(ofLocal: day)
+        let opened = TrainDay.day(ofLocal: openedDay)
         let first = today.map(TrainDay.day(ofLocal:))
-        let marks = marks(from: first)
+        let days = ManageTrainDays(dates, from: first)
         TrainMonthCalendar(
-            marks: marks,
+            marks: days.marks,
             chosen: chosen,
-            firstMonth: TrainDay.month(of: min(first ?? chosen, chosen)),
+            today: first,
+            firstMonth: TrainDay.month(of: min(first ?? chosen, chosen, opened)),
             lastMonth: nil,
-            canChoose: { day in first.map { day >= $0 } ?? true },
-            label: { day in
-                switch marks[day] {
-                case .open: "\(TrainDay.label(day)), has an open date"
-                case .filled: "\(TrainDay.label(day)), covered"
-                default: TrainDay.label(day)
-                }
-            },
+            opensOn: TrainDay.month(of: chosen),
+            canChoose: { day in first.map { day >= $0 || day == opened } ?? true },
+            label: days.label,
+            kinds: days.kinds,
             identifier: { "slotEditorDay-\(TrainDay.calendar.component(.day, from: $0))" },
             choose: { day = TrainDay.local($0) }
         )
         .accessibilityIdentifier("slotEditorCalendar")
-    }
-
-    /// The days to come with a date on them: open while any of them still needs help.
-    private func marks(from first: Date?) -> [Date: SlotCalendarState] {
-        var marks: [Date: SlotCalendarState] = [:]
-        for row in dates {
-            guard let day = TrainDay.date(row.slotDate), first.map({ day >= $0 }) ?? true else { continue }
-            if row.isEditable {
-                marks[day] = .open
-            } else if marks[day] == nil {
-                marks[day] = .filled
-            }
-        }
-        return marks
     }
 }
 

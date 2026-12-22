@@ -96,7 +96,8 @@ struct EventTypeEditorView: View {
                     ) { Task { if await viewModel.save() { dismiss() } } }
                         .sendsOnCommandReturn(
                             "Save",
-                            enabled: viewModel.formValid && viewModel.isDirty && !viewModel.isSaving
+                            enabled: viewModel.formValid && viewModel.isDirty && !viewModel.isSaving,
+                            isSending: viewModel.isSaving
                         ) { Task { if await viewModel.save() { dismiss() } } }
                 )
             }

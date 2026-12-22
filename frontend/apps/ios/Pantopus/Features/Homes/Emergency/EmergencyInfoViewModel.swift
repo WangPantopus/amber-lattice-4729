@@ -109,20 +109,41 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
         guard emergencies?.isEmpty == false else { return nil }
         return TopBarAction(
             icon: .share,
-            accessibilityLabel: "Share emergency info"
+            accessibilityLabel: "Share emergency info",
+            dialogs: shareList(of: { [weak self] in self?.shareText }, close: { [weak self] in self?.shareText = nil })
         ) { [weak self] in
             Task { @MainActor in
-                self?.shareRequested = true
+                self?.shareText = self?.shareSummaryText()
             }
         }
     }
 
-    /// Set by the top-bar share action; `EmergencyInfoView` observes this to
-    /// present the system share sheet, then clears it.
-    var shareRequested = false
+    /// The share list of what `shared` gives on an iPad, pointing at the button it is drawn behind and gone with it; nil
+    /// where `EmergencyInfoView` opens it as a sheet.
+    private func shareList(
+        of shared: @escaping @MainActor @Sendable () -> (some Sendable)?,
+        close: @escaping @MainActor @Sendable () -> Void
+    ) -> (@MainActor @Sendable () -> AnyView)? {
+        guard WideLayout.isPad else { return nil }
+        return {
+            // Read here, so the button is drawn again once there is something to share.
+            let item = shared()
+            return AnyView(Color.clear.systemShareSheet(isPresented: Binding(
+                get: { shared() != nil },
+                set: { if !$0 { close() } }
+            )) { item.map { [$0] } ?? [] }
+                // Gone with the button, so it doesn't open again by itself when the button is back.
+                .onDisappear { close() })
+        }
+    }
+
+    /// What the top-bar share action shares, while its share list is open.
+    var shareText: String?
     /// Set by the banner's "Print card" CTA; `EmergencyInfoView` observes
-    /// this to render + present the emergency-card PDF, then clears it.
+    /// this to render the emergency-card PDF, then clears it.
     var printRequested = false
+    /// The card "Print card" made, while its share list is open.
+    var printedCard: URL?
 
     /// Phone number the user just asked to dial — either the standing
     /// "Emergency? Call 911" banner or a stored contact's tap-to-dial
@@ -217,7 +238,8 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
                 label: "Print card",
                 icon: .printer,
                 accessibilityLabel: "Print emergency card",
-                tint: .home
+                tint: .home,
+                dialogs: shareList(of: { [weak self] in self?.printedCard }, close: { [weak self] in self?.printedCard = nil })
             ) { [weak self] in
                 Task { @MainActor in
                     self?.printRequested = true
@@ -303,11 +325,17 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
     func suspend() {
         isVisible = false
         fetchGeneration &+= 1
-        emergencies = nil
+        clearRows()
         canManage = false
-        shareRequested = false
         printRequested = false
         state = .loading
+    }
+
+    /// Takes the rows away, and what is shared of them.
+    private func clearRows() {
+        shareText = nil
+        printedCard = nil
+        emergencies = nil
     }
 
     /// Backend has no pagination on emergencies today.
@@ -327,7 +355,7 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
             rebuildState()
         } catch {
             guard generation == fetchGeneration, !Task.isCancelled else { return }
-            emergencies = nil
+            clearRows()
             state = .error(
                 message: (error as? APIError)?.errorDescription
                     ?? "Couldn't load emergency info."

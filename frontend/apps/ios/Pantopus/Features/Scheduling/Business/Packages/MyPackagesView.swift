@@ -84,6 +84,7 @@ struct MyPackagesView: View {
                 }
                 Color.clear.frame(height: Spacing.s8)
             }
+            .singleCardColumn(model.credits.count == 1)
             .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
@@ -192,6 +193,8 @@ private struct CreditCard: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 40)
                     .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: 11)
             }
             .buttonStyle(.plain)
         } else {
@@ -210,6 +213,7 @@ private struct CreditCard: View {
                 // (`0 6px 16px rgba(2,132,199,0.22)`); buyer chrome is always
                 // personal-sky regardless of the package owner.
                 .pantopusShadow(SchedulingOwner.personal.theme.ctaShadow)
+                .pointerLift(cornerRadius: 11)
             }
             .buttonStyle(.plain)
         }

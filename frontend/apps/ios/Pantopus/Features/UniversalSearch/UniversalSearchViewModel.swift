@@ -83,6 +83,10 @@ public final class UniversalSearchViewModel {
     /// The search `items` answered: another one's items, and its "Items" chip, are never shown for this one.
     @ObservationIgnored var itemsQuery: String?
 
+    /// What this person searched for lately, shown on a big screen before anything is typed.
+    var recentSearches: [String]
+    @ObservationIgnored let recents = UniversalSearchRecents()
+
     let api: APIClient
     private var searchTask: Task<Void, Never>?
 
@@ -90,6 +94,7 @@ public final class UniversalSearchViewModel {
     init(api: APIClient = .shared, initialTab: UniversalSearchTab = .all, words: String = "") {
         self.api = api
         activeTab = initialTab
+        recentSearches = recents.load()
         query = words
     }
 

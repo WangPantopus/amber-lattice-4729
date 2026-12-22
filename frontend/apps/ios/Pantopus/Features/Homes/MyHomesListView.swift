@@ -36,7 +36,8 @@ struct MyHomesListView: View {
                     .accessibilityIdentifier("myHomesRemovalRecovery")
             }
             ListOfRowsView(dataSource: viewModel)
-                .opensBeside(openBeside, placeholder: "Pick a Home to see it here.") { row in
+                // Someone's only Home opens beside the list by itself.
+                .opensBeside(openBeside, placeholder: "Pick a Home to see it here.", icon: .home, opensOnlyRow: true) { row in
                     guard viewModel.opensOverview(row.id) else { return [] }
                     return [HubRoute.homeDashboard(homeId: row.id), YouRoute.homeDashboard(homeId: row.id)]
                 }

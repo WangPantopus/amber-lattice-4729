@@ -71,7 +71,7 @@ public struct HelpCenterView: View {
     }
 
     @ViewBuilder private var contentBody: some View {
-        if WideLayout.isBigScreen {
+        if WideLayout.mayBeBigScreen {
             answerColumns
         } else {
             VStack(alignment: .leading, spacing: Spacing.s5) {
@@ -98,9 +98,16 @@ public struct HelpCenterView: View {
                         trimsTop: index == 0 ? Spacing.s0 : Spacing.s5
                     )
             }
-            contactCard
-                .padding(.top, Spacing.s5)
-                .placeColumn(Self.sections.count.isMultiple(of: 2) ? .leading : .trailing, order: Self.sections.count, trimsTop: Spacing.s5)
+            // The closed Duo has the phone's bar instead.
+            if WideLayout.isBigScreen {
+                contactCard
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(
+                        Self.sections.count.isMultiple(of: 2) ? .leading : .trailing,
+                        order: Self.sections.count,
+                        trimsTop: Spacing.s5
+                    )
+            }
         }
         .modifier(HelpSideMargins())
         .padding(.vertical, Spacing.s4)
@@ -242,7 +249,7 @@ public struct HelpCenterView: View {
 /// The page's side margins: a phone's 16 pt, and on a big screen the two columns' margins where they show.
 private struct HelpSideMargins: ViewModifier {
     func body(content: Content) -> some View {
-        if WideLayout.isBigScreen {
+        if WideLayout.mayBeBigScreen {
             content.wideColumnsMargins(Spacing.s4)
         } else {
             content.padding(.horizontal, Spacing.s4)

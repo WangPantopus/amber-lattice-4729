@@ -106,11 +106,14 @@ struct PlanInviteSheet: View {
                 Icon(.x, size: 16, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("planInviteClose")
+            // Not over people chosen, a name or an address typed, or an invitation on its way.
+            .closesOnEscape(enabled: viewModel.chosenCount == 0 && viewModel.query.isEmpty && !viewModel.isSending) { dismiss() }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s5)
@@ -142,6 +145,10 @@ struct PlanInviteSheet: View {
                 Button { viewModel.query = "" } label: {
                     Icon(.xCircle, size: 18, color: Theme.Color.appTextMuted)
                         .hitArea(horizontal: 8, vertical: 8)
+                        // Around the glyph, as wide as what is tapped.
+                        .padding(Spacing.s2)
+                        .pointerHighlight(cornerRadius: Radii.pill)
+                        .padding(-Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear")
@@ -173,6 +180,7 @@ struct PlanInviteSheet: View {
                 Icon(.plusCircle, size: 22, color: Theme.Color.primary600)
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -207,6 +215,7 @@ struct PlanInviteSheet: View {
             Button(action: onRemove) {
                 Icon(.x, size: 12, strokeWidth: 2.5, color: Theme.Color.primary700)
                     .frame(width: 24, height: 24)
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(text)")
@@ -302,6 +311,7 @@ extension PlanInviteSheet {
             }
             .padding(.vertical, 10)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .disabled(person.state != nil)
@@ -392,6 +402,7 @@ extension PlanInviteSheet {
                 } label: {
                     Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("More for \(row.title)")
                 .accessibilityIdentifier("planInviteRowMenu")
@@ -428,8 +439,11 @@ extension PlanInviteSheet {
             .planButton(.primary)
             .disabled(viewModel.chosenCount == 0 || viewModel.isSending)
             .accessibilityIdentifier("planInviteSend")
-            .padBottomActionWidth()
+            .sendsOnCommandReturn(enabled: viewModel.chosenCount > 0 && !viewModel.isSending) { Task { await viewModel.send() } }
         }
+        // On a big screen a phone's button, on one page of the Duo while it is half folded, not on the fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)

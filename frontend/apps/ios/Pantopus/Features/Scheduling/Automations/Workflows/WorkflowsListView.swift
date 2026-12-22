@@ -119,6 +119,7 @@ struct WorkflowsListView: View {
                         .padding(.horizontal, 18)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("automationsRetry")
@@ -145,15 +146,25 @@ struct WorkflowsListView: View {
         ScrollView {
             // JSX `Scroll` sets a 12px gap between overline-groups.
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                // The reminders (or why they can't be changed) beside the workflows where the window holds two
-                // phone-wide columns.
+                // The reminders (or why they can't be changed), with when they go out, beside the workflows where the
+                // window holds two phone-wide columns.
                 WideColumns {
                     if model.isGated {
                         gatedBanner.schedulingSection(.leading, order: 0)
                     } else {
                         remindersGroup.schedulingSection(.leading, order: 0)
                     }
-                    workflowsGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                    if !model.reminderMinutes.isEmpty {
+                        SchedulingSplitOnly {
+                            ReminderTimeline(
+                                minutes: model.reminderMinutes.sorted(by: >),
+                                accent: model.accent,
+                                accentBg: model.accentBg
+                            )
+                        }
+                        .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    }
+                    workflowsGroup.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
                 }
                 Color.clear.frame(height: 80)
             }

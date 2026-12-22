@@ -131,6 +131,7 @@ struct InviteeIntakeFormView: View {
                         Text("Edit")
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundStyle(viewModel.accent)
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit time")
@@ -163,6 +164,7 @@ struct InviteeIntakeFormView: View {
             .padding(.vertical, 5)
             .background(Theme.Color.primary100)
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Change timezone, currently \(viewModel.tzChipLabel)")
@@ -267,6 +269,7 @@ struct InviteeIntakeFormView: View {
                         Text("Not you?")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(viewModel.accent)
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                 }
@@ -393,6 +396,7 @@ struct InviteeIntakeFormView: View {
                                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                                 )
+                                .pointerLift(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove guest")
@@ -406,6 +410,7 @@ struct InviteeIntakeFormView: View {
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(viewModel.accent)
                         }
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.guests.count >= 5)
@@ -443,6 +448,7 @@ struct InviteeIntakeFormView: View {
                                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                         )
                 )
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
         }
@@ -646,6 +652,7 @@ private struct IntakeSelect: View {
                             lineWidth: error != nil ? 1.5 : 1
                         )
                 )
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             FieldFootnote(error: error, helper: nil)
         }
@@ -685,6 +692,7 @@ private struct IntakeMultiSelect: View {
                             RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                 .strokeBorder(on ? accent : Theme.Color.appBorder, lineWidth: on ? 1.5 : 1)
                         )
+                        .pointerCardHover(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                 }
@@ -721,6 +729,7 @@ private struct IntakeCheckbox: View {
                             lineWidth: error != nil ? 1.5 : 1
                         )
                 )
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             FieldFootnote(error: error, helper: nil)

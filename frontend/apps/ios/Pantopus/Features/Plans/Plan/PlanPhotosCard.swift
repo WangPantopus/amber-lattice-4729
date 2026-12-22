@@ -23,10 +23,15 @@ struct PlanPhotosCard: View {
     @State private var linksEnd = Date.distantPast
     @State private var picked: [PhotosPickerItem] = []
     @State private var adding: (done: Int, of: Int)?
+    /// The pictures still to add, after the one going up now.
+    @State private var waiting: [Picture] = []
     @State private var open: PlanPhotoDTO?
     @State private var line: String?
     /// The read of the grid on its way; whoever needs links meanwhile waits for it.
     @State private var reading: Task<Void, Never>?
+
+    /// Reads one picture's bytes when its turn comes.
+    private typealias Picture = @MainActor () async throws -> Data?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 4)
 
@@ -49,15 +54,17 @@ struct PlanPhotosCard: View {
                     LazyVGrid(columns: columns, spacing: Spacing.s2) {
                         ForEach(pictures) { photo in
                             // A page left open past the links' time reads the grid again as tiles come on screen.
-                            Button { openFresh(photo) } label: { PlanPhotoTile(photo: photo, current: current) }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(photo.byName.map { "Photo from \($0)" } ?? "Photo")
-                                .accessibilityHint("Opens it")
-                                .accessibilityIdentifier("planPhoto")
+                            Button { openFresh(photo) } label: {
+                                PlanPhotoTile(photo: photo, current: current).pointerLift(cornerRadius: Radii.md)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(photo.byName.map { "Photo from \($0)" } ?? "Photo")
+                            .accessibilityHint("Opens it")
+                            .accessibilityIdentifier("planPhoto")
                         }
                     }
                 }
-                if grid?.canAdd ?? photos.canAdd { addButton }
+                if canAdd { addButton }
                 if let line {
                     Text(line)
                         .planFont(.footnote)
@@ -71,7 +78,11 @@ struct PlanPhotosCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPhotosCard")
         .task { await loadIfNeeded() }
-        .onChange(of: picked) { _, items in add(items) }
+        .onChange(of: picked) { _, items in add(items.map { item in { try await item.loadTransferable(type: Data.self) } }) }
+        // As many at once as "Add yours" picks.
+        .acceptsDroppedPhotos(limit: 10, enabled: canAdd && adding == nil) { dropped in
+            add(dropped.map { photo in { photo.data } })
+        }
         .fullScreenCover(item: $open) { photo in
             PlanPhotoViewer(
                 photos: grid?.photos ?? [photo],
@@ -91,6 +102,10 @@ struct PlanPhotosCard: View {
             .planFont(.small)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .accessibilityIdentifier("planPhotosCount")
+    }
+
+    private var canAdd: Bool {
+        grid?.canAdd ?? photos.canAdd
     }
 
     private var addButton: some View {
@@ -150,22 +165,30 @@ struct PlanPhotosCard: View {
         linksEnd = Date().addingTimeInterval(TimeInterval(max(answer.expiresIn - 60, 30)))
     }
 
-    /// Each picture as its own call, in the order picked; the first refusal stops the rest and shows its sentence.
-    private func add(_ items: [PhotosPickerItem]) {
-        guard !items.isEmpty, adding == nil else { return }
+    /// Each picture (picked or dropped) as its own call, in order; the first refusal stops the rest and shows its
+    /// sentence. Some that come while others go up (picked while dropped ones were loading) go after them.
+    private func add(_ pictures: [Picture]) {
+        guard !pictures.isEmpty else { return }
+        waiting += pictures
+        if let adding {
+            self.adding = (adding.done, adding.of + pictures.count)
+            return
+        }
+        adding = (0, pictures.count)
+        line = nil
         Task {
-            line = nil
-            for (index, item) in items.enumerated() {
-                adding = (index, items.count)
+            while !waiting.isEmpty {
+                let picture = waiting.removeFirst()
                 do {
-                    guard let data = try await item.loadTransferable(type: Data.self),
-                          let jpeg = PlanPhotoPrep.jpeg(from: data) else { continue }
-                    let answer = try await MultipartUploader.shared.uploadPlanPhoto(planId: planId, jpeg: jpeg)
-                    show(answer)
+                    if let data = try await picture(), let jpeg = PlanPhotoPrep.jpeg(from: data) {
+                        let answer = try await MultipartUploader.shared.uploadPlanPhoto(planId: planId, jpeg: jpeg)
+                        show(answer)
+                    }
                 } catch {
                     line = PlanErrors.sentence(for: error)
-                    break
+                    waiting = []
                 }
+                adding?.done += 1
             }
             adding = nil
             picked = []
@@ -278,6 +301,7 @@ private struct PlanPhotoViewer: View {
                 }
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("planPhotoClose")
+                .closesOnEscape(perform: onClose)
                 Spacer()
                 if shown.canRemove {
                     Button("Remove") { removing = shown }
@@ -378,6 +402,7 @@ private struct PlanPhotoStrip: View {
                                         .strokeBorder(isShown ? Theme.Color.primary600 : Color.clear, lineWidth: 2.5)
                                 )
                                 .opacity(isShown ? 1 : 0.7)
+                                .pointerLift(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(photo.byName.map { "Photo from \($0)" } ?? "Photo")

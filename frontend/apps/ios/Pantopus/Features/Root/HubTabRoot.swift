@@ -1097,7 +1097,7 @@ public struct HubTabRoot: View {
         .fullScreenCover(item: $modalRoute) { item in
             launchScopedDestination(for: item.route) { path.append($0) }
         }
-        .sheet(item: $systemSheet) { request in request.makeView() }
+        .systemSheet($systemSheet)
         .onChange(of: mailVerifyHome == nil) { _, closed in
             if closed, mode == .hub { rootTabs.placeVerifySheetUp = false }
         }
@@ -1115,7 +1115,6 @@ public struct HubTabRoot: View {
                     path.append(.waitingRoom(homeId: home.homeId))
                 }
             )
-            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         }
         .findPeopleSheet(isPresented: $showFindPeople)
         // The side menu is `RootTabView`'s, over every tab: its choices
@@ -1613,7 +1612,7 @@ public struct HubTabRoot: View {
             if route != .universalSearch || path.last != route { path.append(route) }
             return
         }
-        guard path.last != route else { return }
+        guard stack.last != route else { return }
         guard let menuRoute, path.last == menuRoute, !rootTabs.holdsUnfinishedScreen(in: [.place]) else {
             path.append(route)
             return
@@ -2334,6 +2333,7 @@ public struct HubTabRoot: View {
                             .guidanceAnchor(.tipMenu)
                     }
                     .accessibilityLabel("Menu")
+                    .accessibilityHint(rootTabs.menuHint)
                     .accessibilityIdentifier("place.menu")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {

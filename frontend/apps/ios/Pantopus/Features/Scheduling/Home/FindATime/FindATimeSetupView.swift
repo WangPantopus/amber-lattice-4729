@@ -132,6 +132,7 @@ struct FindATimeSetupView: View {
                     }
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Theme.Color.info)
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
             }
@@ -234,6 +235,7 @@ struct FindATimeSetupView: View {
                     .frame(height: 38)
                     .background(Theme.Color.homeBg)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
             }
@@ -309,6 +311,7 @@ struct FindATimeSetupView: View {
                 .background(isOn ? onColor : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
     }
@@ -354,6 +357,7 @@ struct FindATimeSetupView: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(isOn ? Theme.Color.home : Theme.Color.appBorder, lineWidth: 1.5)
             }
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.findATimeSetup.mode.\(tileMode.rawValue)")
@@ -407,8 +411,11 @@ struct FindATimeSetupView: View {
             Button { viewModel.customMinutes = max(5, viewModel.customMinutes - 15) } label: {
                 Icon(.minus, size: 14, color: Theme.Color.appTextStrong)
                     .frame(width: 30, height: 32)
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
+            .hoverEffectDisabled(viewModel.customMinutes <= 5)
             Text("\(viewModel.customMinutes) min")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
@@ -416,8 +423,11 @@ struct FindATimeSetupView: View {
             Button { viewModel.customMinutes = min(480, viewModel.customMinutes + 15) } label: {
                 Icon(.plus, size: 14, color: Theme.Color.home)
                     .frame(width: 30, height: 32)
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
+            .hoverEffectDisabled(viewModel.customMinutes >= 480)
         }
         .overlay {
             RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
@@ -447,6 +457,7 @@ struct FindATimeSetupView: View {
                         .strokeBorder(viewModel.dateRangeValid ? Theme.Color.appBorder : Theme.Color.error, lineWidth: 1.5)
                 }
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.findATimeSetup.dateWindow")
@@ -471,6 +482,7 @@ struct FindATimeSetupView: View {
                         RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                             .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                     }
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
             }

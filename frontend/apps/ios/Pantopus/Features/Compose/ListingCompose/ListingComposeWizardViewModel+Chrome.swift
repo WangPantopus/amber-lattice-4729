@@ -16,12 +16,17 @@ extension ListingComposeWizardViewModel {
             progressFraction: progressFraction(for: step),
             leading: leadingControl(for: step),
             primaryCTALabel: primaryCTALabel(for: step),
-            primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting && !isLoadingExisting && !isAnalyzing,
+            primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting && !isLoadingExisting && !isAnalyzing && !isAddingDropped,
             secondaryCTA: secondaryCTA(for: step),
             isSubmitting: isSubmitting,
             dirty: dirtyForCloseConfirm,
             showsProgressBar: step != .success
         )
+    }
+
+    /// Photos dropped on the wizard aren't in the listing yet: going on would leave them out.
+    private var isAddingDropped: Bool {
+        isReceivingDrop || dropsPreparing > 0
     }
 
     var currentStep: ListingComposeStep {

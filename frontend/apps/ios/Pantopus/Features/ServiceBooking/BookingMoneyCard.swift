@@ -127,6 +127,8 @@ struct BookingHostMoney: View {
     @State private var linkForm: BusinessSendViewModel?
     /// The form that was open last: the booking is read again if it did anything.
     @State private var lastForm: BusinessSendViewModel?
+    /// The bookings list this one is open beside: while the question or the form is up, the booking is in use.
+    @Environment(BookingsInboxViewModel.self) private var inbox: BookingsInboxViewModel?
 
     private var bookingId: String {
         detail.booking.id
@@ -185,6 +187,9 @@ struct BookingHostMoney: View {
                 onSent: { _ in linkForm = nil },
                 onDismiss: { linkForm = nil }
             )
+        }
+        .onChange(of: asksCollect || linkForm != nil) { _, isOpen in
+            if isOpen { inbox?.openedIsUsed(bookingId) }
         }
     }
 

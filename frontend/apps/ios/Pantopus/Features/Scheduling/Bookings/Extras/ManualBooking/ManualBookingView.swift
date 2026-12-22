@@ -161,6 +161,7 @@ struct ManualBookingView: View {
                     .strokeBorder(selected ? theme.accent : Theme.Color.appBorder, lineWidth: selected ? 1.5 : 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg + 2)
         }
         .buttonStyle(.plain)
     }
@@ -262,6 +263,7 @@ struct ManualBookingView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
@@ -451,6 +453,7 @@ struct ManualBookingView: View {
                     .strokeBorder(isSelected ? theme.accent : Theme.Color.appBorder, lineWidth: isSelected ? 1.5 : 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])

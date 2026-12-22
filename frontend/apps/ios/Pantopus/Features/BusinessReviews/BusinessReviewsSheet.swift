@@ -3,7 +3,9 @@
 //  Pantopus
 //
 //  Every review of a business (board P2): the rating, how many are from paid
-//  customers, the reviews page by page, and what "Paid customer" means.
+//  customers, the reviews page by page, and what "Paid customer" means. On a
+//  big screen the rating with its bars and the word about paid customers are
+//  the first two cards, and the reviews stand two across under them.
 //
 
 import Observation
@@ -23,6 +25,8 @@ final class BusinessReviewsModel {
     private(set) var average: Double?
     private(set) var total = 0
     private(set) var paidCount = 0
+    /// Each star's share, from 5 down to 1; empty when it isn't known, which draws no bars.
+    private(set) var shares: [Double] = []
     private(set) var hasMore = false
     private(set) var isLoadingMore = false
     /// The next page couldn't be read; what is shown stays.
@@ -62,9 +66,11 @@ final class BusinessReviewsModel {
     }
 
     private func read(page next: Int) async throws {
-        let answer: GigReviewsResponse = try await api.request(ReviewsEndpoints.forBusiness(businessId: businessId, page: next))
+        let read: BusinessReviewsAnswer = try await api.request(ReviewsEndpoints.forBusiness(businessId: businessId, page: next))
         try Task.checkCancellation()
+        let answer = read.answer
         page = next
+        shares = read.shares
         average = answer.averageRating
         total = answer.total ?? answer.reviews.count
         paidCount = answer.paidCustomerCount ?? 0
@@ -88,6 +94,25 @@ final class BusinessReviewsModel {
             reviewerId: dto.reviewerID,
             photoURLs: dto.mediaURLs
         )
+    }
+}
+
+/// The answer with how many people gave each number of stars, which a person's own reviews don't show.
+private struct BusinessReviewsAnswer: Decodable {
+    let answer: GigReviewsResponse
+    let shares: [Double]
+
+    private enum CodingKeys: String, CodingKey {
+        case distribution
+    }
+
+    init(from decoder: Decoder) throws {
+        answer = try GigReviewsResponse(from: decoder)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let given = (try? container.decodeIfPresent([String: Int].self, forKey: .distribution)) ?? [:]
+        let stars = [5, 4, 3, 2, 1].map { given["\($0)"] ?? 0 }
+        let all = stars.reduce(0, +)
+        shares = all > 0 ? stars.map { Double($0) / Double(all) } : []
     }
 }
 
@@ -138,14 +163,27 @@ struct BusinessReviewsSheet: View {
         .task { await model.load() }
     }
 
+    /// Two reviews side by side, each wide enough to read. The open Duo's sheet and a narrow window's keep one column.
+    private var isWide: Bool {
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize
+            && width >= 2 * Self.narrowestCard + WideLayout.gap + 2 * Spacing.s4
+    }
+
+    private static let narrowestCard: CGFloat = 320
+
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 110, cornerRadius: Radii.lg) }
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if isWide { Shimmer(width: 200, height: 24, cornerRadius: Radii.sm) }
+                LevelCardGrid(minimum: Self.narrowestCard, phoneSpacing: Spacing.s3) {
+                    ForEach(0..<(isWide ? 8 : 4), id: \.self) { _ in Shimmer(height: 110, cornerRadius: Radii.lg) }
+                }
                 Spacer()
             }
             .padding(Spacing.s4)
+            .frame(maxWidth: isWide ? .infinity : 640)
+            .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Loading reviews")
         case let .failed(message):
@@ -159,19 +197,15 @@ struct BusinessReviewsSheet: View {
     private var list: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
-                header
-                if let onWrite {
-                    PrimaryButton(title: "Write a review") { onWrite() }
-                        .accessibilityIdentifier("businessReviews.write")
-                }
-                // One review a row in a phone-wide sheet; side by side in a wide one. No grid without reviews: an
-                // empty grid still adds the stack's spacing.
-                if !model.cards.isEmpty {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
-                        alignment: .leading,
-                        spacing: Spacing.s3
-                    ) {
+                heading
+                // One review a row in a phone-wide sheet; side by side in a wide one, after the rating and the paid
+                // customers. No grid without reviews: an empty grid still adds the stack's spacing.
+                if isWide || !model.cards.isEmpty {
+                    LevelCardGrid(minimum: Self.narrowestCard, phoneSpacing: Spacing.s3) {
+                        if isWide {
+                            RatingDistribution(average: model.average ?? 0, count: model.total, distribution: model.shares)
+                            if model.paidCount > 0 { paid }
+                        }
                         ForEach(model.cards) { card in
                             BizReviewCard(card: card, businessName: businessName, onReport: onReport)
                                 .onAppear {
@@ -179,20 +213,67 @@ struct BusinessReviewsSheet: View {
                                     Task { await model.loadMore() }
                                 }
                         }
+                        if isWide, model.hasMore, !model.moreFailed { Shimmer(height: 110, cornerRadius: Radii.lg) }
                     }
                 }
                 if model.moreFailed {
                     GhostButton(title: "Show more") { await model.loadMore() }
                         .accessibilityIdentifier("businessReviews.more")
-                } else if model.hasMore {
+                        .padBottomActionWidth()
+                } else if model.hasMore, !isWide {
                     Shimmer(height: 110, cornerRadius: Radii.lg)
                 }
-                if model.paidCount > 0 { meaning }
+                if model.paidCount > 0, !isWide { meaning.padding(.top, Spacing.s2) }
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
+            .frame(maxWidth: isWide ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
+    }
+
+    /// Whose reviews, and the way to write one: under each other, or at the two ends of a wide sheet, where the numbers
+    /// are the first card's.
+    @ViewBuilder private var heading: some View {
+        if isWide {
+            HStack(spacing: Spacing.s4) {
+                Text(businessName)
+                    .scaledFont(20, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("businessReviews.header")
+                Spacer(minLength: Spacing.s0)
+                if onWrite != nil { write.frame(width: 220) }
+            }
+            .frame(minHeight: 44)
+        } else {
+            header
+            write
+        }
+    }
+
+    @ViewBuilder private var write: some View {
+        if let onWrite {
+            PrimaryButton(title: "Write a review") { onWrite() }
+                .accessibilityIdentifier("businessReviews.write")
+        }
+    }
+
+    /// How many paid before writing, and what that means: a card beside the rating.
+    private var paid: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            Text("\(model.paidCount) from paid customer\(model.paidCount == 1 ? "" : "s")")
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+            meaning
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("businessReviews.paid")
     }
 
     private var header: some View {
@@ -231,6 +312,5 @@ struct BusinessReviewsSheet: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.top, Spacing.s2)
     }
 }

@@ -18,6 +18,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
     @State private var dataSource: DataSource
     @State private var optimisticOverrides: [String: RowControl] = [:]
     private let onBack: (@MainActor () -> Void)?
+    @Environment(\.groupedListOpenRow) private var openRow
     /// Optional hero / identity strip rendered above the first group
     /// inside the scrollable area. Used by per-home settings screens
     /// (A14.1) to host an identity card; nil for vanilla settings
@@ -180,6 +181,14 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
             footerView
         }
         .padding(.bottom, Spacing.s6)
+        // One group alone, on a big screen: no wider than a switch still reads as its words' own, centred.
+        .frame(maxWidth: WideLayout.isBigScreen && groups.count == 1 ? Self.oneGroupWidth : .infinity)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The widest one group alone gets on a big screen.
+    private static var oneGroupWidth: CGFloat {
+        560
     }
 
     /// iPad: the groups in two columns where the window holds them (`WideColumns`), the first groups in the leading
@@ -394,6 +403,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                 .accessibilityElement(children: .contain)
         } else {
             rowBody
+                .background(openRow == row.id ? Theme.Color.primary50 : Color.clear)
                 .contentShape(Rectangle())
                 .pointerRowHover()
                 .onTapGesture {
@@ -403,6 +413,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(accessibilityLabel(row, control: activeControl))
                 .accessibilityAddTraits(accessibilityTraits(control: activeControl))
+                .accessibilityAddTraits(openRow == row.id ? .isSelected : [])
         }
     }
 
@@ -582,7 +593,6 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
 
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 40, color: Theme.Color.error)
             Text("Couldn't load")
                 .font(.system(size: 18, weight: .bold))
@@ -605,10 +615,10 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("groupedListRetry")
-            Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // In the middle, beside the fold while the Duo is half folded.
+        .centeredClearOfFold()
         .accessibilityIdentifier("groupedListError")
     }
 
@@ -814,4 +824,10 @@ struct PadSectionStack<Content: View>: View {
             VStack(alignment: alignment, spacing: Spacing.s0, content: content)
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The id of the row open beside a grouped list (`ListBesideDetail`): tinted and said as selected. Nil for none, and
+    /// wherever a row opens a page of its own.
+    @Entry var groupedListOpenRow: String?
 }

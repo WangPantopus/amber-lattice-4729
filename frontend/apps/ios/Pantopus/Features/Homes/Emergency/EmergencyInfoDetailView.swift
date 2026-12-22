@@ -211,10 +211,29 @@ public struct EmergencyInfoDetailView: View {
     }
 }
 
+/// What the item's page says, for the form that writes it (`FormShell.livePreview`).
+struct EmergencyItemPicture: View {
+    let draft: EmergencyFormDraft
+    /// The title is an example yet: nothing is typed.
+    let titleIsExample: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            DetailHeader(draft: draft, titleIsExample: titleIsExample)
+            if !draft.details.isEmpty {
+                DetailsCard(text: draft.details)
+            }
+            MetaCard(draft: draft)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 // MARK: - Detail header
 
 private struct DetailHeader: View {
     let draft: EmergencyFormDraft
+    var titleIsExample = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -232,7 +251,7 @@ private struct DetailHeader: View {
                 VStack(alignment: .leading, spacing: Spacing.s1) {
                     Text(draft.title)
                         .pantopusTextStyle(.h3)
-                        .foregroundStyle(Theme.Color.appText)
+                        .foregroundStyle(titleIsExample ? Theme.Color.appTextMuted : Theme.Color.appText)
                         .accessibilityAddTraits(.isHeader)
                     Text(draft.category.label)
                         .pantopusTextStyle(.caption)

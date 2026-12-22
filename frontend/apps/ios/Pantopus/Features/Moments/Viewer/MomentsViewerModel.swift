@@ -111,9 +111,7 @@ final class MomentsViewerModel {
         // sound is given back once. A pin's card or a pin being dropped closes with it too: either holds every viewer
         // still, and left set the next viewer opened paused.
         MomentSoundPlayer.shared.quietOthers(than: nil)
-        MomentPinsStore.shared.closeCard()
-        MomentDotPrompt.shared.closeOthers(than: nil)
-        MomentPlayStore.shared.answersOf = nil
+        MomentTogetherSheets.left(moment?.id, for: nil, by: self)
         MomentTogetherSheets.viewerGone(self)
         video.stopAll()
     }
@@ -205,8 +203,7 @@ final class MomentsViewerModel {
         reactionPop = nil
         MomentSoundPlayer.shared.quietOthers(than: brief?.id)
         // The last Moment's pin card (or the pin being dropped on it) closes, so it no longer holds this one still.
-        MomentPinsStore.shared.closeCard()
-        MomentDotPrompt.shared.closeOthers(than: brief?.id)
+        MomentTogetherSheets.left(moment?.id, for: brief?.id, by: self)
         guard let brief else { return close() }
         // A Moment never plays after its end time, whatever was read earlier.
         if let end = brief.expiresAtDate, end <= Date() {

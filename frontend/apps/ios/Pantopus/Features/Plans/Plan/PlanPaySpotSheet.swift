@@ -93,10 +93,13 @@ struct PlanPaySpotSheet: View {
                 Icon(.x, size: 16, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            // Not while the payment runs: its answer would never be seen.
+            .closesOnEscape(enabled: !isPaying) { dismiss() }
         }
     }
 

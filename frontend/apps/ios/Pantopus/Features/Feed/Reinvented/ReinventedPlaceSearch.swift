@@ -351,6 +351,10 @@ extension ReinventedPulseView {
         return ReinventedMapBox(ReinventedPulseWindowArea.shown(region, from: top, to: bottom))
     }
 
+    func openLens() {
+        withAnimation(.snappy(duration: 0.2)) { lensOpen = true }
+    }
+
     /// The plans' tickets on the part of the map the list follows. The list holds posts and Moments, so the sheet's count
     /// and its empty note name them, never "nothing here" beside a ticket on the map.
     var plansHere: Int {
@@ -364,7 +368,7 @@ extension ReinventedPulseView {
     /// A place or street address picked in the lens: lit words clear, Close circle or Explore becomes Around me, and
     /// the map flies there (street zoom for an address, town zoom for a town); the list follows the map.
     func pickPlace(_ label: String, _ coordinate: CLLocationCoordinate2D, isAddress: Bool = false) {
-        ReinventedMapAsk.shared.clear()
+        map.ask.clear()
         withAnimation(.snappy(duration: 0.2)) { lensOpen = false }
         let searched = map.searched
         searched.set(label, at: coordinate)

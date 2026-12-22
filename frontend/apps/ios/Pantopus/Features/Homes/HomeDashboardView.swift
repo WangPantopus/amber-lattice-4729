@@ -268,24 +268,45 @@ struct HomeDashboardView: View {
                 .topBarSpansWindow()
                 .padding(.horizontal, -Spacing.s4)
             }
-            Text(content.title).font(.title2).bold()
-            Text(content.message)
-            if content.canOpenTasks {
-                Button("Open your Home tasks") { if viewModel.isCurrent { onOpenTasks?(homeId) } }
-                    .accessibilityIdentifier("homeDashboard_limitedTasks")
+            // Picked by device, which a fold doesn't change: on a big screen what it says is a card in the middle of the
+            // page; phones keep the page as it is.
+            if WideLayout.mayBeBigScreen {
+                ScrollView {
+                    limitedWords(content)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .shortPageCard(padding: Spacing.s5)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            } else {
+                limitedWords(content)
             }
-            if content.verificationKind == "ownership" {
-                Button("Continue ownership verification") { if viewModel.isCurrent { onClaimOwnership?() } }
-                    .accessibilityIdentifier("homeDashboard_verifyOwnership")
-                Button("View your ownership claims") { if viewModel.isCurrent { onOpenClaimsList?() } }
-            }
-            Button("Reload current Home access") { Task { await viewModel.refresh() } }
-                .accessibilityIdentifier("homeDashboard_accessRetry")
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeDashboard_limited")
+    }
+
+    private func limitedWords(_ content: HomeDashboardLimitedContent) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text(content.title).font(.title2).bold()
+            Text(content.message)
+            if content.canOpenTasks {
+                Button("Open your Home tasks") { if viewModel.isCurrent { onOpenTasks?(homeId) } }
+                    .shortPageButton(.primary)
+                    .accessibilityIdentifier("homeDashboard_limitedTasks")
+            }
+            if content.verificationKind == "ownership" {
+                Button("Continue ownership verification") { if viewModel.isCurrent { onClaimOwnership?() } }
+                    .shortPageButton(content.canOpenTasks ? .secondary : .primary)
+                    .accessibilityIdentifier("homeDashboard_verifyOwnership")
+                Button("View your ownership claims") { if viewModel.isCurrent { onOpenClaimsList?() } }
+                    .shortPageButton()
+            }
+            Button("Reload current Home access") { Task { await viewModel.refresh() } }
+                .shortPageButton()
+                .accessibilityIdentifier("homeDashboard_accessRetry")
+        }
     }
 
     // swiftlint:disable:next function_body_length
@@ -352,6 +373,8 @@ struct HomeDashboardView: View {
                                         .padding(.top, Spacing.s4)
                                         .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                                 }
+                                // Only while there are two columns to fill it: the overview alone keeps a reading width.
+                                .wideColumnsScreen()
                             } else {
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
                                     homeIntelligenceStack

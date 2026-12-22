@@ -11,7 +11,7 @@
 //      Connect + Message for locals) pinned top-right,
 //    - name (22/700) + handle + kind chip (gold "Persona · Verified"
 //      crown, or green "Verified neighbor" shield) + locality pin,
-//    - a 3-line bio clamp,
+//    - the bio, three lines of it (all of it in the panel beside the posts),
 //    - the StatCell row (Beacons / Broadcasts / Member-since, etc).
 //
 //  Screen-private to the public Beacon profile (not a shared primitive),
@@ -323,6 +323,7 @@ struct BeaconHeaderPrimaryButton: View {
             .pantopusShadow(isProminent ? .primary : .sm)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .accessibilityLabel(title)
         .accessibilityAddTraits(.isButton)
     }
@@ -369,6 +370,7 @@ struct BeaconHeaderGhostButton: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.isButton)
     }

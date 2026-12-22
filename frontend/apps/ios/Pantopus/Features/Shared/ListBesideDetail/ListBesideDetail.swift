@@ -26,7 +26,9 @@ import SwiftUI
 struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeholder: View>: View {
     @Binding private var opened: Item?
     private let hasRows: Bool
+    private let isNew: Bool
     private let onItemChanged: (@MainActor () -> Void)?
+    private let onItemClosed: (@MainActor () -> Void)?
     private let list: (_ beside: Bool) -> ListContent
     private let detail: (Item) -> Detail
     private let placeholder: () -> Placeholder
@@ -37,9 +39,13 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
 
     /// - Parameters:
     ///   - opened: the item open beside the list; set it from a row's tap where `list` is told `beside`.
-    ///   - hasRows: false once the list says it has none, or couldn't read them: the side beside it stays blank then, not
-    ///     "Pick a …" next to "No polls yet". True while it reads them, so the note doesn't blink on every tab change.
+    ///   - hasRows: false leaves the side beside the list blank, not "Pick a …" next to a list that couldn't be read. The
+    ///     same while it reads again, so the note doesn't blink on every tab change.
+    ///   - isNew: the list has never had a row: with nothing to open, it keeps the screen to itself, at the window's
+    ///     width, instead of a blank side beside "No polls yet". Its first row brings the two sides, and they stay.
     ///   - onItemChanged: the opened item changed, or closed itself (`\.besideList`): read the list's rows again.
+    ///   - onItemClosed: the opened item closed itself: takes it off where `opened` asks about typed words before it lets an
+    ///     item go (`BesideForm`), since this one is done. Nil sets `opened` to nil.
     ///   - list: the list; `beside` says whether a tap opens beside it (set `opened`) or pushes as before.
     ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back, and given
     ///     `\.besideList` to close itself and to say it changed.
@@ -47,14 +53,18 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     init(
         opened: Binding<Item?>,
         hasRows: Bool = true,
+        isNew: Bool = false,
         onItemChanged: (@MainActor () -> Void)? = nil,
+        onItemClosed: (@MainActor () -> Void)? = nil,
         @ViewBuilder list: @escaping (_ beside: Bool) -> ListContent,
         @ViewBuilder detail: @escaping (Item) -> Detail,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
         _opened = opened
         self.hasRows = hasRows
+        self.isNew = isNew
         self.onItemChanged = onItemChanged
+        self.onItemClosed = onItemClosed
         self.list = list
         self.detail = detail
         self.placeholder = placeholder
@@ -62,7 +72,9 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
 
     var body: some View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-        let beside = allowed && width >= ListBesideDetailWidth.minimumScreenWidth
+        // A list that never had a row has the screen to itself, at the window's width all the same: its tabs, chips and
+        // field stand where its first row will find them.
+        let beside = allowed && !(isNew && opened == nil) && width >= ListBesideDetailWidth.minimumScreenWidth
         // Narrowed with an item open: the item keeps the whole width, the list waits behind it.
         let collapsed = !beside && opened != nil
         let listWidth = ListBesideDetailWidth.list(in: width, hinge: hinge)
@@ -124,7 +136,9 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
         BesideList(
             close: {
                 // A delete that finishes after another item was opened leaves that one open.
-                if opened == item { opened = nil }
+                if opened == item {
+                    if let onItemClosed { onItemClosed() } else { opened = nil }
+                }
                 onItemChanged?()
             },
             itemChanged: { onItemChanged?() }
@@ -170,14 +184,20 @@ enum ListBesideDetailWidth {
     /// it takes more room than the page needs alone: a 13" iPad held sideways, not an 11" one.
     static let minimumDetailWithPanel: CGFloat = 840
 
+    /// The opened item's room for two columns of its own (`WideLayout.minimumScreenWidth`).
+    private static let twoColumnDetail: CGFloat = 738
+
     /// The list column in a screen this wide: up to the Duo's fold where it runs down the screen and leaves both sides
-    /// room, else about a phone's width, a little more on a big window.
+    /// room, else about a phone's width, a little more on a big window. It gives up a few points where the opened item gets
+    /// its two columns by them: on a 13" iPad held sideways with the side menu open (1,086 or 1,096 pt).
     static func list(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
         let widest = width - minimumDetail
         if let hinge, hinge.minX >= minimumList, width - hinge.maxX >= minimumDetail - 40 {
             return min(hinge.minX, widest)
         }
         let ideal: CGFloat = width >= 1100 ? 400 : 360
+        let besideTwoColumns = width - 1 - twoColumnDetail
+        if besideTwoColumns >= 340 { return min(ideal, besideTwoColumns) }
         return max(minimumList, min(ideal, widest))
     }
 

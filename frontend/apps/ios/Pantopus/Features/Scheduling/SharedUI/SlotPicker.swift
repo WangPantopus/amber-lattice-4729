@@ -153,7 +153,7 @@ public struct SlotPicker: View {
     /// The day's times: one under another on a phone; on a big screen as many across as fit, so a whole day shows
     /// without scrolling and no time is a line across the column.
     private func timesGrid(@ViewBuilder rows: @escaping () -> some View) -> some View {
-        SchedulingCardGrid(spacing: Spacing.s2, gap: Spacing.s2, minimum: 160, content: rows)
+        SchedulingCardGrid(spacing: Spacing.s2, gap: Spacing.s2, minimum: 160, fillsRow: false, content: rows)
     }
 
     private var dayHeading: String {
@@ -184,6 +184,7 @@ public struct SlotPicker: View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Time zone, \(timeZoneLabel). Tap to change.")
@@ -327,6 +328,7 @@ public struct SlotPicker: View {
                         Icon(.arrowRight, size: 13, color: accent)
                     }
                     .foregroundStyle(accent)
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s1)
@@ -519,11 +521,13 @@ private struct SlotPickerCalendar: View {
             }
             Button { onChangeMonth(-1) } label: {
                 Icon(.chevronLeft, size: 18, color: Theme.Color.appTextSecondary)
+                    .iconPointer()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Previous month")
             Button { onChangeMonth(1) } label: {
                 Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
+                    .iconPointer()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Next month")
@@ -707,6 +711,7 @@ private struct SlotPickerEmptyCard: View {
                         .background(accent)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .shadow(color: accent.opacity(0.24), radius: 6, y: 4)
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                 }
@@ -735,6 +740,7 @@ private struct SlotPickerEmptyCard: View {
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                 }

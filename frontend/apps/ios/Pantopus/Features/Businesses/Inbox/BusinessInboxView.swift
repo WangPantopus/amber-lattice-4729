@@ -356,12 +356,12 @@ private extension BusinessInboxView {
     }
 
     var placeholder: some View {
-        Text(viewModel.section == .messages ? "Pick a conversation to read it here." : "Pick a post to read it here.")
-            .scaledFont(15)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("businessInbox.besidePlaceholder")
+        let isMessages = viewModel.section == .messages
+        return BesideListNote(
+            icon: isMessages ? .messageSquareText : .atSign,
+            line: isMessages ? "Pick a conversation to read it here." : "Pick a post to read it here.",
+            identifier: "businessInbox.besidePlaceholder"
+        )
     }
 
     var hasRows: Bool {

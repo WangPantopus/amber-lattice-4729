@@ -38,15 +38,12 @@ public struct YourAudienceView: View {
         .background(Theme.Color.appBg)
         .task { await viewModel.load() }
         .refreshable { await viewModel.refresh() }
-        .sheet(item: $bindable.overflowTarget) { member in
-            YourAudienceOverflowSheet(
-                member: member,
-                onMute: { Task { await viewModel.mute(member) } },
-                onUnmute: { Task { await viewModel.unmute(member) } },
-                onRemove: { Task { await viewModel.remove(member) } },
-                onBlock: { viewModel.requestBlock(member) }
-            )
-            .presentationDetentsFittingContentOnIPad([.height(360)])
+        // On a big screen the choices open at the member's own button (`overflowButton`).
+        .sheet(item: Binding(
+            get: { WideLayout.isBigScreen ? nil : viewModel.overflowTarget },
+            set: { if $0 == nil, !WideLayout.isBigScreen { viewModel.overflowTarget = nil } }
+        )) { member in
+            overflowChoices(member)
         }
         .alert(
             "Block follower?",
@@ -69,6 +66,18 @@ public struct YourAudienceView: View {
         .accessibilityIdentifier("audienceScreen")
     }
 
+    private func overflowChoices(_ member: AudienceMember) -> some View {
+        YourAudienceOverflowSheet(
+            member: member,
+            onMute: { Task { await viewModel.mute(member) } },
+            onUnmute: { Task { await viewModel.unmute(member) } },
+            onRemove: { Task { await viewModel.remove(member) } },
+            onBlock: { viewModel.requestBlock(member) }
+        )
+        .dismissesOnEscape()
+        .presentationDetentsFittingContentOnIPad([.height(360)])
+    }
+
     // MARK: - Top bar
 
     private var topBar: some View {
@@ -79,6 +88,7 @@ public struct YourAudienceView: View {
                         .frame(width: 36, height: 36)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("audienceBackButton")
                 Spacer()
@@ -92,6 +102,7 @@ public struct YourAudienceView: View {
                         .frame(width: 36, height: 36)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Sort: \(viewModel.sort.label)")
                 .accessibilityIdentifier("audienceSortButton")
             }
@@ -168,6 +179,7 @@ public struct YourAudienceView: View {
             }
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .accessibilityIdentifier(id)
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -186,51 +198,89 @@ public struct YourAudienceView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                ForEach(0..<2, id: \.self) { _ in
-                    Shimmer(height: 12, cornerRadius: Radii.xs)
-                        .frame(width: 130)
-                        .padding(.leading, Spacing.s5)
-                        .padding(.top, Spacing.s4)
-                    Shimmer(height: 132, cornerRadius: Radii.xl)
-                        .padding(.horizontal, Spacing.s3)
+            if WideLayout.mayBeBigScreen {
+                WideCardColumns { columns in
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        ForEach(0..<2, id: \.self) { _ in
+                            Shimmer(width: 130, height: 12, cornerRadius: Radii.xs)
+                                .padding(.leading, Spacing.s2)
+                                .padding(.top, Spacing.s4)
+                            if let columns {
+                                LazyVGrid(columns: columns, spacing: Spacing.s3) {
+                                    ForEach(0..<4, id: \.self) { _ in Shimmer(height: 72, cornerRadius: Radii.xl) }
+                                }
+                            } else {
+                                Shimmer(height: 132, cornerRadius: Radii.xl)
+                            }
+                        }
+                    }
                 }
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.top, Spacing.s2)
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        Shimmer(height: 12, cornerRadius: Radii.xs)
+                            .frame(width: 130)
+                            .padding(.leading, Spacing.s5)
+                            .padding(.top, Spacing.s4)
+                        Shimmer(height: 132, cornerRadius: Radii.xl)
+                            .padding(.horizontal, Spacing.s3)
+                    }
+                }
+                .padding(.top, Spacing.s2)
             }
-            .padding(.top, Spacing.s2)
         }
         .accessibilityIdentifier("audienceLoading")
     }
 
     private func loadedFrame(_ loaded: AudienceLoaded) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s0) {
-                if viewModel.filter.showsPendingSection {
-                    pendingSection(loaded.pending)
-                    if case .pending = viewModel.filter {
-                        helperText
-                    }
+            if WideLayout.mayBeBigScreen {
+                // The people as cards, as many across as fit; one card of rows where one column does.
+                WideCardColumns { columns in
+                    members(loaded, columns: columns)
                 }
-                if viewModel.filter.showsTierGroups {
-                    ForEach(loaded.tierGroups) { group in
-                        tierSection(group)
-                    }
-                }
-                // Bottom sentinel — inside the LazyVStack it is only composed
-                // once the user reaches the end of the list, which is exactly
-                // RN's `onEndReached`.
-                if viewModel.hasMore {
-                    Color.clear
-                        .frame(height: 1)
-                        .task { await viewModel.loadMore() }
-                }
-                if viewModel.isLoadingMore {
-                    loadMoreFooter
-                }
-                Spacer(minLength: Spacing.s6)
+                .wideColumnsMargins(Spacing.s3)
+            } else {
+                members(loaded, columns: nil)
             }
-            .padding(.top, Spacing.s2)
-            .padding(.bottom, Spacing.s4)
         }
+    }
+
+    private func members(_ loaded: AudienceLoaded, columns: [GridItem]?) -> some View {
+        LazyVStack(alignment: .leading, spacing: Spacing.s0) {
+            if viewModel.filter.showsPendingSection {
+                pendingSection(loaded.pending, columns: columns)
+                if case .pending = viewModel.filter {
+                    helperText
+                }
+            }
+            if viewModel.filter.showsTierGroups {
+                ForEach(loaded.tierGroups) { group in
+                    tierSection(group, columns: columns)
+                }
+            }
+            // Bottom sentinel — inside the LazyVStack it is only composed
+            // once the user reaches the end of the list, which is exactly
+            // RN's `onEndReached`.
+            if viewModel.hasMore {
+                Color.clear
+                    .frame(height: 1)
+                    .task { await viewModel.loadMore() }
+            }
+            if viewModel.isLoadingMore {
+                loadMoreFooter
+            }
+            Spacer(minLength: Spacing.s6)
+        }
+        .padding(.top, Spacing.s2)
+        .padding(.bottom, Spacing.s4)
+    }
+
+    /// What a card's own side margin is: the page has it around the grid on a big screen.
+    private var cardMargin: CGFloat {
+        WideLayout.mayBeBigScreen ? Spacing.s0 : Spacing.s3
     }
 
     /// Next-page indicator. RN renders the same footer under its
@@ -249,18 +299,14 @@ public struct YourAudienceView: View {
 
     // MARK: - Pending section
 
-    @ViewBuilder private func pendingSection(_ pending: [AudienceMember]) -> some View {
+    @ViewBuilder private func pendingSection(_ pending: [AudienceMember], columns: [GridItem]?) -> some View {
         sectionHeader(label: "Pending requests", count: viewModel.counts.pending, tint: Theme.Color.warning)
             .accessibilityIdentifier("audienceSection.pending")
         if pending.isEmpty {
             inlineNoPending
+                .frame(maxWidth: columns == nil ? nil : 560)
         } else {
-            groupCard {
-                ForEach(Array(pending.enumerated()), id: \.element.id) { index, member in
-                    if index > 0 { rowDivider }
-                    pendingRow(member)
-                }
-            }
+            memberCards(pending, columns: columns) { pendingRow($0) }
         }
     }
 
@@ -300,6 +346,7 @@ public struct YourAudienceView: View {
                     .overlay(Capsule().stroke(Theme.Color.appBorderStrong, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("audiencePending.decline")
 
                 Button {
@@ -317,6 +364,7 @@ public struct YourAudienceView: View {
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("audiencePending.approve")
             }
         }
@@ -340,7 +388,7 @@ public struct YourAudienceView: View {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
         )
-        .padding(.horizontal, Spacing.s3)
+        .padding(.horizontal, cardMargin)
         .accessibilityIdentifier("audienceNoPending")
     }
 
@@ -350,19 +398,50 @@ public struct YourAudienceView: View {
             .foregroundStyle(Theme.Color.appTextMuted)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, Spacing.s5)
+            // In line with the sections' headers, which count the page's own margin too.
+            .padding(.horizontal, cardMargin + Spacing.s2)
             .padding(.top, Spacing.s4)
     }
 
     // MARK: - Tier section
 
-    @ViewBuilder private func tierSection(_ group: AudienceTierGroup) -> some View {
+    @ViewBuilder private func tierSection(_ group: AudienceTierGroup, columns: [GridItem]?) -> some View {
         sectionHeader(label: group.name, count: group.members.count, tint: AudienceTierStyle.color(rank: group.rank))
             .accessibilityIdentifier("audienceSection.tier\(group.rank)")
-        groupCard {
-            ForEach(Array(group.members.enumerated()), id: \.element.id) { index, member in
-                if index > 0 { rowDivider }
-                memberRow(member)
+        memberCards(group.members, columns: columns) { memberRow($0) }
+    }
+
+    /// One card of rows; on a big screen with room for more than one column, a card for each person. The same views in
+    /// one grid either way, so folding and turning keep the place.
+    @ViewBuilder private func memberCards(
+        _ members: [AudienceMember],
+        columns: [GridItem]?,
+        row: @escaping (AudienceMember) -> some View
+    ) -> some View {
+        if WideLayout.mayBeBigScreen {
+            let cards = columns != nil
+            LazyVGrid(
+                columns: columns ?? [GridItem(.flexible(), spacing: Spacing.s0)],
+                alignment: .leading,
+                spacing: cards ? Spacing.s3 : Spacing.s0
+            ) {
+                ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
+                    VStack(spacing: Spacing.s0) {
+                        if index > 0, !cards { rowDivider }
+                        row(member)
+                    }
+                    // The cards of a row are as tall as its tallest: one may have a line for how long, or a long name.
+                    .frame(maxHeight: cards ? .infinity : nil)
+                    .cardLook(cards, cornerRadius: Radii.xl)
+                }
+            }
+            .cardLook(!cards, cornerRadius: Radii.xl)
+        } else {
+            groupCard {
+                ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
+                    if index > 0 { rowDivider }
+                    row(member)
+                }
             }
         }
     }
@@ -388,19 +467,35 @@ public struct YourAudienceView: View {
                 Icon(.bellOff, size: 16, color: Theme.Color.appTextMuted)
                     .accessibilityLabel("Muted")
             }
-            Button {
-                viewModel.overflowTarget = member
-            } label: {
-                Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted)
-                    .frame(width: 28, height: 28)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("More options for \(member.displayName)")
-            .accessibilityIdentifier("audienceRow.overflow")
+            overflowButton(member)
         }
         .padding(.vertical, Spacing.s3)
         .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("audienceRow.\(member.membershipId)")
+    }
+
+    /// Mute, remove, block: a popover at the button on a big screen, the page's sheet elsewhere.
+    @ViewBuilder private func overflowButton(_ member: AudienceMember) -> some View {
+        let button = Button {
+            viewModel.overflowTarget = member
+        } label: {
+            Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted)
+                .frame(width: 28, height: 28)
+        }
+        .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
+        .accessibilityLabel("More options for \(member.displayName)")
+        .accessibilityIdentifier("audienceRow.overflow")
+        if WideLayout.mayBeBigScreen {
+            button.pickerPopover(isPresented: Binding(
+                get: { WideLayout.isBigScreen && viewModel.overflowTarget?.id == member.id },
+                set: { if !$0, WideLayout.isBigScreen { viewModel.overflowTarget = nil } }
+            )) {
+                overflowChoices(member)
+            }
+        } else {
+            button
+        }
     }
 
     // MARK: - Shared row pieces
@@ -459,7 +554,8 @@ public struct YourAudienceView: View {
                 .foregroundStyle(Theme.Color.appTextMuted)
             Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
         }
-        .padding(.horizontal, Spacing.s5)
+        // 8 pt further in than the cards.
+        .padding(.horizontal, cardMargin + Spacing.s2)
         .padding(.top, Spacing.s5)
         .padding(.bottom, Spacing.s2)
     }
@@ -550,6 +646,7 @@ public struct YourAudienceView: View {
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("audienceShareBeacon")
             }
 
@@ -618,6 +715,7 @@ public struct YourAudienceView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .padding(.bottom, Spacing.s8)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .accessibilityIdentifier("audienceUndoToast")

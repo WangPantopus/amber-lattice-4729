@@ -36,6 +36,7 @@ struct SessionPackagesRow: View {
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

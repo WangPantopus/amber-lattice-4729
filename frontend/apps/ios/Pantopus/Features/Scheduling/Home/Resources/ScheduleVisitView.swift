@@ -38,6 +38,8 @@ struct ScheduleVisitView: View {
                 }
             }
         )
+        // The form's two columns take an iPad's whole window, as the other pages' do.
+        .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.scheduleVisit")
         .task { await viewModel.load() }
@@ -137,6 +139,7 @@ struct ScheduleVisitView: View {
                             Spacer()
                             SelectionCheck(isOn: viewModel.whoIsHome.contains(member.id))
                         }
+                        .marginRowPointer()
                     }
                     .buttonStyle(.plain)
                     if index < viewModel.members.count - 1 {
@@ -239,6 +242,7 @@ struct SelectChipIcon: View {
                     .stroke(isOn ? .clear : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)

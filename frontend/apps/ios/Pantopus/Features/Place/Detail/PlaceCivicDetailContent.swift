@@ -123,6 +123,7 @@ private struct GovernmentsRow: View {
                     PlaceChevron()
                 }
             }
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("place.civic.governments")

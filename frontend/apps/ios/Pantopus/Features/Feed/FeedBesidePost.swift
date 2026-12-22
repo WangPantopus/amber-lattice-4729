@@ -32,7 +32,7 @@ struct FeedBesidePost<Page: View>: View {
     @State private var beforeSending: PulseCardActions.Own?
 
     var body: some View {
-        ListBesideDetail(opened: $openedPostId, hasRows: mapPicked || feedMayHaveRows) { beside in
+        ListBesideDetail(opened: $openedPostId, hasRows: mapPicked || feed.mayHavePosts) { beside in
             page(beside ? open : onOpenPost, onBack)
                 // The page itself now, not two columns again.
                 .environment(\.openBeside, nil)
@@ -60,16 +60,6 @@ struct FeedBesidePost<Page: View>: View {
         }
         .onChange(of: mapPicked) { _, picked in mapCoversPost = picked && openedPostId != nil }
         .onChange(of: openCard) { before, now in cardChanged(from: before, to: now) }
-    }
-
-    /// Not once the feed says that it is empty, couldn't be read or needs an area: there is no post to pick then.
-    private var feedMayHaveRows: Bool {
-        guard !feed.needsArea else { return false }
-        return switch feed.state {
-        case .loading: true
-        case let .loaded(cards): !cards.isEmpty
-        case .empty, .error: false
-        }
     }
 
     /// The open post's card in the list.
@@ -116,4 +106,16 @@ struct FeedBesidePost<Page: View>: View {
 private struct OpenCard: Equatable {
     let postId: String?
     let actions: PulseCardActions
+}
+
+extension PulseFeedViewModel {
+    /// Not once the feed says that it is empty, couldn't be read or needs an area: there is no post to pick beside it then.
+    var mayHavePosts: Bool {
+        guard !needsArea else { return false }
+        return switch state {
+        case .loading: true
+        case let .loaded(cards): !cards.isEmpty
+        case .empty, .error: false
+        }
+    }
 }

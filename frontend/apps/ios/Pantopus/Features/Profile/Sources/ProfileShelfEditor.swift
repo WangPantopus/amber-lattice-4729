@@ -198,6 +198,8 @@ struct ProfileShelfEditor: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var picking = false
     @State private var confirmingDiscard = false
+    /// Photos dropped in are still loading: Save waits for them, as for one still uploading.
+    @State private var isAddingDrops = false
     @FocusState private var focusedCaption: String?
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -230,19 +232,19 @@ struct ProfileShelfEditor: View {
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button {
-                    if model.isDirty {
-                        confirmingDiscard = true
-                    } else {
-                        model.discard()
-                        onFinished()
-                    }
-                } label: {
+                Button(action: close) {
                     Icon(.x, size: 20, strokeWidth: 2.25, color: Theme.Color.appText).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Close")
             }
         }
+        .closesOnEscape(enabled: !model.saving, perform: close)
+        .addsDroppedPhotos(
+            limit: model.room,
+            enabled: !model.loading && !model.loadFailed && !model.saving,
+            isAdding: $isAddingDrops,
+            add: add
+        )
         .alert("Leave without saving your shelf?", isPresented: $confirmingDiscard) {
             Button("Leave without saving", role: .destructive) {
                 model.discard()
@@ -389,6 +391,7 @@ struct ProfileShelfEditor: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
         .disabled(disabled)
         .opacity(disabled ? 0.4 : 1)
         .accessibilityLabel(label)
@@ -410,6 +413,7 @@ struct ProfileShelfEditor: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: 16)
             .disabled(model.saving)
             .accessibilityIdentifier("profileShelfAdd")
         } else {
@@ -430,13 +434,10 @@ struct ProfileShelfEditor: View {
                 isLoading: model.saving,
                 isEnabled: !model.loading && !model.loadFailed
             ) {
-                focusedCaption = nil
-                let result = await model.save()
-                if result.saved {
-                    onFinished()
-                } else if let missing = result.missing {
-                    focusedCaption = missing
-                }
+                await save()
+            }
+            .sendsOnCommandReturn("Save shelf", enabled: !model.loading && !model.loadFailed, isSending: model.saving) {
+                Task { await save() }
             }
             .accessibilityIdentifier("profileShelfSave")
         }
@@ -445,6 +446,39 @@ struct ProfileShelfEditor: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appBg)
+    }
+
+    /// Photos dropped here from another app or window, one at a time in the order they were dragged.
+    private func add(_ dropped: [PulseComposePhoto], someFailed: Bool) {
+        Task {
+            for photo in dropped {
+                await model.add(data: photo.data, isPNG: photo.mimeType == "image/png")
+            }
+            if someFailed, model.problem == nil { model.problem = "Couldn't read some pictures. Try them again." }
+        }
+    }
+
+    private func save() async {
+        guard !isAddingDrops else {
+            model.problem = "Wait for the pictures to finish adding."
+            return
+        }
+        focusedCaption = nil
+        let result = await model.save()
+        if result.saved {
+            onFinished()
+        } else if let missing = result.missing {
+            focusedCaption = missing
+        }
+    }
+
+    private func close() {
+        if model.isDirty {
+            confirmingDiscard = true
+        } else {
+            model.discard()
+            onFinished()
+        }
     }
 }
 

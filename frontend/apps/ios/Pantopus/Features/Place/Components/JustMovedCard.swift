@@ -297,6 +297,7 @@ struct JustMovedCard: View {
                     }
                 }
                 .frame(width: 28, height: 28)
+                .pointerLift(cornerRadius: Radii.pill)
                 .padding(4)
             }
             .buttonStyle(.plain)
@@ -325,6 +326,7 @@ struct JustMovedCard: View {
                 .padding(.vertical, 10)
                 .padding(.trailing, 4)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
         }

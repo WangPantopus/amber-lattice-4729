@@ -73,11 +73,11 @@ struct SchedulingWeek: Equatable {
         return merged
     }
 
-    /// "Open 5 days, 40 hours a week"
+    /// "5 days, 40 hours a week"
     var summary: String {
         let openDays = days.count { !$0.open.isEmpty }
         let total = days.reduce(0) { $0 + $1.minutes }
-        return "Open \(openDays) \(openDays == 1 ? "day" : "days"), \(Self.hours(total)) \(total == 60 ? "hour" : "hours") a week"
+        return "\(openDays) \(openDays == 1 ? "day" : "days"), \(Self.hours(total)) \(total == 60 ? "hour" : "hours") a week"
     }
 
     /// "8", "7.5", "7.25"
@@ -85,10 +85,10 @@ struct SchedulingWeek: Equatable {
         (Double(minutes) / 60).formatted(.number.precision(.fractionLength(0...2)))
     }
 
-    /// "Monday, 9:00 AM to 12:00 PM, 1:00 PM to 5:00 PM"
+    /// "Monday, 9:00 AM to 12:00 PM, 1:00 PM to 5:00 PM", "Sunday, unavailable"
     func spoken(_ day: Day) -> String {
         let name = Weekday.longName(day.weekday)
-        guard !day.open.isEmpty else { return "\(name), closed" }
+        guard !day.open.isEmpty else { return "\(name), unavailable" }
         return "\(name), " + day.open.map { "\(Self.clock($0.from)) to \(Self.clock($0.to))" }.joined(separator: ", ")
     }
 
@@ -102,14 +102,11 @@ struct SchedulingWeekPicture: View {
     let week: SchedulingWeek
     let accent: Color
 
-    /// An hour is as tall as reads well for a working day; a longer one shares the height, so the picture stays beside
-    /// the hours it draws.
-    private var hourHeight: CGFloat {
-        min(22, 264 / CGFloat(week.lastHour - week.firstHour))
-    }
+    /// The same for every week, so nothing under the picture moves while the hours change.
+    private let laneHeight: CGFloat = 220
 
-    private var laneHeight: CGFloat {
-        hourHeight * CGFloat(week.lastHour - week.firstHour)
+    private var hourHeight: CGFloat {
+        laneHeight / CGFloat(week.lastHour - week.firstHour)
     }
 
     /// The hours that have a label and a line: every second one, further apart in a long day.

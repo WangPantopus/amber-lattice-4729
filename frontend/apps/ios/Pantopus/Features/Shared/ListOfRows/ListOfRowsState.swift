@@ -150,6 +150,8 @@ public struct BannerCTA: Sendable {
     /// tone (resolved by the shell) — pass an explicit tint to force a
     /// home / business / personal pill regardless of context.
     public let tint: BannerCTATint
+    /// The dialogs or share list this button opens, on a clear view drawn behind it, as `TopBarAction.dialogs`.
+    public let dialogs: (@MainActor @Sendable () -> AnyView)?
     public let handler: @Sendable () -> Void
 
     public init(
@@ -157,12 +159,14 @@ public struct BannerCTA: Sendable {
         icon: PantopusIcon? = nil,
         accessibilityLabel: String? = nil,
         tint: BannerCTATint = .primary,
+        dialogs: (@MainActor @Sendable () -> AnyView)? = nil,
         handler: @escaping @Sendable () -> Void
     ) {
         self.label = label
         self.icon = icon
         self.accessibilityLabel = accessibilityLabel ?? label
         self.tint = tint
+        self.dialogs = dialogs
         self.handler = handler
     }
 }
@@ -451,15 +455,20 @@ public struct TopBarAction: Sendable {
     /// (e.g. number of active filters). `nil` or `0` hides the badge.
     /// Only honoured by the icon variant.
     public let badgeCount: Int?
+    /// The dialogs or share list this button opens, on a clear view drawn behind it: on a big screen they point at the
+    /// view they are attached to. Nil draws nothing.
+    public let dialogs: (@MainActor @Sendable () -> AnyView)?
     public let handler: @Sendable () -> Void
 
     public init(
         icon: PantopusIcon,
         accessibilityLabel: String,
         badgeCount: Int? = nil,
+        dialogs: (@MainActor @Sendable () -> AnyView)? = nil,
         handler: @escaping @Sendable () -> Void
     ) {
         self.icon = icon
+        self.dialogs = dialogs
         label = nil
         self.accessibilityLabel = accessibilityLabel
         isEnabled = true
@@ -481,6 +490,7 @@ public struct TopBarAction: Sendable {
         self.accessibilityLabel = accessibilityLabel
         self.isEnabled = isEnabled
         badgeCount = nil
+        dialogs = nil
         self.handler = handler
     }
 }

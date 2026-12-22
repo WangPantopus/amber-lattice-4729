@@ -201,13 +201,26 @@ struct EventTypeListView: View {
             ) { viewModel.selectTab($0) }
                 .overLeadingColumn()
         }
+        // One service stands in the middle, and how many there are isn't known yet: it would jump there.
+        .opacity(WideLayout.isBigScreen && isFirstLoad ? 0 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .singleCardColumn(hasOneType)
         .wideColumnsMargins(Spacing.s3)
         .padding(.vertical, 10)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
+    }
+
+    private var isFirstLoad: Bool {
+        guard case .loading = viewModel.state else { return false }
+        return viewModel.activeCount + viewModel.hiddenCount == 0
+    }
+
+    /// One event type in all, shown or hidden.
+    private var hasOneType: Bool {
+        viewModel.activeCount + viewModel.hiddenCount == 1
     }
 
     // MARK: Content — loading / loaded rows / empty / error
@@ -284,6 +297,10 @@ struct EventTypeListView: View {
                     .foregroundStyle(viewModel.owner.theme.accent)
                     .padding(.leading, Spacing.s1)
                     .padding(.top, 2)
+                if WideLayout.isBigScreen, let nothing = viewModel.nothingToReadContent {
+                    CalmEmptyState(empty: nothing)
+                        .padding(.top, Spacing.s10)
+                }
                 // As many across as fit on a big screen; one under another on phones.
                 SchedulingCardGrid(spacing: Spacing.s2) {
                     ForEach(viewModel.visibleTypes) { eventType in
@@ -301,6 +318,7 @@ struct EventTypeListView: View {
                     }
                 }
             }
+            .singleCardColumn(hasOneType)
             .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s6)
@@ -430,6 +448,8 @@ private struct EventTypeSegmentedFilter: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .background(selectedBackground(on))
+                .clickTakesAll()
+                .pointerCardHover(cornerRadius: 7)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.eventTypes.filter.\(tab.rawValue)")
@@ -526,7 +546,7 @@ private struct EventTypeRowCard: View {
             RoundedRectangle(cornerRadius: 14).stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .pointerCardHover(cornerRadius: 14)
+        .pointerRowHover(when: canEdit && !isReordering, cornerRadius: 14)
         .pantopusShadow(.sm)
         .opacity(isHidden ? 0.55 : 1)
         .contentShape(Rectangle())
@@ -552,6 +572,7 @@ private struct EventTypeToggle: View {
                     .frame(width: 16, height: 16)
                     .padding(.horizontal, 2)
             }
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
     }
@@ -629,6 +650,7 @@ private struct EventTypesEmptyTemplates: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.eventTypes.create")
@@ -671,6 +693,7 @@ private struct EventTypesEmptyTemplates: View {
                     .padding(.vertical, 7)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                     .background(Theme.Color.appSurface, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
             }
@@ -702,6 +725,7 @@ private struct EventTypesEmptyTemplates: View {
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.xl)
             }
             .buttonStyle(.plain)
         }
@@ -744,6 +768,7 @@ private struct CalmEmptyState: View {
                     .padding(.vertical, 9)
                     .overlay(RoundedRectangle(cornerRadius: Radii.md).stroke(Theme.Color.appBorder, lineWidth: 1))
                     .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md))
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s4)
@@ -886,6 +911,8 @@ private struct EventTypeOverflowMenu: View {
             .frame(maxWidth: .infinity)
             .background(isFirst ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clickTakesAll()
+            .pointerCardHover(cornerRadius: 8)
         }
         .buttonStyle(.plain)
     }

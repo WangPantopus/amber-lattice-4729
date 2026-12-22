@@ -117,6 +117,7 @@ struct LocalProfileAboutSection: View {
                             AboutRowView(row: link.row, showsChevron: true)
                         }
                         .buttonStyle(.plain)
+                        .pointerRowHover()
                         .accessibilityHint("Opens in Safari")
                     }
                 }

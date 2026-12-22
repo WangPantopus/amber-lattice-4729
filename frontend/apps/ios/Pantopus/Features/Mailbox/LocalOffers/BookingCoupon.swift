@@ -38,6 +38,25 @@ final class BookingCoupon {
         return coupon
     }
 
+    /// `attach`, for as long as what opened the booking keeps the answer: a window closed in the middle of a booking tells
+    /// nobody, and the next booking of that service took the coupon.
+    func attachWhileKept(_ coupon: Attached) -> Kept {
+        Kept(attach(coupon))
+    }
+
+    final class Kept {
+        private let coupon: Attached
+
+        fileprivate init(_ coupon: Attached) {
+            self.coupon = coupon
+        }
+
+        deinit {
+            let coupon = coupon
+            Task { @MainActor in BookingCoupon.shared.clear(coupon) }
+        }
+    }
+
     /// The booking `coupon` came with has closed; another window's booking keeps its own, of the same offer too.
     func clear(_ coupon: Attached?) {
         attached.removeAll { $0.id == coupon?.id }

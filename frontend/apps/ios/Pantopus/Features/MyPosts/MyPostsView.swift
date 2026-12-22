@@ -297,7 +297,7 @@ private struct OpenPost {
 private extension ListOfRowsView {
     func opensPosts(beside openBeside: OpenBeside?, onOpen: @escaping @MainActor (OpenPost) -> Void) -> Self {
         guard let openBeside else { return self }
-        return opensBeside(placeholder: "Pick a post to see it here.") { row in
+        return opensBeside(placeholder: "Pick a post to see it here.", icon: .messageSquare) { row in
             guard let screen = openBeside(HubRoute.pulsePost(postId: row.id), YouRoute.pulsePost(postId: row.id)) else {
                 return nil
             }

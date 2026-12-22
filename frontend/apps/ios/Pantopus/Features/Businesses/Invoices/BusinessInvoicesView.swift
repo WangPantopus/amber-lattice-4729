@@ -407,14 +407,13 @@ private extension BusinessInvoicesView {
     @ViewBuilder var placeholder: some View {
         switch viewModel.state {
         case .loaded:
-            Text(viewModel.showsPayLinks
-                ? "Pick an invoice, a pay-link or a payment to see it here."
-                : "Pick an invoice to see it here.")
-                .scaledFont(15)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(Spacing.s6)
-                .accessibilityIdentifier("businessInvoices.besidePlaceholder")
+            BesideListNote(
+                icon: .receiptText,
+                line: viewModel.showsPayLinks
+                    ? "Pick an invoice, a pay-link or a payment to see it here."
+                    : "Pick an invoice to see it here.",
+                identifier: "businessInvoices.besidePlaceholder"
+            )
         case .empty:
             nothingYet
         case .loading, .error:

@@ -27,12 +27,11 @@ struct SchedulingOnboardingScreen: View {
             content
         }
         .livePreview { OnboardingLivePreview(model: model) }
+        .mainButtonShares(item: shareBinding) { [$0.url] }
         .navigationBarBackButtonHidden(true)
         .onChange(of: model.isFinished) { _, finished in
             if finished { dismiss() }
         }
-        // Opened by the Share link button in the shell's bottom bar: on an iPad a popover over the screen.
-        .systemShareSheet(item: shareBinding) { [$0.url] }
     }
 
     private var shareBinding: Binding<ShareItem?> {
@@ -394,6 +393,7 @@ private struct OnboardingPeopleError: View {
                 Text("Try again")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(model.accent)
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("onboardingPeopleRetry")
@@ -510,6 +510,7 @@ private struct OnboardingRoundRobinRule: View {
             .padding(.horizontal, 13)
             .padding(.vertical, 11)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("onboardingRule_\(rule.0)")
@@ -602,6 +603,7 @@ private struct OnboardingServicePicker: View {
                 .background(Theme.Color.appSurface)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .accessibilityIdentifier("onboardingDuration")
         }

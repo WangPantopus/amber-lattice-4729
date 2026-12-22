@@ -78,6 +78,7 @@ struct UniversalSearchResultsCard: View {
             UniversalSearchRow(result: result)
         }
         .buttonStyle(.plain)
+        .universalSearchKeyPlace(UniversalSearchKeyLines.id(result))
         .accessibilityIdentifier("universalSearchRow_\(result.kind.rawValue)_\(result.id)")
     }
 }

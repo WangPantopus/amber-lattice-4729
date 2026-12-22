@@ -15,13 +15,15 @@ import SwiftUI
 @MainActor
 struct MailRoutingQueueView: View {
     @State private var viewModel: MailRoutingQueueViewModel
-    /// The page's width: the piece goes beside its choices where it holds two columns.
-    @State private var pageWidth: CGFloat = 0
+    /// The page's size: the piece goes beside its choices where it holds two columns.
+    @State private var pageSize: CGSize = .zero
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let onClose: @MainActor () -> Void
 
     /// The page's content at most where the piece sits beside its choices: two columns of about a phone's width.
     private static let twoColumnsWidth: CGFloat = 880
+    /// From this height one column shows the piece, its choices and the button without scrolling.
+    private static let tallPage: CGFloat = 800
 
     /// Split init (see `GigsFeedView` / `MailboxRootView`): avoids the
     /// Swift 6.1.2 / Xcode 16.4 SILGen crash in the defaulted-view-model
@@ -53,13 +55,13 @@ struct MailRoutingQueueView: View {
             ) {
                 stateBody(for: viewModel.state)
             }
-            if case .loaded = viewModel.state {
+            if case .loaded = viewModel.state, !confirmsUnderChoices {
                 stickyConfirm
             }
         }
         .background(Theme.Color.appBg)
         // Measured while the queue loads too, so the loaded page is laid out at its width from the start.
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { pageSize = $0 }
         .accessibilityIdentifier("mailRoutingQueue")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toastOverlay }
@@ -98,15 +100,19 @@ struct MailRoutingQueueView: View {
     }
 
     private var loadingSkeleton: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        MailLoadingColumns {
             Shimmer(width: 200, height: 22, cornerRadius: Radii.xs)
             Shimmer(height: 76, cornerRadius: Radii.lg)
             Shimmer(height: 64, cornerRadius: Radii.lg)
+        } trailing: {
             ForEach(0..<3, id: \.self) { _ in
                 Shimmer(height: 62, cornerRadius: Radii.lg)
             }
         }
-        .padding(.horizontal, Spacing.s4)
+        .mailPadFormWidth(contentWidth)
+        .wideColumnsMargins()
+        // As the loaded queue: its two columns across an iPad window wide enough.
+        .wideColumnsScreen()
         .accessibilityIdentifier("mailRoutingQueueLoading")
     }
 
@@ -127,6 +133,22 @@ struct MailRoutingQueueView: View {
         .padding(.top, Spacing.s10)
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("mailRoutingQueueError")
+    }
+
+    /// A form's width on an iPad, centered; wider where the piece sits beside its choices.
+    private var contentWidth: CGFloat {
+        splits ? Self.twoColumnsWidth : MailPadLayout.formWidth
+    }
+
+    private var splits: Bool {
+        WideLayout.splits(width: pageSize.width, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    /// "Route it" right under the choices, as wide as they are, where a big screen shows all of it without scrolling: the
+    /// hand goes from a choice to the button once for every piece in the queue. At the page's foot elsewhere, as on a phone.
+    private var confirmsUnderChoices: Bool {
+        guard WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize else { return false }
+        return splits || pageSize.height >= Self.tallPage
     }
 
     // MARK: - Loaded
@@ -163,18 +185,19 @@ struct MailRoutingQueueView: View {
                 if viewModel.showsAliasToggle {
                     aliasRow
                 }
+                if confirmsUnderChoices {
+                    confirmButton
+                }
             }
             .padding(.top, Spacing.s4)
             .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             // Under the piece, read after the choices.
-            RoutingQueueUpNext(viewModel: viewModel)
+            RoutingQueueUpNext(viewModel: viewModel, showsInOneColumn: confirmsUnderChoices)
         }
-        // A form's width on an iPad, centered; wider where the piece sits beside its choices.
-        .mailPadFormWidth(WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
-            ? Self.twoColumnsWidth : MailPadLayout.formWidth)
+        .mailPadFormWidth(contentWidth)
         .wideColumnsMargins()
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The two columns across an iPad window wide enough (the loading and empty states keep the reading column).
+        // The two columns across an iPad window wide enough (the empty state keeps the reading column).
         .wideColumnsScreen()
     }
 
@@ -292,21 +315,25 @@ struct MailRoutingQueueView: View {
 
     // MARK: - Sticky CTA
 
+    private var confirmButton: some View {
+        PrimaryButton(
+            title: "Route it",
+            isLoading: viewModel.isSubmitting,
+            isEnabled: viewModel.canSubmit
+        ) { await viewModel.submit() }
+            .accessibilityIdentifier("mailRoutingQueueConfirm")
+    }
+
     private var stickyConfirm: some View {
         VStack(spacing: Spacing.s2) {
             Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
-            PrimaryButton(
-                title: "Route it",
-                isLoading: viewModel.isSubmitting,
-                isEnabled: viewModel.canSubmit
-            ) { await viewModel.submit() }
+            confirmButton
                 // Not stretched across an iPad window.
                 .mailPadBarWidth()
                 // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
                 .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s4)
-                .accessibilityIdentifier("mailRoutingQueueConfirm")
         }
         .padding(.top, Spacing.s2)
         .background(Theme.Color.appSurface)
@@ -326,18 +353,19 @@ struct MailRoutingQueueView: View {
     }
 }
 
-/// The rest of the queue under the piece where the piece and its choices sit in two columns (`WideColumns`), so a big
-/// screen shows what is still to route without a tap; read-only, as the queue is routed in its order. One column
-/// (phones, narrow windows) leaves it out, as before.
+/// The rest of the queue under the piece where the piece and its choices sit in two columns (`WideColumns`), and under
+/// the button on a tall big screen's one column, so a big screen shows what is still to route without a tap; read-only,
+/// as the queue is routed in its order. Phones and low or narrow windows leave it out, as before.
 private struct RoutingQueueUpNext: View {
     let viewModel: MailRoutingQueueViewModel
+    let showsInOneColumn: Bool
     @Environment(\.wideColumnsSplit) private var split
 
     /// The most listed; the rest are counted under them.
     private static let shown = 6
 
     var body: some View {
-        if split {
+        if split || showsInOneColumn {
             let entries = viewModel.upNext
             if !entries.isEmpty {
                 list(entries)

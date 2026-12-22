@@ -275,6 +275,7 @@ struct NeighborhoodView: View {
                         .background(Theme.Color.appSurface)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                         .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder))
+                        .pointerCardHover(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("nearbySurface.\(surface.destination.rawValue)")

@@ -164,6 +164,9 @@ struct PlaceVerifySheet: View {
                 todaySheet
             }
         }
+        // In here, not on the sheet's callers: it draws the sheet anew where an iPad window gets narrow or wide, and the
+        // way picked is kept outside it.
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         .task(id: homeId) { await loadFastOptions() }
     }
 
@@ -244,10 +247,14 @@ struct PlaceVerifySheet: View {
             Spacer(minLength: 0)
             Button(action: onClose) {
                 Icon(.x, size: 16, strokeWidth: 2.5, color: Theme.Color.appTextSecondary)
-                    .frame(width: 30, height: 30).background(Theme.Color.appSurfaceSunken).clipShape(Circle())
+                    .frame(width: 30, height: 30)
+                    .background(Theme.Color.appSurfaceSunken)
+                    .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape(perform: onClose)
         }
         .padding(.bottom, 18)
     }
@@ -281,6 +288,7 @@ struct PlaceVerifySheet: View {
                                 tone: .sky,
                                 trailing: AnyView(radio(selected: availableSelection == m))
                             )
+                            .pointerRowHover()
                         }
                         .buttonStyle(.plain)
                         // A radio choice, so VoiceOver says which method is selected.
@@ -304,6 +312,7 @@ struct PlaceVerifySheet: View {
                 tone: .muted,
                 trailing: onOpenDocumentStatus == nil ? nil : AnyView(PlaceChevron())
             )
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(onOpenDocumentStatus == nil)

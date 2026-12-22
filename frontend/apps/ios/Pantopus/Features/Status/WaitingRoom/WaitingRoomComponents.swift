@@ -58,19 +58,30 @@ struct WaitingRoomTopBar: View {
 
 struct WaitingRoomLoadingFrame: View {
     var body: some View {
-        VStack(spacing: Spacing.s5) {
+        // The room's own places: where the home stands on the left, what to do about it on the right.
+        WideColumns {
             Shimmer(width: 96, height: 96, cornerRadius: Radii.pill)
                 .padding(.top, Spacing.s2)
-            Shimmer(width: 200, height: 24, cornerRadius: Radii.sm)
-            Shimmer(width: 260, height: 14, cornerRadius: Radii.sm)
-            Shimmer(width: 240, height: 30, cornerRadius: Radii.pill)
-            Shimmer(height: 140, cornerRadius: Radii.lg)
-            Spacer(minLength: Spacing.s4)
+                .frame(maxWidth: .infinity)
+                .placeColumn(.leading, order: 0)
+            section(Shimmer(width: 200, height: 24, cornerRadius: Radii.sm), .leading, order: 1)
+            section(Shimmer(width: 260, height: 14, cornerRadius: Radii.sm), .leading, order: 2)
+            section(Shimmer(width: 240, height: 30, cornerRadius: Radii.pill), .leading, order: 3)
+            section(Shimmer(height: 140, cornerRadius: Radii.lg), .trailing, order: 4)
         }
-        .padding(.horizontal, Spacing.s5)
+        .wideColumnsMargins(Spacing.s5)
         .padding(.vertical, Spacing.s4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .wideColumnsScreen()
         .accessibilityIdentifier("waitingRoomLoading")
+    }
+
+    /// As the loaded room spaces its sections.
+    private func section(_ view: some View, _ column: PlaceColumn, order: Int) -> some View {
+        view
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.s5)
+            .placeColumn(column, order: order, trimsTop: column == .trailing ? Spacing.s5 : 0)
     }
 }
 

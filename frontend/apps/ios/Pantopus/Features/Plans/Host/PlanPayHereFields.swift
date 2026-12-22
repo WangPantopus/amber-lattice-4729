@@ -78,6 +78,7 @@ struct PlanBusinessPayHereField: View {
                                 Button("Done") { showsPayouts = false }.accessibilityIdentifier("planPayoutsDone")
                             }
                         }
+                        .closesOnEscape("Done") { showsPayouts = false }
                 }
                 .presentationDragIndicator(.visible)
                 // The business's payouts screen: page-sized on an iPad, not a tall narrow form.

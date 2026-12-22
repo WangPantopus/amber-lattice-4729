@@ -145,8 +145,13 @@ public enum ShareInbox {
         try encoder.encode(payload).write(to: url.appendingPathComponent(payloadName), options: .atomic)
     }
 
-    /// The newest share that is ready and still fresh, but for the ones in `opened`.
-    public static func latest(skipping opened: Set<String> = [], now: Date = Date()) -> ShareInPayload? {
+    /// The newest share that is ready and still fresh, but for the ones in `opened`. The ones in `waiting` don't grow old:
+    /// the person was told they open later.
+    public static func latest(
+        skipping opened: Set<String> = [],
+        keeping waiting: Set<String> = [],
+        now: Date = Date()
+    ) -> ShareInPayload? {
         guard let root, let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
@@ -157,7 +162,7 @@ public enum ShareInbox {
                 guard let data = try? Data(contentsOf: file) else { return nil }
                 return try? decoder.decode(ShareInPayload.self, from: data)
             }
-            .filter { now.timeIntervalSince($0.createdAt) < keepsFor }
+            .filter { waiting.contains($0.id) || now.timeIntervalSince($0.createdAt) < keepsFor }
             .max { $0.createdAt < $1.createdAt }
     }
 

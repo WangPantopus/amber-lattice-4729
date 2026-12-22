@@ -162,19 +162,14 @@ struct CounterPayDoor: View {
                             subcopy: problem,
                             cta: EmptyState.CTA(title: "Try again") { await read() }
                         )
-                        .frame(maxHeight: .infinity)
+                        .centeredClearOfFold()
+                        .background(Theme.Color.appBg)
+                        // Inside the stack, where it reaches the page: Cancel stays in the window's corner.
+                        .readableColumn()
                     } else {
-                        VStack(spacing: Spacing.s4) {
-                            Shimmer(height: 56, cornerRadius: Radii.lg)
-                            Shimmer(height: 140, cornerRadius: Radii.lg)
-                            Spacer()
-                        }
-                        .padding(Spacing.s4)
+                        PayingPage(hasTwoSides: true) { CounterPayLoading() }
                     }
                 }
-                .background(Theme.Color.appBg)
-                // Inside the stack, where it reaches the page: Cancel stays in the window's corner.
-                .readableColumn()
                 .navigationTitle("Pay")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

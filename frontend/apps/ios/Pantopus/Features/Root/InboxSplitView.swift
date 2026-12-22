@@ -50,6 +50,8 @@ struct InboxSplitView<List: View, Destination: View>: View {
         ZStack {
             list { listIsEmpty = $0 }
                 .environment(\.selectedConversationRowId, selectedRowId)
+                .environment(\.chatOpensBesideList, true)
+                .environment(\.listTakesArrowKeys, !searching)
                 .opacity(searching ? 0 : 1)
                 .allowsHitTesting(!searching)
                 .keysRest(while: searching)

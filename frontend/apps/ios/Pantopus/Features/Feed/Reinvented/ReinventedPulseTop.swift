@@ -161,7 +161,7 @@ struct ReinventedPulseTopLine: View {
             .padding(.horizontal, 8)
             .frame(height: 32)
             .background(Capsule().fill(on ? Theme.Color.primarySolid : Color.clear))
-            .pointerHighlight(cornerRadius: Radii.pill)
+            .pointerControl(filled: on, cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }
@@ -204,7 +204,7 @@ struct ReinventedPulsePills: View {
         }
         if let asked = Self.askedLine(map: map) {
             ReinventedFilterPill(words: asked, onOpen: onLens) {
-                ReinventedMapAsk.shared.clear()
+                map.ask.clear()
             }
         }
     }
@@ -217,7 +217,7 @@ struct ReinventedPulsePills: View {
 
     /// "3 lit for "cafe"", the grounded answer headline, that nothing here matched, or why it couldn't ask.
     static func askedLine(map: ReinventedMapModel) -> String? {
-        let ask = ReinventedMapAsk.shared
+        let ask = map.ask
         if let error = ask.error { return error }
         guard let lit = ask.lit else { return nil }
         let shown = map.items.filter { lit.pins[$0.id] != nil }.count
