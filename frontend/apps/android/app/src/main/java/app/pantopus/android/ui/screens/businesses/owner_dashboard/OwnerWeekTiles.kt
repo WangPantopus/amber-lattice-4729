@@ -12,7 +12,8 @@ import app.pantopus.android.ui.theme.PantopusIcon
 /**
  * The rest of Home's week (nav simplification spec 3.2, tab 1), from the same 7-day answer as the tiles above it and
  * with the Insights screen's own figures and words: orders completed (a business that takes none says its bookings, once
- * it has any), what customers paid (only with `finance.view`), and the customers who paid more than once, all-time.
+ * it has any), what customers paid (only with `finance.view`), and the customers who paid more than once, all-time (once
+ * anyone has paid, so a new business reads no 0 here).
  * A part that didn't load is left out.
  */
 internal fun weekTiles(
@@ -66,12 +67,14 @@ private fun revenueTile(insights: BusinessInsightsResponse): OwnerInsightTile? {
 
 private fun cameBackTile(insights: BusinessInsightsResponse): OwnerInsightTile? {
     val customers = insights.customers ?: return null
+    val rate = customers.repeatRate?.takeIf { customers.paidCustomers > 0 } ?: return null
+    val people = InsightsReport.spokenCount(customers.repeatCustomers, "customer", "customers")
     return OwnerInsightTile(
         id = "repeat",
         icon = PantopusIcon.RefreshCw,
         value = InsightsReport.count(customers.repeatCustomers),
         label = "Came back",
-        note = "All-time",
-        spoken = InsightsReport.spokenCount(customers.repeatCustomers, "customer", "customers") + " paid more than once, all-time",
+        note = "All-time · $rate%",
+        spoken = "$people paid more than once, $rate percent, all-time",
     )
 }

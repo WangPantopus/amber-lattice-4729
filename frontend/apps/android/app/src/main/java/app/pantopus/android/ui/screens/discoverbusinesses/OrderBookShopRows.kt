@@ -113,6 +113,7 @@ private fun LazyListScope.itemRows(
         item(key = "items.more") {
             val words =
                 when {
+                    state.addingItems -> "Loading more…"
                     folded && !state.hasMoreItems -> "Show all ${items.size} items"
                     else -> "Show more items"
                 }
@@ -148,7 +149,7 @@ private fun LazyListScope.placeRows(
 ) {
     val onMap = routes.onMap ?: return
     if (state.places.isEmpty()) return
-    item(key = "places") { SectionHeading("More businesses nearby") }
+    item(key = "places") { SectionHeading(if (state.placesFarther) "Farther away" else "More businesses nearby") }
     items(state.places, key = { "place.${it.id}" }) { place -> PlaceCard(place) { onMap(place.asOpening()) } }
     item(key = "places.map") {
         ShopLink("See all on the map", PantopusIcon.Map, "orderBookShop.seeAll") { onMap(state.mapOpening(state.searched)) }

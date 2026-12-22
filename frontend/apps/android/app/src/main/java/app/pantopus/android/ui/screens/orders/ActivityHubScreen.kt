@@ -45,7 +45,6 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.transactions.TransactionDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.StatusChip
-import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.theme.PantopusColors
@@ -100,7 +99,7 @@ class ActivityHubViewModel
 
         fun refresh() {
             if (job?.isActive == true) return
-            job = viewModelScope.launch { _summary.value = reader.read(past = true) }
+            job = viewModelScope.launch { _summary.value = reader.read(before = _summary.value, past = true) }
         }
     }
 
@@ -180,7 +179,7 @@ fun ActivityHubScreen(
                         extraTop = { PickupsOnTheWay(summary, routes) },
                         listTitle = { HubLabel("Waiting for you") },
                         empty =
-                            if (summary?.let { it.pickups.isEmpty() && it.upcomingBookings.isEmpty() } != false) {
+                            if (summary?.let { it.pickups.isEmpty() && it.comingUp.isEmpty() && it.requests.isEmpty() } != false) {
                                 { WarmFirstCard(routes) }
                             } else {
                                 { QuietLine("Nothing else waits for you.") }
@@ -309,13 +308,13 @@ private fun PickupsOnTheWay(
     }
 }
 
-/** Active's last part: the bookings still to come, the next three (the Bookings segment has them all). */
+/** Active's last part: the bookings still to come that aren't above already, the next three (the Bookings segment has them all). */
 @Composable
 private fun ComingUp(
     summary: ActivitySummary?,
     routes: ActivityHubRoutes,
 ) {
-    val bookings = summary?.upcomingBookings.orEmpty()
+    val bookings = summary?.comingUp.orEmpty()
     if (bookings.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         HubLabel("Coming up")
@@ -410,7 +409,7 @@ private fun BookingLine(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        booking.statusText?.let { StatusChip(text = it, variant = StatusChipVariant.Success) }
+        booking.statusText?.let { StatusChip(text = it, variant = variantOf(booking.status)) }
     }
 }
 

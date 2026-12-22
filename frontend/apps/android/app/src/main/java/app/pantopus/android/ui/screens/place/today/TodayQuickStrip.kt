@@ -51,6 +51,8 @@ data class TodayQuickActions(
     val onPost: () -> Unit,
     /** Needs you's live rows: a pickup ready, bills to pay, a booking soon, a business's new orders. */
     val liveRows: List<NeedsYouLiveRow> = emptyList(),
+    /** Everything behind [liveRows] has answered: none is then really none. */
+    val liveRowsKnown: Boolean = true,
 )
 
 /** How close the strip's pills sit. */

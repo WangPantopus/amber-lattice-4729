@@ -683,6 +683,7 @@ import app.pantopus.android.ui.screens.you.YouScreen
 import app.pantopus.android.ui.screens.you.YouViewModel
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -3292,6 +3293,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // goes first.
     var todayOpening by rememberSaveable { mutableStateOf(todayFirst || pulseFirst) }
     var todayReached by rememberSaveable { mutableStateOf(false) }
+    val openingTab = if (pulseFirst) PantopusRoute.plansOffTab else PantopusRoute.Today
     LaunchedEffect(Unit) {
         if (!todayOpening || todayReached) return@LaunchedEffect
         if (DeepLinkRouter.pending.value != null) {
@@ -3300,7 +3302,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         }
         // Once the stack has its start (Place): the tabs' NavHost is laid out after this effect is first scheduled.
         navController.currentBackStackEntryFlow.first()
-        navController.navigateToRootTab(if (pulseFirst) PantopusRoute.plansOffTab else PantopusRoute.Today, restoreState = false)
+        navController.navigateToRootTab(openingTab, restoreState = false)
         todayReached = true
     }
     // Christmas cards (TABCARD): while they're open (the Mailbox's "Send a Christmas card" row shows), Mail wears the
@@ -3628,8 +3630,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // A brief or a nudge (push or notification row): the assistant thread over Messages, where its row is, so
             // Back lands on the conversation list. Messages opens fresh, so an earlier assistant thread isn't kept under it.
+            // In Business Mode it opens over the business's tab, as any chat (lead ruling L18, 2026-12-21).
             is DeepLinkRouter.Destination.Assistant -> {
-                navController.navigateToRootTab(PantopusRoute.messagesTab, restoreState = false)
+                if (!bizLinks.underChat()) navController.navigateToRootTab(PantopusRoute.messagesTab, restoreState = false)
                 navController.navigate(
                     ChildRoutes.assistantThread(
                         pending.nudgeId,
@@ -4263,8 +4266,19 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val bizContext = switcherState.context as? NavigationDrawerContext.Business
     val bizAccess = switcherState.contextAccess
     // A cold launch reopens Business Mode only once the existing access read says the person still may (R6); while
-    // it loads, or on any failure, the app is Personal. A link that is opening goes first.
+    // it loads, or on any failure, the app is Personal. A link that is opening goes first. A start too slow for it, or a
+    // failed read, leaves this launch Personal, and the business is still the one kept: the next launch tries again
+    // (lead ruling L36, 2026-12-21).
     var bizReopened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(BIZ_LINK_WAIT_MS)
+        if (!switcherState.businessesLoaded) bizReopened = true
+    }
+    // The launch is still as it opened: once the person has gone anywhere, no business opens over it.
+    val asItOpened: () -> Boolean = {
+        navController.currentDestination?.route == (if (todayReached) openingTab else PantopusRoute.Place).path &&
+            !navDrawerState.isOpen && !createOpen
+    }
     // What the person may open there decides the tabs; read whenever a business is picked or kept from last time, and
     // again once the phone is back online if that read failed.
     LaunchedEffect(bizContext?.id) { if (bizContext != null) switcher.loadAccess() }
@@ -4287,20 +4301,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     }
     LaunchedEffect(bizContext?.id, bizAccess?.hasAccess) {
         val id = bizContext?.id ?: return@LaunchedEffect
-        if (bizReopened) return@LaunchedEffect
         if (personalLinkFirst) {
             personalLinkFirst = false
             bizReopened = true
             switcher.pick(NavigationDrawerSwitchChoice.Personal)
             return@LaunchedEffect
         }
-        if (bizAccess?.hasAccess != true) return@LaunchedEffect
+        if (bizReopened || bizAccess?.hasAccess != true) return@LaunchedEffect
         // A chat link waits for the business and opens over it (L18).
         val linkFirst = DeepLinkRouter.pending.value?.opensOverBusiness() == false
-        if (!linkFirst && !navController.isOnBackStack(ChildRoutes.BIZ_HOME)) {
-            navController.currentBackStackEntryFlow.first()
-            navController.navigate(ChildRoutes.bizTab(id, BusinessTab.Home))
-        }
+        navController.currentBackStackEntryFlow.first()
+        if (!linkFirst && asItOpened()) navController.navigate(ChildRoutes.bizTab(id, BusinessTab.Home))
         bizReopened = true
     }
     val leaveBusiness: () -> Unit = {
@@ -4310,6 +4321,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     }
     val leaveForLink: () -> Unit = {
         when {
+            // A launch that stayed Personal has nothing to leave, and forgets nothing.
+            bizReopened && !navController.isOnBackStack(ChildRoutes.BIZ_HOME) -> Unit
             bizContext != null -> {
                 bizReopened = true
                 leaveBusiness()
@@ -4322,6 +4335,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         bizLinks.loaded = switcherState.businessesLoaded
         bizLinks.open = openBusinessTab
         bizLinks.leave = leaveForLink
+        bizLinks.stayPersonal = { bizReopened = true }
         bizLinks.tabsOpen = { navController.isOnBackStack(ChildRoutes.BIZ_HOME) }
         bizLinks.settled =
             bizReopened || !switcher.keptOnBusiness() || (switcherState.businessesLoaded && bizContext == null)
@@ -4353,14 +4367,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(ChildRoutes.myOrders(ActivitySegment.Active))
             }
         }
-    // Needs you's live rows on Today (spec 2.1).
+    // Needs you's live rows on Today (spec 2.1), and whether everything they come from has answered.
+    val owedBills by navSimple.owed.collectAsStateWithLifecycle()
+    val countsKnownFor by navSimple.knownFor.collectAsStateWithLifecycle()
+    val liveRowsKnown = switcherState.businessesLoaded && countsKnownFor == businessIds && owedBills.size == toPayCount
     val liveRows =
         todayLiveRows(
             businesses = switcherState.businesses,
             newOrders = businessPending,
             summary = navSummary,
             toPay = toPayCount,
-            owed = navSimple.owed.collectAsStateWithLifecycle().value,
+            owed = owedBills,
             routes =
                 TodayLiveRowRoutes(
                     // One tap into Business Mode, on its Orders tab.
@@ -4708,6 +4725,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 onPay = { navController.navigate(ChildRoutes.WALLET) },
                                 onPost = { createOpen = true },
                                 liveRows = liveRows,
+                                liveRowsKnown = liveRowsKnown,
                             ),
                         onOpenMenu = openMenu,
                         skyShare = skyShare,
@@ -11610,6 +11628,9 @@ private class BizLinkHolder {
     /** Out of Business Mode for a personal link or push from outside the app. */
     var leave: (() -> Unit)? = null
 
+    /** This launch doesn't open the kept business again; it stays the one kept (L36). */
+    var stayPersonal: (() -> Unit)? = null
+
     /** The business's tabs are open, under whatever is on top. */
     var tabsOpen: () -> Boolean = { false }
 
@@ -11618,12 +11639,12 @@ private class BizLinkHolder {
 
     /**
      * True when a chat link opens over Business Mode: its tabs are open, or this launch was kept there and opens them
-     * once the access read says the person still may. Past [BIZ_LINK_WAIT_MS], or on a failed read, the app is
+     * once the access read says the person still may. Past [BIZ_LINK_WAIT_MS], or on a failed read, this launch is
      * Personal and the chat opens there.
      */
     suspend fun underChat(): Boolean {
         if (!tabsOpen() && !settled) {
-            withTimeoutOrNull(BIZ_LINK_WAIT_MS) { snapshotFlow { settled }.first { it } } ?: leave?.invoke()
+            withTimeoutOrNull(BIZ_LINK_WAIT_MS) { snapshotFlow { settled }.first { it } } ?: stayPersonal?.invoke()
         }
         return tabsOpen()
     }
@@ -11631,8 +11652,9 @@ private class BizLinkHolder {
 
 private const val BIZ_LINK_WAIT_MS = 4_000L
 
-/** A chat: the one personal link that opens over Business Mode and leaves it be (lead ruling L18, 2026-12-21). */
-private fun DeepLinkRouter.Destination.opensOverBusiness(): Boolean = this is DeepLinkRouter.Destination.Conversation && id.isNotBlank()
+/** A chat, with a person or the assistant: the one personal link that opens over Business Mode (lead ruling L18, 2026-12-21). */
+private fun DeepLinkRouter.Destination.opensOverBusiness(): Boolean =
+    this is DeepLinkRouter.Destination.Assistant || (this is DeepLinkRouter.Destination.Conversation && id.isNotBlank())
 
 /**
  * True for a personal link: everything but a chat ([opensOverBusiness]), a business's own screens (they open in Business
@@ -11640,7 +11662,7 @@ private fun DeepLinkRouter.Destination.opensOverBusiness(): Boolean = this is De
  */
 private fun DeepLinkRouter.Destination.leavesBusinessMode(): Boolean =
     when (this) {
-        is DeepLinkRouter.Destination.Conversation -> !opensOverBusiness()
+        is DeepLinkRouter.Destination.Conversation, is DeepLinkRouter.Destination.Assistant -> !opensOverBusiness()
         is DeepLinkRouter.Destination.BusinessOwner,
         is DeepLinkRouter.Destination.BusinessOrder,
         is DeepLinkRouter.Destination.BusinessConversation,

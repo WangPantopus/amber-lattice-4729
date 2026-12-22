@@ -2120,5 +2120,5 @@ private fun TodayHouseUnderSky(
             modifier = Modifier.padding(top = 10.dp),
         )
     }
-    house.card(TodayHouseCard(agendaTaskIds = agendaTasks, pickup = pickup, hasHome = actions != null))
+    house.card(TodayHouseCard(agendaTaskIds = agendaTasks, pickup = pickup, saysQuiet = actions != null))
 }

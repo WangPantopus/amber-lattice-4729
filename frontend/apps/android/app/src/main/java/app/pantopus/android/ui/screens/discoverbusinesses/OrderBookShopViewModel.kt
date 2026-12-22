@@ -55,12 +55,15 @@ data class OrderBookShopState(
     val items: List<ItemSearchHitDto> = emptyList(),
     val hasMoreItems: Boolean = false,
     val showsAllItems: Boolean = false,
+    val addingItems: Boolean = false,
     /** The businesses on Pantopus. */
     val businesses: List<BusinessDiscoveryItem> = emptyList(),
     val hasMoreBusinesses: Boolean = false,
     val addingBusinesses: Boolean = false,
     /** The nearest places not on Pantopus yet, while the business map is on for the person. */
     val places: List<BusinessSearchListing> = emptyList(),
+    /** None fitted within the distance: these are from farther away, maybe another state. */
+    val placesFarther: Boolean = false,
     val readingPlaces: Boolean = false,
     /** They couldn't be read, and none from before are on screen. */
     val placesFailed: Boolean = false,
@@ -208,6 +211,7 @@ class OrderBookShopViewModel
         private var searchJob: Job? = null
         private var placesJob: Job? = null
         private var moreJob: Job? = null
+        private var moreItemsJob: Job? = null
 
         private var near: ReinventedPoint?
             get() = _state.value.near
@@ -321,11 +325,12 @@ class OrderBookShopViewModel
             searchJob?.cancel()
             placesJob?.cancel()
             moreJob?.cancel()
+            moreItemsJob?.cancel()
             searchJob =
                 viewModelScope.launch {
                     delay(after)
                     val ask = _state.value.ask()
-                    _state.update { it.copy(loading = answered == null && !it.needsPlace, addingBusinesses = false) }
+                    _state.update { it.copy(loading = answered == null && !it.needsPlace, addingBusinesses = false, addingItems = false) }
                     if (hadHome == null) hadHome = things.hasHome()
                     if (hadHome == false) lookFromHere()
                     readPlaces(again)
@@ -430,7 +435,7 @@ class OrderBookShopViewModel
             }
             if (ask == null) {
                 placesAnswered = null
-                _state.update { it.copy(places = emptyList(), placesFailed = false, readingPlaces = false) }
+                _state.update { it.copy(places = emptyList(), placesFarther = false, placesFailed = false, readingPlaces = false) }
                 return
             }
             _state.update { it.copy(readingPlaces = true) }
@@ -438,7 +443,7 @@ class OrderBookShopViewModel
                 viewModelScope.launch {
                     var found = places(ask)
                     // The catalog's first read of an area can run out of time and answer with none; the next one has them.
-                    if (found?.isEmpty() == true) {
+                    if (found?.listings?.isEmpty() == true) {
                         delay(PLACES_WARM_MS)
                         found = places(ask) ?: found
                     }
@@ -447,7 +452,8 @@ class OrderBookShopViewModel
                     placesAnswered = ask.takeIf { found != null || kept != null }
                     _state.update {
                         it.copy(
-                            places = found ?: kept.orEmpty(),
+                            places = found?.listings ?: kept.orEmpty(),
+                            placesFarther = found?.expandedSearch ?: (kept != null && it.placesFarther),
                             placesFailed = found == null && kept.isNullOrEmpty(),
                             readingPlaces = false,
                         )
@@ -455,7 +461,7 @@ class OrderBookShopViewModel
                 }
         }
 
-        private suspend fun places(ask: PlacesAsk): List<BusinessSearchListing>? {
+        private suspend fun places(ask: PlacesAsk): BusinessDiscoverySearchResponse? {
             val answer =
                 repo.search(
                     q = ask.words,
@@ -467,7 +473,7 @@ class OrderBookShopViewModel
                     near = near,
                     groups = ask.groups,
                 )
-            return (answer as? NetworkResult.Success)?.data?.listings
+            return (answer as? NetworkResult.Success)?.data
         }
 
         // More of the same
@@ -497,15 +503,17 @@ class OrderBookShopViewModel
                 _state.update { it.copy(showsAllItems = true) }
                 return
             }
-            if (moreJob?.isActive == true || !_state.value.hasMoreItems) return
-            moreJob =
+            if (moreItemsJob?.isActive == true || !_state.value.hasMoreItems) return
+            _state.update { it.copy(addingItems = true) }
+            moreItemsJob =
                 viewModelScope.launch {
-                    val next = (things.page(ask.words, itemsPage + 1, near, ask.miles) as? NetworkResult.Success)?.data ?: return@launch
-                    itemsPage += 1
+                    val next = (things.page(ask.words, itemsPage + 1, near, ask.miles) as? NetworkResult.Success)?.data
+                    if (next != null) itemsPage += 1
                     _state.update {
                         it.copy(
-                            items = (it.items + next.items.orEmpty()).distinctBy { row -> row.id },
-                            hasMoreItems = next.hasMore == true,
+                            addingItems = false,
+                            items = (it.items + next?.items.orEmpty()).distinctBy { row -> row.id },
+                            hasMoreItems = next?.let { answer -> answer.hasMore == true } ?: it.hasMoreItems,
                         )
                     }
                 }

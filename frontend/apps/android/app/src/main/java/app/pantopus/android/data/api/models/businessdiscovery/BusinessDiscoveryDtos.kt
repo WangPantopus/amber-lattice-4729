@@ -14,6 +14,8 @@ data class BusinessDiscoverySearchResponse(
     @Json(name = "listings") val listings: List<BusinessSearchListing> = emptyList(),
     /** The catalog's places page on their own, after the businesses on Pantopus. */
     @Json(name = "listings_has_more") val listingsHasMore: Boolean = false,
+    /** Nothing fitted within the distance: [listings] are from farther away, maybe another state. */
+    @Json(name = "expanded_search") val expandedSearch: Boolean = false,
 ) {
     @JsonClass(generateAdapter = true)
     data class Pagination(

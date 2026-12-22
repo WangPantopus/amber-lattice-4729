@@ -202,6 +202,7 @@ fun TodayTabScreen(
     }
     val agendaTasks by viewModel.agendaTasks.collectAsStateWithLifecycle()
     val needsYouItems by needsYou.items.collectAsStateWithLifecycle()
+    val needsYouAnswered by needsYou.answered.collectAsStateWithLifecycle()
     val cardsOpen by christmasCards.open.collectAsStateWithLifecycle()
     // One Plans read serves the agenda's plan rows and today's plan cards.
     val plansViewModel: PlansTodayViewModel? = plans?.let { hiltViewModel() }
@@ -572,12 +573,13 @@ fun TodayTabScreen(
                                                     onOpenLink = onOpenLink,
                                                     plan = firstPlanCard(plansUi, plans),
                                                     card = { page ->
+                                                        val known = needsYouAnswered && quick?.liveRowsKnown != false
                                                         TodayHouseNeedsYouCard(
                                                             needsYouItems,
                                                             onOpenLink,
                                                             unopenedMail,
                                                             onOpenMail,
-                                                            page,
+                                                            page.copy(saysQuiet = page.saysQuiet && known),
                                                             live = liveRows,
                                                         )
                                                     },

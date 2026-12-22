@@ -22,6 +22,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +65,11 @@ class NavSimplificationViewModel
         /** Booking requests and quotes asked, by business id: Business Mode's Home and its Orders tab show them. */
         val waiting: StateFlow<Map<String, BusinessWaiting>> = businessWaiting.waiting
 
+        private val _knownFor = MutableStateFlow<List<String>?>(null)
+
+        /** The businesses for which everything here has answered, once at least: nothing to show is then really nothing. */
+        val knownFor: StateFlow<List<String>?> = _knownFor.asStateFlow()
+
         private val _owed = MutableStateFlow<List<BusinessInvoiceDto>>(emptyList())
 
         /** The bills and requests the person has to pay, as the To pay list reads them (overdue ones among them). */
@@ -98,6 +104,7 @@ class NavSimplificationViewModel
                         account = userId
                         job?.cancel()
                         _summary.value = null
+                        _knownFor.value = null
                         _owed.value = emptyList()
                         readAt = 0L
                         orders.clearNewOrders()
@@ -129,7 +136,7 @@ class NavSimplificationViewModel
             job =
                 viewModelScope.launch {
                     coroutineScope {
-                        val summary = async { reader.read() }
+                        val summary = async { reader.read(before = _summary.value) }
                         val train =
                             async {
                                 supportTrains.mineStored().data?.supportTrains.orEmpty().any { train ->
@@ -143,19 +150,26 @@ class NavSimplificationViewModel
                                     else -> 0
                                 }
                             }
-                        businessIds.take(MAX_BUSINESSES).forEach { id -> launch { readNewOrders(id) } }
-                        launch { readOwed() }
+                        val queues = businessIds.take(MAX_BUSINESSES).map { id -> async { readNewOrders(id) } }
+                        val owed = async { readOwed() }
                         _summary.value = summary.await()
                         _readyRewards.value = ready.await()
                         _supportTrainActive.value = train.await()
+                        val answered = queues.awaitAll() + owed.await() + summary.await().isKnown
+                        if (answered.all { it }) _knownFor.value = businessIds
                     }
                 }
         }
 
-        /** The queue's own read keeps the number; a person who may not see that queue has none, a failed read keeps it. */
-        private suspend fun readNewOrders(businessId: String) {
-            val refused = (orders.queue(businessId, "placed") as? NetworkResult.Failure)?.error ?: return
+        /**
+         * The queue's own read keeps the number; a person who may not see that queue has none, a failed read keeps it.
+         * Whether the server answered.
+         */
+        private suspend fun readNewOrders(businessId: String): Boolean {
+            val read = orders.queue(businessId, "placed")
+            val refused = (read as? NetworkResult.Failure)?.error
             if (refused is NetworkError.Forbidden || refused == NetworkError.NotFound) orders.noteNewOrders(businessId, 0)
+            return read.isAnswer
         }
 
         /** Pay & Wallet is on screen: its To pay card shows the bills themselves, read again on every arrival. */
@@ -163,10 +177,13 @@ class NavSimplificationViewModel
             if (account != null) viewModelScope.launch { readOwed() }
         }
 
-        private suspend fun readOwed() {
-            val read = invoices.receivedInvoices(page = 1, pageSize = OWED_PAGE, state = "owed") as? NetworkResult.Success ?: return
+        /** Whether the server answered; a failed read keeps the last bills. */
+        private suspend fun readOwed(): Boolean {
+            val read = invoices.receivedInvoices(page = 1, pageSize = OWED_PAGE, state = "owed")
             // A person's own "Pay" was paid at once: never something to pay (as the To pay list reads it).
-            _owed.value = read.data.invoices.filterNot { it.kind == "payment" || it.wayIn == "person_pay" }
+            val bills = (read as? NetworkResult.Success)?.data?.invoices
+            if (bills != null) _owed.value = bills.filterNot { it.kind == "payment" || it.wayIn == "person_pay" }
+            return read.isAnswer
         }
 
         /** Business Mode's Home or Orders tab is on screen: what else waits there, for the lists the person may open. */
@@ -201,7 +218,17 @@ class NavSimplificationViewModel
         }
     }
 
-/** "1 pickup order ready · 1 bill to pay · 1 booking today": "Active now"'s words (spec 2.2); null when nothing is open. */
+/** One part of "Active now": how many, and its words for one and for more. */
+private class ActivePart(
+    val count: Int,
+    val one: String,
+    val many: String,
+)
+
+/**
+ * "1 pickup order ready · 1 bill to pay · 1 booking today": "Active now"'s words (spec 2.2) with the sum of its parts;
+ * null when nothing is open. One wording and one order on iOS, web and Android, and each thing counts once.
+ */
 fun activeNowWords(
     summary: ActivitySummary?,
     toPay: Int,
@@ -209,27 +236,16 @@ fun activeNowWords(
 ): Pair<String, Int>? {
     val s = summary ?: ActivitySummary()
     val ready = s.readyPickups.size
-    val onTheWay = s.pickups.size - ready
-    val bookings = s.bookingsOn(today).size
     val parts =
-        listOfNotNull(
-            plural(ready, "pickup order ready", "pickup orders ready"),
-            plural(onTheWay, "order in progress", "orders in progress"),
-            plural(toPay, "bill to pay", "bills to pay"),
-            plural(bookings, "booking today", "bookings today"),
-            plural(s.quotesWaiting, "quote waiting", "quotes waiting"),
-        )
-    val total = ready + onTheWay + toPay.coerceAtLeast(0) + bookings + s.quotesWaiting
-    return if (total > 0) parts.joinToString(" · ") to total else null
+        listOf(
+            ActivePart(ready, "pickup order ready", "pickup orders ready"),
+            ActivePart(s.pickups.size - ready, "order in progress", "orders in progress"),
+            ActivePart(toPay, "bill to pay", "bills to pay"),
+            ActivePart(s.bookingsOn(today).size, "booking today", "bookings today"),
+            ActivePart(s.newTimes.size, "new booking time to answer", "new booking times to answer"),
+            ActivePart(s.quotesWaiting, "quote waiting", "quotes waiting"),
+            ActivePart(s.requestsToAnswer, "request to answer", "requests to answer"),
+        ).filter { it.count > 0 }
+    if (parts.isEmpty()) return null
+    return parts.joinToString(" · ") { "${it.count} ${if (it.count == 1) it.one else it.many}" } to parts.sumOf { it.count }
 }
-
-private fun plural(
-    n: Int,
-    one: String,
-    many: String,
-): String? =
-    when {
-        n <= 0 -> null
-        n == 1 -> "1 $one"
-        else -> "$n $many"
-    }

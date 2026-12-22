@@ -66,6 +66,11 @@ class NeedsYouViewModel
         /** The list to show; null before the first answer, or after a refused one (nothing shows). */
         val items: StateFlow<List<AINeedsYouItemDto>?> = _items.asStateFlow()
 
+        private val _answered = MutableStateFlow(false)
+
+        /** The server has said what waits, or that it has no such list: none is then really none. */
+        val answered: StateFlow<Boolean> = _answered.asStateFlow()
+
         private var reading: Job? = null
 
         /** Today appeared, or the store marked the list out of date: the store reads only an out-of-date copy. */
@@ -82,10 +87,9 @@ class NeedsYouViewModel
                     // A token refresh at launch can set an answer aside (no data and no failure): ask once more.
                     if (stored.data == null && stored.failure == null) stored = repo.needsYouStored(force = true)
                     val data = stored.data
-                    when {
-                        data != null -> _items.value = data.items
-                        stored.failure.refusesStoredCopy -> _items.value = null
-                    }
+                    val refused = data == null && stored.failure.refusesStoredCopy
+                    if (data != null || refused) _items.value = data?.items
+                    if (refused || (data != null && stored.failure == null)) _answered.value = true
                 }
         }
     }
@@ -128,7 +132,8 @@ data class NeedsYouLiveRow(
  * The card with the house on Today (JOURNEYS section 3): right under the picture, it says in words what the picture
  * shows. A first row while mail waits unopened ("You have mail", "{n} unopened", opening Mail), then the
  * list as always, then on a pickup evening "Pickup is tomorrow" with the kinds (opening the pickup schedule, as the
- * bins do). With nothing to list, a person with a home reads one line instead of an empty space.
+ * bins do). With nothing to list, a person with a home reads one line instead of an empty space, once everything the
+ * card lists has answered: never while it is read, or when it couldn't be.
  */
 @Composable
 fun TodayHouseNeedsYouCard(
@@ -153,7 +158,7 @@ fun TodayHouseNeedsYouCard(
     val rows = listOfNotNull(mail) + listed + listOfNotNull(pickup)
     when {
         rows.isNotEmpty() || live.isNotEmpty() -> NeedsYouRows(live.map { NeedsYouLine.of(it) }, rows, modifier, topGap = 16.dp)
-        page.hasHome -> NeedsYouQuiet(modifier.padding(top = 10.dp))
+        page.saysQuiet -> NeedsYouQuiet(modifier.padding(top = 10.dp))
     }
 }
 

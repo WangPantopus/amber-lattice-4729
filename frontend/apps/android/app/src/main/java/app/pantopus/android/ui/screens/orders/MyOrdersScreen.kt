@@ -247,6 +247,8 @@ fun MyOrdersScreen(
         }
     }
     ReceiptShareHost(receipts)
+    // The hub's Active lists each thing once: a request's quotes are compared on its page, from its row above.
+    val onRequests = if (fixedTab == OrdersTab.ToDo) openRequests.ownQuotes() else emptySet()
     val open: (TransactionDto) -> Unit = { item ->
         if (item.kind == "booking") viewModel.openBooking(item.id) else item.deepLink?.let(onOpenLink)
     }
@@ -263,7 +265,7 @@ fun MyOrdersScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 OrdersList(
-                    ui = ui,
+                    ui = ui.copy(items = ui.items.filterNot { it.kind == "quote" && it.id in onRequests }),
                     extraTop = extraTop,
                     listTitle = listTitle,
                     empty = empty,
@@ -372,11 +374,11 @@ private fun OrdersList(
                         onCta = onRetry,
                     )
                 }
-            ui.items.isEmpty() && empty != null -> item(key = "empty") { empty() }
-            ui.items.isEmpty() ->
+            ui.items.isEmpty() && !ui.hasMore && empty != null -> item(key = "empty") { empty() }
+            ui.items.isEmpty() && !ui.hasMore ->
                 item { EmptyState(icon = PantopusIcon.ReceiptText, headline = ui.tab.emptyTitle, subcopy = ui.tab.emptyText.orEmpty()) }
             else -> {
-                listTitle?.let { block -> item(key = "listTitle") { block() } }
+                listTitle?.takeIf { ui.items.isNotEmpty() }?.let { block -> item(key = "listTitle") { block() } }
                 items(ui.items, key = { it.key }) { item -> OrderCard(item, sharing, onOpen, onReview, onShare) }
                 if (ui.hasMore) {
                     item(key = "more") {
@@ -479,7 +481,7 @@ private fun papersOf(item: TransactionDto): List<TransactionReceiptDto> {
 }
 
 /** The pill's colour only: its words are the server's, and a status this app doesn't know is plain. */
-private fun variantOf(status: String?): StatusChipVariant =
+internal fun variantOf(status: String?): StatusChipVariant =
     when (status) {
         "paid", "confirmed", "completed", "accepted", "done", "active", "going" -> StatusChipVariant.Success
         "to_pay", "overdue", "open", "new_time", "requested" -> StatusChipVariant.Warning
