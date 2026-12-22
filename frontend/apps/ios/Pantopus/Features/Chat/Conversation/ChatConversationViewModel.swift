@@ -2657,6 +2657,11 @@ public final class ChatConversationViewModel {
         }
     }
 
+    /// Whether a screen shows this thread now, not one covered by another page or tab.
+    var isOnScreen: Bool {
+        presentationCount > 0
+    }
+
     /// A fold or a turn swaps the open thread's screen for a new one on the
     /// same model (`InboxTabRoot` keeps it), and the old screen can leave
     /// after the new one appeared and loaded. The thread stops listening only

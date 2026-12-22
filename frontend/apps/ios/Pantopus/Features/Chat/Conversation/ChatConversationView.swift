@@ -909,15 +909,18 @@ public struct ChatConversationView: View {
                     .presentationDetentsFittingContentOnIPad([.medium])
             }
         }
+        // Over the conversation, not across it and the details beside it.
+        .refreshFailureToast($viewModel.actionFailure)
         // Where the conversation has room (an iPad window, the open Duo sideways) the details open as a panel beside
         // it, which stays readable and in use; elsewhere, as on every phone, they are the same sheet as before.
         .panelBesideOrSheet(isPresented: $viewModel.isShowingDetails, idealWidth: 360) { inPanel in
             ChatConversationDetailsSheet(
                 viewModel: viewModel,
                 onBlocked: {
-                    // Blocked — close the drawer and pop the thread.
+                    // Blocked — close the drawer and pop the thread. Beside the conversation the details leave Back in
+                    // use, so the person may have left the thread before the answer came: then nothing more is popped.
                     viewModel.isShowingDetails = false
-                    onBack()
+                    if viewModel.isOnScreen { onBack() }
                 },
                 onSendCard: sendCardAction
             )
@@ -984,7 +987,6 @@ public struct ChatConversationView: View {
             viewerPhotos = nil
             viewModel.previewFileURL = nil
         }
-        .refreshFailureToast($viewModel.actionFailure)
         .modifier(ChatMoneySheets(presenter: money, chat: viewModel, onLeave: leaveWithoutKeyboard))
         .modifier(ChatReviewSheets(presenter: reviewing, target: viewModel.reviewTarget))
         .modifier(ChatQuoteSheets(presenter: quoting, chat: viewModel, openInvoice: openMoneyCard, onLeave: leaveWithoutKeyboard))
@@ -2875,6 +2877,7 @@ private struct ChatConversationHeader: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
                         .lineLimit(1)
+                        .titlesPanel()
                     if mode == .aiAssistant { aiBadge }
                     if mode == .fanThread { personaPill }
                     if mode == .creatorThread {
@@ -2889,15 +2892,27 @@ private struct ChatConversationHeader: View {
                         if presenceOnline {
                             Circle().fill(Theme.Color.successSolid).frame(width: 6, height: 6)
                         }
-                        // A15 `.chat-id .sub` — 11pt regular.
-                        Text(presence)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(1)
+                        if mode == .aiAssistant, WideLayout.isBigScreen {
+                            // Beside its screen the thread is as narrow as a phone's: whole words, not a cut line.
+                            ViewThatFits(in: .horizontal) {
+                                presenceLine(presence)
+                                presenceLine("Replies in seconds")
+                            }
+                        } else {
+                            presenceLine(presence)
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// A15 `.chat-id .sub` — 11pt regular.
+    private func presenceLine(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .lineLimit(1)
     }
 
     @ViewBuilder private var avatar: some View {

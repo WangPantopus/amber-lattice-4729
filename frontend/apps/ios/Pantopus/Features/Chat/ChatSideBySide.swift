@@ -90,6 +90,39 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// Set in what a panel shows beside or over its screen (`panelBesideOrSheet`), not in a sheet.
+    @Entry var isInPanel = false
+}
+
+extension View {
+    /// Put it on a panel's title. VoiceOver goes to a sheet by itself when it opens, and stays on the screen when a
+    /// panel does: the title takes it there, once.
+    func titlesPanel() -> some View {
+        modifier(TitlesPanel())
+    }
+}
+
+private struct TitlesPanel: ViewModifier {
+    @Environment(\.isInPanel) private var isInPanel
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @AccessibilityFocusState private var isFocused: Bool
+    /// Not again on the way back from a page that covered the panel.
+    @State private var hasOpened = false
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityFocused($isFocused)
+            .task {
+                guard isInPanel, !hasOpened else { return }
+                hasOpened = true
+                // The panel has slid in by then.
+                guard voiceOverEnabled, await (try? Task.sleep(for: .milliseconds(400))) != nil else { return }
+                isFocused = true
+            }
+    }
+}
+
 private struct PanelBesideOrSheet<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
     let idealWidth: CGFloat
@@ -197,6 +230,7 @@ private struct PanelBeside<Panel: View>: ViewModifier {
                 ZStack {
                     if isBeside {
                         panel(true)
+                            .environment(\.isInPanel, true)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(.leading, splits ? edges.panel - edges.screen : 0)
                             .background(Theme.Color.appSurface)
