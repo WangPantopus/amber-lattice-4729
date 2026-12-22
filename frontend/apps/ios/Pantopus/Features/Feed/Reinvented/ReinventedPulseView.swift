@@ -88,7 +88,7 @@ struct ReinventedPulseView: View {
             ))
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
             .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide, moved: true) }
-            .onChange(of: model.load) { was, _ in answered(after: was, in: geo, sideBySide: sideBySide) }
+            .onChange(of: model.load) { _, _ in answered(in: geo, sideBySide: sideBySide) }
             .onChange(of: height) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: phase) { _, now in if now == .active { lookAgain(in: geo, sideBySide: sideBySide) } }
             .onChange(of: inAtlas) { _, _ in follow(in: geo, sideBySide: sideBySide) }

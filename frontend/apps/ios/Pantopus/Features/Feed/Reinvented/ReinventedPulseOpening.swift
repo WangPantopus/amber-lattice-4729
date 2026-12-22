@@ -8,6 +8,9 @@
 //  it. The rows change once, when the row first on the screen has been found there and no finger moves the list, and
 //  that row stays where it is.
 //
+//  Opening never empties the list (2026-12-22): a swipe up took a newcomer's posts away, and a quiet town's. Whatever led
+//  to the open list, with nothing of the person's own area within reach it is what the map shows, if that is anything.
+//
 
 import CoreLocation
 import Foundation
@@ -17,19 +20,14 @@ extension ReinventedPulseModel {
     func openWhole() async {
         let (revision, point) = (cards.actionRevision, DeviceLocationProvider.shared.lastKnown())
         var pages: [ReinventedListResponse] = []
+        place.tried = nil
         while true {
             guard let page = await pageAside(of: nil, after: pages.last?.nextCursor, from: point) else {
                 // It didn't come: the map's rows stay, and the header offers to try again.
                 if !Task.isCancelled { endRead(failed: true) }
                 return
             }
-            // Opening never empties the list (2026-12-22): the server has no place to read around, or nothing of the person's
-            // own area is within reach of it, while the map shows some (they moved or zoomed it out; a connection's post).
-            // Their own new post leads any list, so it doesn't count.
-            let own = place.first?.id
-            if pages.isEmpty, !isLocallyEmpty, page.items.allSatisfy({ $0.band == Self.elsewhereBand || $0.id == own }) {
-                return await staysOnMap()
-            }
+            if pages.isEmpty, !page.holdsOwnArea { return await staysOnMap(or: page, from: point, revision: revision) }
             pages.append(page)
             let readsOn = page.nextCursor != nil && pages.count < 4
             if readsOn, !holdFirstOnScreen(pages) { continue }
@@ -64,6 +62,111 @@ extension ReinventedPulseModel {
 
     private static func shows(_ item: ReinventedListItemDTO, on spots: [ReinventedListPlace.Spot]) -> Bool {
         spots.contains { $0.rows.contains("post-\(item.id)") || $0.rows.contains("moment-\(item.id)") }
+    }
+}
+
+// MARK: - Nothing of their own area within reach (2026-12-22)
+
+/// What came of reading the part of the map under an open list.
+enum ReinventedPartRead {
+    /// It is the list now, or is about to be.
+    case shown
+    /// It holds nothing, or wasn't asked for.
+    case empty
+    /// It didn't come.
+    case unread
+}
+
+extension ReinventedPulseModel {
+    /// The first page of everything within reach is here. The list open, with nothing of the person's own area in it: the part
+    /// of the map under the list takes its place, if it holds anything.
+    func partInstead(
+        of page: ReinventedListResponse, from point: CLLocationCoordinate2D?, revision: Int
+    ) async -> ReinventedPartRead {
+        guard box == nil, !place.wholeShown, !page.holdsOwnArea, place.part != nil || place.heading else { return .empty }
+        let part = await goToPart(from: point, revision: revision)
+        guard part != .shown, place.heading, !Task.isCancelled else { return part }
+        // About to be read for another part of the map: the words that nothing is near would only flash by.
+        endRead(failed: false)
+        return .shown
+    }
+
+    /// The part of the map under the open list becomes the list, if it holds anything. What is drawn stays until it is here.
+    func goToPart(from point: CLLocationCoordinate2D?, revision: Int) async -> ReinventedPartRead {
+        while let target = place.part ?? (place.opening ? box : nil) {
+            guard let page = await pageAside(of: target, after: nil, from: point) else {
+                if !Task.isCancelled { place.tried = target }
+                return .unread
+            }
+            // The map has come to rest elsewhere meanwhile.
+            if let part = place.part, !part.isAbout(target) { continue }
+            guard page.holdsRows else {
+                place.tried = target
+                return .empty
+            }
+            (box, place.unread) = (target, true)
+            endRead(failed: false)
+            keep(page)
+            place.point = point
+            await arrive(page, revision: revision)
+            if !Task.isCancelled { (place.opening, place.unread) = (false, false) }
+            return .shown
+        }
+        return .empty
+    }
+
+    /// Opened, with nothing of the person's own area in `whole`: the rows the map showed stay as they are. The map has come
+    /// to rest elsewhere since, or its rows were still on their way: those come. None there either: `whole` says so.
+    private func staysOnMap(or whole: ReinventedListResponse, from point: CLLocationCoordinate2D?, revision: Int) async {
+        if !place.unread, !isLocallyEmpty, let box, place.part.map(box.isAbout) ?? true {
+            (place.opening, place.startsAtTop) = (false, false)
+            return endRead(failed: false)
+        }
+        let part = await goToPart(from: point, revision: revision)
+        guard part != .shown, !Task.isCancelled else { return }
+        if part == .unread { return endRead(failed: true) }
+        await place.rest()
+        guard !Task.isCancelled else { return }
+        place.point = point
+        landWhole([whole], revision: revision)
+    }
+
+    /// The open list is everything within reach already. With nothing of the person's own area in it, it is asked for again and
+    /// may give way to the part of the map under it (`read`): the map has come to rest since, or another list was open. Not
+    /// twice for the same part, unless where the person is has become known.
+    func wholeIsDrawn(toTop: Bool) {
+        guard let part = place.part, !counting else { return }
+        if case .failed = load { return }
+        if holdsOwnArea { place.wholeShown = true }
+        let placed = place.point == nil && DeviceLocationProvider.shared.lastKnown() != nil
+        guard !place.wholeShown, placed || place.tried.map(part.isAbout) != true else { return }
+        if toTop { place.startsAtTop = true }
+        Task { await refresh() }
+    }
+
+    /// Read again (Try again, a pull, other filters, another distance) while the open list is what the map shows: everything
+    /// within reach is asked for once more.
+    func openAgain(toTop: Bool) async {
+        following?.cancel()
+        // Another reach was picked meanwhile, and no row is left on the screen: its own first page.
+        if items.isEmpty {
+            (place.opening, box) = (false, nil)
+            return await refresh()
+        }
+        reading?.cancel()
+        (place.opening, place.unread, place.heading) = (true, true, false)
+        if toTop || place.shown?.list != listKey { place.startsAtTop = true }
+        _ = startRead(firstPage: true)
+        following = Task { await openWhole() }
+        await following?.value
+    }
+
+    /// Everything within reach takes the place of what the map showed, around the first row on the screen it holds.
+    private func landWhole(_ pages: [ReinventedListResponse], revision: Int) {
+        (place.opening, place.unread, box) = (false, false, nil)
+        endRead(failed: false)
+        if let first = pages.first { keep(first) }
+        land(pages, keeping: place.startsAtTop ? [] : place.onScreen, revision: revision)
     }
 }
 

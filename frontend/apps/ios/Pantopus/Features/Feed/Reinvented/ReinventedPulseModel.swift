@@ -42,8 +42,9 @@ final class ReinventedPulseModel {
     /// The filters on (CONTRACT 10a), sent instead of the chip, with the map's time row; nil sends today's request.
     private(set) var filters: [String: String]?
     /// PHASE-6 B: the part of the map not under the top line or the sheet, while the sheet rests at peek or half and the
-    /// reach is Around me; the list is then what the map shows there (CONTRACT 11a). Nil: the reach's whole list.
-    private(set) var box: ReinventedMapBox?
+    /// reach is Around me; the list is then what the map shows there (CONTRACT 11a). Nil: the reach's whole list. An open list
+    /// can be such a part too (`goToPart`).
+    var box: ReinventedMapBox?
     /// Without a place (CONTRACT 11b): opened from the row at Around me's end, they follow the placed ones for the visit.
     private(set) var noPlace = false
     /// Around me's first page (2026-11-29): how many of the reader's people's posts and Moments have no place, for that row.
@@ -68,10 +69,6 @@ final class ReinventedPulseModel {
     var landings = 0
     /// Where the list stands on the screen, and where it goes with other rows (`ReinventedPulseOpening.swift`).
     @ObservationIgnored let place = ReinventedListPlace()
-    /// The sheet is open, and what the map showed is still drawn: everything within reach is on its way (`openWhole`).
-    @ObservationIgnored private(set) var opening = false
-    /// The rows drawn are not (all) what the map shows: opening the sheet stopped its read, or it is asked for again.
-    @ObservationIgnored private var unread = false
     let cards: ProfilePostCardsModel
 
     /// Read by the list as drawn (`rows`, in `ReinventedPulseRows.swift`), as the three values under it are.
@@ -83,8 +80,8 @@ final class ReinventedPulseModel {
     /// Observed: the "loading more" row asks for the next page by it (`nextPage`), once per page. Ignored, the row kept
     /// the page it was first drawn with, and the list stopped after its second page (the iPad's list window, 11-28).
     private var cursor: String?
-    @ObservationIgnored private var reading: Task<Void, Never>?
-    @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored var reading: Task<Void, Never>?
+    @ObservationIgnored var following: Task<Void, Never>?
     /// The last first page per area, filters and Without a place, for this visit: the last 20 areas (PHASE-6 B, H).
     @ObservationIgnored private var kept: [String: ReinventedListResponse] = [:]
     @ObservationIgnored private var keptOrder: [String] = []
@@ -111,8 +108,9 @@ final class ReinventedPulseModel {
             kept = [:]
             keptOrder = []
         }
-        if opening { return await openAgain(toTop: forgettingKept || place.shown?.list != listKey) }
-        unread = false
+        // Open on what the map shows, or on its way from there: everything within reach is asked first, and may be the list now.
+        if place.opening || place.part != nil && box != nil { return await openAgain(toTop: place.opening && forgettingKept) }
+        place.unread = false
         reading?.cancel()
         let task = Task { await read(cursor: nil) }
         reading = task
@@ -135,28 +133,35 @@ final class ReinventedPulseModel {
 
     /// The map came to rest (or the sheet moved to another rest): the list follows the new area 250 ms later, dropping a
     /// read in flight; the old rows stay, dimmed, until the new ones come. An area seen this visit shows at once. The
-    /// sheet open (nil): the map's rows stay as they are until everything within reach takes their place (`openWhole`).
-    func follow(_ next: ReinventedMapBox?, toTop: Bool = false) {
+    /// sheet open (nil): the map's rows stay as they are until everything within reach takes their place (`openWhole`), or
+    /// for good, when that holds nothing of the person's own area and `part`, the part of the map under the list, does.
+    func follow(_ next: ReinventedMapBox?, or part: ReinventedMapBox? = nil, toTop: Bool = false) {
         // An area worked out while the screen had no size yet (a division by nothing) is no area: followed, the read was
         // refused as an invalid map area (I-M2).
-        if let next, ![next.south, next.west, next.north, next.east].allSatisfy(\.isFinite) { return }
+        if let area = next ?? part, ![area.south, area.west, area.north, area.east].allSatisfy(\.isFinite) { return }
         let next = reach == "around" ? next : nil
+        place.part = next == nil ? part : nil
+        if next != nil { (place.wholeShown, place.tried) = (false, nil) }
         // Everything within reach is already on its way.
-        if next == nil, opening { return }
+        if next == nil, place.opening {
+            if toTop { place.startsAtTop = true }
+            return
+        }
         // A read pending for another area is dropped either way (panned away and back: the list stays), and so is
         // everything within reach when the sheet is lowered again before it has come.
         following?.cancel()
-        opening = false
+        (place.opening, place.heading) = (false, false)
         // The same area but for a nudge (the map nudged by a location update, the sheet back at the same rest): the list
         // stays as it is, with the pages it has already loaded. Compared as text rounded to four places, a move of a
         // metre could cross a rounding line, and a map following the phone sent the list back to its top again and again.
-        if let next, let box, next.isAbout(box), !unread {
+        if let next, let box, next.isAbout(box), !place.unread {
             // The same area brings no new page to look for a pin's row in (a read still out may).
             if !counting { seek() }
             return
         }
-        guard next != nil || box != nil else { return }
+        guard next != nil || box != nil else { return wholeIsDrawn(toTop: toTop) }
         place.seeking?.cancel()
+        place.heading = next != nil && part != nil
         following = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
@@ -168,7 +173,7 @@ final class ReinventedPulseModel {
         // The first area: the whole reach's first page, still out with nothing shown, names the town for the pill (an
         // area's answer names none). It is given up to a second to land before the area's read takes its place.
         var waits = 0
-        while box == nil, items.isEmpty, load == .loading, waits < 10, !Task.isCancelled {
+        while box == nil, items.isEmpty, load == .loading, counting, waits < 10, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(100))
             waits += 1
         }
@@ -176,13 +181,14 @@ final class ReinventedPulseModel {
         if toTop { place.startsAtTop = true }
         if next == nil, load == .loaded, !items.isEmpty {
             // What the map showed is read no more; it only stays drawn.
-            unread = unread || counting || couldNotRefresh || place.arriving > 0 || place.shown?.box != box
+            place.unread = place.unread || counting || couldNotRefresh || place.arriving > 0 || place.shown?.box != box
             reading?.cancel()
             endRead(failed: false)
-            opening = true
+            if place.unread { _ = startRead(firstPage: true) }
+            place.opening = true
             return await openWhole()
         }
-        box = next
+        (box, place.heading) = (next, false)
         if let hit = kept[keepKey] {
             // An area seen before: its kept rows at once, refreshed quietly behind them (no dimming). They are older than
             // what was done on the cards since, which stays over them.
@@ -202,16 +208,16 @@ final class ReinventedPulseModel {
 
     /// What one first page is kept under.
     var keepKey: String {
-        "\(listKey)|\(Self.area(box))"
+        "\(listKey)|\(miles)|\(Self.area(box))"
     }
 
-    /// Which list it is, whatever part of the map it is read for.
+    /// Which list it is, whatever part of the map it is read for: how far Around me goes changes nothing in one of those.
     var listKey: String {
         let filtered = (filters ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
         // Whose list it is comes first: the reach, how far, and the circle. Without them a Close circle's first page
         // was kept under the same key as Around me's and another circle's (wherever no part of the map is picked), so
         // one's private posts were shown under another's name, and a "load more" begun for one was added to another.
-        return "\(reach)|\(miles)|\(circle?.id ?? "")|\(chip)|\(filtered)|\(noPlace)"
+        return "\(reach)|\(box == nil ? miles : 0)|\(circle?.id ?? "")|\(chip)|\(filtered)|\(noPlace)"
     }
 
     /// The kept filters, before the first read.
@@ -235,10 +241,14 @@ final class ReinventedPulseModel {
     func pick(reach: String, miles: Int, circle: ReinventedCirclePick? = nil, first: ReinventedOwnFirst? = nil) async {
         guard reach != self.reach || miles != self.miles || circle != self.circle else { return }
         place.first = first
+        // What the map shows is the same however far Around me goes: its rows stay.
+        let stays = reach == self.reach && box != nil
+        if reach != self.reach { place.wholeShown = false }
         self.reach = reach
         self.miles = miles
         self.circle = reach == "close" ? circle : nil
         chip = "all"
+        if stays { return await refresh() }
         // The map's area goes with Around me only (CONTRACT 11a); the view sets it again at the next rest.
         if reach != "around" { box = nil }
         // What the pill now names, never the last reach's rows under it: loading until it comes, or why it didn't.
@@ -283,11 +293,11 @@ final class ReinventedPulseModel {
             if items.isEmpty { load = .failed("Couldn't load Pulse. Try again.") }
             return
         }
-        endRead(failed: false)
-        guard cursor == nil else { return show(page, appending: true, revision: revision) }
-        keep(page)
-        place.point = point
-        await arrive(page, revision: revision)
+        guard cursor == nil else {
+            endRead(failed: false)
+            return show(page, appending: true, revision: revision)
+        }
+        await begin(with: page, from: point, revision: revision, number: number)
     }
 
     private func endpoint(box: ReinventedMapBox?, cursor: String?, from point: CLLocationCoordinate2D?) -> Endpoint {
@@ -391,8 +401,8 @@ final class ReinventedPulseModel {
         if !appending {
             bands = page.bands
             if let chips = page.chips { self.chips = chips.isEmpty ? ["all"] : chips }
-            // With the map's box the answer names no place: the pill keeps the town's name.
-            if box == nil || page.placeLabel != nil { placeLabel = page.placeLabel }
+            if box == nil, reach == "around", page.holdsOwnArea { place.wholeShown = true }
+            name(page)
             count = box == nil ? nil : page.count
             countMore = box != nil && page.countMore
             noPlaceCount = reach == "around" ? page.noPlaceCount ?? 0 : 0
@@ -405,13 +415,25 @@ final class ReinventedPulseModel {
         showPosts(revision: appending ? -1 : revision)
         load = page.needsPlace && items.isEmpty ? .needsPlace : .loaded
     }
+}
 
-    /// Everything within reach takes the place of what the map showed, around the first row on the screen it holds.
-    func landWhole(_ pages: [ReinventedListResponse], revision: Int) {
-        (opening, unread, box) = (false, false, nil)
-        endRead(failed: false)
-        if let first = pages.first { keep(first) }
-        land(pages, keeping: place.startsAtTop ? [] : place.onScreen, revision: revision)
+// MARK: - The list that follows the map (PHASE-6 H)
+
+extension ReinventedPulseModel {
+    /// A list's first page is here: the list, unless it is open and what the map shows takes its place (`partInstead`).
+    private func begin(with page: ReinventedListResponse, from point: CLLocationCoordinate2D?, revision: Int, number: Int) async {
+        name(page)
+        let part = await partInstead(of: page, from: point, revision: revision)
+        guard part != .shown, !Task.isCancelled, number == readNumber else { return }
+        endRead(failed: part == .unread)
+        keep(page)
+        place.point = point
+        await arrive(page, revision: revision)
+    }
+
+    /// With the map's box the answer names no place: the pill keeps the town's name.
+    private func name(_ page: ReinventedListResponse) {
+        if box == nil || page.placeLabel != nil { placeLabel = page.placeLabel }
     }
 
     private func showPosts(revision: Int) {
@@ -420,31 +442,6 @@ final class ReinventedPulseModel {
             return nil
         }
         cards.show(posts, readRevision: revision)
-    }
-}
-
-// MARK: - The list that follows the map (PHASE-6 H)
-
-extension ReinventedPulseModel {
-    /// Nothing is within reach: the open list stays what the map shows, and a read of it that opening stopped is asked again.
-    func staysOnMap() async {
-        opening = false
-        if unread { await refresh() } else { place.startsAtTop = false }
-    }
-
-    /// Read again (Try again, a pull, other filters) while the whole list is on its way: it is asked for once more.
-    private func openAgain(toTop: Bool) async {
-        following?.cancel()
-        // Another reach was picked meanwhile, and no row is left on the screen: its own first page.
-        if items.isEmpty {
-            (opening, box) = (false, nil)
-            return await refresh()
-        }
-        reading?.cancel()
-        (unread, place.startsAtTop) = (true, place.startsAtTop || toTop)
-        _ = startRead(firstPage: true)
-        following = Task { await openWhole() }
-        await following?.value
     }
 
     /// Without a place opened (the row at Around me's end) or closed.
@@ -461,6 +458,7 @@ extension ReinventedPulseModel {
     /// "Couldn't refresh · Try again" shows (PHASE-6 H). Answers the read's number.
     func startRead(firstPage: Bool) -> Int {
         guard firstPage else { return readNumber }
+        place.tried = nil
         readNumber += 1
         let number = readNumber
         counting = true
