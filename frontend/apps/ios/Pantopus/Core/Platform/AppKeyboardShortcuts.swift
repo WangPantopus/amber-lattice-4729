@@ -178,9 +178,15 @@ private struct CommandOffer<Value>: ViewModifier {
 
 extension View {
     /// ⌘↩ sends: put it on a composer (chat, reply, comment, post) with what its Send button does, and `enabled`
-    /// as the button's (false with an empty draft). Listed as "Send" in the list held ⌘ shows.
-    func sendsOnCommandReturn(_ title: String = "Send", enabled: Bool = true, perform: @escaping @MainActor () -> Void) -> some View {
-        unseenShortcut(title, KeyboardShortcut(.return, modifiers: .command), enabled: enabled, action: perform)
+    /// as the button's (false with an empty draft). Listed as "Send" in the list held ⌘ shows. Holding it sends once
+    /// (`SendKey`): what stays open after it has sent, such as a form or a wizard's step, says so with `isSending`.
+    func sendsOnCommandReturn(
+        _ title: String = "Send",
+        enabled: Bool = true,
+        isSending: Bool = false,
+        perform: @escaping @MainActor () -> Void
+    ) -> some View {
+        modifier(SendKey(title: title, enabled: enabled, isSending: isSending, perform: perform))
     }
 
     /// Esc closes: put it on a sheet or cover with what its Close, Cancel or Done button does (a Cancel that asks

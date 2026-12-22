@@ -561,6 +561,8 @@ public struct SecureScreenPrivacyModifier: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
+            // The cover stops every tap on the page; an iPad's keys stop with it, so nobody saves a form they can't see.
+            .keysRest(while: active && privacy.isCaptured)
             .overlay {
                 if active && privacy.isCaptured {
                     SecurityPrivacyOverlay()
