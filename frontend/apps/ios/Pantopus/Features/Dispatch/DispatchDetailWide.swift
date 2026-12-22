@@ -108,6 +108,24 @@ struct DispatchDetailPanes<Panel: View, Page: View, Bar: View>: View {
     }
 }
 
+/// How cards to choose between stand in rows on a big screen: as many across as fit, up to `most`.
+struct DispatchCardLines {
+    let count: Int
+    let room: CGFloat
+    let narrowest: CGFloat
+    let most: Int
+
+    var across: Int {
+        max(1, min(most, Int((room + Spacing.s3) / (narrowest + Spacing.s3)), count))
+    }
+
+    /// The cards in the same row as the one at `index`, with it.
+    func line(of index: Int) -> Range<Int> {
+        let first = index / across * across
+        return first..<min(first + across, count)
+    }
+}
+
 /// Things to choose between, next to each other on a big screen: as many across as fit, up to `most`, each row's cards as
 /// tall as each other so their buttons line up, and what doesn't fit wraps under them. One alone is no banner.
 struct DispatchCardRows<Item: Identifiable, Card: View>: View {
@@ -122,8 +140,7 @@ struct DispatchCardRows<Item: Identifiable, Card: View>: View {
     @ScaledMetric private var widestAlone: CGFloat = 440
 
     var body: some View {
-        let fit = Int((room + Spacing.s3) / (narrowest + Spacing.s3))
-        let across = max(1, min(most, fit, items.count))
+        let across = DispatchCardLines(count: items.count, room: room, narrowest: narrowest, most: most).across
         VStack(alignment: .leading, spacing: Spacing.s3) {
             ForEach(Array(stride(from: 0, to: items.count, by: across)), id: \.self) { start in
                 HStack(alignment: .top, spacing: Spacing.s3) {

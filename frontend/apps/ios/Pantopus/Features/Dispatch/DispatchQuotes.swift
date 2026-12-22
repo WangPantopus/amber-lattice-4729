@@ -67,7 +67,7 @@ enum DispatchAccessKind: String, CaseIterable, Identifiable {
     }
 }
 
-/// What a quote's card says over its note. On a big screen each part stands level in all of the cards.
+/// What a quote's card says over its note. On a big screen each part stands level in the cards next to each other.
 private enum QuoteCardPart {
     case business, deposit, when, lines
 }
@@ -87,10 +87,20 @@ struct DispatchQuotesSection: View {
     /// How tall each part of each card is by itself.
     @State private var heights: [QuoteCardPart: [String: CGFloat]] = [:]
 
-    /// Two cards or more stand next to each other on a big screen, so their parts stand level.
-    private var standsLevel: Bool {
-        guard let room else { return false }
-        return quotes.count > 1 && room >= 2 * narrowestOfTwo + Spacing.s3
+    /// Three in a row where each has the room for its name, else two as on a phone. Four are two and two until all of them
+    /// have it. Nil on a phone.
+    private var lines: DispatchCardLines? {
+        guard let room else { return nil }
+        let most = quotes.count == 4 ? 4 : 3
+        let named = DispatchCardLines(count: quotes.count, room: room, narrowest: narrowestOfThree, most: most)
+        return named.across == most ? named : DispatchCardLines(count: quotes.count, room: room, narrowest: narrowestOfTwo, most: 2)
+    }
+
+    /// The quotes in the same row as this one, with it: their parts stand level. None where it has a row of its own.
+    private func beside(_ quote: DispatchQuoteDTO) -> [DispatchQuoteDTO] {
+        guard let lines, let index = quotes.firstIndex(where: { $0.id == quote.id }) else { return [] }
+        let line = lines.line(of: index)
+        return line.count > 1 ? Array(quotes[line]) : []
     }
 
     var body: some View {
@@ -99,15 +109,8 @@ struct DispatchQuotesSection: View {
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            if let room {
-                // Three on a line only where each has the room for its name; two as on a phone.
-                let holdsThree = room >= 3 * narrowestOfThree + 2 * Spacing.s3
-                DispatchCardRows(
-                    items: quotes,
-                    room: room,
-                    narrowest: holdsThree ? narrowestOfThree : narrowestOfTwo,
-                    most: holdsThree ? 3 : 2
-                ) { card($0) }
+            if let lines {
+                DispatchCardRows(items: quotes, room: lines.room, narrowest: lines.narrowest, most: lines.most) { card($0) }
             } else if quotes.count <= 2 {
                 // Two fit side by side on a phone; their words wrap.
                 HStack(alignment: .top, spacing: Spacing.s2) {
@@ -190,7 +193,7 @@ struct DispatchQuotesSection: View {
     // MARK: - Line by line
 
     /// A part of a card, in words. On a big screen, where another quote has it and this one doesn't, the card says so or
-    /// keeps the room, so the next part stands level in all of them.
+    /// keeps the room, so the next part stands level in the cards of its row.
     @ViewBuilder
     private func part(
         _ part: QuoteCardPart,
@@ -202,8 +205,8 @@ struct DispatchQuotesSection: View {
         } else if room != nil, quotes.contains(where: { $0.says(part) != nil }) {
             if let words = quote.saysItHasNo(part) {
                 level(part, of: quote) { content(words) }
-            } else if standsLevel {
-                Color.clear.frame(height: tallest(part) ?? 0)
+            } else if beside(quote).contains(where: { $0.says(part) != nil }) {
+                Color.clear.frame(height: tallest(part, beside: quote) ?? 0)
             }
         }
     }
@@ -217,13 +220,12 @@ struct DispatchQuotesSection: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 if room != nil { heights[part, default: [:]][quote.id] = height }
             }
-            .frame(minHeight: tallest(part), alignment: .top)
+            .frame(minHeight: tallest(part, beside: quote), alignment: .top)
     }
 
-    /// The part's height in the card that says the most there; nil where no other card stands beside it.
-    private func tallest(_ part: QuoteCardPart) -> CGFloat? {
-        guard standsLevel else { return nil }
-        return quotes
+    /// The part's height in the card of its row that says the most there; nil where no other card stands beside it.
+    private func tallest(_ part: QuoteCardPart, beside quote: DispatchQuoteDTO) -> CGFloat? {
+        beside(quote)
             .filter { part == .business || $0.says(part) != nil || $0.saysItHasNo(part) != nil }
             .compactMap { heights[part]?[$0.id] }
             .max()

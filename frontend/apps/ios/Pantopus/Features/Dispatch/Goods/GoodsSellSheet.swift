@@ -290,16 +290,21 @@ private struct GoodsSellNext: View {
                 id: 3,
                 title: mode == .sale ? "You hear when someone makes an offer" : "You hear when someone wants it",
                 line: "It isn't listed anywhere: people near you who ask for something like it are matched privately. Saying yes "
-                    + "is one tap, and only the person you pick sees your street, around pickup."
+                    + "is one tap, and only \(whoSeesYourStreet) sees your street, around pickup."
             )
         ]
+    }
+
+    /// Something sold or given away may be collected by a helper, where its owner says so.
+    private var whoSeesYourStreet: String {
+        mode == .sale || mode == .free ? "the person you pick, or a helper you allow," : "the person you pick"
     }
 
     /// What is theirs to decide.
     private var decision: (title: String, line: String) {
         switch mode {
         case .sale: ("You set the price", "And the days for pickup. Offers under a price you pick can be turned away for you.")
-        case .rent: ("You set the price for a day", "With a deposit that goes back when it returns fine, and the days for pickup.")
+        case .rent: ("You set the price for a day", "With a deposit if you want one, back when it returns fine, and the days for pickup.")
         case .borrow: ("You say for how long", "Up to five days at a time, and the days for pickup.")
         case .free: ("You pick the days", "When it can be picked up from your porch.")
         }

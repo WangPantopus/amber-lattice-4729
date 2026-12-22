@@ -121,10 +121,17 @@ enum QuoteTime {
         return "\(from) to \(day)\(end.formatted(clock))"
     }
 
-    /// "9:00 AM to 1:00 PM" where the business is.
-    static func clockWords(_ start: Date, to end: Date, in zone: TimeZone) -> String {
-        let clock = Date.FormatStyle(locale: Locale(identifier: "en_US"), timeZone: zone).hour().minute()
-        return end > start ? "\(start.formatted(clock)) to \(end.formatted(clock))" : start.formatted(clock)
+    /// "9:00 AM to 1:00 PM" where the business is; a time that isn't on this day says its own: "Mon, Dec 21, 10:00 PM to
+    /// 2:00 AM".
+    static func clockWords(_ start: Date, to end: Date, on day: Date, in zone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let clock = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: zone).hour().minute()
+        func words(_ time: Date) -> String {
+            let hour = time.formatted(clock)
+            return calendar.isDate(time, inSameDayAs: day) ? hour : "\(dayWords(time, in: zone)), \(hour)"
+        }
+        return end > start ? "\(words(start)) to \(words(end))" : words(start)
     }
 
     /// "Thu, Dec 10" where the business is; "Mon, Jan 4, 2027" in another year.

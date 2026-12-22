@@ -183,15 +183,19 @@ private struct QuoteVisitMonth: View {
         QuoteDayVisits.Day(businessId: viewModel.businessId, of: viewModel.startAt, in: viewModel.timeZone)
     }
 
+    /// Where bookings are on, and unless the day can't be read.
+    private var showsOthers: Bool {
+        LaunchFeatures.publicScheduling && !calendar.couldNotRead(day)
+    }
+
     var body: some View {
-        let day = day
         Group {
             if dynamicTypeSize.isAccessibilitySize {
                 stacked
             } else {
                 ViewThatFits(in: .horizontal) {
                     // Never three across a fold: the one in the middle would lie on it.
-                    if hinge == nil, !calendar.couldNotRead(day) {
+                    if hinge == nil, showsOthers {
                         HStack(alignment: .top, spacing: Spacing.s5) {
                             month
                                 .frame(minWidth: 340, idealWidth: 340, maxWidth: .infinity)
@@ -215,7 +219,7 @@ private struct QuoteVisitMonth: View {
             }
         }
         .readsPlaceHinge($hinge)
-        .task(id: day) { await calendar.read(day) }
+        .task(id: day) { if LaunchFeatures.publicScheduling { await calendar.read(day) } }
     }
 
     private var stacked: some View {
@@ -227,12 +231,13 @@ private struct QuoteVisitMonth: View {
     }
 
     @ViewBuilder private var others: some View {
-        if !calendar.couldNotRead(day) {
+        if showsOthers {
             QuoteDayList(
                 calendar: calendar,
                 day: day,
                 startAt: viewModel.startAt,
-                duration: viewModel.duration,
+                // "Not sure yet" leaves it to the quote's own length.
+                duration: viewModel.duration ?? viewModel.card.durationMin,
                 timeZone: viewModel.timeZone,
                 holdsTwo: true,
                 identifier: "quoteVisit"

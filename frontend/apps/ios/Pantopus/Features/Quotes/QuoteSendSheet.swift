@@ -7,8 +7,9 @@
 //  time, a note, another date or sales tax are one tap each. "Customer pays"
 //  and "You get" are the server's, as on the invoice sheet. A wide sheet shows
 //  the quote as the customer will read it beside the form, and over it the job
-//  a request asks for, so it is priced with its words and photos in view. With
-//  a time, a big screen says what is already on the calendar that day.
+//  a request asks for, so it is priced with its words and photos in view; in
+//  one column on a big screen they stand over the price. With a time, a big
+//  screen says what is already on the calendar that day.
 //
 
 import SwiftUI
@@ -26,7 +27,7 @@ struct QuoteSendSheet: View {
 
     /// The day picked for the job, to look at on a big screen; nil without one.
     private var day: QuoteDayVisits.Day? {
-        guard WideLayout.isBigScreen, viewModel.has(.when) else { return nil }
+        guard WideLayout.isBigScreen, LaunchFeatures.publicScheduling, viewModel.has(.when) else { return nil }
         return QuoteDayVisits.Day(businessId: viewModel.businessId, of: viewModel.startAt, in: viewModel.timeZone)
     }
 
@@ -78,15 +79,15 @@ struct QuoteSendSheet: View {
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .accessibilityIdentifier("quoteSheet.customer")
+                // The sheet covers the job's page: in one column on a big screen the job is over its price.
+                let showsJobHere = !isBeside && WideLayout.isBigScreen
+                if showsJobHere { jobWords }
                 if viewModel.showsServices { services }
                 lines
                 extras
                 chips
-                if !isBeside {
-                    money
-                    // The sheet covers the job's page: on a big screen with one column it is here to look back at.
-                    if WideLayout.isBigScreen { job }
-                }
+                if !isBeside { money }
+                if showsJobHere { jobFacts }
             }
         } result: {
             job
@@ -103,12 +104,31 @@ struct QuoteSendSheet: View {
         }
     }
 
-    /// What they asked for: the job of a request, as its page shows it. Many photos stand three on a line, so what they
-    /// will see and what it pays stay near.
+    /// What they asked for: the job of a request, as its page shows it. Two photos stand side by side and more of them
+    /// smaller, so what they will see and what it pays stay near.
     @ViewBuilder private var job: some View {
         if let job = viewModel.dispatch?.job {
             LivePreviewHeading(text: "What they asked for")
-            DispatchJobPanel(scope: job, isMine: false, hasHeading: false, photoSize: job.photos.count > 2 ? 104 : 150)
+            DispatchJobPanel(
+                scope: job,
+                isMine: false,
+                hasHeading: false,
+                photoSize: [1: 150, 2: 118][job.photos.count] ?? 104
+            )
+        }
+    }
+
+    @ViewBuilder private var jobWords: some View {
+        if let job = viewModel.dispatch?.job, job.summary?.isEmpty == false || !job.photos.isEmpty {
+            DispatchJobPanel(scope: job, isMine: false, isBrief: true)
+        }
+    }
+
+    /// The rest of the job, to look back at under what it pays.
+    @ViewBuilder private var jobFacts: some View {
+        if let job = viewModel.dispatch?.job, job.hasFacts {
+            LivePreviewHeading(text: "More about the job")
+            DispatchPanel(identifier: "quoteSheet.jobFacts") { DispatchScopeRows(scope: job) }
         }
     }
 

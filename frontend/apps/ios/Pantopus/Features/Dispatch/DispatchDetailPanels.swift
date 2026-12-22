@@ -51,6 +51,8 @@ struct DispatchJobPanel: View {
     var hasHeading = true
     /// The photos' tiles are at least this wide on a big screen: larger where a business reads the job to price it.
     var photoSize: CGFloat = 92
+    /// Its words and one small row of photos, without the facts: over the job's price, which stays near.
+    var isBrief = false
 
     var body: some View {
         DispatchPanel(identifier: "dispatch.detail.job") {
@@ -61,8 +63,8 @@ struct DispatchJobPanel: View {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            DispatchScopeRows(scope: scope)
-            if !scope.photos.isEmpty { DispatchPhotoStrip(photos: scope.photos, wideSize: photoSize) }
+            if !isBrief { DispatchScopeRows(scope: scope) }
+            if !scope.photos.isEmpty { DispatchPhotoStrip(photos: scope.photos, wideSize: photoSize, isRow: isBrief) }
         }
     }
 }
