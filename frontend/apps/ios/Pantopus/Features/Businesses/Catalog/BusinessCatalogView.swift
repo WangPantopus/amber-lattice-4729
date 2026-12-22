@@ -181,9 +181,15 @@ public struct BusinessCatalogView: View {
             stateBody(for: viewModel.state, beside: beside)
         }
         .background(Theme.Color.appBg)
-        .overlay(alignment: .bottom) { if rights.edits { dock(beside: beside) } }
+        .overlay(alignment: .bottom) { if rights.edits, !noteAddsFirstItem(beside: beside) { dock(beside: beside) } }
         // The keyboard is the open form's: Add item stays where it was.
         .ignoresSafeArea(beside ? .keyboard : [], edges: .bottom)
+    }
+
+    /// Nothing in the catalog yet: the note beside the list has Add item in it (`placeholder`), once is enough.
+    private func noteAddsFirstItem(beside: Bool) -> Bool {
+        guard beside, viewModel.importTemplates != nil, case .empty = viewModel.state else { return false }
+        return form.item == nil
     }
 
     /// Beside the list while nothing is open.

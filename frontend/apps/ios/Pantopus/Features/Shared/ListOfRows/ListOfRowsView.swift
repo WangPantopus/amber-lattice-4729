@@ -2159,6 +2159,7 @@ private struct ChipRowView: View {
     /// when both are set, splitWith wins.
     let splitWith: SplitStackData?
     var wraps = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if wraps {
@@ -2227,9 +2228,12 @@ private struct ChipRowView: View {
         if let splitWith {
             SplitStackTail(data: splitWith)
         } else if let timeMeta {
+            // Beside chips that scroll it keeps its line: squeezed, it wrapped a letter per line and left a tall gap.
             Text(timeMeta)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextMuted)
+                .lineLimit(1)
+                .layoutPriority(dynamicTypeSize.isAccessibilitySize ? 0 : 2)
         }
     }
 }

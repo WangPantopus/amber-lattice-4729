@@ -107,13 +107,13 @@ extension View {
 
 private struct QuoteCardHeight: ViewModifier {
     let contentHeight: CGFloat
-    @Environment(\.sheetIsFittedCard) private var isFittedCard
+    @Environment(\.sheetFollowsContent) private var followsContent
 
     /// The title bar over the content.
     private static let barRoom: CGFloat = 56
 
     func body(content: Content) -> some View {
-        content.frame(idealHeight: isFittedCard ? max(360, contentHeight + Self.barRoom) : nil)
+        content.frame(idealHeight: followsContent ? max(360, contentHeight + Self.barRoom) : nil)
     }
 }
 

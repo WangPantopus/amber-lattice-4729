@@ -86,7 +86,7 @@ struct CardTableScreen: View {
             )
             ZStack(alignment: .topLeading) {
                 MailPaper.tableNight
-                measures(width: layout.width)
+                measures(width: fold.wordsWidth ?? layout.width)
                 if let art = model.art {
                     CardTableStage(model: model, art: art, picture: model.picture, layout: layout)
                     finger(layout)
@@ -108,7 +108,7 @@ struct CardTableScreen: View {
                     model: model,
                     menuItems: menuItems,
                     safeArea: safeArea,
-                    contentWidth: layout.width,
+                    contentWidth: fold.wordsWidth ?? layout.width,
                     wordsMaxHeight: screen.height - insets.top - 54 - layout.bottomControls - 16,
                     bookmarkColumn: model.bookmark?.column(layout: layout, fold: fold, safeArea: safeArea),
                     closeLabel: closeLabel,

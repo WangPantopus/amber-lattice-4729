@@ -93,7 +93,7 @@ private struct PickedFilePDF: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
+        let view = SteadyPDFView()
         view.backgroundColor = .clear
         view.delegate = context.coordinator
         view.document = document

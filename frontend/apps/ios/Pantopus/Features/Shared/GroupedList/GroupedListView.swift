@@ -251,7 +251,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                 }
             }
             .wideColumnsMargins(Spacing.s0)
-            footerView
+            footerView.besideFold()
         }
         .padding(.bottom, Spacing.s6)
     }

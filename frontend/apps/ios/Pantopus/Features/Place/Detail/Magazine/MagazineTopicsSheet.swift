@@ -127,13 +127,13 @@ private struct MagazineTopicsCardHeight: ViewModifier {
     /// Zero until the note and the topics are measured.
     let contentHeight: CGFloat
     let topics: Int
-    @Environment(\.sheetIsFittedCard) private var isFittedCard
+    @Environment(\.sheetFollowsContent) private var followsContent
 
     /// The navigation bar over the topics, and a little room under them.
     private static let barRoom: CGFloat = 72
 
     func body(content: Content) -> some View {
-        content.frame(idealHeight: isFittedCard ? max(320, height + Self.barRoom) : nil)
+        content.frame(idealHeight: followsContent ? max(320, height + Self.barRoom) : nil)
     }
 
     /// The first frame goes by the count: the note in its margins (92 pt), then 56 pt a topic with its gap.

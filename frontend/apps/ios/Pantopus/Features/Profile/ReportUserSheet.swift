@@ -389,11 +389,11 @@ public struct ReportUserSheet: View {
 /// NavigationStack around a scroll view has no useful ideal height. Allow for the inline bar,
 /// intro, six reasons, four lines of details and both actions. The scroll view handles overflow.
 private struct ReportCardSize: ViewModifier {
-    @Environment(\.sheetIsFittedCard) private var isFittedCard
+    @Environment(\.sheetFollowsContent) private var followsContent
     @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 760
 
     func body(content: Content) -> some View {
-        content.frame(idealHeight: isFittedCard ? formHeight : nil)
+        content.frame(idealHeight: followsContent ? formHeight : nil)
     }
 }
 

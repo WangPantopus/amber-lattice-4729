@@ -159,6 +159,9 @@ public extension EnvironmentValues {
     /// The sheet this view is in is a card in the middle of an iPad window (`presentationDetentsFittingContentOnIPad`):
     /// a drag handle the sheet draws itself hides, as the system's does.
     @Entry var sheetIsFittedCard = false
+    /// The sheet this view is in is as tall as its content (`presentationDetentsFittingContentOnIPad`): that card, and any
+    /// such sheet on the open iPhone Duo. Content with no height of its own (a `NavigationStack`, a `List`) states one then.
+    @Entry var sheetFollowsContent = false
 }
 
 private struct SheetFitsContentOnIPad: ViewModifier {
@@ -174,6 +177,9 @@ private struct SheetFitsContentOnIPad: ViewModifier {
     @State private var wasCard: Bool?
     /// On a Duo: what the content needs at the sheet's width; 0 until it is measured.
     @State private var ownHeight: CGFloat = 0
+    /// Less than the shortest sheet there is: content that says nothing of its height (a `NavigationStack` without
+    /// `.frame(idealHeight:)`) asks for next to nothing, and keeps a phone's heights.
+    private static let leastHeight: CGFloat = 120
 
     func body(content: Content) -> some View {
         let rules = SheetRules(
@@ -190,6 +196,7 @@ private struct SheetFitsContentOnIPad: ViewModifier {
             content
                 .sheetLeavesScreenColumn()
                 .environment(\.sheetIsFittedCard, rules.isFitted)
+                .environment(\.sheetFollowsContent, rules.isFitted)
                 .presentationDragIndicator(rules.handle)
                 .background { Color.clear.modifier(rules) }
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
@@ -205,7 +212,8 @@ private struct SheetFitsContentOnIPad: ViewModifier {
                 content
             }
             .sheetLeavesScreenColumn()
-            .presentationDetents(WideLayout.isBigScreen && ownHeight > 0 ? [.height(ownHeight), .large] : detents)
+            .environment(\.sheetFollowsContent, WideLayout.isBigScreen)
+            .presentationDetents(WideLayout.isBigScreen && ownHeight >= Self.leastHeight ? [.height(ownHeight), .large] : detents)
             .presentationDragIndicator(dragIndicator)
         } else {
             // They never change here.
