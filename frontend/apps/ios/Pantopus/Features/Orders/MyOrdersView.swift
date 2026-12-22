@@ -96,6 +96,8 @@ struct MyOrdersView: View {
     @State private var viewModel = MyOrdersViewModel()
     /// The order open beside the list on a big screen.
     @State private var opened: String?
+    /// The height a page with no orders has.
+    @State private var height: CGFloat = 0
     let onBack: @MainActor () -> Void
     let onOpen: @MainActor (String) -> Void
     /// Drawn as the Orders segment of "Orders, bookings & rewards" (`ActivityHubView`): its bar and title are the hub's.
@@ -147,9 +149,12 @@ struct MyOrdersView: View {
                     )
                     ActivityHubStartButtons()
                 }
-                .padding(.top, Spacing.s16)
+                .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s16)
+                // In the middle of a big screen, off the half-folded Duo's crease.
+                .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? height : 0)
             }
             .refreshable { await viewModel.load() }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .accessibilityIdentifier("myOrders.empty")
         case .loaded:
             // On a big screen an order opens beside the list: its pass, where it stands, its receipt. Elsewhere a tap

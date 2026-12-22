@@ -185,6 +185,7 @@ extension OrderBookShopView {
                 .scaledFont(11)
                 .foregroundStyle(Theme.Color.appTextMuted)
                 .fixedSize(horizontal: false, vertical: true)
+                .modifier(OrderBookShopLine())
         }
     }
 
@@ -200,7 +201,7 @@ extension OrderBookShopView {
             )
             link(icon: .home, "Add your home", identifier: "orderBookShop.addHome") { actions.addHome() }
         }
-        .frame(maxWidth: .infinity)
+        .centeredClearOfFold(minHeight: noteHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("orderBookShop.needsPlace")
     }
@@ -215,6 +216,7 @@ extension OrderBookShopView {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

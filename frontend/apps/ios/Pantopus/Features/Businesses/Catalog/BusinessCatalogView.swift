@@ -259,7 +259,7 @@ public struct BusinessCatalogView: View {
 
     private var loadingLayout: some View {
         ScrollView {
-            VStack(spacing: Spacing.s2) {
+            cards {
                 ForEach(0..<5, id: \.self) { _ in
                     Shimmer(height: 66, cornerRadius: Radii.lg)
                 }
@@ -272,7 +272,7 @@ public struct BusinessCatalogView: View {
 
     private func list(_ content: BusinessCatalogContent, beside: Bool) -> some View {
         ScrollView {
-            VStack(spacing: Spacing.s2) {
+            cards {
                 importCard
                 ForEach(Array(content.items.enumerated()), id: \.element.id) { index, row in
                     BusinessCatalogItemCard(
@@ -297,6 +297,17 @@ public struct BusinessCatalogView: View {
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("businessCatalog.list")
+    }
+
+    /// One under another, as they are put in order; on a big screen, for someone who may only look, as many across as fit:
+    /// nothing opens beside them.
+    @ViewBuilder
+    private func cards(@ViewBuilder _ rows: @escaping () -> some View) -> some View {
+        if rights.edits || !WideLayout.mayBeBigScreen {
+            VStack(spacing: Spacing.s2) { rows() }
+        } else {
+            LevelCardGrid(phoneSpacing: Spacing.s2, cards: rows)
+        }
     }
 
     /// Wave D: only from a server that imports catalogs.

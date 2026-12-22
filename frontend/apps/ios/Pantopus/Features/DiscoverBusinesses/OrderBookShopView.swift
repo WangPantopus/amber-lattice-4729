@@ -31,25 +31,34 @@ struct OrderBookShopView: View {
     let actions: OrderBookShopActions
     @State var model = OrderBookShopModel()
     @State private var asking = false
+    /// The room the page scrolls in.
+    @State private var room = CGSize.zero
     @FocusState private var fieldFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
-                searchBox
-                chips
-                shortcuts
+                searchBox.modifier(OrderBookShopLine())
+                chips.besideFold()
+                shortcuts.besideFold()
                 if model.intent == .quote, DispatchFlags.shared.isOn {
-                    dispatchCard
+                    dispatchCard.modifier(OrderBookShopLine())
                 }
                 results
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s10)
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await Task { await model.search() }.value }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        // The results take a big screen's width, two to four side by side. The page keeps it whatever it shows, so the
+        // search box doesn't move when a search finds nothing.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
         .background(Theme.Color.appBg)
         .navigationTitle("Order, book & shop")
         .navigationBarTitleDisplayMode(.inline)
@@ -70,6 +79,16 @@ struct OrderBookShopView: View {
 
     // MARK: Search box
 
+    /// On a big screen a note stands in the middle of what the search box, the chips and the link under it leave.
+    var noteHeight: CGFloat {
+        WideLayout.isBigScreen ? max(0, room.height - 216) : 0
+    }
+
+    /// Chips run on past the page's margin, but not over the fold beside them.
+    private var chipsRunOn: Bool {
+        !WideLayout.splits(width: room.width, dynamicTypeSize: typeSize)
+    }
+
     private var searchBox: some View {
         HStack(spacing: Spacing.s2) {
             HStack(spacing: Spacing.s2) {
@@ -85,6 +104,7 @@ struct OrderBookShopView: View {
                     Button { model.clearQuery() } label: {
                         Icon(.x, size: 15, strokeWidth: 2.2, color: Theme.Color.appTextMuted)
                             .frame(width: 28, height: 28)
+                            .pointerHighlight()
                             .hitArea(horizontal: 8, vertical: 8)
                     }
                     .buttonStyle(.plain)
@@ -110,6 +130,7 @@ struct OrderBookShopView: View {
                     .frame(minHeight: 44)
                     .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .contentShape(Rectangle())
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Business map")
@@ -135,6 +156,7 @@ struct OrderBookShopView: View {
                             .frame(minHeight: 34)
                             .background(on ? Theme.Color.primarySolid : Theme.Color.appSurface, in: Capsule())
                             .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                            .pointerLift(cornerRadius: Radii.pill)
                             .hitArea(vertical: 5)
                     }
                     .buttonStyle(.plain)
@@ -144,7 +166,7 @@ struct OrderBookShopView: View {
             }
             .padding(.vertical, 2)
         }
-        .scrollClipDisabled()
+        .scrollClipDisabled(chipsRunOn)
     }
 
     // MARK: Shortcuts (only when there are some)
@@ -168,7 +190,7 @@ struct OrderBookShopView: View {
                 }
                 .padding(.vertical, 2)
             }
-            .scrollClipDisabled()
+            .scrollClipDisabled(chipsRunOn)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("orderBookShop.shortcuts")
         }
@@ -186,6 +208,7 @@ struct OrderBookShopView: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 36)
             .background(Theme.Color.businessBg, in: Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
             .hitArea(vertical: 4)
         }
         .buttonStyle(.plain)
@@ -212,6 +235,7 @@ struct OrderBookShopView: View {
             .padding(Spacing.s3)
             .background(Theme.Color.magicBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("orderBookShop.dispatch")
@@ -219,19 +243,16 @@ struct OrderBookShopView: View {
 
     // MARK: Results
 
-    /// One result a row on every iPhone (none is two 280 pt rows wide); side by side on an iPad and the open Duo.
-    func resultGrid(@ViewBuilder _ rows: () -> some View) -> some View {
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
-            alignment: .leading,
-            spacing: Spacing.s3,
-            content: rows
-        )
+    /// One result a row on every iPhone; two to four side by side on an iPad, one each side of the open Duo's fold.
+    func resultGrid(@ViewBuilder _ rows: @escaping () -> some View) -> some View {
+        LevelCardGrid(minimum: 280, phoneSpacing: Spacing.s3, cards: rows)
     }
 
     @ViewBuilder private var results: some View {
         if model.loading, model.businesses.isEmpty, model.items.isEmpty, model.listings.isEmpty {
-            ForEach(0..<3, id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
+            resultGrid {
+                ForEach(0..<(WideLayout.isBigScreen ? 6 : 3), id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
+            }
         } else if model.needsPlace {
             needsPlace
             globalSearch
@@ -242,6 +263,7 @@ struct OrderBookShopView: View {
                 subcopy: "Check your connection and try again.",
                 cta: EmptyState.CTA(title: "Try again") { await model.search() }
             )
+            .centeredClearOfFold(minHeight: noteHeight)
         } else {
             if !model.shownItems.isEmpty {
                 heading("Items")
@@ -279,5 +301,16 @@ struct OrderBookShopView: View {
             .foregroundStyle(Theme.Color.appTextMuted)
             .padding(.top, Spacing.s2)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A search box, a card of one line and small print stay about as wide as a page of text, at the page's leading edge; on
+/// the half-folded Duo on one side of the crease.
+struct OrderBookShopLine: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .besideFold()
     }
 }
