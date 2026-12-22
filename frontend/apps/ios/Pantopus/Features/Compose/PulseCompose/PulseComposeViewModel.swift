@@ -807,6 +807,12 @@ public final class PulseComposeViewModel {
         return isCheckingPost
     }
 
+    /// It went out: the composer closes once the toast has shown.
+    var isSent: Bool {
+        if case .success = state { return true }
+        return false
+    }
+
     private func validator(for field: PulseComposeField) -> FormValidator {
         let rule = requiredFieldValidator(for: field)
         // Web and older posts can omit these fields. Unrelated edits preserve that valid state.
@@ -1004,7 +1010,8 @@ public final class PulseComposeViewModel {
     /// Send the create or update body. Returns true on success.
     @discardableResult
     public func submit() async -> Bool { // swiftlint:disable:this cyclomatic_complexity
-        if isSubmitting { return false }
+        // A second tap in the moment before the composer closes sends nothing again.
+        if isSubmitting || isSent { return false }
         // Earlier answers still on their way would only arrive behind the post.
         earlierAnswersTask?.cancel()
         earlierAnswersQuery = ""

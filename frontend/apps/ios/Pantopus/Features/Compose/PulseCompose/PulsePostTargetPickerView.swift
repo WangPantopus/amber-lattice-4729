@@ -163,10 +163,6 @@ public struct PulsePostTargetPickerView: View {
                     ) {
                         onSelect(.connections)
                     }
-                    if cardsAcross {
-                        // The other half of the row, so the card is as wide as those above it.
-                        Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
-                    }
                 }
             }
         }

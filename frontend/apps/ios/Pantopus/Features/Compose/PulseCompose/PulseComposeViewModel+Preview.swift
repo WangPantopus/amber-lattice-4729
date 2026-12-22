@@ -2,9 +2,9 @@
 //  PulseComposeViewModel+Preview.swift
 //  Pantopus
 //
-//  What the preview beside the composer shows that isn't in the form: what other people read under the name, and, for a
-//  post already saved, whose name it carries, its pictures, the post it quotes and what people did with it. An edit
-//  sends none of that and the server keeps it all.
+//  What the preview beside the composer shows that isn't in the form: what other people read under the name, who gets to
+//  see the post, and, for a post already saved, whose name it carries, its pictures, the post it quotes and what people
+//  did with it. An edit sends none of that and the server keeps it all.
 //
 
 import Foundation
@@ -16,13 +16,17 @@ struct PulseComposePostFacts: Hashable {
     var authorPhoto: URL?
     /// When it was posted (ISO 8601); nil for a post that goes out now.
     var postedAt: String?
-    /// "Photo taken here" or "Visitor". A saved post's own page doesn't say which, so an edit's card has neither.
+    /// "Photo taken here" or "Visitor", as the feed marks a post for other people.
     var note: String?
     /// The place other people read on it.
     var place: String?
     /// The pictures, videos and files the saved post already has. New ones go after them.
     var media: [PostMediaItem] = []
     var quoted: PulseQuotedPost?
+    /// Who gets to see it; nil when the app has no words for that.
+    var reach: PulseComposeReach?
+    /// What the saved post is: the form has no name of its own for some kinds, such as `general`.
+    var postKind: ReinventedPostKind?
     /// What people did with the saved post so far; nil and none on a new one.
     var reaction: PulseReaction?
     var commentCount = 0
@@ -35,6 +39,48 @@ struct PulseComposePostFacts: Hashable {
     }
 }
 
+/// Who gets to see the post, for the line under the card: the last thing to check before it goes out. The server decides
+/// it (`canReadPost` and `isPubliclyShareable`, `backend/services/pulse/readAccess.js`).
+struct PulseComposeReach: Hashable {
+    let icon: PantopusIcon
+    /// "People near Camas, WA", "Your connections".
+    let who: String
+    /// What the map gives away of the place, and whether the post's link opens for anyone.
+    let detail: String
+
+    static let connections = PulseComposeReach(icon: .link, who: "Your connections", detail: "Only they can open it.")
+    static let household = PulseComposeReach(icon: .home, who: "Your household", detail: "Only they can open it.")
+    static let onlyYou = PulseComposeReach(icon: .lock, who: "Only you", detail: "Nobody else can open it.")
+
+    /// The people around the post's place, as Pulse lists it to them. A place without a name (the phone's coordinates) is
+    /// "nearby".
+    static func nearby(_ place: String?, map: String? = nil, opensByLink: Bool) -> Self {
+        let named = place.flatMap { $0.contains(where: \.isLetter) ? $0 : nil }
+        let details = [map, opensByLink ? "Anyone with the link can open it." : nil].compactMap(\.self)
+        return PulseComposeReach(
+            icon: .users,
+            who: named.map { "People near \($0)" } ?? "People nearby",
+            detail: details.isEmpty ? "People on Pantopus can open it." : details.joined(separator: " ")
+        )
+    }
+}
+
+extension PulseComposeReach {
+    /// A saved post's own, fixed when it went out.
+    init?(saved post: PostDetailDTO, place: String?) {
+        switch (post.audience, post.visibility) {
+        case ("household", _): self = .household
+        case (_, "private"): self = .onlyYou
+        case ("connections", _), ("network", _), ("followers", _), (_, "connections"): self = .connections
+        // The curator account's posts for the whole country.
+        case ("national", _): return nil
+        default:
+            let isOpen = PostShareAudience.isOpen(readScope: post.readScope, visibility: post.visibility, audience: post.audience)
+            self = .nearby(place, opensByLink: !post.madeUpName && post.allowExternalShare != false && isOpen)
+        }
+    }
+}
+
 extension PulseComposePostFacts {
     /// A post opened for editing. Its author's own copy names the place in full; the others read a Home post's city and
     /// never a street address.
@@ -43,8 +89,16 @@ extension PulseComposePostFacts {
         authorName = post.creator?.displayName
         authorPhoto = post.creator?.profilePictureURL.flatMap(URL.init(string:))
         postedAt = post.createdAt
+        var postKind = ReinventedPostKind(post)
+        postKind.isSolved = post.state == "solved" || post.resolution == "answered"
+        self.postKind = postKind
+        // A post under a made-up name says neither.
+        if !post.madeUpName {
+            note = PostPhotoMark.label(basis: post.locationBasis, takenAt: post.photoTakenAt) ?? (post.isVisitorPost ? "Visitor" : nil)
+        }
         let label = [post.home?.city, post.locationName].compactMap(\.self).first { !$0.isEmpty }
         place = label.flatMap { Self.isStreetLine($0) ? nil : $0 }
+        reach = PulseComposeReach(saved: post, place: place)
         media = PostMediaItem.items(
             urls: post.mediaURLs,
             types: post.mediaTypes,
@@ -64,10 +118,29 @@ extension PulseComposePostFacts {
 extension PulseComposeViewModel {
     /// What the card shows beside the form's words: the saved post's own, or what `request` would put on a new one.
     func previewFacts(for request: PostCreateRequest) -> PulseComposePostFacts {
-        savedPost ?? PulseComposePostFacts(
-            note: noteForOthers(on: request),
-            place: placeForOthers(on: request),
-            quoted: contentState.quoted
+        if let savedPost { return savedPost }
+        let place = placeForOthers(on: request)
+        let photo = photoTakenAtPlace(for: request)
+        return PulseComposePostFacts(
+            note: noteForOthers(on: request, photo: photo),
+            place: place,
+            quoted: contentState.quoted,
+            // A Heads up is about an area: its photo is marked, and its place stays approximate.
+            reach: reachForOthers(on: request, place: place, isExact: photo != nil && request.postType != "alert")
+        )
+    }
+
+    /// Who the post goes to. The map shows its exact place only when a photo or video was taken there; everyone else's
+    /// copy of any other post has the area (`postPrecisionForOthers`, `backend/services/feedService.js`).
+    private func reachForOthers(on request: PostCreateRequest, place: String?, isExact: Bool) -> PulseComposeReach? {
+        guard request.audience == "nearby" else { return .connections }
+        // "Followers", on the older one-screen composer: the server has no such people any more.
+        guard request.visibility != "followers" else { return nil }
+        return .nearby(
+            place,
+            map: isExact ? "The map shows the exact place." : "The map shows the area, not the exact spot.",
+            opensByLink: request.postAs != "pen_name"
+                && PostShareAudience.isOpen(readScope: nil, visibility: request.visibility, audience: request.audience)
         )
     }
 
@@ -86,15 +159,12 @@ extension PulseComposeViewModel {
         return request.postAs == "home" ? String(label.prefix { $0 != "," }) : label
     }
 
-    /// "Photo taken here", with the day once that is more than a week ago (`FeedPostDTO.photoProvenanceLabel`), or
-    /// "Visitor", as the feed marks a post for other people. A post under a made-up name says neither.
-    private func noteForOthers(on request: PostCreateRequest) -> String? {
+    /// "Photo taken here" for the photo that places the post, or "Visitor", as the feed marks a post for other people. A
+    /// post under a made-up name says neither.
+    private func noteForOthers(on request: PostCreateRequest, photo: PulseComposePhoto?) -> String? {
         guard request.postAs != "pen_name" else { return nil }
-        guard let photo = photoTakenAtPlace(for: request) else { return isVisitorPost ? "Visitor" : nil }
-        guard let taken = photo.capturedAt, Date().timeIntervalSince(taken) > 7 * 86400 else { return "Photo taken here" }
-        let month = Date.FormatStyle.dateTime.month(.abbreviated)
-        let isThisYear = Calendar.current.isDate(taken, equalTo: Date(), toGranularity: .year)
-        return "Photo taken here " + (isThisYear ? "on \(taken.formatted(month.day()))" : "in \(taken.formatted(month.year()))")
+        if let photo { return PostPhotoMark.label(takenAt: photo.capturedAt) }
+        return isVisitorPost ? "Visitor" : nil
     }
 
     /// The attachment that marks the post "Photo taken here", by the server's rule (`backend/routes/posts.js`, "A photo
