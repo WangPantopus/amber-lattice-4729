@@ -98,13 +98,17 @@ public struct MarketplaceView: View {
 
     // MARK: - Search
 
+    /// The search and the chips stand beside each other.
+    private var barsInRow: Bool {
+        FoldClearRowRoom.fits(width: barsWidth, dynamicTypeSize: dynamicTypeSize)
+    }
+
     private var bars: some View {
-        let inRow = FoldClearRowRoom.fits(width: barsWidth, dynamicTypeSize: dynamicTypeSize)
-        return Group {
+        Group {
             if isInitialLoading {
-                MarketplaceChromeSkeleton(inRow: inRow, hinge: hinge)
+                MarketplaceChromeSkeleton(inRow: barsInRow, hinge: hinge)
             } else {
-                FoldClearRow(inRow: inRow, hinge: hinge, widestLeading: FoldClearRowRoom.widestSearch) {
+                FoldClearRow(inRow: barsInRow, hinge: hinge, widestLeading: FoldClearRowRoom.widestSearch) {
                     searchBar
                 } trailing: {
                     categoryChipRow
@@ -144,7 +148,8 @@ public struct MarketplaceView: View {
         .background(Theme.Color.appSurfaceSunken)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s2)
+        // Level with the chips beside it.
+        .padding(.top, barsInRow ? Spacing.s0 : Spacing.s2)
         .accessibilityIdentifier("marketplaceSearchBar")
     }
 
@@ -286,6 +291,14 @@ public struct MarketplaceView: View {
                     ListingSkeletonCard(photoHeight: photoHeight)
                     ListingSkeletonCard(photoHeight: photoHeight)
                 }
+                // A big screen may show the last cards the whole time: after a refresh they don't appear again.
+                if WideLayout.isBigScreen, let last = rows.last {
+                    Color.clear
+                        .frame(height: 1)
+                        .id("more-\(viewModel.pagesTaken)")
+                        .onAppear { Task { await viewModel.loadMoreIfNeeded(currentId: last.id) } }
+                        .accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s1)
@@ -348,7 +361,7 @@ private struct MarketplaceChromeSkeleton: View {
         FoldClearRow(inRow: inRow, hinge: hinge, widestLeading: FoldClearRowRoom.widestSearch) {
             Shimmer(height: 44, cornerRadius: Radii.lg)
                 .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
+                .padding(.top, inRow ? Spacing.s0 : Spacing.s2)
         } trailing: {
             HStack(spacing: Spacing.s2) {
                 ForEach(Array([50, 64, 76, 60, 84].enumerated()), id: \.offset) { _, width in

@@ -25,6 +25,11 @@ public struct GigsFeedView: View {
     /// The room the bars over the feed are offered, and the Duo's fold where it runs down them.
     @State private var barsWidth: CGFloat = 0
     @State private var hinge: PlaceHinge?
+    /// The task open beside the list on a big screen, or over it once the screen got narrow.
+    @State private var openedItem = BesideForm<OpenedFeedItem>()
+    @State private var opensBeside = false
+    /// Where a tap was going while a question typed in the open task wasn't sent.
+    @State private var leaving: (@MainActor () -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let onOpenGig: @MainActor (String) -> Void
     private let onCompose: @MainActor (GigsCategory) -> Void
@@ -36,6 +41,7 @@ public struct GigsFeedView: View {
     private let onOpenSupportTrain: @MainActor (String) -> Void
     private let onOpenMyTasks: (@MainActor () -> Void)?
     private let onOpenMySupportTrains: (@MainActor () -> Void)?
+    private var backAnswersEscape = false
 
     /// Two inits instead of a single `viewModel: GigsFeedViewModel =
     /// GigsFeedViewModel()` default: the Xcode 16.4 / Swift 6.1.2 compiler
@@ -93,11 +99,16 @@ public struct GigsFeedView: View {
         ZStack(alignment: .bottomTrailing) {
             VStack(spacing: Spacing.s0) {
                 topBar
+                // The list's own bars go with it while the open task covers it.
                 bars
-                if let suggestion = viewModel.radiusSuggestion {
+                    .frame(height: isListCovered ? 0 : nil, alignment: .top)
+                    .opacity(isListCovered ? 0 : 1)
+                    .allowsHitTesting(!isListCovered)
+                    .accessibilityHidden(isListCovered)
+                if let suggestion = viewModel.radiusSuggestion, !isListCovered {
                     notice(radiusSuggestionBanner(suggestion))
                 }
-                if viewModel.showsDraftBanner {
+                if viewModel.showsDraftBanner, !isListCovered {
                     notice(draftBanner)
                 }
                 content
@@ -105,17 +116,25 @@ public struct GigsFeedView: View {
             .background(Theme.Color.appBg)
             // The list on a big screen has the button in its own corner, beside the open task.
             if !showsListOnBigScreen {
-                FeedComposeFAB(accessibilityLabel: "Post a task") {
-                    onCompose(viewModel.activeCategory)
-                }
-                .padding(.trailing, Spacing.s4)
-                .padding(.bottom, Spacing.s10)
+                FeedComposeFAB(accessibilityLabel: "Post a task", action: postTask)
+                    .padding(.trailing, Spacing.s4)
+                    .padding(.bottom, Spacing.s10)
             }
         }
         // The sections' cards and a task beside the list take the window's width, not the reading column's.
         .readableColumnWidens(
             from: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
         )
+        .asksBeforeDiscarding($openedItem, replacesBack: false) {
+            openedItem.close()
+            leaving?()
+            leaving = nil
+        }
+        .swipeBackDisabled(openedItem.hasChanges)
+        // A page pushed over the feed keeps its own keys, and Esc leaves a text box first.
+        .closesOnEscape(enabled: backAnswersEscape && onBack != nil && !TextEditingState.shared.isEditing) {
+            if let onBack { leaveTask(onBack) }
+        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task {
             await viewModel.load()
@@ -137,6 +156,27 @@ public struct GigsFeedView: View {
         .overlay(alignment: .bottom) { if !showsListOnBigScreen { undoOverlay } }
         .overlay(alignment: .bottom) { if !showsListOnBigScreen { toastOverlay } }
         .accessibilityIdentifier("gigsFeed")
+    }
+
+    /// For the feed opened over a tab: Esc does what its Back does.
+    func closingOnEscape() -> Self {
+        var feed = self
+        feed.backAnswersEscape = true
+        return feed
+    }
+
+    // MARK: - The task open beside the list
+
+    /// Goes on at once, or first asks about a question typed in the open task and not sent.
+    private func leaveTask(_ go: @escaping @MainActor () -> Void) {
+        leaving = go
+        guard openedItem.canLeave() else { return }
+        leaving = nil
+        go()
+    }
+
+    private var isListCovered: Bool {
+        showsListOnBigScreen && openedItem.item != nil && !opensBeside
     }
 
     // MARK: - The bars over the feed
@@ -355,7 +395,7 @@ public struct GigsFeedView: View {
     private var topBar: some View {
         HStack(spacing: Spacing.s1) {
             if let onBack {
-                Button(action: onBack) {
+                Button { leaveTask(onBack) } label: {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
                 }
@@ -411,7 +451,7 @@ public struct GigsFeedView: View {
             ForEach(GigsFeedScope.allCases) { scope in
                 let active = viewModel.feedScope == scope
                 Button {
-                    Task { await viewModel.selectScope(scope) }
+                    leaveTask { Task { await viewModel.selectScope(scope) } }
                 } label: {
                     Text(scope.label)
                         .font(.system(size: 13, weight: .semibold))
@@ -488,7 +528,7 @@ public struct GigsFeedView: View {
 
     private var categoryChipRow: some View {
         GigsCategoryChipRow(active: viewModel.activeCategory) { category in
-            Task { await viewModel.selectCategory(category) }
+            leaveTask { Task { await viewModel.selectCategory(category) } }
         }
     }
 
@@ -551,17 +591,22 @@ public struct GigsFeedView: View {
                 viewModel: viewModel,
                 onOpenGig: onOpenGig,
                 onOpenSupportTrain: onOpenSupportTrain,
-                onCompose: { onCompose(viewModel.activeCategory) },
-                list: { opener in
-                    feed(opener)
-                        // What the list has to say stays over it, off the open task's buttons.
-                        .overlay(alignment: .bottom) { undoOverlay }
-                        .overlay(alignment: .bottom) { toastOverlay }
-                }
-            )
+                onCompose: postTask,
+                beside: $openedItem,
+                isBeside: $opensBeside
+            ) { opener in
+                feed(opener)
+                    // What the list has to say stays over it, off the open task's buttons.
+                    .overlay(alignment: .bottom) { undoOverlay }
+                    .overlay(alignment: .bottom) { toastOverlay }
+            }
         } else {
             feed(nil)
         }
+    }
+
+    private func postTask() {
+        onCompose(viewModel.activeCategory)
     }
 
     /// `opener`: how a row opens on a big screen; nil on phones, where it pushes.
@@ -584,7 +629,7 @@ public struct GigsFeedView: View {
         } else if WideLayout.mayBeBigScreen {
             ScrollView {
                 FoldClearGrid(phone: 1, minimum: Self.narrowestRow, spacing: Spacing.s2) {
-                    ForEach(0..<6, id: \.self) { index in
+                    ForEach(0..<(WideLayout.isBigScreen ? 6 : 4), id: \.self) { index in
                         FeedSkeletonCard(withTitle: index == 1)
                     }
                 }

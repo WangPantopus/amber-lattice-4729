@@ -49,10 +49,13 @@ struct GigsFeedBesideDetail<ListContent: View>: View {
     let onOpenSupportTrain: @MainActor (String) -> Void
     /// The "Post a task" button, in the list's own corner: never over the open task's buttons.
     let onCompose: @MainActor () -> Void
+    /// The open item; asks first while a question typed in it wasn't sent.
+    @Binding var beside: BesideForm<OpenedFeedItem>
+    /// It stands beside the list, not over it (a window that was narrowed, a Duo that was folded).
+    @Binding var isBeside: Bool
     @ViewBuilder let list: (GigsFeedRowOpener) -> ListContent
 
     @Environment(\.openBeside) private var openBeside
-    @State private var opened: OpenedFeedItem?
     /// What the rows were read for when the open item was last among them.
     @State private var openedFilter: RowFilter?
     /// The open item, changed from its own screen: when that takes it out of the rows it stays, as it is now.
@@ -62,10 +65,13 @@ struct GigsFeedBesideDetail<ListContent: View>: View {
         Group {
             if let openBeside, showsRows || opened != nil {
                 ListBesideDetail(
-                    opened: $opened,
+                    opened: $beside.opened,
                     hasRows: showsRows,
                     onItemChanged: openedItemChanged,
-                    list: { beside in column(beside: beside ? openBeside : nil) },
+                    list: { hasRoom in
+                        column(beside: hasRoom ? openBeside : nil)
+                            .onChange(of: hasRoom, initial: true) { _, now in isBeside = now }
+                    },
                     detail: { item in screen(for: item, from: openBeside) ?? AnyView(EmptyView()) },
                     placeholder: { note }
                 )
@@ -74,9 +80,17 @@ struct GigsFeedBesideDetail<ListContent: View>: View {
                 column(beside: nil)
             }
         }
+        .onChange(of: opened) { _, _ in
+            openedFilter = filter
+            changed = nil
+        }
         .onChange(of: rowIDs) { _, now in
             if let now { closeOnceGone(from: now) }
         }
+    }
+
+    private var opened: OpenedFeedItem? {
+        beside.item
     }
 
     private func column(beside openBeside: OpenBeside?) -> some View {
@@ -113,9 +127,7 @@ struct GigsFeedBesideDetail<ListContent: View>: View {
 
     private func open(_ item: OpenedFeedItem, beside openBeside: OpenBeside?) {
         if let openBeside, screen(for: item, from: openBeside) != nil {
-            opened = item
-            openedFilter = filter
-            changed = nil
+            beside.show(item)
             return
         }
         switch item {
@@ -126,26 +138,26 @@ struct GigsFeedBesideDetail<ListContent: View>: View {
 
     /// The open item closes when the list lets go of it: another scope, category, sort or filter without it, "Not
     /// interested", or a refresh that has every task and not this one. It stays while the rows are being read, when its
-    /// own change took it out of them (a bid accepted), and while there are pages below that weren't read again yet.
+    /// own change took it out of them (a bid accepted), while there are pages below that weren't read again yet, and
+    /// while it holds a question that wasn't sent.
     private func closeOnceGone(from rowIDs: [String]) {
         guard let opened else { return }
         if rowIDs.contains(opened.rowID) {
             openedFilter = filter
+        } else if beside.hasChanges {
+            return
         } else if openedFilter != filter || viewModel.pendingUndo != nil {
-            close()
+            beside.close()
         } else if changed != opened, !viewModel.hasMore {
-            close()
+            beside.close()
         }
-    }
-
-    private func close() {
-        opened = nil
-        changed = nil
     }
 
     private func openedItemChanged() {
         let item = opened
         changed = item
+        // A chip or a sort may have changed since it was opened without changing the rows.
+        if let item, rowIDs?.contains(item.rowID) == true { openedFilter = filter }
         Task {
             await viewModel.refresh()
             // Still among the rows: a later refresh without it closes it as any other.

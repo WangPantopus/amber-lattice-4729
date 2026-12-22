@@ -104,11 +104,10 @@ public struct TasksTabRoot: View {
                 onOpenMyTasks: { path.append(.myTasks) },
                 onOpenMySupportTrains: { path.append(.supportTrains) }
             )
+            .closingOnEscape()
             .readableColumn()
             .environment(\.openBeside, openBeside(from: nil))
             .toolbar(.hidden, for: .navigationBar)
-            // The feed's Back; a page pushed over it keeps its own keys, and Esc leaves a text box first.
-            .closesOnEscape(enabled: onClose != nil && !TextEditingState.shared.isEditing) { onClose?() }
             .swipesBackFromEdge()
             .navigationDestination(for: TasksRoute.self) { route in
                 destination(for: route)
