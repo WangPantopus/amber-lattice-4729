@@ -28,6 +28,12 @@ public final class CreatorInboxViewModel {
     private var threads: [PersonaThreadDTO] = []
     /// The thread opened beside the list from the filter it shows: it keeps its row there though it is read now.
     private var keptThreadId: String?
+    /// The threads opened beside the list: a reply typed in one and not sent is still there when it is opened again.
+    @ObservationIgnored private var threadModels: [String: PersonaDmThreadViewModel] = [:]
+    /// Counts the reads of the threads: an answer older than the newest read is dropped.
+    @ObservationIgnored private var threadReads = 0
+    /// A thread was read while the list loaded, which may have asked for its rows before that.
+    @ObservationIgnored private var refreshesAfterLoad = false
     /// Persona whose inbox this is — the `:id` path segment every
     /// `/api/personas/:id/dms/...` call from a row needs, and the Beacon
     /// the "Send a broadcast" prompt composes for.
@@ -47,6 +53,15 @@ public final class CreatorInboxViewModel {
     }
 
     public func load() async {
+        await read()
+        if refreshesAfterLoad {
+            refreshesAfterLoad = false
+            await refreshThreads()
+        }
+    }
+
+    private func read() async {
+        threadReads += 1
         state = .loading
         do {
             let me: PersonaMeResponse = try await api.request(AudienceProfileEndpoints.me)
@@ -84,17 +99,32 @@ public final class CreatorInboxViewModel {
     /// Reads the threads again without the loading frame, for a thread that was read or answered beside the list. The
     /// rows stay as they are when it fails.
     public func refreshThreads() async {
-        guard case .loaded = state else { return }
+        guard case .loaded = state else {
+            if case .loading = state { refreshesAfterLoad = true }
+            return
+        }
+        threadReads += 1
+        let read = threadReads
         guard let response: PersonaThreadsResponse =
             try? await api.request(PersonaDmEndpoints.threads(personaId: personaId)) else { return }
-        guard case .loaded = state else { return }
+        guard read == threadReads, case .loaded = state else { return }
         threads = response.threads
         rebuild()
     }
 
     public func threadOpenedBeside(id: String) {
         keptThreadId = id
+        // The others are kept only for what was typed in them or is being sent.
+        threadModels = threadModels.filter { $0.key == id || !$0.value.draft.isEmpty || $0.value.isSending }
         rebuild()
+    }
+
+    /// The thread beside the list, the same one each time it is opened while something typed in it waits.
+    func threadModel(personaId: String, threadId: String) -> PersonaDmThreadViewModel {
+        if let kept = threadModels[threadId] { return kept }
+        let model = PersonaDmThreadViewModel(personaId: personaId, threadId: threadId, api: api)
+        threadModels[threadId] = model
+        return model
     }
 
     public func selectFilter(_ filter: CreatorInboxFilter) {

@@ -59,9 +59,12 @@ struct AssistantMemoryPane: View {
     let row: AssistantMemoryViewModel.Row
     /// The words typed and not saved; nil while they are as saved.
     @Binding var draft: String?
+    /// Why the words couldn't be saved. Kept with the draft, so it is still there when the fact is opened again.
+    @Binding var error: String?
+    /// A save or a delete of this fact is still running, from this pane or an earlier one.
+    let isBusy: Bool
     let onSave: (String) async -> String?
     let onClose: () -> Void
-    @State private var error: String?
     @State private var isSaving = false
     @FocusState private var focused: Bool
 
@@ -97,6 +100,7 @@ struct AssistantMemoryPane: View {
         HStack(spacing: Spacing.s3) {
             Button("Cancel") {
                 draft = nil
+                error = nil
                 onClose()
             }
             .foregroundStyle(Theme.Color.primaryInk)
@@ -127,17 +131,20 @@ struct AssistantMemoryPane: View {
     }
 
     private var canSave: Bool {
-        !isSaving && trimmed.count >= 3 && trimmed.count <= 280 && trimmed != row.fact
+        !isSaving && !isBusy && trimmed.count >= 3 && trimmed.count <= 280 && trimmed != row.fact
     }
 
     private func save() async {
+        let sent = trimmed
         isSaving = true
         defer { isSaving = false }
-        if let message = await onSave(trimmed) {
+        if let message = await onSave(sent) {
             error = message
-        } else {
-            draft = nil
-            onClose()
+            return
         }
+        // Words typed while it saved stay in the open editor, to be saved too.
+        guard let draft, draft.trimmingCharacters(in: .whitespacesAndNewlines) == sent else { return }
+        self.draft = nil
+        onClose()
     }
 }

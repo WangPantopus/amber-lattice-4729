@@ -269,6 +269,9 @@ public struct NewMessageView: View {
                         .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
                     }
                 }
+                // Its own container: the cards' order counts within their section, so VoiceOver reads one section
+                // after the other.
+                .accessibilityElement(children: .contain)
             } else {
                 contactCard {
                     ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in

@@ -19,6 +19,8 @@ struct AssistantMemoryView: View {
     @State private var openedId: String?
     /// Words typed beside the list and not saved, by fact: opening another one doesn't lose them.
     @State private var drafts: [String: String] = [:]
+    /// Why each fact's words couldn't be saved, until they are changed.
+    @State private var saveErrors: [String: String] = [:]
     private let onBack: @MainActor () -> Void
 
     init(viewModel: AssistantMemoryViewModel = AssistantMemoryViewModel(), onBack: @escaping @MainActor () -> Void) {
@@ -108,10 +110,16 @@ struct AssistantMemoryView: View {
 
     @ViewBuilder private var pane: some View {
         if let row = openedRow {
-            AssistantMemoryPane(row: row, draft: $drafts[row.id]) { fact in
+            AssistantMemoryPane(
+                row: row,
+                draft: $drafts[row.id],
+                error: $saveErrors[row.id],
+                isBusy: viewModel.busyIds.contains(row.id)
+            ) { fact in
                 let problem = await viewModel.save(row, fact: fact)
-                // Deleted on another device: its editor went with it, so the reason shows over the list.
-                if let problem, !viewModel.rows.contains(where: { $0.id == row.id }) {
+                // Another fact is open by now, or this one was deleted on another device: its editor is gone, so the
+                // reason shows over the list.
+                if let problem, openedRow?.id != row.id {
                     viewModel.toast = ToastMessage(text: problem, kind: .error)
                 }
                 return problem

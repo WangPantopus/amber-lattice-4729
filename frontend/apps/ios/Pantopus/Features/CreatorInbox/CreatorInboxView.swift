@@ -62,7 +62,7 @@ public struct CreatorInboxView: View {
                 opened: $openedThread,
                 list: { beside in content(beside: beside) },
                 detail: { thread in
-                    PersonaDmThreadView(personaId: thread.personaId, threadId: thread.threadId)
+                    PersonaDmThreadView(viewModel: viewModel.threadModel(personaId: thread.personaId, threadId: thread.threadId))
                         .onThreadChanged { Task { await viewModel.refreshThreads() } }
                         .readableColumn()
                 },
