@@ -15,8 +15,11 @@ struct BusinessReviewSheet: View {
     /// Closed without posting; a sentence when it can't be posted.
     let onClose: @MainActor (String?) -> Void
 
-    /// The iPad card's height for this form at the default text size.
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 600
+    /// How tall the form and the button's bar are, for a card sized to them on an iPad: it grows with the photos.
+    @State private var height: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
+    /// Photos dropped on it are still on their way.
+    @State private var isLoadingDrop = false
 
     var body: some View {
         NavigationStack {
@@ -53,6 +56,7 @@ struct BusinessReviewSheet: View {
                 }
                 .padding(Spacing.s4)
                 .frame(maxWidth: 640)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -71,7 +75,7 @@ struct BusinessReviewSheet: View {
                     title: model.posted == nil ? "Post review" : model.photos.isEmpty ? "Done" : "Send the photos again",
                     error: model.error,
                     isSending: model.isPosting,
-                    isEnabled: model.rating > 0 && !model.isReadingPhotos,
+                    isEnabled: model.rating > 0 && !model.isReadingPhotos && !isLoadingDrop,
                     identifier: "reviewSheet"
                 ) {
                     Keyboard.close()
@@ -81,10 +85,26 @@ struct BusinessReviewSheet: View {
                     case .stay: break
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             }
         }
         .interactiveDismissDisabled(model.isPosting || model.posted != nil)
-        .frame(idealHeight: cardHeight)
+        .acceptsDroppedPhotos(
+            limit: max(1, model.photoRoom),
+            enabled: model.photoRoom > 0 && !model.isReadingPhotos && !model.isPosting,
+            isLoading: $isLoadingDrop
+        ) { dropped in
+            Task {
+                await model.addPhotos(of: dropped.count) {
+                    var photos: [ReviewPhoto] = []
+                    for photo in dropped {
+                        if let photo = await ReviewPhoto(picked: photo.data) { photos.append(photo) }
+                    }
+                    return photos
+                }
+            }
+        }
+        .quoteCardHeight(height + barHeight)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("reviewSheet")
         .closesOnEscape(model.posted == nil ? "Cancel" : "Done", enabled: leavesByKey, perform: leave)

@@ -182,12 +182,13 @@ struct WhosFreeView: View {
     private var weekBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
+                // Notes over and under the days keep a column's width, clear of the Duo's fold.
                 if isOffline {
-                    offlineBanner
+                    offlineBanner.overColumnsReadingWidth()
                 }
                 filterChips
                 if viewModel.hasNoFreeTime {
-                    emptyBanner
+                    emptyBanner.overColumnsReadingWidth()
                 }
                 WhosFreeLegend(hasUnknownMember: viewModel.hasUnknownMember)
                 WhosFreeWeek(
@@ -198,7 +199,7 @@ struct WhosFreeView: View {
                 )
                 .opacity(isOffline ? 0.6 : 1)
                 if !viewModel.hasNoFreeTime {
-                    footnote
+                    footnote.overColumnsReadingWidth()
                 }
             }
             .padding(.horizontal, WideLayout.margin(in: width))
@@ -385,8 +386,8 @@ struct WhosFreeView: View {
             .buttonStyle(.plain)
         }
         .padding(Spacing.s3)
-        // Design whos-free-frames.jsx:42 specifies width:134; the whole week's label also says the day.
-        .frame(width: selected.day == nil ? 134 : 200)
+        // Design whos-free-frames.jsx:42 specifies width:134; on a big screen each option stands on one line.
+        .frame(width: WideLayout.isBigScreen ? 200 : 134)
     }
 
     // MARK: Loading

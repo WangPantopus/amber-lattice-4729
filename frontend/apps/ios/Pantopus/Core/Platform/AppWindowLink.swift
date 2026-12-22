@@ -123,6 +123,8 @@ enum AppWindowLinks {
     private static var arriving: [String: AppWindowLink] = [:]
     /// What the windows that are up show, by scene id.
     private static var shown: [String: AppWindowLink] = [:]
+    /// The other windows were cleared for the sign-out that is on now.
+    private static var isCleared = false
 
     static func arrives(_ link: AppWindowLink, in scene: UIWindowScene) {
         arriving[scene.session.persistentIdentifier] = link
@@ -158,6 +160,7 @@ enum AppWindowLinks {
     /// is left with, or comes back to, what the last person had open. Every window says so when it hears of it, in no
     /// order to rely on; the first does it for all of them.
     static func signedOut() {
+        AppScenes.shared.dropOpenings()
         let kept = AppScenes.current?.session.persistentIdentifier
         for session in UIApplication.shared.openSessions where isMarked(session) {
             set(nil, for: session.persistentIdentifier)
@@ -166,6 +169,29 @@ enum AppWindowLinks {
             guard session.persistentIdentifier != kept else { continue }
             UIApplication.shared.requestSceneSessionDestruction(session, options: nil)
         }
+    }
+
+    /// Someone signed out just now: what the other windows, those that stay, still have of theirs goes too. A page UIKit
+    /// put over one (Stripe's) doesn't go with the tabs under it, and one that is away keeps its old picture in the app
+    /// switcher until iOS is asked for a new one.
+    /// Once per sign-out: a window that hears of it late would close the sign-in form open in another by then. A session
+    /// can end by itself while no window is on screen: then every one of them is cleared.
+    static func clearOtherWindows() {
+        guard !isCleared, UIApplication.shared.supportsMultipleScenes else { return }
+        isCleared = true
+        let kept = AppScenes.current.flatMap { $0.isOnScreen ? $0 : nil }
+        for session in UIApplication.shared.openSessions where session.role == .windowApplication && session != kept?.session {
+            let scene = session.scene as? UIWindowScene
+            for window in scene?.windows ?? [] where window.rootViewController?.presentedViewController != nil {
+                window.rootViewController?.dismiss(animated: false)
+            }
+            if scene?.isOnScreen != true { UIApplication.shared.requestSceneSessionRefresh(session) }
+        }
+    }
+
+    /// Nobody is signed out any more: the next sign-out clears again.
+    static func signedIn() {
+        isCleared = false
     }
 
     private static func mark(_ session: UISceneSession, with link: AppWindowLink?) {
@@ -283,10 +309,15 @@ private struct OpensWindowLink: ViewModifier {
             .onChange(of: sceneID, initial: true) { _, id in
                 if let id, let link = AppWindowLinks.takeArriving(for: id) { remember(link) }
             }
-            .onChange(of: isSignedOut) { _, signedOut in
-                guard signedOut else { return }
+            // At the start too: a session can end while no window is up (a push the server answered with 401).
+            .onChange(of: isSignedOut, initial: true) { before, signedOut in
+                guard signedOut else {
+                    AppWindowLinks.signedIn()
+                    return
+                }
                 stored = ""
                 AppWindowLinks.signedOut()
+                if !before { AppWindowLinks.clearOtherWindows() }
             }
             .onChange(of: Naming(account: account, isLockOn: appLock.preferenceEnabled)) { old, new in
                 // Signing in with the lock on starts locked, and the names were plain already.

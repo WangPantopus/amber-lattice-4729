@@ -8,7 +8,7 @@
 import SwiftUI
 import UIKit
 
-/// Where a screen's keys live: in use while its view is in a window and no sheet, cover or popover is up over it.
+/// Where a screen's keys live: in use while its view is in a window and no other page, sheet, cover or popover is up over it.
 @MainActor
 final class KeyPlace {
     let id = UUID()
@@ -21,12 +21,13 @@ final class KeyPlace {
         return !isLeaving
     }
 
-    /// The page or sheet this is in is on its way out: a second press, or the key still held, is for what shows after it.
+    /// The page or sheet this is in is on its way out, or another page slides in over it, however long that takes: a second
+    /// press, or the key still held, is for what shows after it, and a second Return opens nothing twice.
     private var isLeaving: Bool {
         var next = controller
         while let page = next {
             if page.isBeingDismissed { return true }
-            if let stack = page.parent as? UINavigationController, !stack.viewControllers.contains(page) { return true }
+            if let stack = page.parent as? UINavigationController, stack.topViewController !== page { return true }
             next = page.parent
         }
         return false

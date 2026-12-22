@@ -16,6 +16,8 @@ struct ReinventedPostWindowColumn: View {
     @State private var replies: MomentRepliesModel?
     @State private var reporting: MomentReplyDTO?
     @FocusState private var typing: Bool
+    /// Typing here is what holds the Moment still.
+    @State private var holdsStill = false
 
     private var model: MomentsViewerModel {
         session.model
@@ -65,7 +67,17 @@ struct ReinventedPostWindowColumn: View {
         // (I-M6): watched by the Moment alone, the column kept what it had read before the change.
         .task(id: "\(model.moment?.id ?? "")|\(model.shownReplies != nil)") { await readReplies() }
         // Typing here holds the Moment still, as the viewer's own reply box does.
-        .onChange(of: typing) { _, focused in model.replying = focused }
+        .onChange(of: typing) { _, focused in
+            holdsStill = focused
+            model.replying = focused
+        }
+        // The column can go while someone types in it (the open Duo turned upright, Seen by in its place): nothing says the
+        // keyboard left it then, and the Moment would stay paused.
+        .onDisappear {
+            guard holdsStill else { return }
+            holdsStill = false
+            model.replying = session.replyFocused || session.showsReactions
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reinventedPulse.window.column")
     }

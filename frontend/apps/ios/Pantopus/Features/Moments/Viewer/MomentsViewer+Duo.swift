@@ -6,9 +6,11 @@
 //  2026-11-11). Closed (C3–C5): the picture fills the column beside the side
 //  strip, which is a phone photo's shape, and Close, More and Sound move into
 //  the strip under the clock, with the reaction button at its bottom. Open
-//  upright (U2), and until their own layouts land open sideways and on a
-//  table: the Moment shows whole in its tall shape over a blurred copy of
-//  itself, the header below the clock corner.
+//  upright (U2): the Moment shows whole in its tall shape over a blurred copy
+//  of itself, the header below the clock corner. Opened out or turned sideways
+//  while a Moment is watched full screen (one opened there plays beside the
+//  map instead): the Moment in the left half, its words, signals and replies
+//  in the right.
 //
 
 import SwiftUI
@@ -81,7 +83,7 @@ extension MomentsViewer {
         }
     }
 
-    // MARK: - Upright (and, for now, open sideways and on a table)
+    // MARK: - Upright, and open sideways
 
     /// Board U2: the Moment whole, as tall as the screen, over a blurred copy of itself. The picture never moves
     /// for the keyboard; the reply rides above it. Both layers are GeometryReaders, which take exactly the space
@@ -148,7 +150,8 @@ extension MomentsViewer {
     /// same as iPhone simply"). The column holds the Moment's words, signals and public replies with their reply box
     /// (`ReinventedPostWindowColumn`), and on your own Moment Seen by while it is open, so neither covers the Moment as
     /// a sheet. Shown while there is something for it: the signals (`pulse_reinvented` on), shown replies, or Seen by.
-    /// The Duo keeps its approved boards (a real fold), and so does a card beside the map.
+    /// So has the open Duo held sideways, one on each side of its fold (`placementAtFold`). Held upright it keeps its
+    /// approved board (U2), and so does a card beside the map.
     var columnBeside: Bool {
         guard holdsColumn else { return false }
         return signalsOn || model.shownReplies != nil || (session.showsSeenBy && model.isMine)
@@ -157,7 +160,7 @@ extension MomentsViewer {
 
     /// The window is one a column can stand in, whether there is something for it now or not.
     var holdsColumn: Bool {
-        !isCard && duo.pose.isWide && duo.fold == nil
+        !isCard && duo.pose.isWide
     }
 
     /// Where the frame and the column go, in the screen's points. Without a column: the frame as tall as the screen in
@@ -165,6 +168,7 @@ extension MomentsViewer {
     /// beside the column allows (as tall as the screen when held sideways), the column level with it, clear of the
     /// status bar and the home indicator.
     func framedPlacement(in size: CGSize) -> (frame: CGRect, column: CGRect?) {
+        if let place = placementAtFold(in: size) { return place }
         guard columnBeside else {
             let width = framedWidth(in: size)
             return (CGRect(x: ((size.width - width) / 2).rounded(), y: 0, width: width, height: size.height), nil)
@@ -180,6 +184,22 @@ extension MomentsViewer {
         let top = max(frame.minY, duo.insets.top + Spacing.s3, duo.occludedBottom(from: columnLeft, to: columnLeft + column) + Spacing.s2)
         let bottom = min(frame.maxY, size.height - max(duo.insets.bottom, Spacing.s3))
         return (frame, CGRect(x: columnLeft, y: top, width: column, height: max(bottom - top, 0)))
+    }
+
+    /// The open Duo held sideways: the Moment in its 9:16 shape in the middle of the left half, where the camera's picture
+    /// is (board O7), and the column where the card beside the map is (board O2), so half folded like a book the picture, the
+    /// name and the reply box keep off the crease. With nothing for the column the Moment stands in the middle of the screen
+    /// while the Duo lies flat. Nil on every other screen.
+    private func placementAtFold(in size: CGSize) -> (frame: CGRect, column: CGRect?)? {
+        guard duo.fold != nil, duo.pose.isWide, columnBeside || duo.pose == .wide(book: true) else { return nil }
+        let half = duo.leftHalf.width
+        let room = CGSize(width: max(half - 2 * Spacing.s3, 0), height: duo.card.height)
+        let width = min(room.width, (room.height * Self.tallShape).rounded())
+        let height = min(room.height, (width / Self.tallShape).rounded())
+        let frame = CGRect(
+            x: ((half - width) / 2).rounded(), y: ((size.height - height) / 2).rounded(), width: width, height: height
+        )
+        return (frame, columnBeside ? duo.card : nil)
     }
 
     // MARK: - The Moment in a column or a frame
