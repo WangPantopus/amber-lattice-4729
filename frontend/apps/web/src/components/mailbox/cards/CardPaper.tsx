@@ -10,7 +10,7 @@
 // ============================================================
 
 import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { cardTrimmedPicture, firstNameOf, isVerseReference, PAPER_SERIF, postmarkDay, seededRandom } from './cardArt';
+import { cardTrimmedPicture, firstNameOf, isVerseReference, PAPER_SERIF, postmarkDay, postmarkYear, seededRandom } from './cardArt';
 import { cardHand, cardPen } from './cardFont';
 import { SignatureInk, drawableSignature } from './cardSignature';
 import type { CardSignature } from '@pantopus/api';
@@ -345,7 +345,7 @@ export function PaperFront({
         <img src={cardTrimmedPicture(design)} alt="" className={styles.photo} draggable={false} />
         <div className={`${styles.caption} ${isVerseReference(text) ? styles.verse : cardHand.className}`} style={{ fontSize: `${captionSize}cqw` }}>{text}</div>
         <div className={styles.year}>{strip ?? pageStrip ?? `CHRISTMAS, ${year}`}</div>
-        <div className={styles.pm}><CardPostmarkSvg day={day} year={year} /></div>
+        <div className={styles.pm}><CardPostmarkSvg day={day} year={postmarkYear(mailedOn || new Date().toISOString(), year)} /></div>
         <div className={`${styles.grain} ${styles.grainFront}`} />
         <div className={styles.edges} />
         {children}

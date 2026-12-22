@@ -30,6 +30,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { isMissingName } from '@/components/profile/NamePrompt';
 import { launchFeatures } from '@/lib/featureFlags';
 import CardLinkScene, { cardLinkStyles as table, type CardLinkSceneFront } from './cards/CardLinkScene';
+import NewYearNight from './cards/NewYearNight';
 import { PaperFront } from './cards/CardPaper';
 import CardTable, { type TableMenuItem } from './cards/CardTable';
 import { firstNameOf } from './cards/cardArt';
@@ -53,8 +54,17 @@ type ClosedCode = Extract<EscrowClaimErrorCode, 'MAIL_LINK_INVALID' | 'MAIL_CLAI
 type ViewState =
   | { phase: 'loading' }
   | { phase: 'closed'; code: ClosedCode; card?: boolean; said?: string }
-  /** `improved`: the read said the card improvements of November 28 are on (absent: the page from before them). */
-  | { phase: 'ready'; letter: Letter; improved: boolean };
+  /**
+   * `improved`: the read said the card improvements of November 28 are on (absent: the page from before them). `readAt`:
+   * when it was read by this device's clock, to count down beside the server's.
+   */
+  | { phase: 'ready'; letter: Letter; improved: boolean; readAt: number };
+
+/** The reader's time zone: a New Year card opens at midnight there. */
+const timeZoneHere = (): string | undefined => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; }
+};
+const moment = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 
 // A Christmas card (holiday_cards) closes in card words: the server marks its answer `card: true`.
 const closedForCard = (err: unknown): boolean => Boolean((err as { data?: { card?: unknown } } | null)?.data?.card);
@@ -769,11 +779,13 @@ export function CardLinkMissing({ answered }: { answered: boolean }) {
   );
 }
 
-export default function OpenLetterView({ mailId, token, isCard = false }: {
+export default function OpenLetterView({ mailId, token, isCard = false, night = false }: {
   mailId: string;
   token: string;
   /** The server already knows it's a card on the table (launch key card_table): it starts on the table. */
   isCard?: boolean;
+  /** ...and that it's a New Year card: it starts on its night street (NewYearNight). */
+  night?: boolean;
 }) {
   const router = useRouter();
   const signedIn = useSignedIn();
@@ -848,8 +860,8 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
       return;
     }
     setState({ phase: 'loading' });
-    api.mailCompose.getEscrowedMailPublic(mailId, token)
-      .then((res) => { if (!cancelled) setState({ phase: 'ready', letter: res.improved ? res.mail : beforeImprovements(res.mail), improved: Boolean(res.improved) }); })
+    api.mailCompose.getEscrowedMailPublic(mailId, token, timeZoneHere())
+      .then((res) => { if (!cancelled) setState({ phase: 'ready', letter: res.improved ? res.mail : beforeImprovements(res.mail), improved: Boolean(res.improved), readAt: Date.now() }); })
       .catch((err: unknown) => {
         if (cancelled) return;
         setState({ phase: 'closed', code: closedCode(err), card: closedForCard(err) || (isCard && closedCode(err) === 'UNAVAILABLE'), said: closedCode(err) === 'UNAVAILABLE' ? undefined : serverWords(err) });
@@ -887,10 +899,13 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
   // Came in by a card (Growth G6.1): kept on this device, so nothing asks this person for a home address unprompted.
   const cardArrival = state.phase === 'ready' && Boolean(state.letter.card);
   useEffect(() => { if (cardArrival) stampEntryIntent('card'); }, [cardArrival]);
+  // A New Year card is never saved, so it asks nothing of an account: reading the profile with a sign-in that has run out
+  // would send its reader to the sign-in page instead of their card.
+  const webOnly = state.phase === 'ready' && Boolean(state.letter.card?.web_only);
   useEffect(() => {
-    if (signedIn !== true || !ready || hasName !== null) return;
+    if (signedIn !== true || !ready || webOnly || hasName !== null) return;
     void readName();
-  }, [signedIn, ready, hasName]);
+  }, [signedIn, ready, webOnly, hasName]);
 
   // "Skip the envelope": the card starts out on the table; "Open it again" plays the envelope as usual.
   const [straight, setStraight] = useState(false);
@@ -919,6 +934,42 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
     } finally {
       setOpeningGuest(false);
     }
+  };
+
+  // A New Year card, opened here and nowhere else (NewYearNight): never saved to a mailbox.
+  const reread = async () => {
+    try {
+      const res = await api.mailCompose.getEscrowedMailPublic(mailId, token, timeZoneHere());
+      setState({ phase: 'ready', letter: res.mail, improved: Boolean(res.improved), readAt: Date.now() });
+    } catch (err: unknown) {
+      const code = closedCode(err);
+      if (code !== 'UNAVAILABLE') setState({ phase: 'closed', code, card: true, said: serverWords(err) });
+    }
+  };
+  const openNight = async () => {
+    if (openingGuest) return;
+    if (guestCard) { setStraight(false); setGuestReplay((n) => n + 1); setGuestTableOpen(true); return; }
+    setOpeningGuest(true);
+    setGuestOpenError(null);
+    try {
+      let opened = await api.mailCompose.openEscrowedCardGuest(mailId, token, timeZoneHere());
+      // Asked a breath before midnight by the server's clock: a moment more.
+      for (let tries = 0; opened.card.sealed && tries < 3; tries += 1) {
+        await moment(1200);
+        opened = await api.mailCompose.openEscrowedCardGuest(mailId, token, timeZoneHere());
+      }
+      if (opened.card.sealed) await reread();
+      else {
+        setGuestCard(opened);
+        setGuestTableOpen(true);
+        setGuestOpenedOnce(true);
+      }
+    } catch (err: unknown) {
+      const code = closedCode(err);
+      if (code !== 'UNAVAILABLE') setState({ phase: 'closed', code, card: true, said: serverWords(err) });
+      else setGuestOpenError(serverWords(err) ?? 'Couldn’t open the card just now. Check your connection and try again.');
+    }
+    setOpeningGuest(false);
   };
 
   // "Report this card", on one made without an account: it closes for everyone with its link.
@@ -1011,6 +1062,7 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
   };
 
   if (state.phase === 'loading' || (taken && checkingTaken)) {
+    if (launchFeatures.cardTable && isCard && night) return <NewYearNight letter={null} />;
     if (launchFeatures.cardTable && isCard) {
       return (
         <CardLinkScene>
@@ -1093,6 +1145,48 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
   const byNumber = !letter.sentTo.includes('@');
   const byLink = Boolean(card?.by_link);
   const ownWords = byLink ? 'This is your own card. Send the link to the person it’s for.' : `You sent this ${noun}. It’s waiting for the person you wrote to.`;
+
+  if (launchFeatures.cardTable && card?.web_only) {
+    const first = firstNameOf(letter.senderName);
+    const { send } = card;
+    const sendOne = send ? () => { rememberCardTo(letter.senderName); router.push(send); } : undefined;
+    if (guestTableOpen && guestCard) {
+      return (
+        <CardTable
+          card={guestCard.card}
+          improved={improved}
+          note={guestCard.note}
+          fromName={guestCard.senderName}
+          toName={guestCard.toName || 'You'}
+          mailedOn={guestCard.mailedOn}
+          replay={guestReplay}
+          closeLabel="Close card"
+          menu={[
+            { label: 'Open it again', onSelect: () => setGuestReplay((n) => n + 1) },
+            ...(sendOne ? [{ label: `Send ${first} one back`, onSelect: sendOne }] : []),
+            { label: 'Report this card', onSelect: () => { void report(); } },
+          ]}
+          sendBack={sendOne ? { label: `Send ${first} one back`, short: 'Send one back', onSelect: sendOne } : null}
+          onClose={() => setGuestTableOpen(false)}
+        />
+      );
+    }
+    return (
+      <NewYearNight
+        letter={letter}
+        readAt={state.readAt}
+        reminderHref={`/c/${encodeURIComponent(token)}/reminder?tz=${encodeURIComponent(timeZoneHere() ?? '')}`}
+        opening={openingGuest}
+        openedOnce={guestOpenedOnce}
+        problem={guestOpenError}
+        reporting={reporting}
+        onOpen={() => void openNight()}
+        onReport={() => void report()}
+        onSend={sendOne}
+        onStale={() => void reread()}
+      />
+    );
+  }
 
   if (launchFeatures.cardTable && card) {
     const first = firstNameOf(letter.senderName);
