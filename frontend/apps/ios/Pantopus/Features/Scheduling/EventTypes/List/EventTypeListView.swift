@@ -141,6 +141,8 @@ struct EventTypeListView: View {
                 Button { dismiss() } label: {
                     Icon(.chevronLeft, size: 20, color: Theme.Color.appText)
                         .frame(width: 32, height: 32)
+                        .pointerClickArea()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .accessibilityLabel("Back")
                 .opacity(viewModel.isReordering ? 0 : 1)
@@ -150,6 +152,8 @@ struct EventTypeListView: View {
                     Button { viewModel.startReordering() } label: {
                         Icon(.move, size: 19, strokeWidth: 2.2, color: Theme.Color.primaryInk)
                             .frame(width: 32, height: 32)
+                            .pointerClickArea()
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .accessibilityLabel("Reorder event types")
                     .accessibilityIdentifier("schedulingEventTypes_reorderEntry")
@@ -162,6 +166,8 @@ struct EventTypeListView: View {
                         color: viewModel.canEdit ? Theme.Color.primaryInk : Theme.Color.appTextMuted
                     )
                     .frame(width: 32, height: 32)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .disabled(!viewModel.canEdit || viewModel.isReordering)
                 .opacity(viewModel.isReordering ? 0 : 1)
@@ -340,6 +346,7 @@ struct EventTypeListView: View {
                 Text("Done")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.primary700)
+                    .pointerHighlight(outset: Spacing.s2)
             }
             .accessibilityIdentifier("schedulingEventTypes_reorderDone")
         }
@@ -532,6 +539,7 @@ private struct EventTypeRowCard: View {
                 Button(action: onMenu) {
                     Icon(.ellipsisVertical, size: 17, color: Theme.Color.appTextSecondary)
                         .frame(width: 26, height: 26)
+                        .pointerHighlight(outset: Spacing.s1)
                         // Report this button's frame so the floating popover can
                         // position itself right-anchored below the tapped button.
                         .anchorPreference(key: OverflowAnchorKey.self, value: .bounds) { [eventType.id: $0] }

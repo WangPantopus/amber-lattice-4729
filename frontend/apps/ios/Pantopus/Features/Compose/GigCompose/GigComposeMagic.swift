@@ -393,6 +393,8 @@ private struct MagicDescribeCard: View {
                     .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
                     .padding(.horizontal, Spacing.s3)
                     .padding(.vertical, Spacing.s2)
+                    .pointerClickArea()
+                    .pointerCardHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigCompose.describe.field")
