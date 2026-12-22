@@ -106,7 +106,13 @@ struct MomentsPostFullMap: View {
     private var home: MKCoordinateRegion {
         let margins = duo.foldedMapMargins
         let height = margins == EdgeInsets() ? Self.wholeHeight : duo.size.height - margins.bottom
-        return MomentsPostMap.region(around: pin, showArea: showArea, disc: disc, height: height, wide: true)
+        var region = MomentsPostMap.region(around: pin, showArea: showArea, disc: disc, height: height, wide: true)
+        // An area is framed the same at any height, and a position equal to the one before moves no map: a difference
+        // nobody can see, one for each place of the fold, makes it one to go to. None with no margins.
+        let hair = 1 + (margins.leading + 2 * margins.trailing + 3 * margins.bottom) / 10_000_000
+        region.span.latitudeDelta *= hair
+        region.span.longitudeDelta *= hair
+        return region
     }
 
     /// A whole screen's height, as the pin's place on the map counts it.
