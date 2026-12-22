@@ -76,7 +76,8 @@ public struct PublicProfileView: View {
     let onOpenGig: @MainActor (String) -> Void
     let onOpenProfile: @MainActor (String) -> Void
     let onOpenPost: @MainActor (String) -> Void
-    /// The profile cover's ✕ (☰ → Your profile); nil when pushed (Back).
+    /// The profile cover's ✕ (☰ → Your profile), or that of a page open beside a list on a big screen (a plan's
+    /// requests); nil when pushed (Back).
     let onClose: (@MainActor () -> Void)?
     /// Your own profile as the bar's Profile tab (founder, 2026-12-03): ☰ leads the top bar.
     let opensMenu: Bool
@@ -468,21 +469,28 @@ public struct PublicProfileView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            LoadingLayout(leading: stateLeading, onBack: onBack)
+            LoadingLayout(leading: stateLeading, onBack: leave)
         case let .loaded(payload):
             loadedLayout(payload)
         case let .error(message):
-            ErrorLayout(message: message, leading: stateLeading, onBack: onBack) {
+            ErrorLayout(message: message, leading: stateLeading, onBack: leave) {
                 Task { await viewModel.refresh() }
             }
         case .refused:
-            RefusedLayout(leading: stateLeading, onBack: onBack)
+            RefusedLayout(leading: stateLeading, onBack: leave)
         }
     }
 
-    /// The top bar's lead while the page loads or can't: ☰ on the Profile tab, Back elsewhere.
-    private var stateLeading: ProfileTopBar.Leading {
-        opensMenu ? .menu : .back
+    /// The top bar's lead while the page loads or can't, and on someone else's page: ☰ on the Profile tab, ✕ on a big
+    /// screen where the page has a Close of its own (`onClose`), Back elsewhere.
+    var stateLeading: ProfileTopBar.Leading {
+        if opensMenu { return .menu }
+        return onClose != nil && WideLayout.isBigScreen ? .close : .back
+    }
+
+    /// What ✕ or Back does.
+    var leave: @MainActor () -> Void {
+        onClose ?? onBack
     }
 
     @ViewBuilder
@@ -492,7 +500,7 @@ public struct PublicProfileView: View {
             // other answer draws today's page.
             switch page.state {
             case .loading:
-                LoadingLayout(leading: stateLeading, onBack: onBack)
+                LoadingLayout(leading: stateLeading, onBack: leave)
             case let .loaded(content):
                 sourcesLayout(payload, page: page, content: content)
             case .unavailable:
@@ -502,6 +510,7 @@ public struct PublicProfileView: View {
             todaysLayout(payload, neighbor: neighbor)
         } else {
             personaLayout(payload)
+                .closesOnEscape(enabled: stateLeading == .close, perform: leave)
         }
     }
 
@@ -549,7 +558,8 @@ public struct PublicProfileView: View {
         let selected = tabs.contains(viewModel.selectedLocalTab) ? viewModel.selectedLocalTab : .posts
         return VStack(spacing: Spacing.s0) {
             ProfileTopBar(
-                onBack: onBack,
+                leading: stateLeading,
+                onBack: leave,
                 moreLabel: payload.isOwner ? "More: share your profile" : "More: share, follow, block or report"
             ) { viewModel.showOverflow = true }
             ScrollView {
@@ -762,7 +772,8 @@ public struct PublicProfileView: View {
     private func personaLayout(_ payload: PublicProfileContent) -> some View {
         ContentDetailShell(
             title: nil,
-            onBack: onBack,
+            onBack: leave,
+            backCloses: stateLeading == .close,
             topBarAction: ContentDetailTopBarAction(
                 icon: .moreHorizontal,
                 accessibilityLabel: "More"
