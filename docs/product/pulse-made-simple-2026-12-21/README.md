@@ -17,7 +17,7 @@ All of it is for the new Pulse (`pulse_reinvented` on for the person). With the 
 
 | | Now, on the web, iPhone and Android |
 |---|---|
-| Opening the list | A swipe up in the small list opens it, with the finger, and then scrolls. The header still moves the sheet both ways. The row being read stays where it is, and the lists change places once, only when no finger is down. Opening never empties the list: away from their own place, in a quiet area where Pulse flew to the nearest posts, or with no place at all, it goes on listing the part of the map it followed. |
+| Opening the list | A swipe up in the small list opens it, with the finger, and then scrolls. The header still moves the sheet both ways. The row being read stays where it is, and the lists change places once, only when no finger is down. Opening never empties the list: when the whole list has nothing of the person's own area (no place at all, or nothing within reach), it goes on listing the part of the map it followed, as it does when the map was left away from their own place. |
 | Its size | The size a person chose by hand (small or open) is kept for them on that device. A size the app chose, such as for a pin or a search, is not. An open start with nothing to list comes down to small. |
 | Opening a post | One tap, at every size. Its pin lights up and the map stays still. A pin still takes two taps: the first shows its row. |
 | The order | The small list has the whole list's order and headings: by distance from the person's own place, and newest first inside each distance. When the map moves, the row being read stays where it is, if the new part of the map holds it. |

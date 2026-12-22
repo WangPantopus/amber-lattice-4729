@@ -120,6 +120,8 @@ interface Back {
   /** The part of the map the list read last while the map was in view, and whether the person left it away from their own place. */
   keptBox?: Box | null;
   away?: boolean;
+  /** The open list stayed the part of the map it was, as the whole one held nothing of their own area (`partKept`). */
+  partKept?: string | null;
   /** The place the person's browser shared: without it, someone with no home came Back to "No place yet" on the open list. */
   point?: Point | null;
   /** Their own new post, first in its list until they ask for another one. */
@@ -726,15 +728,21 @@ export default function ReinventedPulse() {
   const [away, setAway] = useState(!!back?.away);
   /** The app itself flew the map to the nearest posts, far from the person (the wider first look, in a quiet area). */
   const flewFar = useRef(false);
+  // Opening never empties the list (Pulse step 1, A5; 2026-12-22: a swipe up took a newcomer's posts away, and a quiet town's).
+  // When the whole list holds nothing of the person's own area (no place to read around, or nothing within reach), the open one
+  // stays the part of the map it was. `partKept`: the reach and the shared place that was so for (another one is read as
+  // always). Judged at each opening, in `swapNow`.
+  const around = `${account ?? ''}|${miles}|${point?.latitude ?? ''}|${point?.longitude ?? ''}`;
+  const [partKept, setPartKept] = useState<string | null>(back?.partKept ?? null);
+  const samePart = useRef(false);
   const ownLat = point?.latitude ?? home?.lat ?? null;
   const ownLng = point?.longitude ?? home?.lng ?? null;
   // The map is in view (not under the sheet at full).
   const mapOpen = wide || rest !== 'full';
   // The list follows the map at peek and half, and beside the wide panel (PHASE-6 B); `following` once the map has its box.
   // At full it is the reach's whole list as before, unless a place was searched, the map was left away from the person's own
-  // place, or they have none (no home, no location shared): then it keeps listing that part of the map. Opening never
-  // empties the list (Pulse step 1, A5; 2026-12-22: a swipe up took a newcomer's posts away, and a quiet town's).
-  const followsMap = view === 'pulse' && reach === 'around' && (mapOpen || !!searched || away || (homesRead && ownLat === null && !!keptBox));
+  // place, or the whole list has nothing: then it keeps listing that part of the map.
+  const followsMap = view === 'pulse' && reach === 'around' && (mapOpen || !!searched || away || (partKept === around && !!keptBox));
   const followedBox = mapOpen ? openBox : keptBox ?? openBox;
   const following = followsMap && !!followedBox;
   const listBox = following ? followedBox : null;
@@ -747,6 +755,9 @@ export default function ReinventedPulse() {
     const left = moved.current > 0 || flewFar.current || !!back?.away;
     setAway(left && ownLat !== null && ownLng !== null && !(ownLat >= b.south && ownLat <= b.north && ownLng >= b.west && ownLng <= b.east));
   }, [mapOpen, openBox, view, ownLat, ownLng, back]);
+  useEffect(() => {
+    if (mapOpen) setPartKept(null);
+  }, [mapOpen]);
   // Close circle or The world: the place searched goes (a search from there comes back to Around me with its own).
   useEffect(() => {
     if (reach !== 'around') setSearched(null);
@@ -1080,7 +1091,9 @@ export default function ReinventedPulse() {
     }
   }
   useEffect(() => {
-    if (keeping()) return;
+    const same = samePart.current;
+    samePart.current = false;
+    if (same || keeping()) return;
     pendingRow.current = null;
     if (!opening) scroller.current?.scrollTo({ top: 0 });
   }, [scope]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1254,13 +1267,13 @@ export default function ReinventedPulse() {
         const row = kept0?.key ?? null,
           rowTop = kept0?.top ?? 0;
         const visitTime = persistTime ? null : time;
-        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, point, visitTime, mine };
+        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, partKept, point, visitTime, mine };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [account, view, reach, rest, circle, miles, searched, keptBox, away, point, persistTime, time, mine],
+    [account, view, reach, rest, circle, miles, searched, keptBox, away, partKept, point, persistTime, time, mine],
   );
   // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
   const [postWin, setPostWin] = useState<string | null>(null);
@@ -1585,6 +1598,14 @@ export default function ReinventedPulse() {
   swapNow.current = () => {
     const box = scroller.current;
     if (!nextRows || !box) return;
+    // The whole list holds nothing of their own area, and the small one does: that one stays, as it is.
+    if (opening && localCount && !nextRows.items.some((it) => it.band !== ELSEWHERE_BAND)) {
+      // (Read a while ago, it is read again first.)
+      if (list.isFetching) return;
+      samePart.current = true;
+      setPartKept(around);
+      return;
+    }
     const rows = rowsInView(box);
     const row = staying ? rowToKeep() : rows[0];
     // Not here yet. When the map moved: only while that area can still hold it, and not for long.
@@ -2871,6 +2892,8 @@ export default function ReinventedPulse() {
                             const current = mapView.current?.();
                             if (!current) return;
                             moved.current += 1;
+                            // Under an open list the map zoomed out unseen, and the list stayed as it was.
+                            setRest((r) => (r === 'full' ? 'half' : r));
                             setRestoreView({ ...current, zoom: Math.max(2, current.zoom - 1.5), glide: true });
                           }}
                         >
