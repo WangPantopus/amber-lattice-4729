@@ -382,7 +382,7 @@ struct DateOverridesView: View {
                 )
                 .accessibilityIdentifier("scheduling.dateOverrides.customHoursButton")
                 // The block's picker points at its button on iPad; a sheet on phones.
-                .pickerPopover(isPresented: editing(block)) {
+                .pickerPopover(isPresented: editing(block), idealWidth: TimeRangePickerSheet.cardWidth) {
                     TimeRangePickerSheet(range: block) { start, end in
                         viewModel.updateCustomBlock(block.id, start: start, end: end)
                     }
