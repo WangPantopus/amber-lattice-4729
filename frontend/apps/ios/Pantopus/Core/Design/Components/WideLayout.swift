@@ -252,34 +252,45 @@ final class BigScreenWatch {
     /// Reads the fold now, once the move to the other screen has settled (the regions arrive with the new layout), and
     /// again a moment later in case the layout took longer. One pending look at a time.
     private func refresh() {
-        update()
+        readFold()
         settling?.cancel()
         settling = Task { @MainActor in
             await Task.yield()
             guard !Task.isCancelled else { return }
-            update()
+            readFold()
+            readSideStrip()
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
-            update()
+            readFold()
+            readSideStrip()
         }
     }
 
-    private func update() {
-        let windows = UIApplication.shared.connectedScenes
+    private var windows: [UIWindow] {
+        UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState != .unattached }
             .flatMap(\.windows)
+    }
+
+    private func readFold() {
         let open = windows.contains { Self.hasFold($0) }
         if open != duoIsOpen {
             duoIsOpen = open
             if open { UserDefaults.standard.set(DeviceDescriptor.modelIdentifier, forKey: Self.foldedModelKey) }
         }
-        // Closed, the Duo's side strip is the window's trailing safe area while it stands upright (it never turns
-        // closed); no other iPhone has one. Once seen, folded or open, the device is a Duo for the rest of the run; only
-        // the fold itself is certain enough to keep for the next one.
-        if !isFoldable, open || windows.contains(where: { $0.safeAreaInsets.right >= 60 && $0.safeAreaInsets.left < 20 }) {
-            isFoldable = true
-        }
+        // Once seen, folded or open, the device is a Duo for the rest of the run; only the fold itself is certain enough
+        // to keep for the next one.
+        if open, !isFoldable { isFoldable = true }
+    }
+
+    /// Closed, the Duo's side strip is the window's trailing safe area while it stands upright (it never turns closed); no
+    /// other iPhone has one. Only in the later looks, never in `init`: a window asked for its margins can draw its views
+    /// again at once, and the first to need this watch is a view being drawn. It would ask for the watch while it is
+    /// still being made, and iOS ends the app.
+    private func readSideStrip() {
+        guard !isFoldable else { return }
+        if windows.contains(where: { $0.safeAreaInsets.right >= 60 && $0.safeAreaInsets.left < 20 }) { isFoldable = true }
     }
 
     /// The window has a fold: the open Duo's inner screen, flat or half folded, either way up.
