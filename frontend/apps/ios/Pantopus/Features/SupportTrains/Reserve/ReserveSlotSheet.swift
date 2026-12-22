@@ -142,7 +142,7 @@ public struct ReserveSlotSheet: View {
         if !recipientDetailsAvailable {
             errorBox("Recipient details need to be checked before you sign up.")
             Button(action: onRetryRecipientDetails) {
-                Text("Retry recipient details").pointerHighlight(outset: Spacing.s2)
+                Text("Retry recipient details").pointerHighlight(outset: Spacing.s2).mailTapReach(vertical: Spacing.s3)
             }
             .accessibilityIdentifier("supportTrainRetryRecipientDetails")
         }

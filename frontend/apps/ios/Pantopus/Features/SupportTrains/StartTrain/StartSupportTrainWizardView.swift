@@ -210,7 +210,7 @@ private struct StartSupportTrainWhoAndWhyStep: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.Color.appTextMuted)
             Button { viewModel.retryBeneficiarySearch() } label: {
-                Text("Try again").pointerHighlight(outset: Spacing.s2)
+                Text("Try again").pointerHighlight(outset: Spacing.s2).mailTapReach(horizontal: Spacing.s2, vertical: Spacing.s3)
             }
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(Theme.Color.primaryInk)
@@ -469,6 +469,7 @@ private struct StartSupportTrainWhatAndWhenStep: View {
                             .overlay(Circle().stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1))
                             .clipShape(Circle())
                             .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(horizontal: Spacing.s1, vertical: Spacing.s1)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Self.weekdayNames[day])

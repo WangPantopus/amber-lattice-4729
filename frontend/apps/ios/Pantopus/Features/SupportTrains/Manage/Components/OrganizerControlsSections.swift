@@ -35,6 +35,7 @@ struct ManageSectionHeader: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                         .pointerHighlight(outset: Spacing.s2)
+                        .mailTapReach(horizontal: Spacing.s2, vertical: 15)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(actionIdentifier ?? "manageTrainSectionAction")
@@ -97,6 +98,7 @@ struct ManagePillButton: View {
                     .stroke(destructive ? Theme.Color.errorLight : Theme.Color.appBorder, lineWidth: 1)
             )
             .pointerLift(cornerRadius: Radii.md)
+            .mailTapReach(vertical: 5)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
