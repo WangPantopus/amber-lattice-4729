@@ -93,11 +93,12 @@ struct MomentsViewerPills: View {
                 .padding(.leading, 58)
                 .padding(.top, 2)
                 .sheet(item: model.own($prompt.open) { prompt.viewer }) { opened in
+                    let here = model.own($prompt.open) { prompt.viewer }
                     MomentGuessSheet(moment: opened) { result in
-                        prompt.open = nil
+                        here.wrappedValue = nil
                         model.guessed(result, momentId: opened.id)
                     } onClose: {
-                        prompt.open = nil
+                        here.wrappedValue = nil
                     }
                     .presentationSizingPageOnIPad()
                 }

@@ -85,7 +85,8 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         .onAppear { readKept(in: area) }
         // Turned, or the pills under the top line came or went: this way up's place, held in the new room.
         .onChange(of: area) { was, now in
-            readKept(in: now, shorterOnly: was.size.width == now.size.width && now.size.height < was.size.height)
+            let sameWidth = was.size.width == now.size.width
+            readKept(in: now, shorterOnly: sameWidth && now.size.height < was.size.height, typing: sameWidth && keyboard.up)
         }
         .onChange(of: kept) { _, _ in report(in: self.area) }
         .onChange(of: folded) { _, _ in report(in: self.area) }
@@ -137,10 +138,11 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         return area.clamp(CGPoint(x: rest.x + moved.width, y: rest.y + moved.height))
     }
 
-    /// A room that only got shorter isn't a turn: with a keyboard up, a 13-inch iPad held upright leaves one that is wider
-    /// than it is tall, and the list jumped to where it was left the other way up. When the keyboard goes, the room grows.
-    private func readKept(in area: ReinventedPulseWindowArea, shorterOnly: Bool = false) {
-        if keptWide != area.wide, !shorterOnly {
+    /// A room that only got shorter isn't a turn, nor is one that grows under a keyboard that stays up and gets shorter:
+    /// with a keyboard up, a 13-inch iPad held upright leaves one that is wider than it is tall, and the list jumped to
+    /// where it was left the other way up. When the keyboard goes, the room is as it was.
+    private func readKept(in area: ReinventedPulseWindowArea, shorterOnly: Bool = false, typing: Bool = false) {
+        if keptWide != area.wide, !shorterOnly, !typing {
             keptWide = area.wide
             kept = place.kept(wide: area.wide)
         }
