@@ -101,7 +101,8 @@ The Personal bottom bar is unchanged (AGENTS.md rules from October 13 to Decembe
     business file, Team & permissions, Activity & legal, Business settings (and Post a task where gigs are on). Under the
     name: "Open for orders" or "Orders paused" while people can order, and "Live page ↗", or only "Not published".
   - Catalog → Hours & booking → Booking setup opens that business's own booking pages: services, reminders, limits, and
-    Payments, which is the business's payout account (for its owner). A person's own booking pages stay under Scheduling.
+    Payments, which is the business's payout account (for its owner). Someone on the team who may not change services or
+    packages sees the lists with a line to ask the owner. A person's own booking pages stay under Scheduling.
   - The app remembers Personal or the business on the device and reopens it on a cold launch only if the person still has
     access. The business header is tinted violet.
   - A personal link or notification opened in Business Mode switches back to Personal first, then opens it; business
@@ -119,7 +120,7 @@ iPhone [6272](https://github.com/WangPantopus/amber-lattice-4729/pull/6272), [62
 Android [6270](https://github.com/WangPantopus/amber-lattice-4729/pull/6270), [6277](https://github.com/WangPantopus/amber-lattice-4729/pull/6277), [6279](https://github.com/WangPantopus/amber-lattice-4729/pull/6279), [6281](https://github.com/WangPantopus/amber-lattice-4729/pull/6281), [6294](https://github.com/WangPantopus/amber-lattice-4729/pull/6294);
 polish from the final walk [6282](https://github.com/WangPantopus/amber-lattice-4729/pull/6282).
 
-Second round: web [6464](https://github.com/WangPantopus/amber-lattice-4729/pull/6464), [6546](https://github.com/WangPantopus/amber-lattice-4729/pull/6546), [6611](https://github.com/WangPantopus/amber-lattice-4729/pull/6611), [6634](https://github.com/WangPantopus/amber-lattice-4729/pull/6634), [6650](https://github.com/WangPantopus/amber-lattice-4729/pull/6650) [?web-10]; iPhone [6539](https://github.com/WangPantopus/amber-lattice-4729/pull/6539), [6662](https://github.com/WangPantopus/amber-lattice-4729/pull/6662); Android [6513](https://github.com/WangPantopus/amber-lattice-4729/pull/6513), [6661](https://github.com/WangPantopus/amber-lattice-4729/pull/6661); the
+Second round: web [6464](https://github.com/WangPantopus/amber-lattice-4729/pull/6464), [6546](https://github.com/WangPantopus/amber-lattice-4729/pull/6546), [6611](https://github.com/WangPantopus/amber-lattice-4729/pull/6611), [6634](https://github.com/WangPantopus/amber-lattice-4729/pull/6634), [6650](https://github.com/WangPantopus/amber-lattice-4729/pull/6650), [6684](https://github.com/WangPantopus/amber-lattice-4729/pull/6684) [?web-11]; iPhone [6539](https://github.com/WangPantopus/amber-lattice-4729/pull/6539), [6662](https://github.com/WangPantopus/amber-lattice-4729/pull/6662); Android [6513](https://github.com/WangPantopus/amber-lattice-4729/pull/6513), [6661](https://github.com/WangPantopus/amber-lattice-4729/pull/6661); the
 Activity log in words on all three [6488](https://github.com/WangPantopus/amber-lattice-4729/pull/6488); on the server the assistant's words [6449](https://github.com/WangPantopus/amber-lattice-4729/pull/6449), [6463](https://github.com/WangPantopus/amber-lattice-4729/pull/6463) and the business map's wide
 view [6544](https://github.com/WangPantopus/amber-lattice-4729/pull/6544).
 
