@@ -904,6 +904,8 @@ struct GigRow: View {
                 .foregroundStyle(Theme.Color.appText)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
+                // Beside words that take what a grid's row has left, a title of two lines would be given one.
+                .fixedSize(horizontal: false, vertical: true)
             Text(content.body)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
