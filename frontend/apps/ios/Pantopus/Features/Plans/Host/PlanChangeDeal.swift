@@ -53,8 +53,8 @@ struct PlanChangeDealRow: View {
                 PlanChangeDealSheet(card: card, business: business, draft: draft, isSaving: isSaving) { save(draft) } onCancel: {
                     editing = nil
                 }
-                // A card sized to the deal's form on an iPad; the phone sheet as before.
-                .presentationDetentsFittingContentOnIPad([.large])
+                // As tall as the deal's form on an iPad and the open Duo; the phone sheet as before.
+                .planSheetDetents([.large])
             }
             .alert("Remove the deal?", isPresented: $asksRemove) {
                 Button("Remove", role: .destructive) { send(.remove) }

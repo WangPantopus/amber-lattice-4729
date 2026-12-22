@@ -287,10 +287,7 @@ struct PlanBringItemEditor: View {
         }
         .onChange(of: item) { _, item in onChange(item) }
         .keepsTypedWords(item != listed)
-        .presentationDetentsFittingContentOnIPad(
-            typeSize.isAccessibilitySize ? [.large] : [.medium, .large],
-            dragIndicator: .visible
-        )
+        .planSheetDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large], dragIndicator: .visible)
         .presentationBackground(Theme.Color.appSurface)
     }
 }

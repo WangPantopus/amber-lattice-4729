@@ -233,7 +233,7 @@ struct PlanRepeatAddDaySheet: View {
         }
         .background(Theme.Color.appBg)
         .keepsTypedWords(isChanged)
-        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        .planSheetDetents([.large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planRepeatAddDaySheet")
     }
