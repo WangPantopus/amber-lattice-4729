@@ -203,14 +203,14 @@ struct GoodsSellSheet: View {
                     Button {
                         if on { model.pickupDays.remove(day) } else { model.pickupDays.insert(day) }
                     } label: {
-                        Text(Self.dayLetter(day))
-                            .scaledFont(13, weight: .semibold)
-                            .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
-                            .frame(width: 38, height: 38)
-                            .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Circle())
-                            .pointerLift(cornerRadius: Radii.pill)
-                            .hitAreaOnBigScreens(horizontal: 3, vertical: 3)
+                        // All of its circle on a big screen.
+                        Text(Self.dayLetter(day)).hitAreaOnBigScreens(horizontal: 16, vertical: 14)
                     }
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
+                    .frame(width: 38, height: 38)
+                    .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .buttonStyle(.plain)
                     .accessibilityLabel(Calendar.current.weekdaySymbols[day % 7])
                     .accessibilityAddTraits(on ? .isSelected : [])

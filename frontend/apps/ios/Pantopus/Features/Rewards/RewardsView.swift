@@ -141,10 +141,7 @@ struct RewardsView: View {
                 if model.hasNothing { ActivityHubStartButtons().padding(.top, Spacing.s2) }
             }
             .padding(Spacing.s4)
-            // No card yet: one short column in the middle of a big screen. A phone's page, and one with cards, as wide as
-            // the page and from its top.
-            .frame(maxWidth: isShort ? 560 : .infinity)
-            .centeredClearOfFold(minHeight: isShort ? height : 0)
+            .modifier(RewardsWithoutCard(isOn: shownCards.isEmpty && shownGifts.isEmpty, height: height))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .scrollDismissesKeyboard(.interactively)
@@ -159,10 +156,6 @@ struct RewardsView: View {
     private func cardLines(width: CGFloat) -> [[String]] {
         let columns = WideLayout.gridColumnCount(width: width - 2 * Spacing.s4, phone: 1, minimum: 280, spacing: Spacing.s3)
         return [shownCards.map(\.id), shownGifts.map(\.id)].flatMap { $0.inLines(of: columns) }
-    }
-
-    private var isShort: Bool {
-        WideLayout.isBigScreen && shownCards.isEmpty && shownGifts.isEmpty
     }
 
     private var shownCards: [LoyaltyCardDTO] {
@@ -307,5 +300,22 @@ struct RewardsView: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .accessibilityAddTraits(.isHeader)
             .padding(.top, Spacing.s1)
+    }
+}
+
+/// No card yet: one short column in the middle of a big screen. A phone's page stays as wide as the page, from its top.
+private struct RewardsWithoutCard: ViewModifier {
+    let isOn: Bool
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        if isOn, WideLayout.mayBeBigScreen {
+            // By value, so a code being typed stays as the Duo is closed.
+            content
+                .frame(maxWidth: WideLayout.isBigScreen ? 560 : .infinity)
+                .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? height : 0)
+        } else {
+            content
+        }
     }
 }

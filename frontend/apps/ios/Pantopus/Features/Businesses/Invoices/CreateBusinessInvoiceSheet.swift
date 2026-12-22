@@ -60,11 +60,15 @@ struct CreateBusinessInvoiceSheet: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .accessibilityIdentifier("createInvoice.notAllowed")
                     } else if viewModel.accessError == nil {
-                        // A big screen's sheet waits in the form's columns.
-                        SendColumns {
+                        if WideLayout.isBigScreen {
+                            // In the form's columns.
+                            SendColumns {
+                                Shimmer(height: 240, cornerRadius: Radii.lg)
+                            } result: {
+                                Shimmer(height: 180, cornerRadius: Radii.lg)
+                            }
+                        } else {
                             Shimmer(height: 240, cornerRadius: Radii.lg)
-                        } result: {
-                            if WideLayout.isBigScreen { Shimmer(height: 180, cornerRadius: Radii.lg) }
                         }
                     }
                 }

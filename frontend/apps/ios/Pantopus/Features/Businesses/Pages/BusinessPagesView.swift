@@ -186,7 +186,7 @@ public struct BusinessPagesView: View {
                         subcopy: "Custom pages let you publish a menu, an about page, or anything else at its own link.",
                         cta: firstPage
                     )
-                    .frame(minHeight: noteHeight)
+                    .centeredClearOfFold(minHeight: noteHeight)
                 }
                 .padding(Spacing.s4)
             }

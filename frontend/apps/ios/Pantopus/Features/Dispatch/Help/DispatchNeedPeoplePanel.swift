@@ -72,15 +72,15 @@ struct DispatchNeedPeoplePanel: View {
                 ForEach(model.peopleWhens) { choice in
                     let on = model.when == choice
                     Button { model.when = choice } label: {
-                        Text(choice.label)
-                            .scaledFont(13.5, weight: .medium)
-                            .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
-                            .padding(.horizontal, Spacing.s3)
-                            .frame(minHeight: 36)
-                            .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
-                            .pointerLift(cornerRadius: Radii.pill)
-                            .hitAreaOnBigScreens(vertical: 4)
+                        // All of the chip on a big screen.
+                        Text(choice.label).hitAreaOnBigScreens(horizontal: Spacing.s3, vertical: 14)
                     }
+                    .scaledFont(13.5, weight: .medium)
+                    .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
+                    .padding(.horizontal, Spacing.s3)
+                    .frame(minHeight: 36)
+                    .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("dispatch.need.peopleWhen.\(choice.rawValue)")
                 }
