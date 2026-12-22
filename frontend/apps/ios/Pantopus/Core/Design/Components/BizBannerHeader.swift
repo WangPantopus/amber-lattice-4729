@@ -72,8 +72,23 @@ public struct BizStatusBadge: Hashable, Sendable {
 ///   - status: Optional Open / Closed chip.
 ///   - topInset: Height of the status bar the banner runs under; the banner grows by it so the logo stays below
 ///     controls floating over the banner.
+///   - wide: On a page wide enough for two columns, the name beside a larger logo. Nil everywhere else.
 @MainActor
 public struct BizBannerHeader: View {
+    /// A page wide enough for two columns: a taller banner, the margin of the columns under it, and room kept clear at the
+    /// trailing end of what stands under the banner, for what the page lays there (its numbers).
+    public struct Wide: Hashable, Sendable {
+        public let bannerHeight: CGFloat
+        public let margin: CGFloat
+        public let trailingRoom: CGFloat
+
+        public init(bannerHeight: CGFloat, margin: CGFloat, trailingRoom: CGFloat) {
+            self.bannerHeight = bannerHeight
+            self.margin = margin
+            self.trailingRoom = trailingRoom
+        }
+    }
+
     private let identity: IdentityPillar
     private let name: String
     private let handle: String?
@@ -90,6 +105,7 @@ public struct BizBannerHeader: View {
     /// pass `nil`: the shield reads as a verification mark.
     private let chipIcon: PantopusIcon?
     private let topInset: CGFloat
+    private let wide: Wide?
 
     public init(
         identity: IdentityPillar = .business,
@@ -104,7 +120,8 @@ public struct BizBannerHeader: View {
         verified: Bool = true,
         status: BizStatusBadge? = nil,
         chipIcon: PantopusIcon? = .shieldCheck,
-        topInset: CGFloat = 0
+        topInset: CGFloat = 0,
+        wide: Wide? = nil
     ) {
         self.identity = identity
         self.name = name
@@ -119,6 +136,7 @@ public struct BizBannerHeader: View {
         self.status = status
         self.chipIcon = chipIcon
         self.topInset = topInset
+        self.wide = wide
     }
 
     public var body: some View {
@@ -143,7 +161,7 @@ public struct BizBannerHeader: View {
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
-        .frame(height: 116 + topInset)
+        .frame(height: (wide?.bannerHeight ?? 116) + topInset)
         .overlay { BusinessHeaderImage(url: bannerImageURL) }
         .overlay(
             LinearGradient(
@@ -155,27 +173,43 @@ public struct BizBannerHeader: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
+        let layout = wide == nil
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s0))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s4))
+        return layout {
             logo
-                .padding(.top, -34)
-                .padding(.bottom, 10)
-            Text(name)
-                .font(.system(size: 20, weight: .heavy))
-                .tracking(-0.5)
-                .foregroundStyle(Theme.Color.appText)
-            metaRow
-                .padding(.top, Spacing.s1)
-            chipRow
-                .padding(.top, 11)
+                .padding(.top, -logoSize / 2)
+                .padding(.bottom, wide == nil ? 10 : 0)
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                Text(name)
+                    .font(.system(size: wide == nil ? 20 : 24, weight: .heavy))
+                    .tracking(-0.5)
+                    .foregroundStyle(Theme.Color.appText)
+                metaRow
+                    .padding(.top, Spacing.s1)
+                chipRow
+                    .padding(.top, 11)
+            }
+            .padding(.top, wide == nil ? 0 : Spacing.s3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18)
+        .padding(.leading, wide?.margin ?? 18)
+        .padding(.trailing, wide?.trailingRoom ?? 18)
         .padding(.bottom, Spacing.s4)
+    }
+
+    /// Half of it stands over the banner.
+    private var logoSize: CGFloat {
+        wide == nil ? 68 : 96
+    }
+
+    private var logoCorner: CGFloat {
+        wide == nil ? 18 : 24
     }
 
     private var logo: some View {
         ZStack(alignment: .bottomTrailing) {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: logoCorner, style: .continuous)
                 .fill(
                     LinearGradient(
                         colors: [identity.color, identity.deepColor],
@@ -183,23 +217,23 @@ public struct BizBannerHeader: View {
                         endPoint: .bottomTrailing
                     )
                 )
-                .frame(width: 68, height: 68)
+                .frame(width: logoSize, height: logoSize)
                 .overlay(logoMonogram)
                 .overlay {
                     BusinessHeaderImage(url: logoImageURL)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: logoCorner, style: .continuous))
                 }
                 .overlay {
                     if let logoImage {
                         Image(uiImage: logoImage)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 68, height: 68)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .frame(width: logoSize, height: logoSize)
+                            .clipShape(RoundedRectangle(cornerRadius: logoCorner, style: .continuous))
                     }
                 }
                 .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    RoundedRectangle(cornerRadius: logoCorner, style: .continuous)
                         .stroke(Theme.Color.appSurface, lineWidth: 3)
                 )
                 .shadow(color: Color.black.opacity(0.18), radius: 6, y: 4)
@@ -213,10 +247,10 @@ public struct BizBannerHeader: View {
 
     @ViewBuilder private var logoMonogram: some View {
         if let logoIcon {
-            Icon(logoIcon, size: 30, strokeWidth: 2, color: Theme.Color.appTextInverse)
+            Icon(logoIcon, size: wide == nil ? 30 : 42, strokeWidth: 2, color: Theme.Color.appTextInverse)
         } else {
             Text(resolvedInitials)
-                .font(.system(size: 26, weight: .black))
+                .font(.system(size: wide == nil ? 26 : 36, weight: .black))
                 .tracking(-0.5)
                 .foregroundStyle(Theme.Color.appTextInverse)
         }
@@ -247,12 +281,22 @@ public struct BizBannerHeader: View {
         }
     }
 
-    private var chipRow: some View {
-        HStack(spacing: 6) {
-            verifiedChip
-            if let status {
-                statusChip(status)
+    @ViewBuilder private var chipRow: some View {
+        if wide == nil {
+            HStack(spacing: 6) { chips }
+        } else {
+            // Under each other where the numbers or the Duo's fold leave them no room beside each other.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { chips }
+                VStack(alignment: .leading, spacing: 6) { chips }
             }
+        }
+    }
+
+    @ViewBuilder private var chips: some View {
+        verifiedChip
+        if let status {
+            statusChip(status)
         }
     }
 

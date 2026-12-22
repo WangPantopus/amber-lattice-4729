@@ -640,7 +640,7 @@ extension BusinessProfileViewModel {
         BusinessProfileHeader(
             displayName: name,
             handle: business.username,
-            locality: localityString(business: business, location: location),
+            locality: Self.localityString(business: business, location: location),
             // The business's own verification, as on My businesses and the owner
             // header. `business.verified` is the account row's flag, not the
             // business's verification, so it never earns the mark on its own.
@@ -785,7 +785,7 @@ extension BusinessProfileViewModel {
             id: item.id,
             name: item.name,
             detail: item.description,
-            priceLabel: priceLabel(for: item),
+            priceLabel: Self.priceLabel(for: item),
             unit: nil,
             icon: .tag,
             asksQuote: mayAsk && item.canAskQuote == true,
@@ -793,7 +793,8 @@ extension BusinessProfileViewModel {
         )
     }
 
-    private func priceLabel(for item: BusinessCatalogItemDTO) -> String {
+    /// The page beside the editor (`EditBusinessPagePreview`) words its prices the same.
+    nonisolated static func priceLabel(for item: BusinessCatalogItemDTO) -> String {
         let currency = item.currency?.uppercased() ?? "USD"
         let symbol = currency == "USD" ? "$" : ""
         let formatDollars: (Int) -> String = { cents in
@@ -887,7 +888,7 @@ extension BusinessProfileViewModel {
 
     // MARK: Misc
 
-    private func localityString(
+    nonisolated static func localityString(
         business: BusinessUserDetailDTO,
         location: BusinessLocationDTO?
     ) -> String? {

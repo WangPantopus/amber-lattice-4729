@@ -54,6 +54,8 @@ struct WizardWideLayout {
 
     /// The widest a preview's content gets, centred in its column: a card or a post at its own width.
     static let previewContentWidth: CGFloat = 480
+    /// The preview's column beside a step that holds two columns: a phone's width.
+    static let previewBesideTwo: CGFloat = 400
 
     private(set) var rail: CGFloat = 0
     private(set) var step: CGFloat = 0
@@ -66,7 +68,9 @@ struct WizardWideLayout {
         preview > 0 ? foldGap + 1 + preview : 0
     }
 
-    init(width: CGFloat, hinge: PlaceHinge?, hasRail: Bool, hasPreview: Bool) {
+    /// `stepHoldsTwo`: the step lays itself out in two columns where they fit (`WideColumns`), so in a window with room
+    /// for them and the preview the step keeps both, and the preview a phone's width.
+    @MainActor init(width: CGFloat, hinge: PlaceHinge?, hasRail: Bool, hasPreview: Bool, stepHoldsTwo: Bool = false) {
         guard width >= Self.minimumScreenWidth else { return }
         rail = hasRail && width >= Self.railScreenWidth ? 220 : 0
         guard hasPreview else { return }
@@ -77,6 +81,9 @@ struct WizardWideLayout {
             step = hinge.minX
             foldGap = hinge.maxX - hinge.minX
             preview = width - hinge.maxX - 1
+        } else if stepHoldsTwo, room >= WideLayout.minimumScreenWidth + 1 + Self.previewBesideTwo {
+            preview = Self.previewBesideTwo
+            step = room - preview - 1
         } else {
             step = min(room * 0.55, room - 1 - Self.previewMinimumWidth, 600)
             preview = max(0, room - step - 1)
