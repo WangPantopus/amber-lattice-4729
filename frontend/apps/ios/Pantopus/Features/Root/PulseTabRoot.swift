@@ -537,13 +537,10 @@ private final class PulseDetailModels {
         }
     }
 
-    /// Whether something written is lost with these routes: a post its own ✕ would ask about, or a message. A reply waits
-    /// for its post to open again (`UnsentReplies`).
+    /// Whether something written is lost with these routes: a post its own ✕ would ask about. A reply waits for its post to
+    /// open again (`UnsentReplies`), and a chat keeps its message on the device.
     func losesWords(in routes: [PulseRoute]) -> Bool {
-        routes.contains { route in
-            if case .chatConversation = route { return holdsUnsent(in: [route]) }
-            return composeSessions[route]?.holdsChanges == true
-        }
+        routes.contains { composeSessions[$0]?.holdsChanges == true }
     }
 
     private static func isWritten(_ text: String?) -> Bool {
