@@ -64,13 +64,3 @@ private struct AddsDroppedPhotos: ViewModifier {
         }
     }
 }
-
-private extension PulseComposePhoto {
-    static func dropped(_ photo: DroppedPhoto) async throws -> PulseComposePhoto {
-        let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString).appendingPathExtension(photo.fileExtension)
-        defer { try? FileManager.default.removeItem(at: file) }
-        try photo.data.write(to: file)
-        return try await shared(file: file, isVideo: false)
-    }
-}
