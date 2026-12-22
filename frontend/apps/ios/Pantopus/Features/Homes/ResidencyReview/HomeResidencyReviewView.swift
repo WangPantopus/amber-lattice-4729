@@ -118,7 +118,7 @@ struct HomeResidencyReviewView: View {
             Button("Done") { reasonFocused = false }.accessibilityIdentifier("homeResidencyReview.keyboardDone")
         } else {
             Button("Reload") { Task { await model.open() } }
-                .disabled(model.isWorking || !model.isCurrent)
+                .disabled(model.isWorking || model.isGoingOn || !model.isCurrent)
                 .accessibilityLabel("Reload")
                 .accessibilityIdentifier("homeResidencyReview.reload")
         }

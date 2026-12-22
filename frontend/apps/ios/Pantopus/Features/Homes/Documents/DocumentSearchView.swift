@@ -62,12 +62,19 @@ struct DocumentSearchView: View {
         .task { await viewModel.load() }
         .safeAreaInset(edge: .bottom) {
             if failed, !viewModel.isLoading {
-                Button("Try again") { Task { await viewModel.tryAgain() } }
-                    .frame(minHeight: 44)
-                    .padding(Spacing.s4)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.Color.appBg)
-                    .accessibilityIdentifier("documentSearch.tryAgain")
+                VStack(spacing: Spacing.s2) {
+                    // With something typed the page says it itself.
+                    if viewModel.isBlank {
+                        Text("Couldn't load documents.")
+                            .pantopusTextStyle(.small)
+                    }
+                    Button("Try again") { Task { await viewModel.tryAgain() } }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("documentSearch.tryAgain")
+                }
+                .padding(Spacing.s4)
+                .frame(maxWidth: .infinity)
+                .background(Theme.Color.appBg)
             }
         }
     }

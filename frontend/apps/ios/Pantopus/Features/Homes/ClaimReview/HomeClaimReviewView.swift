@@ -76,6 +76,8 @@ public struct HomeClaimReviewView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .swipeBackDisabled(residencyBeside.hasChanges)
+        // In the sheet Members opens, a swipe down waits too: Back asks.
+        .interactiveDismissDisabled(residencyBeside.hasChanges)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeClaimReview")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -83,7 +85,9 @@ public struct HomeClaimReviewView: View {
         .onAppear { visible = true
             savedDecisions = .current(homeId: viewModel.homeId)
         }
-        .onChange(of: [relationshipTarget == nil, residencyTarget == nil]) { _, _ in
+        .onChange(of: [
+            relationshipTarget == nil, residencyTarget == nil, residencyBeside.item == nil, viewModel.selectedTab == .residency
+        ]) { _, _ in
             savedDecisions = .current(homeId: viewModel.homeId)
         }
         .onDisappear { visible = false
