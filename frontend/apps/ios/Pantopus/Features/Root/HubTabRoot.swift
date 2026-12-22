@@ -1749,7 +1749,8 @@ public struct HubTabRoot: View {
         case let .person(userId): .publicProfile(userId: userId)
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
-        case let .businessListing(listing): .businessMapAt(.place(listing))
+        // Search looks around home, as the map does without a point.
+        case let .businessListing(listing): .businessMapAt(.place(listing, around: nil))
         // Home rows come from `/api/homes/discover`, which only returns
         // `public_preview` homes the viewer may not belong to. The home
         // dashboard falls back to the public profile for non-members
