@@ -59,6 +59,7 @@ export function startFireworks(canvas: HTMLCanvasElement, { welcome }: { welcome
   let bursts: Burst[] = [];
   const began = performance.now();
   let next = began;
+  let opened = !welcome;
 
   const size = () => {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
@@ -89,8 +90,9 @@ export function startFireworks(canvas: HTMLCanvasElement, { welcome }: { welcome
     const since = now - began;
     if (since < show.ends && now >= next) {
       // Midnight itself: several at once, already open.
-      if (welcome && since < 60) bursts.push(launch(now, false), launch(now + 120, false), launch(now + 260, false));
+      if (!opened) bursts.push(launch(now, false), launch(now + 120, false), launch(now + 260, false));
       else bursts.push(launch(now, true));
+      opened = true;
       next = now + (since < show.busy ? between(180, 480) : between(1500, 3000));
     }
     ctx.clearRect(0, 0, width, height);

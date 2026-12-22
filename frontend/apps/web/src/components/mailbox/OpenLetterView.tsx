@@ -1172,7 +1172,7 @@ export default function OpenLetterView({ mailId, token, isCard = false, night = 
       <NewYearNight
         letter={letter}
         readAt={state.readAt}
-        reminderHref={`/c/${encodeURIComponent(token)}/reminder`}
+        reminderHref={`/c/${encodeURIComponent(token)}/reminder?tz=${encodeURIComponent(timeZoneHere() ?? '')}`}
         opening={openingGuest}
         openedOnce={guestOpenedOnce}
         problem={guestOpenError}

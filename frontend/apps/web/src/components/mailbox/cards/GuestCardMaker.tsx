@@ -47,8 +47,10 @@ const said = (error: unknown): string | null => {
   return typeof answer?.data?.error === 'string' ? answer.data.error : null;
 };
 /** What goes with a card's link. One for another day, still sealed, also says when it opens. */
+const opensLater = (card: MadeCard): string | null =>
+  (card.opensAt && Date.parse(card.opensAt) > Date.now() ? occasionWords(card.kind)?.seal.opens ?? null : null);
 const shareWords = (card: MadeCard) => {
-  const opens = card.opensAt && Date.parse(card.opensAt) > Date.now() ? occasionWords(card.kind)?.seal.opens ?? null : null;
+  const opens = opensLater(card);
   return occasionShareWords(card.name ?? (card.design.startsWith('thank-you') ? 'thank-you card' : 'Christmas card'), card.to, opens);
 };
 
@@ -188,7 +190,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
     }
     if (how === 'shared') setWent(true);
     if (how === 'copied') setHanded(`Link copied. Paste it in a message${made.to ? ` to ${made.to}` : ''}.`);
-    else if (how === 'shared') setHanded(made.opensAt && day ? `It opens ${day.seal.opens}, in any browser.` : 'They can open it right away, in any browser.');
+    else if (how === 'shared') setHanded(opensLater(made) ? `It opens ${opensLater(made)}, in any browser.` : 'They can open it right away, in any browser.');
     else if (how === 'failed') setHanded('Couldn’t copy it from here. Press and hold the link to copy it.');
   };
 

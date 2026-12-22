@@ -89,7 +89,7 @@ export const NIGHT = '#0b1030';
 
 export type CardLink = {
   names: Names; thanks: { design: string | null } | null; photo: { name: string } | null;
-  /** A New Year card, whether it's still sealed by its sender's clock (the reader's isn't known here), and the day it opens. */
+  /** A New Year card, whether it's still sealed (by its sender's clock unless the reader's time zone was given), and the day it opens. */
   night: { sealed: boolean; day: string | null } | null;
 };
 
@@ -97,10 +97,10 @@ export type CardLink = {
  * Whether this link is a card's, who it's for and from, and a thank-you card's (Wave 5) design. Only the server knows,
  * and it tells only that. Shared by the page and its metadata.
  */
-export const cardLink = cache(async (mailId: string, token: string): Promise<CardLink | null> => {
+export const cardLink = cache(async (mailId: string, token: string, timeZone?: string): Promise<CardLink | null> => {
   if (!launchFeatures.cardTable || !token) return null;
   try {
-    const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/mailbox/claim/${encodeURIComponent(mailId)}?token=${encodeURIComponent(token)}`, {
+    const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/mailbox/claim/${encodeURIComponent(mailId)}?token=${encodeURIComponent(token)}${timeZone ? `&tz=${encodeURIComponent(timeZone)}` : ''}`, {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });

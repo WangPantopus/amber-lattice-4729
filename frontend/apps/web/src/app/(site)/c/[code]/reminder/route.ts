@@ -1,5 +1,5 @@
 // ============================================================
-// /c/[code]/reminder — "Remind me at midnight" on a New Year card's page: midnight as an event for the reader's calendar,
+// /c/[code]/reminder?tz=… — "Remind me at midnight" on a New Year card's page: midnight as an event for the reader's calendar,
 // with an alert as it starts and the card's link in it. An iPhone opens its own "add this event" sheet from it; other
 // systems hand the file to their calendar. Nothing is kept here and nobody is told. Never cached or indexed, as the
 // card's page isn't (next.config.js); once the card is open, or for any other card, it goes to the card.
@@ -11,11 +11,11 @@ import { cardByCode, cardLink } from '../../../open/_lib/cardLink';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const page = `/c/${encodeURIComponent(code)}`;
   const { mailId } = await cardByCode(code);
-  const link = mailId ? await cardLink(mailId, code) : null;
+  const link = mailId ? await cardLink(mailId, code, new URL(request.url).searchParams.get('tz') ?? undefined) : null;
   const day = link?.night?.day;
   if (!mailId || !day) return new Response(null, { status: 307, headers: { Location: page } });
   const { from } = link.names;
