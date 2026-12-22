@@ -32,7 +32,7 @@ struct BookingDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task(id: viewModel.actorId) { await viewModel.load() }
         .refreshesBookingsOnClose()
-        .tellsListBeside(booking: viewModel.booking)
+        .tellsListBeside(booking: viewModel.detail)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(

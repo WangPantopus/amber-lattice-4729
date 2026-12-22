@@ -25,9 +25,9 @@ struct SchedulingPickNote: View {
 }
 
 extension View {
-    /// For a booking's screen, given the booking as last read: beside its list, it tells the list as soon as something
-    /// done here changed it, so its row shows it at once. A pushed booking tells its list when it closes
-    /// (`refreshesBookingsOnClose()`), as before.
+    /// For a booking's screen, given all it last read of the booking, its money included: beside its list, it tells the
+    /// list when it is first read (the row may be older) and as soon as something done here changed it, so the row says
+    /// what the page says. A pushed booking tells its list when it closes (`refreshesBookingsOnClose()`), as before.
     func tellsListBeside(booking: (some Equatable)?) -> some View {
         modifier(TellsListBeside(booking: booking))
     }
@@ -50,8 +50,8 @@ private struct TellsListBeside<Booking: Equatable>: ViewModifier {
         content
             .onChange(of: booking, initial: true) { _, now in
                 guard let besideList, let now, now != seen else { return }
-                if seen != nil { besideList.itemChanged() }
                 seen = now
+                besideList.itemChanged()
             }
     }
 }
