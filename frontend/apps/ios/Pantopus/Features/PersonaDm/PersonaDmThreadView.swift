@@ -321,6 +321,7 @@ public struct PersonaDmThreadView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!viewModel.canSend)
+                .sendsOnCommandReturn(enabled: viewModel.canSend) { Task { await viewModel.send() } }
                 .accessibilityLabel("Send message")
                 .accessibilityIdentifier("personaDmThreadSend")
             }

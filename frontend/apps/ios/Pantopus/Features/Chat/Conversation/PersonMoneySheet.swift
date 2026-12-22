@@ -50,6 +50,11 @@ struct PersonMoneySheet: View {
                         .accessibilityIdentifier("personMoney.cancel")
                 }
             }
+            .mailClosesOnEscape(
+                "Cancel",
+                dropsWords: !viewModel.amountText.isEmpty || !viewModel.whatFor.isEmpty || viewModel.isSending,
+                perform: onClose
+            )
         }
         .frame(idealHeight: viewModel.mode == .request ? formHeight + quoteHeight : formHeight)
         .interactiveDismissDisabled(viewModel.isSending)

@@ -55,6 +55,7 @@ public struct NewMessageView: View {
         .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .mailClosesOnEscape(cancelTitle) { viewModel.tapCancel() }
         .task { await viewModel.load() }
         .onDisappear { viewModel.stopSearch() }
         .accessibilityIdentifier("newMessage")

@@ -199,6 +199,7 @@ struct ProfileLinkCode: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
             }
+            .closesOnEscape("Done", perform: onDone)
             VStack(spacing: Spacing.s5) {
                 if let image = Self.code(url.absoluteString) {
                     Image(decorative: image, scale: 1)

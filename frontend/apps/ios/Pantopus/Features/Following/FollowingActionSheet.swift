@@ -35,6 +35,7 @@ struct FollowingActionSheet: View {
         .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(Theme.Color.appSurfaceMuted)
+        .closesOnEscape("Cancel", perform: onCancel)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 

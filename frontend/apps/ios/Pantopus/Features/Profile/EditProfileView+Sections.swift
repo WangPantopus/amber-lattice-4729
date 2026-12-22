@@ -209,6 +209,10 @@ extension EditProfileView {
             .accessibilityLabel(hasPhoto ? "Change the photo others see" : "Add the photo others see")
             .accessibilityIdentifier("editProfileNeighborPhoto")
         }
+        .addsDroppedPhotos(limit: 1, enabled: neighbors.busy == nil && neighbors.loaded != nil) { photos, _ in
+            let isPNG = photos.first?.mimeType == "image/png"
+            uploadNeighborPhoto(isPNG: isPNG) { photos.first?.data }
+        }
     }
 
     /// "Name neighbors see": saved with the form (`PATCH /api/local-profiles/me`).
@@ -232,13 +236,17 @@ extension EditProfileView {
     }
 
     func uploadNeighborPhoto(_ item: PhotosPickerItem) {
-        let isPNG = item.supportedContentTypes.contains { $0.conforms(to: .png) }
+        uploadNeighborPhoto(isPNG: item.supportedContentTypes.contains { $0.conforms(to: .png) }) {
+            try? await item.loadTransferable(type: Data.self)
+        }
+    }
+
+    private func uploadNeighborPhoto(isPNG: Bool, data: @escaping @MainActor () async -> Data?) {
         let mimeType = isPNG ? "image/png" : "image/jpeg"
         let filename = "profile-\(Int(Date().timeIntervalSince1970)).\(isPNG ? "png" : "jpg")"
         let neighbors = viewModel.neighbors
         Task {
-            let data = try? await item.loadTransferable(type: Data.self)
-            await neighbors.uploadPhoto(data, filename: filename, mimeType: mimeType)
+            await neighbors.uploadPhoto(data(), filename: filename, mimeType: mimeType)
         }
     }
 

@@ -39,6 +39,7 @@ struct SourcesSheets: ViewModifier {
                     typeSize.isAccessibilitySize ? [.large] : [.medium, .large],
                     dragIndicator: .visible
                 )
+                .dismissesOnEscape()
             }
             .sheet(
                 item: Binding(
@@ -136,6 +137,7 @@ struct SourcesSheets: ViewModifier {
                     Button("Done") { view.showOwnerPieces = false }
                 }
             }
+            .closesOnEscape("Done") { view.showOwnerPieces = false }
         }
     }
 

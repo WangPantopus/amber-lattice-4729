@@ -200,6 +200,7 @@ struct ProfilePreviewMenu: View {
             .padding(.bottom, Spacing.s5)
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Cancel") { dismiss() }
         .accessibilityIdentifier("profilePreviewMenu")
     }
 
@@ -281,6 +282,7 @@ struct ProfilePreviewBanner: View {
         )
         .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s1)
+        .closesOnEscape("Done", perform: onDone)
         .accessibilityIdentifier("profilePreviewBanner")
     }
 

@@ -588,6 +588,9 @@ public struct ChatConversationView: View {
     @State private var timelineGeneration = 0
     /// Debug builds note missed frames while the thread is on screen.
     @State private var frameGapMonitor = ChatFrameGapMonitor()
+    /// Photos dropped on the conversation are on their way in: Send waits for them.
+    @State private var isAddingDrops = false
+    @Environment(\.appSceneID) private var sceneID
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -765,7 +768,7 @@ public struct ChatConversationView: View {
                     ChatComposer(
                         text: text,
                         placeholder: composerPlaceholder,
-                        canSend: canSend && !isCreatorQuotaLocked,
+                        canSend: canSend && !isCreatorQuotaLocked && !isAddingDrops,
                         // The "−1" send-cost badge is a claim about the fan's
                         // quota — only shown once the allowance is known.
                         showsSendCost: mode == .fanThread && viewModel.fanEntitlement != nil && !isFanReplyLocked,
@@ -842,6 +845,7 @@ public struct ChatConversationView: View {
         .onAppear {
             frameGapMonitor.start()
             viewModel.presentationDidAppear()
+            viewModel.isInWindow(sceneID)
         }
         .onDisappear {
             frameGapMonitor.stop()
@@ -913,6 +917,7 @@ public struct ChatConversationView: View {
                     .presentationDetentsFittingContentOnIPad([.medium])
             }
         }
+        .modifier(ChatWindowInput(viewModel: viewModel, escape: escape, takesPhotos: takesPhotos, isAddingDrops: $isAddingDrops))
         // Over the conversation, not across it and the details beside it.
         .refreshFailureToast($viewModel.actionFailure)
         // Where the conversation has room (an iPad window, the open Duo sideways) the details open as a panel beside
@@ -1087,9 +1092,9 @@ public struct ChatConversationView: View {
             }
             .padding(.leading, Spacing.s3)
             .frame(minHeight: 44)
-            .background(Theme.Color.warningBg)
+            .background { Theme.Color.warningBg.startsAtPanelEdge() }
             .overlay(alignment: .top) {
-                Rectangle().fill(Theme.Color.warningLight).frame(height: 1)
+                Rectangle().fill(Theme.Color.warningLight).frame(height: 1).startsAtPanelEdge()
             }
             .accessibilityIdentifier("chatSendLimitNotice")
         }
@@ -1156,6 +1161,24 @@ public struct ChatConversationView: View {
 
     private var isCreatorQuotaLocked: Bool {
         mode == .creatorThread && (resolvedCreatorContext.quota?.isMaxed ?? false)
+    }
+
+    /// What Esc puts away here, one thing at a time: the messages picked, the reply or the edit (its words stay in the
+    /// box), then the details beside the conversation or the Ask panel or sheet this is.
+    private var escape: ChatEscape? {
+        if isSelecting { return ChatEscape(title: "Cancel", whileTyping: true, perform: exitSelection) }
+        if viewModel.replyingTo != nil || viewModel.editingMessageId != nil {
+            return ChatEscape(title: "Cancel", whileTyping: true) { viewModel.cancelMessageAction() }
+        }
+        if viewModel.isShowingDetails { return ChatEscape(title: "Close") { viewModel.isShowingDetails = false } }
+        if viewModel.aiTopic != nil { return ChatEscape(title: "Close", perform: onBack) }
+        return nil
+    }
+
+    /// The composer is up and open, so a photo dropped on the conversation can go with the next message.
+    private var takesPhotos: Bool {
+        !isSelecting && planContext?.closedNote == nil && viewModel.roomClosedNote == nil
+            && !isFanReplyLocked && !isCreatorQuotaLocked
     }
 
     @ViewBuilder private var actionBanner: some View {
@@ -2785,6 +2808,7 @@ struct FanTierUpgradePromptSheet: View {
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s6)
         .background(Theme.Color.appSurface)
+        .dismissesOnEscape()
         .accessibilityIdentifier("chatFanUpgradePromptSheet")
     }
 }
@@ -2853,7 +2877,7 @@ private struct ChatConversationHeader: View {
         .frame(height: mode == .creatorThread ? 64 : 56)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         // On an iPad the bar runs the window's width: Back in its top-left corner, the actions in its top-right.
         .topBarSpansWindow()
@@ -4985,7 +5009,7 @@ private struct AttachmentStripView: View {
         }
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         .accessibilityIdentifier("chatAttachmentStrip")
     }
@@ -5157,8 +5181,14 @@ private struct ChatComposer<AttachActions: View>: View {
         .padding(.bottom, Spacing.s4)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
+        .sendsOnCommandReturn(enabled: canSend && !isStreaming && takesCommandReturn, perform: onSend)
+    }
+
+    /// Not while another box is typed in: beside a post, the reply's is up with the Ask panel's, and either may have words.
+    private var takesCommandReturn: Bool {
+        composerFocused.wrappedValue || !TextEditingState.shared.isEditing
     }
 
     private var sendButton: some View {
@@ -5371,6 +5401,56 @@ enum ChatImageSniffer {
         if head.count >= 4, head[0] == 0x89, head[1] == 0x50, head[2] == 0x4E, head[3] == 0x47 { return ("image/png", "png") }
         if head.count >= 12, head[8] == 0x57, head[9] == 0x45, head[10] == 0x42, head[11] == 0x50 { return ("image/webp", "webp") }
         return nil
+    }
+}
+
+/// What Esc does in a conversation now.
+private struct ChatEscape {
+    let title: String
+    /// Also while words are typed. Else the first Esc leaves the text box.
+    var whileTyping = false
+    let perform: @MainActor () -> Void
+}
+
+/// What a conversation gets from the window it is in: which window that is, Esc from its keyboard, and the photos
+/// dropped on it from another app or window of an iPad, which go with the next message as ones from the + menu do.
+private struct ChatWindowInput: ViewModifier {
+    let viewModel: ChatConversationViewModel
+    let escape: ChatEscape?
+    let takesPhotos: Bool
+    @Binding var isAddingDrops: Bool
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content
+            // Five to a message.
+            .addsDroppedPhotos(
+                limit: max(0, 5 - viewModel.queuedAttachments.count),
+                enabled: takesPhotos,
+                isAdding: $isAddingDrops,
+                add: add
+            )
+            .closesOnEscape(escape?.title ?? "Done", enabled: escape != nil || TextEditingState.shared.isEditing) {
+                if let escape, escape.whileTyping || !TextEditingState.shared.isEditing {
+                    escape.perform()
+                } else {
+                    Keyboard.close()
+                }
+            }
+            // The window wasn't known yet when the conversation came up.
+            .onChange(of: sceneID) { _, id in viewModel.isInWindow(id) }
+    }
+
+    private func add(_ photos: [PulseComposePhoto], someFailed: Bool) {
+        for photo in photos {
+            viewModel.queueAttachment(
+                kind: .image,
+                filename: photo.filename ?? "photo.jpg",
+                mimeType: photo.mimeType ?? "image/jpeg",
+                data: photo.data
+            )
+        }
+        if someFailed { viewModel.actionFailure = "Couldn't load some photos. Choose photos under 10 MB, then try again." }
     }
 }
 

@@ -76,6 +76,13 @@ struct EditProfileAvatarBlock: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .addsDroppedPhotos(limit: 1, enabled: !isUploading) { photos, _ in
+            onPicked(
+                photos.first?.data,
+                Self.filename(isPNG: photos.first?.mimeType == "image/png"),
+                photos.first?.mimeType ?? "image/jpeg"
+            )
+        }
         .photosPicker(isPresented: $showsPicker, selection: $selection, matching: .images)
         .onChange(of: selection) { _, newValue in
             guard let newValue else { return }
@@ -145,10 +152,14 @@ struct EditProfileAvatarBlock: View {
     private func load(_ item: PhotosPickerItem) {
         let isPNG = item.supportedContentTypes.contains { $0.conforms(to: .png) }
         let mimeType = isPNG ? "image/png" : "image/jpeg"
-        let filename = "profile-\(Int(Date().timeIntervalSince1970)).\(isPNG ? "png" : "jpg")"
+        let filename = Self.filename(isPNG: isPNG)
         Task {
             let data = try? await item.loadTransferable(type: Data.self)
             onPicked(data, filename, mimeType)
         }
+    }
+
+    private static func filename(isPNG: Bool) -> String {
+        "profile-\(Int(Date().timeIntervalSince1970)).\(isPNG ? "png" : "jpg")"
     }
 }

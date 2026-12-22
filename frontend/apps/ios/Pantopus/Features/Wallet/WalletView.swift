@@ -712,6 +712,7 @@ public struct WalletView: View {
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity)
+        .mailClosesOnEscape("Cancel", dropsWords: !withdrawAmount.isEmpty) { showWithdrawSheet = false }
         .presentationDetentsFittingContentOnIPad([.height(400)])
         .accessibilityIdentifier("wallet.withdrawSheet")
     }

@@ -46,6 +46,7 @@ public struct YourAudienceView: View {
                 onRemove: { Task { await viewModel.remove(member) } },
                 onBlock: { viewModel.requestBlock(member) }
             )
+            .dismissesOnEscape()
             .presentationDetentsFittingContentOnIPad([.height(360)])
         }
         .alert(

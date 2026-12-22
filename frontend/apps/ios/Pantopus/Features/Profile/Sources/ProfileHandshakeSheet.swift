@@ -42,6 +42,7 @@ struct ProfileHandshakeSheet: View {
                         .accessibilityIdentifier("profileHandshakeClose")
                 }
             }
+            .closesOnEscape(model.offer?.state == .made ? "Done" : "Not now", perform: onClose)
             .navigationDestination(isPresented: $model.scanning) {
                 ProfileHandshakeScanner(model: model)
             }

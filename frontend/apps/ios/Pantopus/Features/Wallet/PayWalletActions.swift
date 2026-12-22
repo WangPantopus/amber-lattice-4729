@@ -242,6 +242,7 @@ struct PayWalletPersonPicker: View {
             .refreshable { await load() }
             // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
             .readableColumn()
+            .mailClosesOnEscape("Cancel", perform: onClose)
             .navigationTitle(mode == .pay ? "Pay someone" : "Request money")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -396,6 +397,7 @@ struct PayQRScannerSheet: View {
             .background(Color.black)
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape("Close scanner", perform: onClose)
         .accessibilityIdentifier("payWallet.scanner")
         .task {
             guard authorization == .notDetermined else { return }

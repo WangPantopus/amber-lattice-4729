@@ -32,6 +32,8 @@ struct LoginView: View {
     @State private var showPassword: Bool = false
     @State private var showRemoveConfirmation = false
     @State private var deepLink = DeepLinkRouter.shared
+    /// The window this is in: signed out in two windows, an email's link opens in the one in use.
+    @Environment(\.appSceneID) private var sceneID
     @FocusState private var focusedField: LoginField?
     /// Over the Place funnel, an X that closes Log in back to the address
     /// preview. Only this first screen shows it: a screen pushed from here
@@ -273,6 +275,11 @@ struct LoginView: View {
                             .frame(width: Spacing.s12, height: Spacing.s12)
                     }
                     .buttonStyle(.plain)
+                    .mailClosesOnEscape(
+                        "Back to address preview",
+                        dropsWords: !viewModel.email.isEmpty || !viewModel.password.isEmpty,
+                        perform: onClose
+                    )
                     .accessibilityLabel("Back to address preview")
                     .accessibilityIdentifier("place.launch.dismissLogin")
                     .padding(.trailing, Spacing.s4)
@@ -346,7 +353,7 @@ struct LoginView: View {
                 viewModel.prepare(using: auth)
                 consumeAuthDeepLinkIfNeeded()
             }
-            .onChange(of: deepLink.pending) { _, _ in consumeAuthDeepLinkIfNeeded() }
+            .onChange(of: deepLink.pending(in: sceneID)) { _, _ in consumeAuthDeepLinkIfNeeded() }
             .onChange(of: path) { _, newPath in if newPath.isEmpty { signUpIsFirst = false } }
         }
         // On an iPad and the open Duo, Log in and every screen it pushes sit beside the brand.
@@ -364,7 +371,7 @@ struct LoginView: View {
     /// onto the stack. Anything else stays pending for the signed-in router
     /// to consume after sign-in. Idempotent on re-entry.
     private func consumeAuthDeepLinkIfNeeded() {
-        guard let pending = deepLink.pending else { return }
+        guard let pending = deepLink.pending(in: sceneID) else { return }
         switch pending {
         case let .resetPassword(token):
             _ = deepLink.consume()

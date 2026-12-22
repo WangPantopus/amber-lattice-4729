@@ -96,6 +96,7 @@ struct ProfileCircleScreen: View {
                     Button("Close") { model.closeCircle() }
                 }
             }
+            .closesOnEscape { model.closeCircle() }
         }
         .accessibilityIdentifier("profileCircle")
     }

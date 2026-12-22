@@ -276,6 +276,7 @@ struct ProfileShareSheet: View {
                     .accessibilityLabel("Close")
                 }
             }
+            .closesOnEscape(perform: onClose)
         }
         .task { await model.load() }
         .overlay(alignment: .bottom) {

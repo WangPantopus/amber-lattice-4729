@@ -441,6 +441,7 @@ extension PublicProfileView {
                     Button("Close") { showSourcesPosts = false }
                 }
             }
+            .closesOnEscape { showSourcesPosts = false }
             .modifier(ProfilePostCardSurfaces(model: viewModel.postCards))
         }
     }

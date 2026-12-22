@@ -754,6 +754,7 @@ public struct MembershipDetailView: View {
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Not now") { viewModel.isRefundSheetPresented = false }
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("membershipRefundSheet")
     }
@@ -810,6 +811,7 @@ public struct MembershipDetailView: View {
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Cancel") { viewModel.isTierPickerPresented = false }
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("membershipTierPicker")
     }

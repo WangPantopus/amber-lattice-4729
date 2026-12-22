@@ -68,6 +68,7 @@ struct ChatShareGigPickerSheet: View {
                     Button("Cancel", action: onDismiss)
                 }
             }
+            .closesOnEscape("Cancel", perform: onDismiss)
             .task { await viewModel.loadShareableGigs() }
         }
     }
@@ -146,6 +147,7 @@ struct ChatShareListingPickerSheet: View {
                     Button("Cancel", action: onDismiss)
                 }
             }
+            .closesOnEscape("Cancel", perform: onDismiss)
             .task { await viewModel.loadShareableListings() }
         }
     }

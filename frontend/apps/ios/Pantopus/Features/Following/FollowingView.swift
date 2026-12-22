@@ -45,6 +45,7 @@ public struct FollowingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurfaceMuted)
         .navigationBarHidden(true)
+        .closesOnEscape("Cancel", enabled: viewModel.isSelecting) { viewModel.exitSelection() }
         .accessibilityIdentifier("followingScreen")
         .task { await viewModel.load() }
         .sheet(item: $bindable.actionTarget) { target in
@@ -291,17 +292,35 @@ public struct FollowingView: View {
     // MARK: - Loaded list
 
     private func loadedList(_ sections: [FollowingSection], beside: Bool) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
-                ForEach(sections) { section in
-                    sectionHeader(section)
-                    rowGroup(section.rows, beside: beside)
-                        .padding(.horizontal, Spacing.s3)
+        let rows = sections.flatMap(\.rows)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
+                    ForEach(sections) { section in
+                        sectionHeader(section)
+                        rowGroup(section.rows, beside: beside)
+                            .padding(.horizontal, Spacing.s3)
+                    }
                 }
+                .padding(.bottom, Spacing.s5)
             }
-            .padding(.bottom, Spacing.s5)
+            .refreshable { await viewModel.refresh() }
+            .listArrowKeys(
+                rows.map(\.id),
+                openRow: beside && !viewModel.isSelecting ? rows.first { $0.handle == openedHandle }?.id : nil,
+                proxy: proxy
+            ) { id in
+                if let row = rows.first(where: { $0.id == id }) { tap(row, beside: beside) }
+            }
         }
-        .refreshable { await viewModel.refresh() }
+    }
+
+    private func tap(_ row: FollowingRow, beside: Bool) {
+        if viewModel.isSelecting {
+            viewModel.toggleSelection(row)
+        } else {
+            open(row, beside: beside)
+        }
     }
 
     private func sectionHeader(_ section: FollowingSection) -> some View {
@@ -336,13 +355,7 @@ public struct FollowingView: View {
                     isSelecting: viewModel.isSelecting,
                     isSelected: viewModel.isSelected(row),
                     isOpenBeside: beside && !viewModel.isSelecting && row.handle == openedHandle,
-                    onTap: {
-                        if viewModel.isSelecting {
-                            viewModel.toggleSelection(row)
-                        } else {
-                            open(row, beside: beside)
-                        }
-                    },
+                    onTap: { tap(row, beside: beside) },
                     onLongPress: { viewModel.beginSelection(row) },
                     onBell: { Task { await viewModel.cycleNotificationLevel(row) } },
                     onOverflow: { viewModel.openActions(for: row) },
@@ -350,8 +363,8 @@ public struct FollowingView: View {
                 )
             }
         }
-        // The open row's tint ends with the card's corners.
-        .clipShape(RoundedRectangle(cornerRadius: beside ? Radii.xl : 0, style: .continuous))
+        // The open row's tint, and the one under the pointer, end with the card's corners.
+        .clipShape(RoundedRectangle(cornerRadius: WideLayout.mayBeBigScreen ? Radii.xl : 0, style: .continuous))
         .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Theme.Color.appSurface))
         .overlay(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1)
@@ -520,6 +533,7 @@ struct FollowingRowView: View {
         .padding(.trailing, Spacing.s3)
         .padding(.vertical, 11)
         .opacity(row.isPaused ? 0.62 : 1)
+        .listRowEffects(id: row.id)
         .background(isSelected || isOpenBeside ? Theme.Color.primary50 : Color.clear)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("followingRow.\(row.id)")

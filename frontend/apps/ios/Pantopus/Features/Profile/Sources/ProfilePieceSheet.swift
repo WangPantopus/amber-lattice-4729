@@ -61,6 +61,7 @@ struct ProfilePieceSheet: View {
                     }
                 }
             }
+            .closesOnEscape(perform: onClose)
             .navigationDestination(item: $changing) { pieceId in
                 ProfilePieceEditor(start: .change(pieceId: pieceId)) { outcome in
                     changing = nil

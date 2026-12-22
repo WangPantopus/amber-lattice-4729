@@ -29,6 +29,8 @@ public struct EditPersonaView: View {
 
     @State private var avatarSelection: PhotosPickerItem?
     @State private var bannerSelection: PhotosPickerItem?
+    @State private var isAddingAvatar = false
+    @State private var isAddingBanner = false
     @State private var showsSavedPrompt = false
 
     /// Not `public`: the default `EditPersonaViewModel()` argument reaches an
@@ -138,12 +140,18 @@ public struct EditPersonaView: View {
                     selection: $bannerSelection,
                     hasPick: viewModel.form.bannerPick != nil
                 ) { viewModel.removeBannerPick() }
+                    .addsDroppedPhotos(limit: 1, enabled: !viewModel.isSaving, isAdding: $isAddingBanner) { photos, _ in
+                        photos.first.map { viewModel.attachBanner(Self.pick($0.data, mimeType: $0.mimeType)) }
+                    }
                 PersonaAvatarPicker(
                     imageData: viewModel.form.avatarPick?.data,
                     remoteURL: viewModel.form.avatarURL,
                     selection: $avatarSelection,
                     hasPick: viewModel.form.avatarPick != nil
                 ) { viewModel.removeAvatarPick() }
+                    .addsDroppedPhotos(limit: 1, enabled: !viewModel.isSaving, isAdding: $isAddingAvatar) { photos, _ in
+                        photos.first.map { viewModel.attachAvatar(Self.pick($0.data, mimeType: $0.mimeType)) }
+                    }
             }
         }
     }
@@ -293,14 +301,23 @@ public struct EditPersonaView: View {
         PersonaStickyBar(
             label: viewModel.saveButtonLabel,
             isSaving: viewModel.isSaving,
-            isEnabled: viewModel.isValid && !viewModel.isSaving,
+            isEnabled: canSave,
             statusMessage: viewModel.statusMessage,
             errorMessage: viewModel.saveError,
-            onDiscard: onClose
-        ) {
-            Task {
-                if await viewModel.save() != nil { showsSavedPrompt = true }
-            }
+            onDiscard: onClose,
+            onSave: save
+        )
+        .sendsOnCommandReturn(viewModel.saveButtonLabel, enabled: canSave, perform: save)
+    }
+
+    /// A photo dropped in goes with it: Save waits for it.
+    private var canSave: Bool {
+        viewModel.isValid && !viewModel.isSaving && !isAddingBanner && !isAddingAvatar
+    }
+
+    private func save() {
+        Task {
+            if await viewModel.save() != nil { showsSavedPrompt = true }
         }
     }
 
@@ -310,20 +327,15 @@ public struct EditPersonaView: View {
         guard let item else { return }
         Task {
             guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-            let mime = item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg"
-            let ext = mime == "image/png" ? "png" : "jpg"
-            await MainActor.run {
-                // Randomised filename — the picker's `IMG_xxxx` never reaches
-                // S3 / access logs. Mirrors RN's persona media firewall.
-                assign(
-                    PersonaImagePick(
-                        data: data,
-                        fileName: "beacon-\(UUID().uuidString.prefix(8)).\(ext)",
-                        mimeType: mime
-                    )
-                )
-            }
+            assign(Self.pick(data, mimeType: item.supportedContentTypes.first?.preferredMIMEType))
         }
+    }
+
+    /// Randomised filename — the picker's `IMG_xxxx` never reaches S3 / access logs. Mirrors RN's persona media firewall.
+    private static func pick(_ data: Data, mimeType: String?) -> PersonaImagePick {
+        let mime = mimeType ?? "image/jpeg"
+        let ext = mime == "image/png" ? "png" : "jpg"
+        return PersonaImagePick(data: data, fileName: "beacon-\(UUID().uuidString.prefix(8)).\(ext)", mimeType: mime)
     }
 }
 

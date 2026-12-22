@@ -209,6 +209,7 @@ struct ProfileAskRecordScreen: View {
                     .accessibilityLabel("Close")
                 }
             }
+            .mailClosesOnEscape(dropsWords: !model.text.isEmpty, perform: onClose)
         }
         .task { await model.load() }
         .accessibilityIdentifier("profileAskRecord")
@@ -409,6 +410,7 @@ struct ProfileAskRecordScreen: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
+                .sendsOnCommandReturn("Ask", enabled: canSend) { model.send() }
                 .accessibilityLabel("Ask")
                 .accessibilityIdentifier("profileAskSend")
             }

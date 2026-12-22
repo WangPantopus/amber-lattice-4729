@@ -476,9 +476,9 @@ struct AIAboutStrip: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s2)
         // It ends with its line, not under the open Duo's side strip.
-        .background(Theme.Color.magicBgSoft, ignoresSafeAreaEdges: [])
+        .background { Theme.Color.magicBgSoft.startsAtPanelEdge() }
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chatAIAbout")

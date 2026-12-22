@@ -257,6 +257,10 @@ public struct ReportUserSheet: View {
                         .accessibilityIdentifier("reportUser_cancel")
                 }
             }
+            .sendsOnCommandReturn("Report", enabled: viewModel.canSubmit && viewModel.state != .submitting) {
+                Task { await viewModel.submit() }
+            }
+            .mailClosesOnEscape("Cancel", dropsWords: !viewModel.details.isEmpty || viewModel.state == .submitting, perform: onClose)
             .accessibilityIdentifier("reportUserSheet")
             .onChange(of: viewModel.state) { _, newState in
                 if newState == .succeeded { onSubmitted() }

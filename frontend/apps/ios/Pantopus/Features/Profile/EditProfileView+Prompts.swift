@@ -164,16 +164,12 @@ struct EditProfilePromptSheets: ViewModifier {
                             viewModel.removePrompt(key: prompt.key)
                             editing = nil
                         },
+                        onCancel: { editing = nil },
                         onSave: { answer in
                             viewModel.setPrompt(ProfilePrompt(key: prompt.key, answer: answer))
                             editing = nil
                         }
                     )
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { editing = nil }
-                        }
-                    }
                 }
                 // One answer: a card sized to it on an iPad, the whole height on a phone as before. A stack doesn't pass
                 // its content's height on, so the card is given it.

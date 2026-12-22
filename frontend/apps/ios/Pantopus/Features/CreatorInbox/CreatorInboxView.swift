@@ -76,7 +76,8 @@ public struct CreatorInboxView: View {
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
                 ToastView(message: toast)
-                    .padding(.bottom, Spacing.s6)
+                    // Over an open chat's message box, not on it.
+                    .padding(.bottom, openedThread == nil ? Spacing.s6 : 96)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .accessibilityIdentifier("creatorInboxToast")
                     .dismissToast(after: toast) { viewModel.toast = nil }
@@ -338,31 +339,40 @@ public struct CreatorInboxView: View {
             if rows.isEmpty {
                 filteredEmptyState
             } else {
-                ScrollView {
-                    VStack(spacing: Spacing.s0) {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            threadRow(
-                                row,
-                                isLast: index == rows.count - 1,
-                                isCrossPersona: isCrossPersona,
-                                beside: beside
-                            )
+                ScrollViewReader { proxy in
+                    threads(rows, isCrossPersona: isCrossPersona, beside: beside)
+                        .listArrowKeys(rows.map(\.id), openRow: beside ? openedThread?.threadId : nil, proxy: proxy) { id in
+                            if let row = rows.first(where: { $0.id == id }) { open(row, beside: beside) }
                         }
-                    }
-                    .background(Theme.Color.appSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Theme.Color.appBorder, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s5)
                 }
-                .refreshable { await viewModel.refresh() }
-                .accessibilityIdentifier("creatorInboxList")
             }
         }
+    }
+
+    private func threads(_ rows: [CreatorInboxRowContent], isCrossPersona: Bool, beside: Bool) -> some View {
+        ScrollView {
+            VStack(spacing: Spacing.s0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    threadRow(
+                        row,
+                        isLast: index == rows.count - 1,
+                        isCrossPersona: isCrossPersona,
+                        beside: beside
+                    )
+                }
+            }
+            .background(Theme.Color.appSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s5)
+        }
+        .refreshable { await viewModel.refresh() }
+        .accessibilityIdentifier("creatorInboxList")
     }
 
     private var filteredEmptyState: some View {
@@ -545,6 +555,7 @@ public struct CreatorInboxView: View {
             .padding(.vertical, Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: 56)
+            .listRowEffects(id: row.id)
             .background(isOpen ? Theme.Color.primary50 : Theme.Color.appSurface)
             .overlay(alignment: .bottom) {
                 if !isLast {

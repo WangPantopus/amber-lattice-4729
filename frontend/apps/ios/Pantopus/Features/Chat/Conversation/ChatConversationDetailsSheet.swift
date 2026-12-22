@@ -23,6 +23,7 @@ struct ChatConversationDetailsSheet: View {
 
     @State private var blockConfirmPresented = false
     @State private var blockFailedPresented = false
+    @Environment(\.isInPanel) private var isInPanel
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -67,6 +68,7 @@ struct ChatConversationDetailsSheet: View {
             ChatReportUserSheet(viewModel: viewModel, firstName: firstName)
                 .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
+        .closesOnEscape(enabled: !isInPanel, perform: close)
         .accessibilityIdentifier("chatConversationDetails")
     }
 
@@ -88,7 +90,8 @@ struct ChatConversationDetailsSheet: View {
         }
     }
 
-    /// Closes the details: the sheet on a phone, the panel beside the conversation on an iPad.
+    /// Closes the details: the sheet on a phone, the panel beside the conversation on an iPad (its Esc is the
+    /// conversation's, `ChatEscape`).
     private func close() {
         viewModel.isShowingDetails = false
     }
@@ -284,6 +287,11 @@ struct ChatReportUserSheet: View {
         } message: {
             Text("Something went wrong on our end. Please try again.")
         }
+        .sendsOnCommandReturn("Submit report", enabled: !submitted && selectedReason != nil && !viewModel.isReporting) {
+            Task { await submit() }
+        }
+        // The thread keeps what was typed, so closing drops nothing.
+        .mailClosesOnEscape { dismiss() }
         .accessibilityIdentifier("chatReportUserSheet")
     }
 

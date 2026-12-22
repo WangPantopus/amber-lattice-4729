@@ -157,6 +157,7 @@ struct ProSticky: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .sendsOnCommandReturn("Save & submit", perform: onSaveSubmit)
         .accessibilityLabel("Save and submit for verification")
         .accessibilityIdentifier("proSaveSubmitButton")
     }

@@ -36,6 +36,9 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
     public let gigId: String?
     /// For `.room` rows: associated home id when the room is home-typed.
     public let homeId: String?
+    /// For `.conversation` rows: every room the two people share, a task's
+    /// among them. Empty for `.room`.
+    public let roomIds: [String]
     /// Display name. For `.conversation`, the other participant's name;
     /// for `.room`, the room name.
     public let name: String?
@@ -73,6 +76,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
         case otherParticipantName = "other_participant_name"
         case otherParticipantAvatar = "other_participant_avatar"
         case otherParticipantIdentity = "other_participant_identity"
+        case roomIds = "room_ids"
         case totalUnread = "total_unread"
         case notificationsEnabled = "notifications_enabled"
         case unmutedUnread = "unmuted_unread"
@@ -130,6 +134,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             roomType = nil
             gigId = nil
             homeId = nil
+            roomIds = (try? c.decodeIfPresent([String].self, forKey: .roomIds)) ?? []
             // Identity is a nested object emitted by the local-identity
             // serializer. Decode only the keys we render.
             if let identityContainer = try? c.nestedContainer(
@@ -150,6 +155,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             roomType = try c.decodeIfPresent(String.self, forKey: .roomType)
             gigId = try c.decodeIfPresent(String.self, forKey: .gigId)
             homeId = try c.decodeIfPresent(String.self, forKey: .homeId)
+            roomIds = []
             identityKind = nil
             isVerified = nil
         }
@@ -173,6 +179,7 @@ public struct UnifiedConversation: Codable, Sendable, Hashable, Identifiable {
             try c.encode(id, forKey: .otherParticipantId)
             try c.encodeIfPresent(name, forKey: .otherParticipantName)
             try c.encodeIfPresent(avatarURL, forKey: .otherParticipantAvatar)
+            try c.encode(roomIds, forKey: .roomIds)
             var identity = c.nestedContainer(keyedBy: IdentityKeys.self, forKey: .otherParticipantIdentity)
             try identity.encodeIfPresent(identityKind, forKey: .identityKind)
             try identity.encodeIfPresent(isVerified, forKey: .verified)

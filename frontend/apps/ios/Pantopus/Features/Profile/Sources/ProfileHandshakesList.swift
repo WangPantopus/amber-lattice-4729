@@ -92,6 +92,7 @@ struct ProfileHandshakesList: View {
                     Button("Close", action: onClose)
                 }
             }
+            .closesOnEscape(perform: onClose)
         }
         .task { await model.load() }
         .alert(

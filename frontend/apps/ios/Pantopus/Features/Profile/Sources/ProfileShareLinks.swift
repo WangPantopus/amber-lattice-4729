@@ -261,6 +261,10 @@ struct ProfileShareLinkEditor: View {
                         .accessibilityIdentifier("profileShareLinkSave")
                 }
             }
+            .sendsOnCommandReturn(link == nil ? "Make link" : "Save", enabled: !trimmedName.isEmpty && !working) {
+                Task { await saveAll() }
+            }
+            .mailClosesOnEscape("Cancel", dropsWords: trimmedName != (link?.name ?? ""), perform: onClose)
         }
         .onAppear(perform: fill)
         .alert("Delete \(link?.name ?? "this link")?", isPresented: $confirmDelete) {

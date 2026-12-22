@@ -296,6 +296,7 @@ struct HideFromBusinessSheet: View {
             .padding(Spacing.s5)
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Not now", enabled: !isHiding, perform: onCancel)
         .accessibilityIdentifier("hideBusiness.sheet")
     }
 

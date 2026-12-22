@@ -23,6 +23,7 @@ public struct ComposeBroadcastView: View {
     @State private var showsPhotosPicker = false
     @State private var photoSelections: [PhotosPickerItem] = []
     @State private var scheduleDraftDate = Date()
+    @State private var isAddingDrops = false
 
     private let onClose: @MainActor () -> Void
 
@@ -53,6 +54,10 @@ public struct ComposeBroadcastView: View {
         .onChange(of: photoSelections) { _, newValue in
             handlePicked(newValue)
         }
+        .addsDroppedPhotos(limit: viewModel.remainingMediaSlots, enabled: !viewModel.isSending, isAdding: $isAddingDrops) { photos, _ in
+            viewModel.attachMedia(photos.map(ComposeMediaPreview.init(dropped:)))
+        }
+        .mailClosesOnEscape(dropsWords: viewModel.isDirty || viewModel.isSending, perform: onClose)
         .sheet(isPresented: $showsAudienceSheet) { audienceSheet }
         .sheet(isPresented: $showsScheduleSheet) { scheduleSheet }
         .sheet(isPresented: $showsPlacePicker) {
@@ -547,6 +552,11 @@ public struct ComposeBroadcastView: View {
 
     // MARK: - Sticky actions
 
+    /// Photos dropped in go with it: Send waits for them.
+    private var canSend: Bool {
+        viewModel.canSend && !isAddingDrops
+    }
+
     private var stickyActions: some View {
         HStack(spacing: Spacing.s2) {
             Button(
@@ -584,12 +594,13 @@ public struct ComposeBroadcastView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
-                    .background(viewModel.canSend ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
+                    .background(canSend ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 }
             )
             .buttonStyle(.plain)
-            .disabled(!viewModel.canSend)
+            .disabled(!canSend)
+            .sendsOnCommandReturn(viewModel.primaryActionTitle, enabled: canSend) { Task { await viewModel.send() } }
             .accessibilityLabel(viewModel.primaryActionTitle)
             .accessibilityIdentifier("composeBroadcastSend")
         }
@@ -670,6 +681,7 @@ public struct ComposeBroadcastView: View {
             Spacer(minLength: Spacing.s0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         .accessibilityIdentifier("composeBroadcastAudienceSheet")
     }
@@ -742,6 +754,10 @@ public struct ComposeBroadcastView: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .sendsOnCommandReturn("Schedule") {
+                    viewModel.schedule(at: scheduleDraftDate)
+                    showsScheduleSheet = false
+                }
                 .accessibilityIdentifier("composeBroadcastConfirmSchedule")
 
                 Button {
@@ -760,6 +776,7 @@ public struct ComposeBroadcastView: View {
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("composeBroadcastScheduleSheet")
     }
@@ -804,6 +821,20 @@ public struct ComposeBroadcastView: View {
                 photoSelections = []
             }
         }
+    }
+}
+
+private extension ComposeMediaPreview {
+    /// A photo dropped in, with where it was taken as the place picker's anchor, as a picked one has.
+    init(dropped photo: PulseComposePhoto) {
+        self.init(
+            kind: .image,
+            caption: "Photo attached",
+            data: photo.data,
+            mimeType: photo.mimeType ?? "image/jpeg",
+            capturedLatitude: photo.capturedLatitude,
+            capturedLongitude: photo.capturedLongitude
+        )
     }
 }
 

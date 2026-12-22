@@ -145,6 +145,7 @@ struct EditProfileStickyBar: View {
         .background(saveUsesPrimaryPose ? Theme.Color.primarySolid : Theme.Color.appBorder)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         .disabled(!canSave)
+        .sendsOnCommandReturn("Save", enabled: canSave, perform: onSave)
         .accessibilityLabel("Save")
         .accessibilityIdentifier("formCommitButton")
     }

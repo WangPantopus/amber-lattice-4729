@@ -13,6 +13,7 @@ import SwiftUI
 
 /// Chat list screen.
 public struct ChatListView: View {
+    @Environment(\.selectedConversationRowId) private var openRowId
     @State private var viewModel: ChatListViewModel
     private let onOpenConversation: @MainActor (ConversationRowContent) -> Void
     private let onCompose: @MainActor () -> Void
@@ -150,6 +151,15 @@ public struct ChatListView: View {
     }
 
     private func populatedFrame(_ rows: [ConversationRowContent]) -> some View {
+        ScrollViewReader { proxy in
+            chats(rows)
+                .listArrowKeys(rows.map(\.id), openRow: openRowId, proxy: proxy) { id in
+                    if let row = rows.first(where: { $0.id == id }) { onOpenConversation(row) }
+                }
+        }
+    }
+
+    private func chats(_ rows: [ConversationRowContent]) -> some View {
         ScrollView {
             LazyVStack(spacing: Spacing.s0) {
                 ForEach(rows) { row in

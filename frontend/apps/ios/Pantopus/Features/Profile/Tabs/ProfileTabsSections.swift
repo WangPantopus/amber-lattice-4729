@@ -284,13 +284,16 @@ private struct AddPortfolioItemSheet: View {
     @State private var pickedData: Data?
     @State private var pickedName: String = "portfolio.jpg"
     @State private var pickedMime: String = "image/jpeg"
+    /// A photo dropped in is still loading: Add waits for it.
+    @State private var isAddingDrop = false
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
 
     var body: some View {
         FormShell(
             title: "Add portfolio item",
             rightActionLabel: nil,
             bottomActionLabel: "Add",
-            isValid: !title.trimmingCharacters(in: .whitespaces).isEmpty && pickedData != nil,
+            isValid: !title.trimmingCharacters(in: .whitespaces).isEmpty && pickedData != nil && !isAddingDrop,
             isDirty: true,
             isSaving: viewModel.isMutating,
             onClose: { viewModel.showAddSheet = false },
@@ -353,6 +356,10 @@ private struct AddPortfolioItemSheet: View {
             selection = nil
             load(newValue)
         }
+        .addsDroppedPhotos(limit: 1, enabled: !viewModel.isMutating, isAdding: $isAddingDrop) { photos, _ in
+            guard let photo = photos.first else { return }
+            keep(photo.data, ext: photo.filename.map { ($0 as NSString).pathExtension }, mimeType: photo.mimeType)
+        }
     }
 
     private var picker: some View {
@@ -379,7 +386,8 @@ private struct AddPortfolioItemSheet: View {
                 }
             }
         }
-        .frame(height: 140)
+        // Beside the fields on an iPad's card, about their height; over them on a phone as before.
+        .frame(height: isFittedCard ? 240 : 140)
     }
 
     private func submit() {
@@ -399,13 +407,14 @@ private struct AddPortfolioItemSheet: View {
         Task {
             let data = try? await item.loadTransferable(type: Data.self)
             let type = item.supportedContentTypes.first
-            let ext = type?.preferredFilenameExtension ?? "jpg"
-            await MainActor.run {
-                pickedData = data
-                pickedName = "portfolio-\(Int(Date().timeIntervalSince1970)).\(ext)"
-                pickedMime = type?.preferredMIMEType ?? "image/jpeg"
-            }
+            keep(data, ext: type?.preferredFilenameExtension, mimeType: type?.preferredMIMEType)
         }
+    }
+
+    private func keep(_ data: Data?, ext: String?, mimeType: String?) {
+        pickedData = data
+        pickedName = "portfolio-\(Int(Date().timeIntervalSince1970)).\(ext ?? "jpg")"
+        pickedMime = mimeType ?? "image/jpeg"
     }
 }
 
@@ -845,6 +854,7 @@ private struct ProfileMediaViewer: View {
                 .accessibilityLabel("Close")
             }
             .padding(Spacing.s4)
+            .closesOnEscape(perform: onClose)
 
             if let url {
                 CachedAsyncImage(url: url) { phase in

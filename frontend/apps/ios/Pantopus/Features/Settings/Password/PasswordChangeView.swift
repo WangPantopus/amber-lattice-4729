@@ -55,6 +55,7 @@ public struct PasswordChangeView: View {
         .background(Theme.Color.appBg)
         // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
         .readableColumnBesideFold()
+        .mailClosesOnEscape("Cancel", dropsWords: viewModel.fields.values.contains { !$0.value.isEmpty }, perform: onBack)
         .accessibilityIdentifier("passwordChange")
         .task { await viewModel.load() }
         .overlay(alignment: .bottom) {
@@ -212,6 +213,7 @@ public struct PasswordChangeView: View {
         .background(viewModel.isValid ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .disabled(!viewModel.isValid || viewModel.isSaving)
+        .sendsOnCommandReturn("Update password", enabled: viewModel.isValid && !viewModel.isSaving) { Task { await viewModel.save() } }
         .accessibilityLabel("Update password")
         .accessibilityIdentifier("passwordChangeUpdateButton")
     }

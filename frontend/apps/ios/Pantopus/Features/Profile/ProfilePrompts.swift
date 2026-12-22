@@ -183,6 +183,7 @@ struct ProfilePromptPicker: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .closesOnEscape("Cancel") { dismiss() }
             .navigationDestination(for: String.self) { key in
                 ProfilePromptAnswerView(key: key, initialAnswer: "") { answer in
                     onSave(ProfilePrompt(key: key, answer: answer))
@@ -240,6 +241,9 @@ struct ProfilePromptAnswerView: View {
     let key: String
     let onSave: @MainActor (String) -> Void
     var onRemove: (@MainActor () -> Void)?
+    /// The Cancel of the sheet this is the whole of; nil where it was pushed and has Back.
+    var onCancel: (@MainActor () -> Void)?
+    private let initialAnswer: String
 
     @State private var answer: String
     @FocusState private var focused: Bool
@@ -248,11 +252,14 @@ struct ProfilePromptAnswerView: View {
         key: String,
         initialAnswer: String,
         onRemove: (@MainActor () -> Void)? = nil,
+        onCancel: (@MainActor () -> Void)? = nil,
         onSave: @escaping @MainActor (String) -> Void
     ) {
         self.key = key
         self.onRemove = onRemove
+        self.onCancel = onCancel
         self.onSave = onSave
+        self.initialAnswer = initialAnswer
         _answer = State(initialValue: initialAnswer)
     }
 
@@ -310,12 +317,19 @@ struct ProfilePromptAnswerView: View {
         .navigationTitle("Your answer")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let onCancel {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { onCancel() }
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { onSave(trimmed) }
                     .disabled(trimmed.isEmpty)
                     .accessibilityIdentifier("profilePromptSave")
             }
         }
+        .sendsOnCommandReturn("Save", enabled: !trimmed.isEmpty) { onSave(trimmed) }
+        .mailClosesOnEscape("Cancel", dropsWords: onCancel == nil || answer != initialAnswer) { onCancel?() }
         .onAppear { focused = true }
     }
 }
