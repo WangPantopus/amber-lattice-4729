@@ -20,9 +20,6 @@ import SwiftUI
 final class MomentRepliesPrompt {
     static let shared = MomentRepliesPrompt()
 
-    var open: MomentDTO?
-    /// The viewer they were opened over (`MomentTogetherSheets`).
-    var viewer: ObjectIdentifier?
     /// By Moment: the count after the reader added or removed a reply, until the Moment is read again.
     var counts: [String: Int] = [:]
     /// By Moment: the count it answered when the reader's change was kept. A read that answers another count is newer
@@ -55,12 +52,9 @@ extension MomentsViewerModel {
         return replies
     }
 
-    /// The viewer holds still while the replies are open, while a pin is being dropped or one is open (8b), and while
-    /// a Retake is open over it (8e).
-    var repliesOpen: Bool {
-        let replies = MomentRepliesPrompt.shared
-        return replies.open != nil && replies.viewer == ObjectIdentifier(self) || MomentPinsStore.shared.holds(moment?.id)
-            || retakeOpen || convergenceOpen || pinboardOpen || crowdOpen
+    /// The viewer holds still while something is open over it, and while a pin is being dropped or one is open (8b).
+    var somethingOpen: Bool {
+        shownOver != nil || MomentPinsStore.shared.holds(moment?.id)
     }
 
     /// In the author's Moment options: show the replies to everyone who sees it, or hide them. Nil where it isn't
@@ -98,6 +92,9 @@ extension MomentsViewerModel {
 /// Under the header: "3 replies", or "Reply for everyone" before the first, opening the replies.
 struct MomentRepliesChip: View {
     let model: MomentsViewerModel
+    /// On a table (`MomentsTableChips`) the row starts at the flat half's own margin, not under the header's name, and no
+    /// pin is dropped: its card is too wide and too tall for the picture on the standing half.
+    var onTable = false
     @State private var prompt = MomentRepliesPrompt.shared
 
     var body: some View {
@@ -107,7 +104,7 @@ struct MomentRepliesChip: View {
                 HStack(spacing: Spacing.s2) {
                     if let replies = model.shownReplies {
                         chip(replies, moment: moment)
-                        MomentPinControls(moment: moment, canDrop: replies.canReply)
+                        MomentPinControls(moment: moment, canDrop: replies.canReply && !onTable)
                     }
                     MomentRetakeChip(model: model)
                     MomentConvergenceChip(model: model)
@@ -118,12 +115,8 @@ struct MomentRepliesChip: View {
                 .padding(.trailing, Spacing.s4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 58)
+            .padding(.leading, onTable ? 0 : 58)
             .padding(.top, Spacing.s1)
-            .sheet(item: model.own($prompt.open) { prompt.viewer }) { opened in
-                MomentRepliesSheet(moment: opened, canReply: opened.together.replies?.canReply ?? false)
-                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
-            }
         }
     }
 
@@ -136,10 +129,7 @@ struct MomentRepliesChip: View {
     }
 
     private func chip(_ replies: MomentRepliesDTO, moment: MomentDTO) -> some View {
-        Button {
-            prompt.viewer = ObjectIdentifier(model)
-            prompt.open = moment
-        } label: {
+        Button { model.over = .replies(moment) } label: {
             HStack(spacing: 6) {
                 Icon(.messageCircle, size: 15, strokeWidth: 2.2, color: .white)
                 Text(title(replies, momentId: moment.id))

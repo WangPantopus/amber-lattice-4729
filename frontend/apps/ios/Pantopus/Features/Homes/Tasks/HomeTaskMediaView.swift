@@ -44,6 +44,8 @@ struct HomeTaskMediaView: View {
                     }
                 }
             }
+            .readableColumnBesideFoldWhereAlone()
+            .readableColumn()
             .navigationTitle("Private attachments")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
@@ -80,6 +82,8 @@ struct HomeTaskMediaView: View {
                 }
             } message: { Text("The private file will be removed. Its history remains.") }
         }
+        // Not over a file that is chosen and not saved yet.
+        .closesOnEscape(enabled: model.pendingUpload == nil && !model.busy) { dismiss() }
     }
 
     private var content: some View {

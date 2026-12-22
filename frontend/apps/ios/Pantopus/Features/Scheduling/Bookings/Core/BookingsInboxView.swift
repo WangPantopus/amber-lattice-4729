@@ -22,6 +22,10 @@ struct BookingsInboxView: View {
     @State private var typesInSearch = false
     /// The booking the arrow keys are on.
     @State private var keyedId: String?
+    /// The page's width and the Duo's fold in it, for `listColumn`.
+    @State var pageWidth: CGFloat = 0
+    @State var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
     /// Business Mode's Orders · Bookings (2026-12-20): the tab's header replaces Back and the title; Search and
     /// Filter stay.
     private let embedded: Bool
@@ -41,7 +45,8 @@ struct BookingsInboxView: View {
         // list alone, and a tap pushes the booking as before.
         return ListBesideDetail(
             opened: $viewModel.opened,
-            hasRows: viewModel.mayHaveRows,
+            hasRows: viewModel.hasBesideNote,
+            isNew: viewModel.isNew,
             onItemChanged: { Task { await viewModel.reread() } },
             list: { beside in
                 inbox
@@ -63,6 +68,8 @@ struct BookingsInboxView: View {
                 if let facts = viewModel.factsShown { besideNote(facts) }
             }
         )
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+        .readsPlaceHinge($hinge)
         .accessibilityIdentifier("scheduling.bookingsInbox")
     }
 
@@ -84,10 +91,13 @@ struct BookingsInboxView: View {
             topBar
             if viewModel.searchVisible {
                 searchField($viewModel.searchText)
+                    .inListColumn(listColumn)
             }
             segmentedTabs
+                .inListColumn(listColumn)
             if let actionError = viewModel.actionError {
                 actionBanner(actionError)
+                    .inListColumn(listColumn)
             }
             content
         }
@@ -282,6 +292,7 @@ struct BookingsInboxView: View {
         switch viewModel.phase {
         case .loading:
             loadingList
+                .inListColumn(listColumn)
         case let .error(message):
             errorView(message)
         case .ready:

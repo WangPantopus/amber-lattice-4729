@@ -10,8 +10,9 @@
 //  nobody has touched, or one they answered and then left alone. The other
 //  tabs open nothing by themselves: beside Upcoming stands the booking that
 //  comes next, with a button that opens it, and beside Past and Cancelled what
-//  a tap does. An empty tab keeps what Upcoming said. Phones and narrow windows
-//  have none of this.
+//  a tap does. An empty tab keeps what Upcoming said, else says how many
+//  requests wait. With nothing booked yet the page isn't parted: its words have
+//  all of it. Phones and narrow windows have none of this.
 //
 
 import SwiftUI
@@ -33,6 +34,8 @@ extension BookingsInboxViewModel {
     struct BesideFacts: Equatable {
         /// The tab last read.
         let tab: BookingStatusFilter
+        /// All of it: not a list narrowed by a search or a filter, which says nothing of the other tabs.
+        var isWhole = false
         /// Upcoming's soonest booking, also beside another tab with none; nil for a list narrowed by a search or a filter,
         /// which says nothing of the day.
         var next: BookingDTO?
@@ -145,14 +148,20 @@ extension BookingsInboxViewModel {
         putAwayId = nil
     }
 
-    /// False once the list has none, or couldn't be read: nothing beside it then asks to pick one. Beside an empty tab
-    /// stands what comes next, where that is known.
-    var mayHaveRows: Bool {
-        switch phase {
-        case .loading: true
-        case .ready: !bookings.isEmpty || besideFacts?.next != nil
-        case .error: false
-        }
+    /// Not one booking so far, in any tab: the words have the whole page, also while another tab is read. The first
+    /// booking brings the two sides, for good. (Until the first answer they are there: most have some.)
+    var isNew: Bool {
+        hasAnswer && !hasHadBookings
+    }
+
+    /// False where the list couldn't be read: nothing beside it then asks to pick one.
+    var hasBesideNote: Bool {
+        if case .error = phase { false } else { true }
+    }
+
+    /// The tab is empty and nothing comes up, but requests wait in Pending.
+    var onlyRequestsWait: Bool {
+        isEmpty && selectedTab != .pending && pendingCount > 0 && besideFacts?.isWhole == true && besideFacts?.next == nil
     }
 
     /// What the side says while nothing is open: the facts of the list last read; while another tab is being read, only
@@ -167,6 +176,7 @@ extension BookingsInboxViewModel {
         var facts = BesideFacts(tab: selectedTab)
         guard appliedFilters?.eventTypeId == nil, appliedFilters?.dateRange == nil,
               searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return facts }
+        facts.isWhole = true
         if selectedTab == .upcoming {
             lastUpcoming = bookings
         } else {
@@ -208,6 +218,8 @@ extension BookingsInboxView {
     /// Beside the list while nothing is open.
     func besideNote(_ facts: BookingsInboxViewModel.BesideFacts) -> BesideListNote {
         guard let next = facts.next else {
+            if viewModel.onlyRequestsWait { return requestsNote }
+            if viewModel.isEmpty { return BesideListNote(icon: facts.tab.besideIcon, line: "What you pick opens here.") }
             return BesideListNote(icon: facts.tab.besideIcon, title: facts.tab.besideTitle, line: "Pick one to see it here.")
         }
         let who = [next.inviteeName ?? "Guest", viewModel.eventName(for: next)].compactMap { $0 }.joined(separator: " · ")
@@ -227,6 +239,40 @@ extension BookingsInboxView {
                 viewModel.openDetail(next)
             }
         )
+    }
+}
+
+extension BookingsInboxView {
+    /// "2 requests wait for your answer.", with the button that shows them.
+    private var requestsNote: BesideListNote {
+        let count = viewModel.pendingCount
+        let waiting = count == 1 ? "1 request waits" : "\(count) requests wait"
+        return BesideListNote(
+            icon: BookingStatusFilter.pending.besideIcon,
+            title: BookingStatusFilter.pending.besideTitle,
+            line: "\(waiting) for \(viewModel.canManage ? "your" : "an") answer.",
+            action: BesideListNote.Action(
+                title: count == 1 ? "See the request" : "See the requests",
+                identifier: "scheduling.bookingsInbox.openRequests"
+            ) { Task { await viewModel.selectTab(.pending) } }
+        )
+    }
+
+    /// The column the list has beside an open booking (`ListBesideDetail`). With nothing booked yet the page isn't
+    /// parted: its words have all of it, and the tabs, the search box and the grey rows stand where the first booking
+    /// will find them, so nothing moves when it comes. Nil everywhere else: as wide as the list.
+    var listColumn: CGFloat? {
+        guard viewModel.isNew, viewModel.opened == nil, WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize,
+              pageWidth >= ListBesideDetailWidth.minimumScreenWidth else { return nil }
+        return ListBesideDetailWidth.list(in: pageWidth, hinge: hinge)
+    }
+}
+
+extension View {
+    /// At the leading edge, no wider than the list's column; nil: as wide as it was.
+    func inListColumn(_ width: CGFloat?) -> some View {
+        frame(maxWidth: width ?? .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -79,8 +79,8 @@ struct ReinventedCirclesView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ReinventedCircleHeading("Invites")
             // Not a lazy grid: a row keeps its keep choice and its problem line while it is scrolled away. Two across where
-            // the sheet holds two phone-wide columns, in reading order.
-            WideColumns {
+            // the sheet has two halves, in reading order.
+            MomentSheetSides {
                 ForEach(Array(model.invites.enumerated()), id: \.element.id) { index, circle in
                     let gap = index == 0 ? 0 : Spacing.s2
                     ReinventedCircleInviteRow(circle: circle)
@@ -88,8 +88,6 @@ struct ReinventedCirclesView: View {
                         .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index, trimsTop: gap)
                 }
             }
-            // VoiceOver reads every invite, in order, before the circles under them.
-            .accessibilityElement(children: .contain)
         }
     }
 
@@ -220,9 +218,9 @@ struct ReinventedNewCircleView: View {
 
     var body: some View {
         ScrollView {
-            // Where the sheet holds two phone-wide columns: the name, who's picked and Make on the left, the connections
-            // on the right. Elsewhere one column, in the order below.
-            WideColumns {
+            // Where the sheet has two halves (the open Duo's does): the name, who's picked and Make on the left, the
+            // connections on the right. Elsewhere one column, in the order below.
+            MomentSheetSides {
                 named
                     .placeColumn(.leading, order: 0)
                 if !people.isEmpty {

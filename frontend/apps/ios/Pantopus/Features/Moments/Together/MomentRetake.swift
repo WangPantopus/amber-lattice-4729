@@ -124,7 +124,7 @@ enum RetakeEndpoints {
     }
 }
 
-/// The Retake open, from Pulse's list (`fromList`) or from the viewer, one at a time.
+/// The Retake open from Pulse's list; the viewer has its own (`MomentsViewerSheets`).
 @Observable
 @MainActor
 final class RetakePrompt {
@@ -135,9 +135,6 @@ final class RetakePrompt {
     }
 
     var fromList: Open?
-    var inViewer: Open?
-    /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
-    var viewer: ObjectIdentifier?
 
     /// A Moment of a Retake opens the Retake (switch on); anything else opens as before.
     func opens(_ moment: MomentDTO) -> Bool {
@@ -150,7 +147,6 @@ final class RetakePrompt {
     /// front of it has closed.
     func addFrame(to retake: RetakeDTO) {
         fromList = nil
-        inViewer = nil
         Task {
             try? await Task.sleep(for: .milliseconds(600))
             ReinventedStudioPresenter.shared.open(
@@ -229,24 +225,40 @@ struct MomentRetakeView: View {
         let last = retake.frames.count - 1
         let index = min(last, max(0, Int((at ?? Double(last)).rounded())))
         let frame = retake.frames[index]
-        // Where the sheet holds two phone-wide columns (a page sheet on an iPad): the frame picked on the left and the
-        // one to compare it with on the right (the first picture, or the latest while the first is picked). Elsewhere
-        // one column, exactly as before.
-        WideColumns {
+        let compares = retake.frames.count > 1
+        // Where the sheet holds two pictures (an iPad's page sheet, the open Duo's): the frame picked on the left and the
+        // one to compare it with on the right (the first picture, or the latest while the first is picked); a Retake of one
+        // frame has who took it and "Add your frame" there. Elsewhere one column, exactly as before.
+        MomentSheetSides {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 MomentRetakeFramePicture(frame: frame)
-                HStack(spacing: Spacing.s2) {
-                    if let author = frame.author { MomentAvatar(author: author, size: 26) }
-                    Text("\(frame.author?.name ?? "Someone") \(index == 0 ? "took the first picture" : "stood here too")")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.Color.appText)
+                if compares {
+                    who(frame, isFirst: index == 0)
+                    scrub(retake, index: index)
+                    actions(retake)
                 }
-                if retake.frames.count > 1 { scrub(retake, index: index) }
-                actions(retake)
             }
             .placeColumn(.leading, order: 0)
-            MomentRetakeCompareFrame(frame: retake.frames.count > 1 ? retake.frames[index == 0 ? last : 0] : nil, isFirst: index != 0)
-                .placeColumn(.trailing, order: 1)
+            if compares {
+                MomentRetakeCompareFrame(frame: retake.frames[index == 0 ? last : 0], isFirst: index != 0)
+                    .placeColumn(.trailing, order: 1)
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    who(frame, isFirst: true)
+                    actions(retake)
+                }
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+            }
+        }
+    }
+
+    private func who(_ frame: RetakeDTO.Frame, isFirst: Bool) -> some View {
+        HStack(spacing: Spacing.s2) {
+            if let author = frame.author { MomentAvatar(author: author, size: 26) }
+            Text("\(frame.author?.name ?? "Someone") \(isFirst ? "took the first picture" : "stood here too")")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.Color.appText)
         }
     }
 
@@ -344,13 +356,13 @@ private struct MomentRetakeFramePicture: View {
 
 /// Beside the frame picked, where the Retake is in two columns: the frame to compare it with. Nothing in one column.
 private struct MomentRetakeCompareFrame: View {
-    let frame: RetakeDTO.Frame?
+    let frame: RetakeDTO.Frame
     /// The first picture (the frame picked is a later one); else the latest (the first is picked).
     let isFirst: Bool
     @Environment(\.wideColumnsSplit) private var split
 
     var body: some View {
-        if split, let frame {
+        if split {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text(isFirst ? "The first picture" : "The latest")
                     .font(.system(size: 13, weight: .semibold))
@@ -366,15 +378,10 @@ private struct MomentRetakeCompareFrame: View {
 /// In the viewer's chip row: "Retake · 4 frames", opening the Retake over the viewer.
 struct MomentRetakeChip: View {
     let model: MomentsViewerModel
-    @State private var prompt = RetakePrompt.shared
-    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let retake = model.moment?.together.retake {
-            Button {
-                prompt.viewer = ObjectIdentifier(model)
-                prompt.inViewer = .init(id: retake.startId)
-            } label: {
+            Button { model.over = .retake(retake.startId) } label: {
                 HStack(spacing: 6) {
                     Icon(.history, size: 15, strokeWidth: 2.2, color: .white)
                     Text(retake.tag)
@@ -391,24 +398,6 @@ struct MomentRetakeChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the Retake's frames")
             .accessibilityIdentifier("moments.viewer.retake")
-            .sheet(item: model.own($prompt.inViewer) { prompt.viewer }) { open in
-                MomentRetakeView(id: open.id) { retake in
-                    model.close()
-                    // The Pulse tab presents the Studio: from a viewer over another tab (a profile's ring, a chat)
-                    // nothing opened, and the Studio came up by itself the next time Pulse was opened.
-                    if rootTabs?.selected != RootTab.pulseHome { rootTabs?.selected = RootTab.pulseHome }
-                    prompt.addFrame(to: retake)
-                }
-                .presentationSizingPageOnIPad()
-                .presentationDragIndicator(.visible)
-            }
         }
-    }
-}
-
-extension MomentsViewerModel {
-    /// The viewer holds still while a Retake is open over it.
-    var retakeOpen: Bool {
-        RetakePrompt.shared.inViewer != nil && RetakePrompt.shared.viewer == ObjectIdentifier(self)
     }
 }

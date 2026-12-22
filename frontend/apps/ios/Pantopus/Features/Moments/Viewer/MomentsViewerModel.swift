@@ -40,6 +40,14 @@ final class MomentsViewerModel {
     /// "Pulse, reinvented": in the window over the map the run never closes by itself; past its last Moment it rests
     /// there, the bar full, until the reader closes it. Today's screens never set it.
     var restsAtEnd = false
+    /// What a chip opened over this viewer (`MomentsViewerSheets`), and the piece playing over the pinboard open there.
+    var over: MomentOver? {
+        didSet { if over != oldValue { boardPiece = nil } }
+    }
+
+    var boardPiece: MomentsWatchSession?
+    /// It plays a piece of a pinboard: no pinboard chip, the board is where it came from.
+    @ObservationIgnored var isPiece = false
     var muted = false {
         didSet { video.isMuted = muted }
     }
@@ -112,7 +120,6 @@ final class MomentsViewerModel {
         // still, and left set the next viewer opened paused.
         MomentSoundPlayer.shared.quietOthers(than: nil)
         MomentTogetherSheets.left(moment?.id, for: nil, by: self)
-        MomentTogetherSheets.viewerGone(self)
         video.stopAll()
     }
 

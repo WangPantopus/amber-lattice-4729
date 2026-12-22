@@ -20,6 +20,8 @@ struct PrivateClaimEvidenceView: View {
         if showsDismissButton {
             NavigationStack {
                 content
+                    .readableColumnBesideFoldWhereAlone()
+                    .readableColumn()
                     .navigationTitle("Private claim documents")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
