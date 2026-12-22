@@ -151,11 +151,12 @@ final class RetakePrompt {
     func addFrame(to retake: RetakeDTO) {
         fromList = nil
         inViewer = nil
-        TogetherStudio.shared.reset()
-        TogetherStudio.shared.context = .retakeFrame(startId: retake.startId, title: retake.title, ghost: retake.frames.first?.picture)
         Task {
             try? await Task.sleep(for: .milliseconds(600))
-            ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: true)
+            ReinventedStudioPresenter.shared.open(
+                MomentsComposeRequest(model: MomentsComposerModel(), studio: true),
+                for: .retakeFrame(startId: retake.startId, title: retake.title, ghost: retake.frames.first?.picture)
+            )
         }
     }
 }

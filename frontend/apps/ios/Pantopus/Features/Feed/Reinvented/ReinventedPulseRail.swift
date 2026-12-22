@@ -269,7 +269,7 @@ struct ReinventedLensField: View {
                     .onSubmit { askMap(text) }
                     .onChange(of: text) { _, now in
                         if !placesOnly {
-                            suggest.update(query: now, region: map.shownRegion ?? ReinventedLivingMap.shared.region, time: map.time)
+                            suggest.update(query: now, region: map.shownRegion ?? map.inWindow.living.region, time: map.time)
                         }
                     }
                     .accessibilityIdentifier("reinventedPulse.lens.field")
@@ -354,7 +354,7 @@ struct ReinventedLensField: View {
         let words = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !placesOnly else { return }
         suggest.recordRecent(words)
-        ask.ask(words, items: map.items)
+        ask.ask(words, on: map)
         onClose()
     }
 

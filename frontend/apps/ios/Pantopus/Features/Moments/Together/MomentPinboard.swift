@@ -149,8 +149,9 @@ final class PinboardPrompt {
     /// A tap on a piece of the board `startId`, read and ready to play; `scheme` is how the board looks now, `window` the
     /// one over the map it shows in, if any: its pieces play there.
     func play(_ session: MomentsWatchSession, from startId: String, scheme: ColorScheme, in window: ReinventedPostWindowModel?) {
+        if let window, window.board == nil { return } // closed while the piece was read
         piece = ObjectIdentifier(session.model)
-        if let window, window.board != nil {
+        if let window {
             window.play(session)
             return
         }
@@ -212,11 +213,12 @@ final class PinboardPrompt {
     func addPiece(to board: PinboardDTO) {
         fromList = nil
         inViewer = nil
-        TogetherStudio.shared.reset()
-        TogetherStudio.shared.context = .pinboardPiece(startId: board.startId, prompt: board.prompt)
         Task {
             try? await Task.sleep(for: .milliseconds(600))
-            ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: true)
+            ReinventedStudioPresenter.shared.open(
+                MomentsComposeRequest(model: MomentsComposerModel(), studio: true),
+                for: .pinboardPiece(startId: board.startId, prompt: board.prompt)
+            )
         }
     }
 }

@@ -83,6 +83,12 @@ struct MomentsFrontBackScreen: View {
             camera = made
             ready = await made.start()
         }
+        .restsWithItsWindow {
+            camera?.stop()
+        } wakes: {
+            guard let camera else { return }
+            Task { ready = await camera.start() }
+        }
         .onDisappear { camera?.stop() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio.frontBack")

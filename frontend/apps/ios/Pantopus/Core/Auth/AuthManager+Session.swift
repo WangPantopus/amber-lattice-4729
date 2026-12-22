@@ -705,7 +705,7 @@ extension AuthManager {
     private func closeWhatWasLeftOpen() {
         BusinessMapModel.signedOut()
         ReinventedViewerPresenter.shared.close()
-        ReinventedStudioPresenter.shared.close()
+        ReinventedStudioPresenter.shared.abandon()
         ShareInCoordinator.shared.presented = nil
         ShareInCardPhoto.shared.clear()
         MomentsNavigator.shared.pendingShare = nil
