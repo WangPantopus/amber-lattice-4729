@@ -29,7 +29,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 
 - **Production** runs the December 17 promotion ([#6111](https://github.com/WangPantopus/amber-lattice-4729/pull/6111)). Nothing has been promoted since.
 - **Store builds 2.3.0** were cut from that promotion and uploaded the same night, to TestFlight and Play's internal track. The last public versions written down here are iPhone 2.2.0 and Android 2.2.1, on December 3.
-- **Waiting on `dev` for your next promotion**, with 29 database migrations: Wave D, Wave 1, the easier navigation with Business Mode, the business catalog's second version, and three pieces with no section of their own: the new homepage ([#6112](https://github.com/WangPantopus/amber-lattice-4729/pull/6112) to [#6115](https://github.com/WangPantopus/amber-lattice-4729/pull/6115), [#6128](https://github.com/WangPantopus/amber-lattice-4729/pull/6128)), search suggestions with Ask the Map ([#6437](https://github.com/WangPantopus/amber-lattice-4729/pull/6437), [#6439](https://github.com/WangPantopus/amber-lattice-4729/pull/6439)) and profile links that open the app ([#6127](https://github.com/WangPantopus/amber-lattice-4729/pull/6127)). Real-World Dispatch and gift cards come along switched off.
+- **Waiting on `dev` for your next promotion**, with 29 database migrations: Wave D, Wave 1, the easier navigation with Business Mode, the business catalog's second version, and three pieces with no section of their own: the new homepage ([#6112](https://github.com/WangPantopus/amber-lattice-4729/pull/6112) to [#6115](https://github.com/WangPantopus/amber-lattice-4729/pull/6115), [#6128](https://github.com/WangPantopus/amber-lattice-4729/pull/6128)), search suggestions with Ask the Map ([#6437](https://github.com/WangPantopus/amber-lattice-4729/pull/6437), [#6439](https://github.com/WangPantopus/amber-lattice-4729/pull/6439)) and profile links that open the app ([#6127](https://github.com/WangPantopus/amber-lattice-4729/pull/6127)). Added late on December 21: step 1 of Pulse, made simple, with one more migration (its own section). Real-World Dispatch and gift cards come along switched off.
 - **On for everyone in production**, from the migrations, the release checklist and the live site: Pulse, reinvented; business claim and the business file; payment links, tips, refunds and the business statement; Moments with elevation; Around you; card shelves, travelling cards and thank-you cards; the public business directory. Also live, with no section of their own: Today's long brief, businesses answering people in Pulse, quotes and bookings, and the business insights.
 - **Off in production** unless you switched them on yourself: mail campaigns and Earn, faster home verification, guests answering a plan in a browser, the bring list, occasions, the plans' paid steps and extras, and sports. For the business map, see its section.
 
@@ -2211,6 +2211,20 @@ These are yours:
 - [ ] **"Active now" counts waiting quotes:** bills to pay, ready pickup orders, bookings today and quotes waiting, on all three apps.
 - [ ] **Universal links on iPhone.** Emailed `pantopus.com/app/...` links (an invoice, My bookings) open Safari, not the app, because the iPhone link file never claimed `/app/*`. Unchanged by this build; claiming them is a small web change if you want the app to open.
 - [ ] **Large Text on iPhone.** The side menu's text keeps its size at Large Text, as before this build; the screens behind it grow. Say if the menu should grow too.
+
+## Pulse, made simple: step 1 (added December 21)
+
+You asked for Pulse and Moments to be easy to use and good to scroll and post in. The walk through all three apps found that people couldn't get to the list or trust its order. You approved the first step, built the same day on the web, iPhone and Android. [What was wrong, what changed and the rules that hold now](docs/product/pulse-made-simple-2026-12-21/README.md).
+
+It is for everyone with the new Pulse on, which is everyone in production, so the website changes with your next promotion and the phones with their next store builds. The older Pulse is as it was.
+
+- [x] **The list opens with a swipe up,** and opens at the size the person last chose. One tap opens a post, and the map stays still.
+- [x] **The order is the one our public page promises:** by distance from the person's own place, then newest. Moving the map no longer shuffles the list.
+- [x] **Your own new post comes first,** with one line that says who can see it. "Set your Home once…" waits at least 8 seconds after it.
+- [x] **One name for each kind of post,** said once on its card, and the author reads "Omar wants to go, thanks to your post".
+- [x] **A post from the Studio says where it is, safely:** only the town at home, under a made-up name or on a plain street.
+- [x] **The admin Funnel page counts** how the list is opened, and how many Moments and Posts that are begun get posted, are refused or are left, and where.
+YOURS-PLACEHOLDER
 
 ## Big screens: iPad and the iPhone Duo (added December 21)
 
