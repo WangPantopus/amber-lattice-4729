@@ -65,7 +65,7 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
   words: string;
   intent: DoorwayIntent | null;
   filters: DiscoveryFilters;
-}): { places: SearchListing[]; reading: boolean; failed: boolean; retry: () => void } {
+}): { places: SearchListing[]; /** None that near: the server looked farther. */ farther: boolean; reading: boolean; failed: boolean; retry: () => void } {
   const ask = on && center ? placesAsk(words, intent, filters) : null;
   const read = useQuery({
     queryKey: ['businessMap', 'nearby', center?.lat, center?.lng, filters.radiusMiles, filters.openNow, ask],
@@ -81,17 +81,22 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
         ...(filters.openNow ? { open_now: true } : {}),
         page_size: FIRST,
       }, { signal });
-      const first = await search();
-      if (first.listings?.length) return first.listings;
-      // The catalog's first look at an area can run out of time and answer none; the next look has them.
-      await new Promise((again) => setTimeout(again, 600));
-      return (await search()).listings ?? [];
+      let found = await search();
+      if (!found.listings?.length) {
+        // The catalog's first look at an area can run out of time and answer none; the next look has them.
+        await new Promise((again) => setTimeout(again, 600));
+        found = await search();
+      }
+      return { places: found.listings ?? [], farther: found.expanded_search === true };
     },
     enabled: !!ask,
     staleTime: 2 * 60_000,
     retry: 1,
   });
-  return { places: ask ? read.data ?? [] : [], reading: !!ask && read.isPending, failed: !!ask && read.isError, retry: () => void read.refetch() };
+  return {
+    places: ask ? read.data?.places ?? [] : [], farther: !!ask && read.data?.farther === true,
+    reading: !!ask && read.isPending, failed: !!ask && read.isError, retry: () => void read.refetch(),
+  };
 }
 
 /** How far the farthest of them is, in miles. */
@@ -116,8 +121,9 @@ function PlaceRow({ place, href }: { place: SearchListing; href: string }) {
   );
 }
 
-export default function NearbyPlaces({ places, words, intent, openNow }: {
+export default function NearbyPlaces({ places, farther, words, intent, openNow }: {
   places: SearchListing[];
+  farther: boolean;
   words: string;
   intent: DoorwayIntent | null;
   openNow: boolean;
@@ -125,7 +131,7 @@ export default function NearbyPlaces({ places, words, intent, openNow }: {
   if (!places.length) return null;
   return (
     <section className="mt-6 first:mt-0" aria-labelledby="nearby-places-title" data-testid="nearby-places">
-      <h2 id="nearby-places-title" className="mb-3 text-sm font-semibold text-app-strong">More businesses nearby</h2>
+      <h2 id="nearby-places-title" className="mb-3 text-sm font-semibold text-app-strong">{farther ? 'Farther away' : 'More businesses nearby'}</h2>
       <ul className="space-y-2">
         {places.map((place) => (
           <PlaceRow key={place.id} place={place}
