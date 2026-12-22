@@ -176,10 +176,11 @@ final class ReinventedPulseModel {
         guard !Task.isCancelled else { return }
         if next == nil, load == .loaded, !items.isEmpty {
             // What the map showed is read no more; it only stays drawn.
+            let unread = counting
             reading?.cancel()
             endRead(failed: false)
             opening = true
-            return await openWhole()
+            return await openWhole(unread: unread)
         }
         box = next
         if let hit = kept[keepKey] {
@@ -428,6 +429,12 @@ final class ReinventedPulseModel {
 // MARK: - The list that follows the map (PHASE-6 H)
 
 extension ReinventedPulseModel {
+    /// Nothing is within reach: the open list stays what the map shows, and a read of it that opening stopped is asked again.
+    func staysOnMap(unread: Bool) async {
+        opening = false
+        if unread { await refresh() }
+    }
+
     /// Without a place opened (the row at Around me's end) or closed.
     func show(noPlace: Bool) async {
         guard noPlace != self.noPlace else { return }

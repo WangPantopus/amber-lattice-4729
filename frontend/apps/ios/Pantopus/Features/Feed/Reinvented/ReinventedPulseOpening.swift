@@ -14,7 +14,8 @@ import Foundation
 
 extension ReinventedPulseModel {
     /// Reads everything within reach, up to four pages for the row first on the screen, then lands it (`landWhole`).
-    func openWhole() async {
+    /// `unread`: what the map shows was still being read.
+    func openWhole(unread: Bool) async {
         let (revision, point) = (cards.actionRevision, DeviceLocationProvider.shared.lastKnown())
         var pages: [ReinventedListResponse] = []
         while true {
@@ -22,6 +23,11 @@ extension ReinventedPulseModel {
                 // It didn't come: the map's rows stay, and the header offers to try again.
                 if !Task.isCancelled { endRead(failed: true) }
                 return
+            }
+            // Opening never empties the list (2026-12-22): the server has no place to read around, or nothing of the person's
+            // own area is within reach of it, while the map shows some (they moved or zoomed it out; a connection's post).
+            if pages.isEmpty, !isLocallyEmpty, page.items.allSatisfy({ $0.band == Self.elsewhereBand }) {
+                return await staysOnMap(unread: unread)
             }
             pages.append(page)
             let readsOn = page.nextCursor != nil && pages.count < 4

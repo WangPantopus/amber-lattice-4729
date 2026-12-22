@@ -8,7 +8,7 @@
 //  (a pin that raised the sheet, a search, posting). The business map's sheet is not asked and never writes here.
 //
 
-import Foundation
+import SwiftUI
 
 @MainActor
 enum ReinventedSheetSize {
@@ -36,7 +36,17 @@ enum ReinventedSheetSize {
 extension ReinventedPulseView {
     /// The size the person's own hand chose is the one Pulse opens at next time.
     func choseByHand(_ from: Height, _ next: Height, _ hand: ReinventedSheetHand) {
+        cameOpen = false
         ReinventedSheetSize.keep(next)
         if next == .full, from != .full { ReinventedListOpened.note(hand == .list ? .swipe : .header) }
+    }
+
+    /// Pulse came up with its list open, and the first answer has nothing of the person's own area: no place to read around,
+    /// or nothing within reach. That filled the screen (2026-12-22). It goes to small, where the map shows what there is,
+    /// unless a hand has moved the sheet by now. The size kept stays.
+    func checkOpenStart() {
+        guard cameOpen, model.load == .loaded || model.load == .needsPlace else { return }
+        cameOpen = false
+        if height == .full, !inAtlas, model.reach == "around", model.isLocallyEmpty { setHeight(.half) }
     }
 }
