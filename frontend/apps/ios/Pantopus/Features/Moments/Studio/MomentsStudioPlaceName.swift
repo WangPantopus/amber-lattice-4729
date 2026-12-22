@@ -16,8 +16,10 @@ extension MomentsComposerModel {
     /// is pinned at (an album photo's own, not where the phone is now), or the town. Nil when there is nothing safe to say.
     var studioPlaceName: String? {
         guard !noLocationOn else { return nil }
-        if let picked = pickedVenue?.name ?? skyPlaceName ?? pickedPlace?.label { return Self.spoken(picked) }
+        if let pickedVenue { return Self.spoken(pickedVenue.name) }
+        // The rest are the place's words as last read, which say nothing about a spot it wasn't read for.
         guard let place, placeIsAtPin else { return nil }
+        if let picked = skyPlaceName ?? pickedPlace?.label { return Self.spoken(picked) }
         // On a street with no place beside it the person may be standing in a home they never set; and a server that
         // doesn't say what kind of name it is could mean a street.
         let kind = place.places.first?.key ?? "street"
