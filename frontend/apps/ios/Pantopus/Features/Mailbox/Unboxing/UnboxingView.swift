@@ -196,24 +196,36 @@ public struct UnboxingView: View {
     @ViewBuilder
     private func captureBody(_ content: UnboxingContent) -> some View {
         if WideLayout.mayBeBigScreen {
-            // The photos in one column, what Pantopus read from them in the other, where the window holds two.
+            // The photos and what was read from them in one column, where it goes in the other, where the window holds two.
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: false)
                 WideColumns {
                     captureFilmstrip
                         .placeColumn(.leading, order: 0)
                     VStack(alignment: .leading, spacing: Spacing.s4) {
-                        captureDetails(content)
+                        captureSuggestion(content)
                     }
                     .padding(.top, Spacing.s4)
                     .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                    if !content.facts.isEmpty {
+                        packageFacts(content, saved: false)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.leading, order: 2)
+                    }
+                    if PackageGigAvailability.isAvailable {
+                        assemblyGigCard
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 3)
+                    }
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: false)
                 captureFilmstrip
-                captureDetails(content)
+                captureSuggestion(content)
+                if !content.facts.isEmpty { packageFacts(content, saved: false) }
+                if PackageGigAvailability.isAvailable { assemblyGigCard }
             }
         }
     }
@@ -228,8 +240,8 @@ public struct UnboxingView: View {
         )
     }
 
-    /// Under the photos on a phone; beside them on an iPad.
-    private func captureDetails(_ content: UnboxingContent) -> some View {
+    /// What it is and which drawer it goes into: under the photos on a phone, beside them on an iPad.
+    private func captureSuggestion(_ content: UnboxingContent) -> some View {
         Group {
             AIElfStripView(content: content.classifyElf)
                 .accessibilityIdentifier("unboxing_elf")
@@ -242,16 +254,19 @@ public struct UnboxingView: View {
                 onSelectAlternate: { _ in },
                 onChooseAnother: {}
             )
-            if !content.facts.isEmpty {
-                OcrFactsList(
-                    title: "On this package",
-                    status: OcrFactsStatus(icon: .package, text: "From the carrier", tone: .neutral),
-                    facts: content.facts
-                )
-                .accessibilityIdentifier("unboxing_facts")
-            }
-            if PackageGigAvailability.isAvailable { assemblyGigCard }
         }
+    }
+
+    /// What the label and the receipt say, under the photos in two columns.
+    private func packageFacts(_ content: UnboxingContent, saved: Bool) -> some View {
+        OcrFactsList(
+            title: "On this package",
+            status: saved
+                ? OcrFactsStatus(icon: .lock, text: "Saved", tone: .success)
+                : OcrFactsStatus(icon: .package, text: "From the carrier", tone: .neutral),
+            facts: content.facts
+        )
+        .accessibilityIdentifier("unboxing_facts")
     }
 
     /// "Need help assembling?" — RN's package gig card
@@ -293,24 +308,35 @@ public struct UnboxingView: View {
     @ViewBuilder
     private func filedBody(_ content: UnboxingContent) -> some View {
         if WideLayout.mayBeBigScreen {
-            // Where it was filed in one column, what was saved and what's next in the other, where the window holds two.
+            // Where it was filed and what it is in one column, what was set up and what's next in the other, where the
+            // window holds two.
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: true)
                 WideColumns {
                     filedSummary(content)
                         .placeColumn(.leading, order: 0)
+                    filedElf(content)
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                    if !content.facts.isEmpty {
+                        packageFacts(content, saved: true)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.leading, order: 2)
+                    }
                     VStack(alignment: .leading, spacing: Spacing.s4) {
-                        filedDetails(content)
+                        filedNext
                     }
                     .padding(.top, Spacing.s4)
-                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                    .placeColumn(.trailing, order: 3)
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: true)
                 filedSummary(content)
-                filedDetails(content)
+                filedElf(content)
+                if !content.facts.isEmpty { packageFacts(content, saved: true) }
+                filedNext
             }
         }
     }
@@ -326,19 +352,13 @@ public struct UnboxingView: View {
         )
     }
 
-    /// Under the filed summary on a phone; beside it on an iPad.
-    private func filedDetails(_ content: UnboxingContent) -> some View {
+    private func filedElf(_ content: UnboxingContent) -> some View {
+        AIElfStripView(content: content.filedElf)
+            .accessibilityIdentifier("unboxing_elf")
+    }
+
+    private var filedNext: some View {
         Group {
-            AIElfStripView(content: content.filedElf)
-                .accessibilityIdentifier("unboxing_elf")
-            if !content.facts.isEmpty {
-                OcrFactsList(
-                    title: "On this package",
-                    status: OcrFactsStatus(icon: .lock, text: "Saved", tone: .success),
-                    facts: content.facts
-                )
-                .accessibilityIdentifier("unboxing_facts")
-            }
             assemblyGigCard
             ScanNextCard(
                 accent: accent,
