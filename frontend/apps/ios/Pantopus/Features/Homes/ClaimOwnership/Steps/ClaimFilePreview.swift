@@ -30,13 +30,14 @@ extension ClaimOwnershipWizardViewModel {
 
 struct ClaimFilePreview: View {
     let file: ClaimPickedFile
+    var title = "Check that it's easy to read"
     var tallest: CGFloat = 460
     /// Opens it over the whole screen.
     let onOpen: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("Check that it's easy to read", style: .overline)
+            Text(title, style: .overline)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             PickedFilePage(
                 data: file.data,
@@ -53,10 +54,56 @@ struct ClaimFilePreview: View {
     }
 }
 
-/// What the wizard shows beside the upload step (`WizardShell.livePreview`): the files picked so far, each as large as
-/// the column holds; an empty page until one is.
+/// What the wizard shows beside its step (`WizardShell.livePreview`): the home the claim is for, but while its document
+/// is picked, when the document has the column; and the files picked, then sent.
+struct ClaimBeside: View {
+    let step: ClaimOwnershipStep
+    let homeLabel: String
+    /// False while the person asks a verified owner instead.
+    let sendsDocument: Bool
+    let files: [ClaimSlotFile]
+    let onOpen: (ClaimEvidenceSlot) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s5) {
+            if step != .upload { home }
+            if sendsDocument {
+                ClaimFilesBeside(files: files, isSent: step == .success, onOpen: onOpen)
+            }
+        }
+    }
+
+    private var home: some View {
+        HStack(spacing: Spacing.s4) {
+            Icon(.home, size: 26, color: Theme.Color.home)
+                .frame(width: 56, height: 56)
+                .background(Theme.Color.homeBg)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text("Your claim is for", style: .overline)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                Text(homeLabel)
+                    .scaledFont(18, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("claimOwnership_homeBeside")
+    }
+}
+
+/// The files picked so far, each as large as the column holds; an empty page until one is.
 struct ClaimFilesBeside: View {
     let files: [ClaimSlotFile]
+    var isSent = false
     let onOpen: (ClaimEvidenceSlot) -> Void
 
     var body: some View {
@@ -80,7 +127,11 @@ struct ClaimFilesBeside: View {
         } else {
             VStack(alignment: .leading, spacing: Spacing.s5) {
                 ForEach(files) { picked in
-                    ClaimFilePreview(file: picked.file, tallest: 700) { onOpen(picked.slot) }
+                    ClaimFilePreview(
+                        file: picked.file,
+                        title: isSent ? "The document you sent" : "Check that it's easy to read",
+                        tallest: 700
+                    ) { onOpen(picked.slot) }
                 }
             }
         }

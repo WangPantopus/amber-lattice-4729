@@ -83,6 +83,8 @@ struct WizardWideLayout {
 struct LivePreviewColumn: View {
     let layout: WizardWideLayout
     let identifier: String
+    /// The widest its content gets, centred in the column.
+    var contentWidth = WizardWideLayout.previewContentWidth
     let preview: @MainActor () -> AnyView
 
     var body: some View {
@@ -95,7 +97,7 @@ struct LivePreviewColumn: View {
             ScrollView {
                 preview()
                     .padding(Spacing.s4)
-                    .frame(maxWidth: WizardWideLayout.previewContentWidth)
+                    .frame(maxWidth: contentWidth)
                     .frame(maxWidth: .infinity, alignment: .top)
             }
             .frame(width: layout.preview)
