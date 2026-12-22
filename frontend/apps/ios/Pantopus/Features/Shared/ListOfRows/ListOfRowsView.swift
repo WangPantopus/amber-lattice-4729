@@ -88,6 +88,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     @Environment(\.isHiddenSubTab) private var isHiddenSubTab
     /// A screen's own view for a row, nil for the shell's (`rowContent(_:)`).
     private var rowOverride: (@MainActor (RowModel) -> AnyView?)?
+    /// A screen's own words or button under the empty state's, nil for none (`underEmptyNote(_:)`).
+    private var underEmptyNote: (@MainActor () -> AnyView)?
     /// The opened row's view beside the list on a big screen, nil for a row that pushes as before (`opensBeside`).
     private var besideDetail: (@MainActor (RowModel) -> AnyView?)?
     /// What shows beside the list while nothing is open.
@@ -102,6 +104,16 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     @State private var isPastOnlyRow = false
     /// The list has had a row since it was opened.
     @State private var hasHadRows = false
+    /// Its last result had none; kept while it reads again.
+    @State private var hadNone = false
+    /// Reading by way of this page: opened, come back to, pulled down.
+    @State private var isReading = true
+    /// Its first read is over: what it has beside it is known.
+    @State private var hasRead = false
+    /// The numbers and the button beside the list as they last were, shown while it reads: some lists let go of theirs
+    /// meanwhile (Bills and Maintenance ask for the person's rights again, Household tasks starts anew on every way back).
+    @State private var noteCounts: [BesideListNote.Count] = []
+    @State private var noteFAB: FABAction?
     /// The rows' own icon, kept while another tab's rows are read.
     @State private var rowsIcon: PantopusIcon?
     /// The row open beside the list.
@@ -132,10 +144,10 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     /// On a big screen wide enough, the list keeps a column and a tapped row opens beside it (`ListBesideDetail`)
     /// with the view `detail` gives for it; a row it gives none for pushes as before. Phones, the closed Duo and narrow
     /// windows keep the list alone and push. `placeholder` shows beside the list while nothing is open, unless the list
-    /// is empty or couldn't be read, with the list's title, its tabs' counts and its + action (`BesideListNote`); `icon`
-    /// stands over it, the first row's own if nil; `showsCounts` false leaves the counts out, for tabs that count only the
-    /// rows read so far. A list that never had a row keeps the screen to itself. `opensOnlyRow`: where the whole list is
-    /// one row, it opens beside it by itself, once, instead of asking to pick it. The opened view is told
+    /// couldn't be read, with its tabs' counts and its + action (`BesideListNote`); `icon` stands over it, the first row's
+    /// own if nil; `showsCounts` false leaves the counts out, for tabs that count only the rows read so far. A list that
+    /// never had a row keeps the screen to itself, while it reads again too. `opensOnlyRow`: where the whole list is one
+    /// row, it opens beside it by itself, once, instead of asking to pick it. The opened view is told
     /// `\.isOpenedBesideList`, so a screen there hides its own Back.
     public func opensBeside(
         placeholder: String = "Pick one to see it here.",
@@ -158,7 +170,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
             if let besideDetail {
                 ListBesideDetail(
                     opened: $openedRow,
-                    hasRows: mayHaveRows,
+                    hasRows: hasNote,
                     isNew: isNew,
                     onItemChanged: { openedItemChanged() },
                     list: { beside in
@@ -175,8 +187,19 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 .onChange(of: BesideListNote.rowIcon(of: dataSource.state), initial: true) { _, icon in
                     if let icon { rowsIcon = icon }
                 }
+                .onChange(of: hasRows, initial: true) { _, hasRows in
+                    guard let hasRows else { return }
+                    hadNone = !hasRows
+                    if hasRows { hasHadRows = true }
+                }
+                .onChange(of: BesideListNote.counts(of: dataSource), initial: true) { _, counts in
+                    if !counts.isEmpty { noteCounts = counts }
+                    if counts.contains(where: { $0.value > 0 }) { hasHadRows = true }
+                }
+                .onChange(of: dataSource.fab?.accessibilityLabel, initial: true) {
+                    if let fab = dataSource.fab { noteFAB = fab }
+                }
                 .onChange(of: loadedRowIDs, initial: true) { _, ids in
-                    if ids?.isEmpty == false { hasHadRows = true }
                     if let ids, ids.count > 1 { isPastOnlyRow = true }
                     if let ids { closeOpenedRowOnceGone(from: ids) }
                 }
@@ -243,7 +266,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 }
             }
         }
-        .task { await dataSource.load() }
+        .task { await reading { await dataSource.load() } }
         .refreshFailureToast(Binding(
             get: { dataSource.refreshFailureMessage },
             set: { dataSource.refreshFailureMessage = $0 }
@@ -259,6 +282,10 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 // field, chips and tabs stay over the rows in the reading column.
                 if let searchBar = dataSource.searchBar {
                     SearchBarRow(config: searchBar, focus: $searchFocused)
+                        .readableWidth()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .besideFold()
+                        .background(Theme.Color.appSurface)
                     Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
                 }
                 if let chipStrip = dataSource.chipStrip {
@@ -302,18 +329,6 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         return AppCommandAction(title: "Search \(dataSource.title)") { searchFocused = true }
     }
 
-    /// Rows to pick one from, or still reading them.
-    private var mayHaveRows: Bool {
-        if case .error = dataSource.state { return false }
-        return loadedRowIDs?.isEmpty != true
-    }
-
-    /// Empty, and never had a row to open, in the other tabs either.
-    private var isNew: Bool {
-        guard case .empty = dataSource.state else { return false }
-        return !hasHadRows && !dataSource.tabs.contains { ($0.count ?? 0) > 0 }
-    }
-
     /// The tab, chip and search the list shows its rows for.
     private var rowFilter: [String?] {
         [dataSource.selectedTab, dataSource.chipStrip?.selectedId, dataSource.searchBar?.text]
@@ -347,7 +362,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         let before = loadedRowIDs
         openedChange = change
         Task {
-            await dataSource.refresh()
+            await reading { await dataSource.refresh() }
             // Still in the rows, or out of them since an earlier change: nothing to let pass. (A change made meanwhile
             // has its own.)
             guard let change, openedChange == change, let after = loadedRowIDs else { return }
@@ -369,16 +384,6 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         return true
     }
 
-    private var besidePlaceholderView: some View {
-        BesideListNote(
-            list: dataSource,
-            line: besidePlaceholder,
-            icon: besideIcon ?? rowsIcon,
-            // Zeros until the first rows are in.
-            showsCounts: besideShowsCounts && hasShownContent
-        )
-    }
-
     @ViewBuilder private func stateBody(besideTap: (@MainActor (RowModel) -> Bool)?) -> some View {
         switch dataSource.state {
         case .loading:
@@ -396,7 +401,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 loadMoreError: dataSource.loadMoreError,
                 onEndReached: { Task { await dataSource.loadMoreIfNeeded() } },
                 onRetryLoadMore: { Task { await dataSource.retryLoadMore() } },
-                onRefresh: { await dataSource.refresh() },
+                onRefresh: { await reading { await dataSource.refresh() } },
                 reservesFABSpace: dataSource.fab != nil,
                 isTyping: searchFocused,
                 rowOverride: rowOverride,
@@ -407,11 +412,38 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
             )
             .onAppear { hasShownContent = true }
         case let .empty(content):
-            // Scrollable and at least the full height it had, so a pull
-            // refreshes an empty list too (an emptied My posts tab never
-            // reloaded) and a large text size scrolls instead of clipping.
-            GeometryReader { proxy in
-                ScrollView(.vertical) {
+            emptyPage(content)
+                .onAppear { hasShownContent = true }
+        case let .error(message):
+            ListOfRowsErrorBanner(message: message) {
+                Task {
+                    if hasShownContent { await dataSource.refresh() } else { await dataSource.load() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - The empty state
+
+public extension ListOfRowsView {
+    /// Puts the screen's own view under the empty state's words and button, in its place on the page (Receipts' other
+    /// places to look). The list's rows and its error state don't show it.
+    func underEmptyNote(_ view: @escaping @MainActor () -> AnyView) -> Self {
+        var copy = self
+        copy.underEmptyNote = view
+        return copy
+    }
+}
+
+private extension ListOfRowsView {
+    func emptyPage(_ content: EmptyContent) -> some View {
+        // Scrollable and at least the full height it had, so a pull
+        // refreshes an empty list too (an emptied My posts tab never
+        // reloaded) and a large text size scrolls instead of clipping.
+        GeometryReader { proxy in
+            ScrollView(.vertical) {
+                VStack(spacing: Spacing.s2) {
                     EmptyState(
                         icon: content.icon,
                         headline: content.headline,
@@ -423,26 +455,25 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                         tint: content.tint ?? Theme.Color.personalBg,
                         accent: content.accent ?? Theme.Color.primary600
                     )
-                    // Beside the iPhone Duo's fold, above the floating button as the loaded list keeps clear of it.
-                    .centeredClearOfFold(
-                        minHeight: proxy.size.height,
-                        bottomClearance: dataSource.fab == nil ? 0 : Spacing.s16 + Spacing.s5
-                    )
-                    .closesKeyboardFirst(searchFocused)
+                    // It fills the height offered: with something under it, only its own, so the two stand together.
+                    .fixedSize(horizontal: false, vertical: underEmptyNote != nil)
+                    if let underEmptyNote {
+                        underEmptyNote()
+                    }
                 }
-                .refreshable { await dataSource.refresh() }
+                .readableWidth()
+                // Beside the iPhone Duo's fold, above the floating button as the loaded list keeps clear of it.
+                .centeredClearOfFold(
+                    minHeight: proxy.size.height,
+                    bottomClearance: dataSource.fab == nil ? 0 : Spacing.s16 + Spacing.s5
+                )
+                .closesKeyboardFirst(searchFocused)
             }
-            // The empty state's own background stops at the scroll view;
-            // this one reaches under the tab bar, as it did before.
-            .background(Theme.Color.appBg)
-            .onAppear { hasShownContent = true }
-        case let .error(message):
-            ListOfRowsErrorBanner(message: message) {
-                Task {
-                    if hasShownContent { await dataSource.refresh() } else { await dataSource.load() }
-                }
-            }
+            .refreshable { await reading { await dataSource.refresh() } }
         }
+        // The empty state's own background stops at the scroll view;
+        // this one reaches under the tab bar, as it did before.
+        .background(Theme.Color.appBg)
     }
 }
 
@@ -461,6 +492,58 @@ private extension ListOfRowsView {
         guard openedRow == nil, let row = onlyRow else { return }
         isPastOnlyRow = true
         _ = openBeside(row)
+    }
+}
+
+// MARK: - Beside the list
+
+private extension ListOfRowsView {
+    /// Whether its last result has rows: not when it is empty, or couldn't be read and never had any. Nil while it reads.
+    var hasRows: Bool? {
+        switch dataSource.state {
+        case .loading: nil
+        case .loaded: true
+        case .empty: false
+        case .error: hasHadRows
+        }
+    }
+
+    /// No rows by its last result, which holds while it reads again.
+    var isEmpty: Bool {
+        !(hasRows ?? !hadNone)
+    }
+
+    /// Never a row to open so far, in the other tabs either: empty, not read, or reading again. Its first row brings the
+    /// two sides, for good. (The first read stands on two sides: most lists have rows.)
+    var isNew: Bool {
+        isEmpty && !hasHadRows && !BesideListNote.counts(of: dataSource).contains { $0.value > 0 }
+    }
+
+    /// The note comes with the first answer, whole (its numbers and its button would move it if they came later), and
+    /// stays: beside an empty tab, while the list reads again, once the last row has gone. Not beside a list that
+    /// couldn't be read.
+    var hasNote: Bool {
+        if case .error = dataSource.state { return false }
+        return hasShownContent && (noteFAB != nil || hasRead)
+    }
+
+    var besidePlaceholderView: some View {
+        let reads = isReading || loadedRowIDs == nil
+        let counts = BesideListNote.counts(of: dataSource)
+        return BesideListNote(
+            icon: besideIcon ?? rowsIcon ?? .list,
+            line: isEmpty ? "What you pick opens here." : besidePlaceholder,
+            counts: !besideShowsCounts ? [] : counts.isEmpty && reads ? noteCounts : counts,
+            fab: dataSource.fab ?? (reads ? noteFAB : nil)
+        )
+    }
+
+    /// Reads, while the note keeps what it says.
+    func reading(_ read: @MainActor () async -> Void) async {
+        isReading = true
+        await read()
+        isReading = false
+        hasRead = true
     }
 }
 
@@ -744,6 +827,9 @@ private struct LoadingRows: View {
                 }
             }
             .padding(Spacing.s4)
+            .readableWidth()
+            .frame(maxWidth: .infinity)
+            .besideFold()
         }
         .background(Theme.Color.appBg)
     }
@@ -1112,6 +1198,7 @@ private struct BannerCTAButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(cta.accessibilityLabel)
+        .background { cta.dialogs?() }
     }
 
     private var tintColor: Color {
@@ -1326,7 +1413,8 @@ private struct ListOfRowsErrorBanner: View {
                 .frame(maxWidth: 240)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .readableWidth()
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
     }
 }
