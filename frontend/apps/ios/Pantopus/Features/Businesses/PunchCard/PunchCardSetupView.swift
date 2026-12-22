@@ -43,12 +43,7 @@ struct PunchCardSetupView: View {
         // On a window that holds two columns the screen takes the window's whole width: the card beside its settings.
         .wideColumnsScreen()
         .swipeBackDisabled(holdsChanges)
-        .alert("Discard changes?", isPresented: $asksToDiscard) {
-            Button("Discard", role: .destructive) { onBack() }
-            Button("Keep editing", role: .cancel) {}
-        } message: {
-            Text("You'll lose any unsaved edits.")
-        }
+        .discardQuestion(isPresented: $asksToDiscard, discard: onBack)
         .accessibilityIdentifier("punchCardSetup")
     }
 

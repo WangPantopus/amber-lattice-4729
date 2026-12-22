@@ -94,6 +94,13 @@ public struct BusinessPagesView: View {
             Text("The page “\(row.title)”, its blocks and its revision history are removed for good.")
         }
         .accessibilityIdentifier("businessPages.screen")
+        // On a big screen the menu is one tap away: it asks before a page being named is dropped.
+        .swipeBackDisabled(WideLayout.isBigScreen && isNamingPage)
+    }
+
+    /// The Add page form is open with something typed in it.
+    private var isNamingPage: Bool {
+        viewModel.showsAddForm && !(viewModel.draftTitle.isEmpty && viewModel.draftSlug.isEmpty)
     }
 
     // MARK: - States
@@ -187,8 +194,6 @@ public struct BusinessPagesView: View {
                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
         }
         .accessibilityIdentifier("businessPages.addForm")
-        // On a big screen the menu is one tap away: it asks before a page being named is dropped.
-        .swipeBackDisabled(WideLayout.isBigScreen && !(viewModel.draftTitle.isEmpty && viewModel.draftSlug.isEmpty))
     }
 
     // MARK: - Rows

@@ -50,8 +50,9 @@ struct ReviewReplyComposer: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("businessOwner.review.\(review.id)")
-        // On a big screen the menu is one tap away: it asks before a reply being typed is dropped.
-        .swipeBackDisabled(WideLayout.isBigScreen && isComposing && !trimmedDraft.isEmpty)
+        // On a big screen the menu is one tap away: it asks before a reply being typed is dropped, or one that couldn't
+        // be sent (its words are kept for another try).
+        .swipeBackDisabled(WideLayout.isBigScreen && review.reply == nil && !trimmedDraft.isEmpty)
     }
 
     private var headerRow: some View {

@@ -65,7 +65,8 @@ final class PunchCardSetupModel {
                 state = .failed(message: "Couldn't load your punch card. Please try again.")
                 return
             }
-            take(answer)
+            // Read again each time its tab comes back: on a big screen, where that is one tap away, what is being typed stays.
+            if WideLayout.isBigScreen, isDirty { stats = answer.stats } else { take(answer) }
             state = .loaded
         } catch let failure as StorefrontFailure {
             guard !Task.isCancelled, state != .loaded else { return }
