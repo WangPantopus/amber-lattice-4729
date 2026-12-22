@@ -5558,11 +5558,7 @@ private fun AiDraftCard(
                 color = PantopusColors.appTextSecondary,
                 modifier = Modifier.testTag("chatAIDraftClosed"),
             )
-        } else if (draft.type != "mail_summary" && draft.isLaunchAvailable &&
-            (draft.opens !is AIComposerDraft.Moment || actions.momentsOn)
-        ) {
-            // Launch cuts #4 (Open Gigs) / #3 (Marketplace), and Moments off for the person: a task, a listing or a
-            // Moment stays readable but can't open the hidden composers.
+        } else if (draft.hasComposer(actions.momentsOn)) {
             Row(
                 modifier =
                     Modifier
@@ -5578,6 +5574,17 @@ private fun AiDraftCard(
         }
     }
 }
+
+/**
+ * Launch cuts #4 (Open Gigs) / #3 (Marketplace), and Moments off for the person: a task, a listing or a Moment stays
+ * readable but can't open the hidden composers.
+ */
+private fun ChatAIDraftCard.hasComposer(momentsOn: Boolean): Boolean =
+    when {
+        type == "mail_summary" -> false
+        opens is AIComposerDraft.Moment -> momentsOn
+        else -> isLaunchAvailable
+    }
 
 private fun draftActionTitle(draft: ChatAIDraftCard): String =
     when (draft.type) {

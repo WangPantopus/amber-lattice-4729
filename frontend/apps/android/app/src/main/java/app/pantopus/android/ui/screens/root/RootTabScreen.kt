@@ -7658,7 +7658,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         gigId = gigId,
                         onUseAIDraft = { draft ->
                             // A Moment, a letter and a card are the person's own: Business Mode closes first, as for a personal link.
-                            if (draft.opens != null) leaveForLink()
+                            if (draft.opens != null) bizLinks.leave?.invoke()
                             navController.openAIDraft(draft, if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
                         },
                         momentsOn = momentsOn || pulseReinvented,
