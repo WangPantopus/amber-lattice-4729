@@ -17,7 +17,7 @@ const { log } = require('../lib/log.cjs');
 
 const FIPS = '48135';
 const COUNTY = 'Ector County';
-const PAGE = 'https://www.ectorcad.org/home/downloads';
+const PAGE = 'https://www.ectorcad.org/downloads';
 const COLUMNS = ['ACCOUNT_NUMBER', 'OWNER_NAME', 'PROPERTY_CLASSIFICATION_CODE', 'STREET_NUMBER', 'STREET_DIRECTION', 'STREET_NAME', 'STREET_SUFFIX', 'LAND_VALUE', 'BUILDING_VALUE', 'TOTAL_VALUE', 'IMPROVEMENT_TYPE', 'IMPROVEMENT_AREA', 'YEAR_BUILT', 'ACREAGE'];
 const PROTECTED = /CONFIDENTIAL|PROTECTED|WITHHELD|SUPPRESS|NOT DISPLAYED|25\.025/i;
 

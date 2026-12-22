@@ -61,12 +61,16 @@ struct BookingLimitsView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     sheetOverline
                     helper
-                    noticeRow
-                    windowRow
-                    dailyCapRow
-                    weeklyCapRow
-                    perPersonRow
-                    startTimesRow
+                    // Where the form holds two phone-wide columns, the when rules sit beside the caps; elsewhere one
+                    // column in this order.
+                    WideColumns {
+                        noticeRow.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                        windowRow.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                        dailyCapRow.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                        weeklyCapRow.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                        perPersonRow.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                        startTimesRow.schedulingSection(.leading, order: 5, spacing: Spacing.s3)
+                    }
                 }
             }
         )

@@ -81,7 +81,11 @@ struct HubLinkCard: View {
     /// The next open start times for the preview; nil when unknown.
     var previewTimes: [String]?
     let onCopy: () -> Void
-    let onShare: () -> Void
+    /// What Share and the QR button share; each opens the share sheet from itself (on an iPad a popover pointing at
+    /// the button). Without it they do nothing.
+    let shareURL: URL?
+    @State private var sharingFromQR = false
+    @State private var sharing = false
 
     private var theme: SchedulingIdentityTheme {
         owner.theme
@@ -124,7 +128,7 @@ struct HubLinkCard: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: onShare) {
+            Button(action: shareFromQR) {
                 Icon(.qrCode, size: 15, color: Theme.Color.appTextStrong)
                     .frame(width: 30, height: 30)
                     .background(Theme.Color.appSurface)
@@ -132,6 +136,7 @@ struct HubLinkCard: View {
                     .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             }
             .accessibilityLabel("Show QR code")
+            .systemShareSheet(isPresented: $sharingFromQR) { shareItems }
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 9)
@@ -145,10 +150,23 @@ struct HubLinkCard: View {
             ghost(title: "Copy link", icon: .copy, action: onCopy)
                 .accessibilityIdentifier("schedulingHubCopyLink")
             if !readOnly {
-                ghost(title: "Share", icon: .share, action: onShare)
+                ghost(title: "Share", icon: .share, action: share)
                     .accessibilityIdentifier("schedulingHubShare")
+                    .systemShareSheet(isPresented: $sharing) { shareItems }
             }
         }
+    }
+
+    private var shareItems: [Any] {
+        shareURL.map { [$0] } ?? []
+    }
+
+    private func shareFromQR() {
+        if shareURL != nil { sharingFromQR = true }
+    }
+
+    private func share() {
+        if shareURL != nil { sharing = true }
     }
 
     private func ghost(title: String, icon: PantopusIcon, action: @escaping () -> Void) -> some View {
@@ -558,10 +576,12 @@ struct HubEmptyState: View {
     }
 
     var body: some View {
-        VStack(spacing: Spacing.s0) {
-            hero
-            banner.padding(.top, 18)
-            placeholders.padding(.top, 22)
+        // The steps beside the hero where the window holds two phone-wide columns; elsewhere one column in this order.
+        WideColumns {
+            hero.schedulingSection(.leading, order: 0, alignment: .center)
+            HubSetupBanner(owner: owner, ctaTitle: ctaTitle, onSetUp: onSetUp)
+                .schedulingSection(.trailing, order: 1, spacing: 18)
+            placeholders.schedulingSection(.leading, order: 2, spacing: 22)
         }
         .padding(.bottom, Spacing.s10)
     }
@@ -596,38 +616,6 @@ struct HubEmptyState: View {
         }
         .padding(.horizontal, Spacing.s6)
         .padding(.top, 34)
-    }
-
-    private var banner: some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            HStack(alignment: .top, spacing: Spacing.s3) {
-                setupIconTile(.wandSparkles, bg: Theme.Color.warmAmberBg, fg: Theme.Color.warmAmber, size: 38, glyph: 19)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Three quick steps").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.Color.appText)
-                    Text(stepsLine)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextStrong)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Spacing.s0)
-            }
-            SetupPrimaryCTA(title: ctaTitle, icon: .arrowRight, owner: owner, height: 46, action: onSetUp)
-                .padding(.top, 14)
-        }
-        .padding(Spacing.s4)
-        .background(Theme.Color.warningBg)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
-    }
-
-    private var stepsLine: String {
-        switch owner {
-        case .personal: "Set your hours, add a meeting type, then share your link."
-        case .home: "Pick members, choose how times combine, then share your link."
-        case .business: "Claim your link, add a service, then share it with clients."
-        }
     }
 
     private var placeholders: some View {
@@ -666,7 +654,11 @@ struct HubEmptyState: View {
 struct HubFooterCTA: View {
     let owner: SchedulingOwner
     let isPaused: Bool
-    let action: () -> Void
+    /// What "Share booking link" shares, from the button (on an iPad a popover pointing at it); without it the button
+    /// does nothing.
+    let shareURL: URL?
+    let onResume: () -> Void
+    @State private var sharing = false
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -677,8 +669,9 @@ struct HubFooterCTA: View {
                 iconTrailing: false,
                 owner: owner,
                 height: 48,
-                action: action
+                action: tapped
             )
+            .systemShareSheet(isPresented: $sharing) { shareURL.map { [$0] } ?? [] }
             // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
             .padBottomActionWidth()
             .besideFold()
@@ -688,5 +681,13 @@ struct HubFooterCTA: View {
         }
         .background(Theme.Color.appSurface.opacity(0.94))
         .background(.ultraThinMaterial)
+    }
+
+    private func tapped() {
+        if isPaused {
+            onResume()
+        } else if shareURL != nil {
+            sharing = true
+        }
     }
 }

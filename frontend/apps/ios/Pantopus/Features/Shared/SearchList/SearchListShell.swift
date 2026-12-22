@@ -112,15 +112,24 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// narrow windows. A `ListRowCard` row opens beside by itself. A row of the search's own asks
     /// `@Environment(\.searchResultOpener)` first, `if opener?(result) != true { push(result) }`, and tints itself while
     /// `opener?.isOpen == true`.
-    /// - Parameter onItemChanged: the open result changed, was deleted or closed itself (`\.besideList`): read the results
-    ///   of the same search again.
+    /// - Parameters:
+    ///   - searchFailed: the last search couldn't be read (offline), so having no results doesn't close the open one.
+    ///   - onItemChanged: the open result changed, was deleted or closed itself (`\.besideList`): read the results of
+    ///     the same search again, and return once they are read.
     public func opensBeside(
         placeholder: String = "Pick a result to see it here.",
+        searchFailed: Bool = false,
         onItemChanged: @escaping @MainActor () async -> Void,
         _ detail: @escaping @MainActor (Result) -> AnyView?
     ) -> Self where Result: Identifiable {
         var copy = self
-        copy.beside = Beside(placeholder: placeholder, id: { AnyHashable($0.id) }, onItemChanged: onItemChanged, detail: detail)
+        copy.beside = Beside(
+            placeholder: placeholder,
+            searchFailed: searchFailed,
+            id: { AnyHashable($0.id) },
+            onItemChanged: onItemChanged,
+            detail: detail
+        )
         return copy
     }
 
@@ -351,25 +360,13 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     }
 }
 
-/// Keeps the results list's place in the caller's `topResult`, when it has one.
-private struct SearchListTopResult<Result: Hashable>: ViewModifier {
-    let topResult: Binding<Result?>?
-
-    func body(content: Content) -> some View {
-        if let topResult {
-            content.scrollPosition(id: topResult, anchor: .top)
-        } else {
-            content
-        }
-    }
-}
-
 // MARK: - The result open beside the results
 
 private extension SearchListShell {
     /// What `opensBeside` was given.
     struct Beside {
         let placeholder: String
+        let searchFailed: Bool
         let id: (Result) -> AnyHashable
         let onItemChanged: @MainActor () async -> Void
         let detail: @MainActor (Result) -> AnyView?
@@ -408,7 +405,11 @@ private extension SearchListShell {
             hasRows: phase == .results || (phase == .typing && hadResults),
             onItemChanged: { openedItemChanged(beside) },
             // The bar goes with the results: the field stays over them, not across the window.
-            list: { searchColumn(opensBeside: $0) },
+            list: { isBeside in
+                searchColumn(opensBeside: isBeside)
+                    // The open item covers the field in a narrower window: its keyboard goes too.
+                    .onChange(of: isBeside) { if !isBeside, openedResult != nil { fieldFocused = false } }
+            },
             detail: { opened in beside.detail(opened.result) ?? AnyView(besideNote(beside.placeholder)) },
             placeholder: { besideNote(beside.placeholder) }
         )
@@ -448,12 +449,18 @@ private extension SearchListShell {
     func openBeside(_ result: Result) -> Bool {
         guard let beside, beside.detail(result) != nil else { return false }
         openedResult = OpenedResult(result: result, id: beside.id(result))
+        fieldFocused = false
         return true
     }
 
-    /// The results' ids, nil while they are read or typing hasn't paused yet.
+    /// The ids the last search found; nil while there is no answer to go by: results being read, no word, or a search
+    /// that failed.
     func readResultIDs(_ beside: Beside) -> [AnyHashable]? {
-        phase == .typing ? nil : results.map(beside.id)
+        switch phase {
+        case .results: results.map(beside.id)
+        case .empty: beside.searchFailed ? nil : []
+        case .recent, .typing: nil
+        }
     }
 
     /// The open result closes when a search (or a filter) no longer finds it. It stays while the results are read, and

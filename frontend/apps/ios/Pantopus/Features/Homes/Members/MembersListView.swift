@@ -121,6 +121,8 @@ public struct MembersListView: View {
             NavigationStack {
                 HomeClaimReviewView(homeId: homeId, initialTab: .residency) { showingResidencyReview = false }
             }
+            // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+            .presentationSizingPageOnIPad()
         })
         .onChange(of: removalPresentation?.id) { _, id in
             if id != nil { viewModel.suspend() } else { savedAttempts = .current() }

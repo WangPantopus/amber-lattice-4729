@@ -5,12 +5,14 @@
 //  A form's field groups in two columns on a big screen (the big screens
 //  build, 2026-12-20): where the form holds two phone-wide columns, its runs
 //  of `FormFieldGroup`s flow down the left column and on into the right one,
-//  in their written order, balanced so the columns end level; anything else in
-//  the form (a banner, a note, a picture) keeps the whole width where it is.
-//  On the open iPhone Duo held sideways each column keeps to its own side of
-//  the fold. Phones, the closed Duo, narrow windows and the accessibility text
-//  sizes keep the one stack exactly as before. The groups are the same views
-//  either way, so turning or folding keeps what is typed.
+//  in their written order, balanced so the columns end level when the form
+//  opens, and kept so while it is edited; anything else in the form (a banner,
+//  a note, a picture) keeps the whole width where it is. On the open iPhone
+//  Duo held sideways each column keeps to its own side of the fold, and the
+//  rest of the form to the left of it. Phones, the closed Duo, narrow windows
+//  and the accessibility text sizes keep the one stack exactly as before. The
+//  groups are the same views either way, so turning or folding keeps what is
+//  typed.
 //
 
 import SwiftUI
@@ -60,6 +62,27 @@ struct FormColumnsLayout: Layout {
     let spacing: CGFloat
     var hinge: PlaceHinge?
 
+    /// How each run of field groups was split, kept while its groups and the columns stay: a group that grows as the
+    /// person edits (a section opened, a line typed) pushes the ones under it down, and never sends a card to the
+    /// other column under their finger.
+    struct Cache {
+        var split: PlaceColumnsSplit?
+        /// Each run, in the form's order: how many groups it has, and how many of them go down the left.
+        var runs: [Run] = []
+
+        struct Run {
+            let groups: Int
+            let left: Int
+        }
+    }
+
+    func makeCache(subviews _: Subviews) -> Cache {
+        Cache()
+    }
+
+    /// Kept as it is: `keptRun` decides when a run is split again.
+    func updateCache(_: inout Cache, subviews _: Subviews) {}
+
     private func split(width: CGFloat) -> PlaceColumnsSplit? {
         PlaceColumnsSplit(
             width: width,
@@ -69,13 +92,13 @@ struct FormColumnsLayout: Layout {
         )
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? FormColumns.minimumColumn
-        return CGSize(width: width, height: frames(subviews, width: width).height)
+        return CGSize(width: width, height: frames(subviews, width: width, cache: &cache).height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
-        for (subview, frame) in zip(subviews, frames(subviews, width: bounds.width).frames) {
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        for (subview, frame) in zip(subviews, frames(subviews, width: bounds.width, cache: &cache).frames) {
             subview.place(
                 at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
                 anchor: .topLeading,
@@ -84,72 +107,114 @@ struct FormColumnsLayout: Layout {
         }
     }
 
-    /// Each subview's frame and the form's height. One column is a stack with `spacing` between subviews, as the
-    /// form's VStack; two columns split each run of field groups where the columns come out most level.
-    private func frames(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], height: CGFloat) {
-        var frames = [CGRect](repeating: .zero, count: subviews.count)
-        var y: CGFloat = 0
-        var started = false
-        let split = split(width: width)
+    /// The form's parts, top to bottom: runs of two field groups or more, and everything else on its own.
+    private func parts(_ subviews: Subviews) -> [Range<Int>] {
+        var parts: [Range<Int>] = []
         var index = 0
         while index < subviews.count {
-            let isGroup = subviews[index][FormColumnGroupKey.self]
             var end = index + 1
-            if isGroup, split != nil {
+            if subviews[index][FormColumnGroupKey.self] {
                 while end < subviews.count, subviews[end][FormColumnGroupKey.self] {
                     end += 1
                 }
             }
-            if started { y += spacing }
-            started = true
-            if let split, isGroup, end - index > 1 {
-                y = placeRun(subviews, index..<end, split: split, top: y, into: &frames)
-            } else {
-                let height = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
-                frames[index] = CGRect(x: 0, y: y, width: width, height: height)
-                y += height
-                end = index + 1
-            }
+            parts.append(index..<end)
             index = end
         }
+        return parts
+    }
+
+    /// Each subview's frame and the form's height. One column is a stack with `spacing` between subviews, as the
+    /// form's VStack; two columns split each run of field groups where the columns come out most level.
+    private func frames(_ subviews: Subviews, width: CGFloat, cache: inout Cache) -> (frames: [CGRect], height: CGFloat) {
+        var frames = [CGRect](repeating: .zero, count: subviews.count)
+        var y: CGFloat = 0
+        let parts = parts(subviews)
+        let split = parts.contains { $0.count > 1 } ? split(width: width) : nil
+        // A stack asking how wide this could grow is answered without forgetting the split kept for the screen.
+        var kept = width.isFinite && split != nil ? cache : Cache()
+        if kept.split != split { kept = Cache(split: split) }
+        var runs: [Cache.Run] = []
+        // Off the Duo's fold, on the left of it, as the first column is: a row of buttons or a note under the columns
+        // would otherwise sit on the crease.
+        let ownWidth = split.map { hinge != nil && $0.leadingWidth == hinge?.minX ? $0.leadingWidth : width } ?? width
+        for part in parts {
+            if part.lowerBound > 0 { y += spacing }
+            if let split, part.count > 1 {
+                let heights = RunHeights(
+                    left: part.map { subviews[$0].sizeThatFits(ProposedViewSize(width: split.leadingWidth, height: nil)).height },
+                    right: part.map { subviews[$0].sizeThatFits(ProposedViewSize(width: split.trailingWidth, height: nil)).height }
+                )
+                let run = keptRun(kept, at: runs.count, groups: part.count)
+                    ?? Cache.Run(groups: part.count, left: levelSplit(heights))
+                runs.append(run)
+                let laid = columns(heights, leftCount: run.left, split: split, top: y)
+                frames.replaceSubrange(part, with: laid.frames)
+                y = laid.bottom
+            } else {
+                for index in part {
+                    if index > part.lowerBound { y += spacing }
+                    let height = subviews[index].sizeThatFits(ProposedViewSize(width: ownWidth, height: nil)).height
+                    frames[index] = CGRect(x: 0, y: y, width: ownWidth, height: height)
+                    y += height
+                }
+            }
+        }
+        if width.isFinite, split != nil { cache = Cache(split: split, runs: runs) }
         return (frames, max(0, y))
     }
 
-    /// Lays a run of groups out in the two columns from `top`, the first ones down the left and the rest down the
-    /// right, split where the taller column is shortest. Returns the bottom of the taller column.
-    private func placeRun(
-        _ subviews: Subviews,
-        _ run: Range<Int>,
-        split: PlaceColumnsSplit,
-        top: CGFloat,
-        into frames: inout [CGRect]
-    ) -> CGFloat {
-        let left = run.map { subviews[$0].sizeThatFits(ProposedViewSize(width: split.leadingWidth, height: nil)).height }
-        let right = run.map { subviews[$0].sizeThatFits(ProposedViewSize(width: split.trailingWidth, height: nil)).height }
-        func columnHeight(_ heights: ArraySlice<CGFloat>) -> CGFloat {
-            heights.isEmpty ? 0 : heights.reduce(0, +) + spacing * CGFloat(heights.count - 1)
-        }
+    /// The split this run had, while it still has the same groups.
+    private func keptRun(_ cache: Cache, at position: Int, groups: Int) -> Cache.Run? {
+        guard cache.runs.indices.contains(position), cache.runs[position].groups == groups else { return nil }
+        return cache.runs[position]
+    }
+
+    private func columnHeight(_ heights: ArraySlice<CGFloat>) -> CGFloat {
+        heights.isEmpty ? 0 : heights.reduce(0, +) + spacing * CGFloat(heights.count - 1)
+    }
+
+    /// A run's groups' heights at each column's width.
+    private struct RunHeights {
+        let left: [CGFloat]
+        let right: [CGFloat]
+    }
+
+    /// How many of a run's groups go down the left, the rest down the right: where the taller column is shortest.
+    private func levelSplit(_ heights: RunHeights) -> Int {
         var best = 1
         var bestHeight = CGFloat.infinity
-        for count in 1..<run.count {
-            let tallest = max(columnHeight(left[..<count]), columnHeight(right[count...]))
+        for count in 1..<heights.left.count {
+            let tallest = max(columnHeight(heights.left[..<count]), columnHeight(heights.right[count...]))
             if tallest < bestHeight {
                 bestHeight = tallest
                 best = count
             }
         }
+        return best
+    }
+
+    /// A run of groups in the two columns from `top`, the first `leftCount` down the left and the rest down the right:
+    /// each group's frame, and the bottom of the taller column.
+    private func columns(
+        _ heights: RunHeights,
+        leftCount: Int,
+        split: PlaceColumnsSplit,
+        top: CGFloat
+    ) -> (frames: [CGRect], bottom: CGFloat) {
+        var frames: [CGRect] = []
         var leftY = top
         var rightY = top
-        for (offset, index) in run.enumerated() {
-            if offset < best {
-                frames[index] = CGRect(x: 0, y: leftY, width: split.leadingWidth, height: left[offset])
-                leftY += left[offset] + spacing
+        for index in heights.left.indices {
+            if index < leftCount {
+                frames.append(CGRect(x: 0, y: leftY, width: split.leadingWidth, height: heights.left[index]))
+                leftY += heights.left[index] + spacing
             } else {
-                frames[index] = CGRect(x: split.trailingX, y: rightY, width: split.trailingWidth, height: right[offset])
-                rightY += right[offset] + spacing
+                frames.append(CGRect(x: split.trailingX, y: rightY, width: split.trailingWidth, height: heights.right[index]))
+                rightY += heights.right[index] + spacing
             }
         }
-        return max(leftY, rightY) - spacing
+        return (frames, max(leftY, rightY) - spacing)
     }
 }
 
@@ -188,6 +253,9 @@ struct FormColumnsStack<Content: View>: View {
                 )
             }
             .readsPlaceHinge($hinge)
+            // The order above is the form's own: what stands beside the form (a page's title, a button) is read before
+            // or after it as written, not after all of it.
+            .accessibilityElement(children: .contain)
         } else {
             layout { content() }
                 .readsPlaceHinge($hinge)

@@ -115,6 +115,8 @@ public struct EmergencyInfoDetailView: View {
                     )
                 )
             }
+            // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+            .presentationSizingPageOnIPad()
         })
     }
 
@@ -141,6 +143,7 @@ public struct EmergencyInfoDetailView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 
     private var missingShell: some View {
@@ -155,7 +158,7 @@ public struct EmergencyInfoDetailView: View {
                     subcopy: "This emergency entry may have been removed by another household member.",
                     cta: EmptyState.CTA(title: "Back") { onBack() }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -174,7 +177,7 @@ public struct EmergencyInfoDetailView: View {
                         await viewModel.load()
                     }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -203,6 +206,8 @@ public struct EmergencyInfoDetailView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        // On a big screen: the item in a panel, what it says beside it.
+        .headerBeside()
     }
 }
 

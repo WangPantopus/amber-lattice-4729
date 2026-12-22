@@ -29,6 +29,30 @@ struct BookingsInboxView: View {
 
     var body: some View {
         @Bindable var viewModel = viewModel
+        // On a big screen the list keeps a column and the booking opens beside it, as Messages does; elsewhere the
+        // list alone, and a tap pushes the booking as before.
+        return ListBesideDetail(
+            opened: $viewModel.opened,
+            hasRows: viewModel.mayHaveRows,
+            onItemChanged: { Task { await viewModel.reread() } },
+            list: { beside in
+                inbox
+                    .onChange(of: beside, initial: true) { _, isBeside in viewModel.opensBeside = isBeside }
+            },
+            detail: { booking in
+                SchedulingRouter.destination(
+                    for: .bookingDetail(owner: viewModel.owner, bookingId: booking.id),
+                    owner: viewModel.owner
+                ) { viewModel.open($0) }
+                    .readableColumn()
+            },
+            placeholder: { SchedulingPickNote(icon: .calendarCheck, text: "Pick a booking") }
+        )
+        .accessibilityIdentifier("scheduling.bookingsInbox")
+    }
+
+    private var inbox: some View {
+        @Bindable var viewModel = viewModel
         return VStack(spacing: Spacing.s0) {
             topBar
             if viewModel.searchVisible {
@@ -52,11 +76,13 @@ struct BookingsInboxView: View {
                 sheet: sheet,
                 owner: viewModel.owner,
                 eventName: viewModel.eventName(for: sheet.booking),
-                onCompleted: { await viewModel.handleSheetCompleted() },
+                onCompleted: {
+                    viewModel.rowChanged(sheet.booking)
+                    await viewModel.handleSheetCompleted()
+                },
                 onSwitchToReschedule: { booking in viewModel.activeSheet = .reschedule(booking) }
             )
         }
-        .accessibilityIdentifier("scheduling.bookingsInbox")
     }
 
     // MARK: - Top bar
@@ -269,6 +295,7 @@ extension BookingsInboxView {
             booking: booking,
             eventName: viewModel.eventName(for: booking),
             showQuickActions: isPending && viewModel.canManage,
+            isOpened: viewModel.opened?.id == booking.id,
             onTap: { viewModel.openDetail(booking) },
             onApprove: { Task { await viewModel.approve(booking) } },
             onDecline: { viewModel.presentDecline(booking) },

@@ -47,8 +47,8 @@ struct DisambiguateMailFormView: View {
                 onClose: onClose,
                 onCommit: {}
             ) {
-                if WideLayout.isPad {
-                    // The envelope beside who it could be for, where an iPad window holds two columns.
+                if WideLayout.mayBeBigScreen {
+                    // The envelope beside who it could be for, where a big screen holds two columns.
                     WideColumns {
                         scannedEnvelopeSection
                             .placeColumn(.leading, order: 0)

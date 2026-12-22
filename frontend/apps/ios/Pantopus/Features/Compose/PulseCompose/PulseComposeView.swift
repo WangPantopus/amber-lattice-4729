@@ -2,10 +2,8 @@
 //  PulseComposeView.swift
 //  Pantopus
 //
-//  Pulse compose form — replaces the `NotYetAvailableView` placeholder
-//  previously routed under `HubRoute.composePost(intent:)`. Wraps a
-//  `FormShell` whose body is `PulseComposeContent` and which routes
-//  submit through `PulseComposeViewModel`.
+//  Pulse compose form: a `FormShell` whose body is `PulseComposeContent`
+//  and which routes submit through `PulseComposeViewModel`.
 //
 
 import SwiftUI
@@ -133,6 +131,8 @@ public struct PulseComposeView: View {
                     openedEarlierPost = nil
                 }
             }
+            // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+            .presentationSizingPageOnIPad()
         }
         .fullScreenCover(isPresented: $showsCamera, onDismiss: { suggestsAfterPicking = false }, content: {
             SystemCameraPicker(isPresented: $showsCamera) { image in
@@ -217,6 +217,7 @@ public struct PulseComposeView: View {
                 if managesDismiss { dismiss() }
             }
         }
+        .environment(\.postPresentationHost, nil) // An earlier post opens its photos and links itself: a host under here can't.
     }
 
     private var signedInUserId: String? {

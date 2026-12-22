@@ -68,30 +68,37 @@ struct CancellationPolicyEditorView: View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
-                    Text("Pick how refunds work when someone cancels.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .padding(.horizontal, Spacing.s1)
-                        .padding(.top, Spacing.s1)
+                    // Where the screen holds two phone-wide columns: the presets on the left, what the customer will
+                    // see on the right; elsewhere one column in this order.
+                    WideColumns {
+                        Text("Pick how refunds work when someone cancels.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .padding(.horizontal, Spacing.s1)
+                            .padding(.top, Spacing.s1)
+                            .schedulingSection(.leading, order: 0, spacing: Spacing.s2)
 
-                    ForEach(CancellationPolicyEditorViewModel.Preset.allCases, id: \.self) { preset in
-                        PresetCard(
-                            preset: preset,
-                            selected: model.selectedPreset == preset,
-                            accent: model.accent
-                        ) { model.select(preset) }
+                        ForEach(CancellationPolicyEditorViewModel.Preset.allCases, id: \.self) { preset in
+                            PresetCard(
+                                preset: preset,
+                                selected: model.selectedPreset == preset,
+                                accent: model.accent
+                            ) { model.select(preset) }
+                                .schedulingSection(.leading, order: 1, spacing: Spacing.s2)
+                        }
+
+                        if model.isCustom {
+                            customRows.padding(.top, Spacing.s1).schedulingSection(.leading, order: 2, spacing: Spacing.s2)
+                        }
+
+                        preview.padding(.top, Spacing.s1).schedulingSection(.trailing, order: 3, spacing: Spacing.s2)
+
+                        Text(model.footnote)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .padding(.horizontal, Spacing.s1)
+                            .schedulingSection(.trailing, order: 4, spacing: Spacing.s2)
                     }
-
-                    if model.isCustom {
-                        customRows.padding(.top, Spacing.s1)
-                    }
-
-                    preview.padding(.top, Spacing.s1)
-
-                    Text(model.footnote)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .padding(.horizontal, Spacing.s1)
 
                     Color.clear.frame(height: Spacing.s6)
                 }

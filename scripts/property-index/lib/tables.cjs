@@ -66,13 +66,14 @@ const blank = (value) => value === undefined || value === '' || value === 'NULL'
  * @param {string} zip           The zip file
  * @param {string} member        The table inside it
  * @param {string[]} columns     What this connector reads; a missing one stops the build (the source changed)
- * @param {object} [options]     { delimiter: ',', quoted: true, encoding: 'latin1', headerHas: text a header line holds, when a table opens with other lines }
+ * @param {object} [options]     { delimiter: ',', quoted: true, encoding: 'latin1', headerHas: text a header line holds, when a table opens with other lines,
+ *   backslashes: the zip's folder names end in one, which Linux's unzip reads but warns about (exit 1) }
  */
-async function* zipTable(zip, member, columns, { delimiter = ',', quoted = true, encoding = 'latin1', headerHas = null } = {}) {
+async function* zipTable(zip, member, columns, { delimiter = ',', quoted = true, encoding = 'latin1', headerHas = null, backslashes = false } = {}) {
   const unzip = spawn('unzip', ['-p', zip, member], { stdio: ['ignore', 'pipe', 'ignore'] });
   const exited = new Promise((resolve, reject) => {
     unzip.on('error', reject);
-    unzip.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`unzip of ${member} exited ${code}`))));
+    unzip.on('close', (code) => (code === 0 || (backslashes && code === 1) ? resolve() : reject(new Error(`unzip of ${member} exited ${code}`))));
   });
   unzip.stdout.setEncoding(encoding);
   let positions = null;
@@ -81,7 +82,8 @@ async function* zipTable(zip, member, columns, { delimiter = ',', quoted = true,
     if (!positions && headerHas && !line.includes(headerHas)) continue;
     const fields = quoted && line.includes('"') ? splitQuoted(line, delimiter) : line.split(delimiter);
     if (!positions) {
-      const header = fields.map((name) => name.replace(/^\ufeff/, '').trim());
+      // A UTF-8 file's byte-order mark, as either encoding reads it.
+      const header = fields.map((name) => name.replace(/^(?:\ufeff|\u00ef\u00bb\u00bf)/, '').trim());
       positions = columns.map((column) => header.indexOf(column));
       const missing = columns.filter((_, i) => positions[i] < 0);
       if (missing.length) throw new Error(`${member} no longer has ${missing.join(', ')}`);

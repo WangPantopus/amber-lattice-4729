@@ -238,7 +238,7 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
     /// must not restore private rows after a newer access denial.
     private var fetchGeneration = 0
 
-    private let homeId: String
+    let homeId: String
     private let api: APIClient
     private let onAction: @Sendable (HomeEmergencyDTO) -> Void
     private let onAdd: @Sendable () -> Void

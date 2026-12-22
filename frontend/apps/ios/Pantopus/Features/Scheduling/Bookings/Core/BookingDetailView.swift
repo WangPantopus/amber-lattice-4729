@@ -25,12 +25,14 @@ struct BookingDetailView: View {
         return VStack(spacing: Spacing.s0) {
             topBar
             content
+                .notBesideList()
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: viewModel.actorId) { await viewModel.load() }
         .refreshesBookingsOnClose()
+        .tellsListBeside(booking: viewModel.detail)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(
@@ -43,6 +45,7 @@ struct BookingDetailView: View {
                 onCompleted: { await viewModel.handleSheetCompleted() },
                 onSwitchToReschedule: viewModel.rescheduler
             )
+            .notBesideList()
         }
         .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0).readableColumn() }
         .alert("Mark as a no-show?", isPresented: $viewModel.asksNoShow) {
@@ -64,6 +67,7 @@ struct BookingDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
+            .backHiddenBesideList()
             Spacer()
             if viewModel.booking != nil {
                 SchedulingStatusPill(viewModel.status)
@@ -113,23 +117,29 @@ struct BookingDetailView: View {
     private func loaded(_ booking: BookingDTO) -> some View {
         ZStack(alignment: .bottom) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    header(booking)
-                    if let actionError = viewModel.actionError { banner(actionError, tone: .error) }
+                // Where the screen holds two phone-wide columns: the booking, its status, money and who booked on
+                // the left, where, who's assigned, their answers and the timeline on the right; elsewhere one column
+                // in this order.
+                WideColumns {
+                    header(booking).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    if let actionError = viewModel.actionError {
+                        banner(actionError, tone: .error).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    }
                     if let participant = viewModel.participant {
-                        participantCard(participant, booking: booking)
+                        participantCard(participant, booking: booking).schedulingSection(.leading, order: 2, spacing: Spacing.s3)
                     } else {
-                        statusBanner(booking)
+                        Group { statusBanner(booking) }.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
                         if let detail = viewModel.detail, detail.money != nil || detail.actions != nil {
                             BookingHostMoney(detail: detail, businessId: viewModel.businessId) {
                                 await viewModel.refresh()
                             }
+                            .schedulingSection(.leading, order: 3, spacing: Spacing.s3)
                         }
-                        requesterCard(booking)
-                        locationCard
-                        assignedMemberCard(booking)
-                        intakeCard(booking)
-                        timelineCard
+                        requesterCard(booking).schedulingSection(.leading, order: 4, spacing: Spacing.s3)
+                        Group { locationCard }.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
+                        Group { assignedMemberCard(booking) }.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
+                        Group { intakeCard(booking) }.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
+                        timelineCard.schedulingSection(.trailing, order: 8, spacing: Spacing.s3)
                     }
                 }
                 .padding(.horizontal, Spacing.s4)

@@ -25,6 +25,8 @@ struct BusinessMapView: View {
     @State var height: Height = .half
     /// Whose card the sheet shows (nil: the list).
     @State var card: BusinessMapCardTarget?
+    /// "Suggest it" is open. Kept here: past 700 pt the list is another one, and what was typed would go with the first.
+    @State private var suggestingBusiness = false
     /// 700 pt wide or more: the panel is put away at the left edge.
     @State private var folded = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -80,6 +82,7 @@ struct BusinessMapView: View {
                 BusinessBeacon.send(.mapCardOpen, businessId: marker.businessUserId, source: .businessMap)
             }
         }
+        .sheet(isPresented: $suggestingBusiness) { BusinessMapSuggestSheet(initialName: list.searched) }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("businessMap")
     }
@@ -268,7 +271,8 @@ struct BusinessMapView: View {
                 case let .listing(ref): map.chosen = map.items.first { $0.id == "listing-\(ref.id)" }
                 }
             },
-            onClearFilters: { apply(BusinessMapEndpoints.Filters()) }
+            onClearFilters: { apply(BusinessMapEndpoints.Filters()) },
+            onSuggest: { suggestingBusiness = true }
         )
     }
 

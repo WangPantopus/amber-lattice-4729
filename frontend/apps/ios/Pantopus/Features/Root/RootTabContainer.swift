@@ -131,7 +131,7 @@ final class RootTabContainerController: UIViewController {
         view.backgroundColor = .clear
         scrollWatcher.install(on: view)
         guard #available(iOS 27, *) else { return }
-        registerForTraitChanges(Self.drawnBy) { (container: RootTabContainerController, _: UITraitCollection) in
+        registerForTraitChanges(Self.drawnBy + Self.placingBars) { (container: RootTabContainerController, _: UITraitCollection) in
             if container.inherited != nil { container.passTraits() }
         }
     }
@@ -198,6 +198,7 @@ final class RootTabContainerController: UIViewController {
             }
         }
         scrollWatcher.tabs = environment.tabs
+        environment.tabs.container = self
         if barSpace != self.barSpace {
             self.barSpace = barSpace
             applyBarInset()
@@ -236,6 +237,20 @@ final class RootTabContainerController: UIViewController {
         }
     }
 
+    /// A screen on one of these tabs' stacks holds something unfinished (`swipeBackDisabled(_:)`). `losing` says which
+    /// screens are about to go.
+    func holdsUnfinishedScreen(in tabs: [RootTab], losing: RootTabLoss) -> Bool {
+        tabs.compactMap { hosts[$0] }.contains { host in
+            let stacks = Self.outermostNavigationControllers(in: host)
+            let countsFirst = switch losing {
+            case .pushed: false
+            case .opened: stacks.count > 1
+            case .all: true
+            }
+            return stacks.contains { $0.holdsUnfinishedScreen(countingFirst: countsFirst) }
+        }
+    }
+
     /// The traits the tabs' screens draw by.
     private static let drawnBy: [UITrait] = [
         UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self,
@@ -243,6 +258,16 @@ final class RootTabContainerController: UIViewController {
         UITraitLayoutDirection.self, UITraitUserInterfaceLevel.self, UITraitActiveAppearance.self,
         UITraitDisplayScale.self, UITraitDisplayGamut.self, UITraitImageDynamicRange.self, UITraitSceneCaptureState.self
     ]
+
+    /// The traits that say which side of the screen the system puts its bars on (an iPhone Duo's strip, iOS 27.1). A
+    /// tab's NavigationStack keeps that side free: without them, an open Duo turned upright kept the strip's 84 points
+    /// empty on its right.
+    private static var placingBars: [UITrait] {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) { return UITraitCollection.systemTraitsAffectingVerticalBarEdge }
+        #endif
+        return []
+    }
 
     private func passTraits() {
         let now = traitCollection
@@ -260,6 +285,9 @@ final class RootTabContainerController: UIViewController {
             traits.displayGamut = now.displayGamut
             traits.imageDynamicRange = now.imageDynamicRange
             traits.sceneCaptureState = now.sceneCaptureState
+            for trait in Self.placingBars {
+                copyTrait(trait, from: now, to: &traits)
+            }
         }
         inherited = passed
         for host in hosts.values {

@@ -157,6 +157,10 @@ public struct GigDetailView: View {
         .sheet(isPresented: $showTipSheet) { tipSheet }
         .sheet(item: $refundTarget, onDismiss: { Task { await viewModel.refreshAfterRefund() } }, content: { target in
             GigRefundView(model: target)
+                // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
+                // doesn't pass its content's height to the card); the full sheet on phones, as before.
+                .frame(idealHeight: 520)
+                .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(
             item: $authorizationTarget,
@@ -167,6 +171,10 @@ public struct GigDetailView: View {
             },
             content: { target in
                 GigAssignedAuthorizationView(model: target)
+                    // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
+                    // doesn't pass its content's height to the card); the full sheet on phones, as before.
+                    .frame(idealHeight: 380)
+                    .presentationDetentsFittingContentOnIPad([.large])
             }
         )
         .sheet(
@@ -177,7 +185,13 @@ public struct GigDetailView: View {
                 viewModel.stopRecovery.refresh()
                 Task { await viewModel.refreshAfterRefund() }
             },
-            content: { target in GigStopView(model: target) }
+            content: { target in
+                GigStopView(model: target)
+                    // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
+                    // doesn't pass its content's height to the card); the full sheet on phones, as before.
+                    .frame(idealHeight: 540)
+                    .presentationDetentsFittingContentOnIPad([.large])
+            }
         )
         .modifier(GigLifecycleSheets(
             viewModel: viewModel,
@@ -484,15 +498,13 @@ public struct GigDetailView: View {
                 .padding(.vertical, Spacing.s2)
                 .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary50))
                 .buttonStyle(.plain)
+                .systemShareSheet(isPresented: $invitingWorker, detents: [.medium, .large]) {
+                    BusinessMapOpen.inviteText(name: viewModel.pendingReview?.revieweeName ?? "").map { [$0] } ?? []
+                }
         }
         .padding(Spacing.s4)
         .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
-        .sheet(isPresented: $invitingWorker) {
-            if let text = BusinessMapOpen.inviteText(name: viewModel.pendingReview?.revieweeName ?? "") {
-                SystemShareSheet(items: [text]).presentationDetents([.medium, .large])
-            }
-        }
         .accessibilityIdentifier("gigDetail.ownerInviteWorker")
     }
 

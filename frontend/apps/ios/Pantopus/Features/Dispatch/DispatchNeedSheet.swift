@@ -69,6 +69,7 @@ struct DispatchNeedSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
         .interactiveDismissDisabled(model.step == .drafted || model.isSending)
         .accessibilityIdentifier("dispatch.need")
         .onChange(of: model.isOff) { _, off in if off { onClose() } }

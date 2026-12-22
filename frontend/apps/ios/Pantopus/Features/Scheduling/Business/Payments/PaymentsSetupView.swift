@@ -65,20 +65,25 @@ extension PaymentsSetupView {
     private var loadedBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                Text(introText)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .padding(.horizontal, Spacing.s1)
-                    .padding(.top, Spacing.s1)
+                // Where the screen holds two phone-wide columns: the account's status on the left, its currency and
+                // tax settings on the right; elsewhere one column in this order.
+                WideColumns {
+                    Text(introText)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .padding(.horizontal, Spacing.s1)
+                        .padding(.top, Spacing.s1)
+                        .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
 
-                if model.justReturned { returnedBanner }
+                    if model.justReturned { returnedBanner.schedulingSection(.leading, order: 1, spacing: Spacing.s3) }
 
-                statusHero
+                    statusHero.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
 
-                noteForSetup
+                    if showsSetupNote { noteForSetup.schedulingSection(.leading, order: 3, spacing: Spacing.s3) }
 
-                accountGroup
-                taxGroup
+                    accountGroup.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                    taxGroup.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
+                }
 
                 Color.clear.frame(height: Spacing.s8)
             }
@@ -191,6 +196,14 @@ extension PaymentsSetupView {
         case .incomplete: StatusChip("In review", variant: .warning)
         case .restricted: StatusChip("Restricted", variant: .error)
         case .ready: StatusChip("Connected", variant: .success, icon: .check)
+        }
+    }
+
+    /// Stripe still needs something from them (`noteForSetup` has a note to show).
+    private var showsSetupNote: Bool {
+        switch model.setup {
+        case .incomplete, .restricted: true
+        case .notConnected, .ready: false
         }
     }
 

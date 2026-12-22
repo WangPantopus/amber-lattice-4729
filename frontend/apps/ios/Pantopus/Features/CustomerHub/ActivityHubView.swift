@@ -116,12 +116,19 @@ struct ActivityHubView: View {
         VStack(spacing: Spacing.s0) {
             TabStrip(tabs: tabs, selected: selection)
                 .besideFold()
+                // Over the reading column whichever segment shows, so the tabs don't move from under the finger when one
+                // takes the window's width.
+                .readableWidth()
+                .frame(maxWidth: .infinity)
                 .background(Theme.Color.appSurface)
                 .accessibilityIdentifier("activityHub.segments")
             Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
             ZStack {
                 ForEach(Array(opened), id: \.self) { segment in
                     segmentView(segment)
+                        // Its own reading column: a segment that takes the window's width (a list with the opened item
+                        // beside it) doesn't widen the others, which stay alive behind the one that shows.
+                        .readableColumn()
                         .opacity(segment == selected ? 1 : 0)
                         .allowsHitTesting(segment == selected)
                         .accessibilityHidden(segment != selected)
@@ -130,6 +137,8 @@ struct ActivityHubView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.Color.appBg)
+        // The segments' columns are their own, above.
+        .readableColumnWidens(from: 0)
         .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("activityHub")

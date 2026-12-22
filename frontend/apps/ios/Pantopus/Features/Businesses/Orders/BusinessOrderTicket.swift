@@ -241,30 +241,41 @@ struct BusinessOrderTicket: View {
                 main(prepaid ? "Picked up" : "Picked up and paid \(order.totalText)") { actions.onMove(.completed) }
                     .accessibilityIdentifier("businessOrders.completed")
             }
-            HStack(spacing: Spacing.s4) {
-                // Its time is still to come, so saying it's ready is there, but not in the way.
-                if order.allows(.ready), order.isHeldForLater {
-                    plain("Mark ready early", ink: Theme.Color.business) { actions.onMove(.ready) }
-                        .accessibilityIdentifier("businessOrders.ready")
+            if WideLayout.isBigScreen {
+                // A column of the board is narrower than a phone.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s4) { smallButtons }
+                    VStack(alignment: .leading, spacing: Spacing.s0) { smallButtons }
                 }
-                if order.status == .ready, order.allows(.noShow) {
-                    plain("Not picked up") { actions.onMissed() }
-                        .accessibilityIdentifier("businessOrders.noShow")
-                }
-                if order.allows(.decline) {
-                    plain("Decline or sold out") { actions.onDecline() }
-                        .accessibilityIdentifier("businessOrders.decline")
-                } else if order.allows(.cancel) {
-                    plain("Cancel order") { actions.onDecline() }
-                        .accessibilityIdentifier("businessOrders.cancel")
-                }
-                if order.canRefund, order.allows(.refund) {
-                    plain("Refund") { actions.onRefund() }
-                        .accessibilityIdentifier("businessOrders.refund")
-                }
+            } else {
+                HStack(spacing: Spacing.s4) { smallButtons }
             }
         }
         .disabled(isBusy)
+    }
+
+    /// The words under the big button: ready early, not picked up, decline or cancel, refund.
+    @ViewBuilder private var smallButtons: some View {
+        // Its time is still to come, so saying it's ready is there, but not in the way.
+        if order.allows(.ready), order.isHeldForLater {
+            plain("Mark ready early", ink: Theme.Color.business) { actions.onMove(.ready) }
+                .accessibilityIdentifier("businessOrders.ready")
+        }
+        if order.status == .ready, order.allows(.noShow) {
+            plain("Not picked up") { actions.onMissed() }
+                .accessibilityIdentifier("businessOrders.noShow")
+        }
+        if order.allows(.decline) {
+            plain("Decline or sold out") { actions.onDecline() }
+                .accessibilityIdentifier("businessOrders.decline")
+        } else if order.allows(.cancel) {
+            plain("Cancel order") { actions.onDecline() }
+                .accessibilityIdentifier("businessOrders.cancel")
+        }
+        if order.canRefund, order.allows(.refund) {
+            plain("Refund") { actions.onRefund() }
+                .accessibilityIdentifier("businessOrders.refund")
+        }
     }
 
     private var prepTimes: some View {

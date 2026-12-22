@@ -93,7 +93,7 @@ struct PostGigV1FieldLabel: View {
     }
 }
 
-/// 4-up photo grid riding the real upload pipeline: per-tile state
+/// Photo grid (four across on a phone) riding the real upload pipeline: per-tile state
 /// chrome, dashed "+ Add" tile, cover badge on the first photo, and the
 /// design's italic helper captions.
 struct PostGigV1PhotosGrid: View {
@@ -103,7 +103,11 @@ struct PostGigV1PhotosGrid: View {
     let onRetry: (String) -> Void
     let onRemove: (String) -> Void
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 4)
+    /// The phone's four across; as many as fit on a big screen (WideLayout.gridColumns), never fewer than a phone in
+    /// the narrowest window.
+    private var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 4, minimum: 70, spacing: Spacing.s2)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {

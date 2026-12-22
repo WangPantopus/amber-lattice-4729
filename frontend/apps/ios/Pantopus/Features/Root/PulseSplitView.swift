@@ -12,7 +12,9 @@
 //  unfolding keeps what is open. The open post's card is tinted and the post
 //  leaves Back out (the feed is the way back). Before a post is picked the
 //  column waits with a note: it never opens one by itself, because opening a
-//  post counts a view for its author. Phones never come here.
+//  post counts a view for its author. With Map picked the column holds the map
+//  instead (`FeedMapBeside`), the feed keeps its list, and the post open in the
+//  column has Back, to the map. Phones never come here.
 //
 
 import SwiftUI
@@ -47,6 +49,8 @@ extension EnvironmentValues {
 /// The Pulse segment's two columns: the feed and the post column.
 struct PulseSplitView<Feed: View, Destination: View>: View {
     @Binding var path: RouteStack<PulseRoute>
+    /// The feed's map, in the post column while no post is open there; nil with List picked.
+    var map: AnyView?
     @ViewBuilder let feed: () -> Feed
     @ViewBuilder let destination: (PulseRoute) -> Destination
 
@@ -54,6 +58,8 @@ struct PulseSplitView<Feed: View, Destination: View>: View {
         SideBySideSplit(leadingWidth: .nearby) {
             feed()
                 .environment(\.selectedPulsePostId, openPostId)
+                // With Map picked too, so the map is only ever in one place.
+                .environment(\.pulseMapBeside, true)
                 // Nothing opens out of the feed's cards here: the post goes in the column beside them.
                 .environment(\.itemZoomNamespace, nil)
         } detail: {
@@ -61,9 +67,11 @@ struct PulseSplitView<Feed: View, Destination: View>: View {
                 if let first {
                     destination(first)
                         .readableColumn()
-                        .environment(\.pulsePostShowsBack, false)
+                        .environment(\.pulsePostShowsBack, map != nil)
                         // Not opened out of a card, so no drag down closes it, and a pull refreshes it.
                         .environment(\.itemZoomNamespace, nil)
+                } else if let map {
+                    map
                 } else {
                     PulsePostPlaceholder()
                 }

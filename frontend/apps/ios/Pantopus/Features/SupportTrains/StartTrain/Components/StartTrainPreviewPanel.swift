@@ -2,7 +2,7 @@
 //  StartTrainPreviewPanel.swift
 //  Pantopus
 //
-//  Beside the Start-a-train wizard's form on a wide iPad (`StartTrainWideStep`): the train's page as helpers will
+//  Beside the Start-a-train wizard's step on a big screen (`WizardShell.livePreview(_:)`): the train's page as helpers will
 //  open it, filled in live as the organizer picks the person, writes the note, chooses who can open it, sets the
 //  dates and adds what helpers should know. It is drawn with the train page's own pieces (the recipient card, the
 //  train card, Good to know and the slot calendar, under the page's own headings), so nothing in it is new; it only
@@ -16,7 +16,7 @@ struct StartTrainPreviewPanel: View {
     let viewModel: StartSupportTrainWizardViewModel
 
     var body: some View {
-        let slots = viewModel.generatedSlots
+        let slots = viewModel.trainSlots
         let goodToKnow = helperLines(firstSlot: slots.first)
         VStack(spacing: Spacing.s0) {
             header
@@ -31,8 +31,15 @@ struct StartTrainPreviewPanel: View {
                     HelperDetailsCard(lines: goodToKnow, identifier: "startSupportTrainPreviewHelperDetails")
                 }
                 if !slots.isEmpty {
-                    overline("Slot calendar")
-                    calendarCard(days: Self.calendarDays(slots))
+                    let days = Self.calendarDays(slots)
+                    // The calendar is as wide as on the page whatever the window: a column a little narrower than the
+                    // page (a full-size iPad upright) trims the margins around it, and one it can't fit in (an iPad mini
+                    // upright) leaves it out rather than cut off its Sundays and Saturdays.
+                    ViewThatFits(in: .horizontal) {
+                        calendarSection(days, inset: Spacing.s3)
+                        calendarSection(days, inset: Spacing.s1, outset: Spacing.s2)
+                        Color.clear.frame(height: 0)
+                    }
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -104,11 +111,22 @@ struct StartTrainPreviewPanel: View {
             .padding(.bottom, Spacing.s2)
     }
 
-    private func calendarCard(days: [SlotCalendarDay]) -> some View {
+    /// The slot calendar under its heading: `inset` is the card's margin beside the days, `outset` how far the card
+    /// reaches past the headings on each side.
+    private func calendarSection(_ days: [SlotCalendarDay], inset: CGFloat, outset: CGFloat = 0) -> some View {
+        VStack(spacing: Spacing.s0) {
+            overline("Slot calendar")
+            calendarCard(days, inset: inset)
+                .padding(.horizontal, -outset)
+        }
+    }
+
+    private func calendarCard(_ days: [SlotCalendarDay], inset: CGFloat) -> some View {
         VStack {
             SlotCalendar(days: days) { _ in }
         }
-        .padding(Spacing.s3)
+        .padding(.vertical, Spacing.s3)
+        .padding(.horizontal, inset)
         .frame(maxWidth: .infinity, alignment: .center)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))

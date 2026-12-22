@@ -73,7 +73,7 @@ struct MomentsCameraScreen: View {
     /// What the camera sees, or why it can't show.
     @ViewBuilder var preview: some View {
         if camera.ready == true {
-            MomentsCameraPreview(session: camera.controller.session)
+            MomentsCameraPreview(controller: camera.controller)
         } else if camera.ready == false {
             unavailable
         }

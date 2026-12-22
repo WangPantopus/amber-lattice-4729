@@ -40,6 +40,8 @@ public struct CameraScanner: View {
     @State private var authorization = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var captureToken = 0
     @State private var scanPhase: CGFloat = 0
+    /// The viewfinder's width, for its height on a big screen.
+    @State private var feedWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// - Parameters:
@@ -117,8 +119,11 @@ public struct CameraScanner: View {
                 topPills
             }
         }
-        .frame(height: 208)
+        // Taller where a big screen gives it a wide window (an iPad, the open Duo), where a phone's 208 pt strip would
+        // run across as a slot; a narrow window keeps the phone's.
+        .frame(height: WideLayout.isBigScreen && feedWidth >= 500 ? 320 : 208)
         .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { feedWidth = $0 }
         .background(Color(white: 0.07))
         .clipped()
     }

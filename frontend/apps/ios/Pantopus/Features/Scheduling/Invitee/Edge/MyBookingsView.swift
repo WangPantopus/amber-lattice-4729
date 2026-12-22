@@ -24,6 +24,31 @@ struct MyBookingsView: View {
     }
 
     var body: some View {
+        @Bindable var viewModel = viewModel
+        // On a big screen the list keeps a column and the booking opens beside it; elsewhere the list alone, and a tap
+        // pushes the booking as before.
+        return ListBesideDetail(
+            opened: $viewModel.opened,
+            hasRows: viewModel.mayHaveRows,
+            onItemChanged: { Task { await viewModel.reread() } },
+            list: { beside in
+                bookings
+                    .onChange(of: beside, initial: true) { _, isBeside in viewModel.opensBeside = isBeside }
+            },
+            detail: { booking in
+                SchedulingRouter.destination(for: .inviteeManageBooking(token: booking.token), owner: .personal) {
+                    viewModel.open($0)
+                }
+                .readableColumn()
+            },
+            placeholder: { SchedulingPickNote(icon: .calendarCheck, text: "Pick a booking") }
+        )
+        .navigationTitle(embedded ? ActivityHubView.title : "My bookings")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("scheduling.myBookings")
+    }
+
+    private var bookings: some View {
         ZStack(alignment: .bottom) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -37,15 +62,12 @@ struct MyBookingsView: View {
             }
         }
         .background(Theme.Color.appBg)
-        .navigationTitle(embedded ? ActivityHubView.title : "My bookings")
-        .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .onBookingsChanged { await viewModel.reread() }
         .invoiceSheet($bill)
         // Its own task: a redraw cancels the pull's, and with it the read.
         .refreshable { await Task { await viewModel.refresh() }.value }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .accessibilityIdentifier("scheduling.myBookings")
     }
 
     @ViewBuilder
@@ -137,15 +159,23 @@ struct MyBookingsView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.myBookings.segment.\(title)")
     }
+}
 
+// MARK: - Rows & states
+
+extension MyBookingsView {
     private func bookingRow(_ booking: BookingDTO, isToPay: Bool = false) -> some View {
         let isPast = viewModel.segment == .past && !isToPay
         let tz = booking.inviteeTimezone ?? SchedulingTime.deviceTimeZoneIdentifier
         let showBookAgain = isPast && !(booking.pageSlug ?? "").isEmpty
+        let isOpened = viewModel.opened?.id == booking.id
 
         return VStack(spacing: 0) {
             // Main row content
-            Button { Task { await viewModel.rowTapped(booking) } } label: {
+            Button {
+                guard !isOpened else { return }
+                Task { await viewModel.rowTapped(booking) }
+            } label: {
                 HStack(spacing: 11) {
                     EdgePillarAvatar(name: booking.withName ?? booking.inviteeName, ownerType: booking.ownerType, size: 42)
                     VStack(alignment: .leading, spacing: 2) {
@@ -186,6 +216,7 @@ struct MyBookingsView: View {
             .buttonStyle(.plain)
             .opacity(viewModel.openingId == booking.id ? 0.5 : 1)
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isOpened ? .isSelected : [])
 
             // Past rows: Book again footer (design: my-bookings-frames.jsx:184-189)
             if showBookAgain {
@@ -216,7 +247,7 @@ struct MyBookingsView: View {
             if isToPay, let money = booking.money { payFooter(money, of: booking) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
+        .background(isOpened ? Theme.Color.primary50 : Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)

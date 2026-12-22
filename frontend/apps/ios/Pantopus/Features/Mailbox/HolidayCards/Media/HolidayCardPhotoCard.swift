@@ -197,3 +197,19 @@ struct HolidayCardPhotoCardPill: View {
         .accessibilityIdentifier("sendCardMakePhotoCard")
     }
 }
+
+/// The studio over the send flow while "Make a photo card" is open.
+struct HolidayCardPhotoStudioCover: ViewModifier {
+    @Bindable var viewModel: HolidayCardFlowViewModel
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: Binding(
+            get: { viewModel.makesPhotoCard && viewModel.photoCardSpec != nil },
+            set: { if !$0 { viewModel.makesPhotoCard = false } }
+        )) {
+            if let spec = viewModel.photoCardSpec {
+                HolidayCardPhotoStudio(viewModel: viewModel, spec: spec, year: viewModel.photoCardYear)
+            }
+        }
+    }
+}

@@ -65,14 +65,12 @@ struct WaitlistManagementView: View {
                     accent: theme.accent
                 )
                 .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s3)
-                .schedulingSection(.trailing, order: 0, spacing: Spacing.s0)
+                .schedulingSection(.trailing, order: 0)
 
                 ExtrasOverline(text: viewModel.sectionOverline)
                     .padding(.horizontal, Spacing.s4 + 2)
-                    .padding(.top, Spacing.s4)
                     .padding(.bottom, Spacing.s2 + 1)
-                    .schedulingSection(.leading, order: 1, spacing: Spacing.s0)
+                    .schedulingSection(.leading, order: 1)
 
                 VStack(spacing: Spacing.s2 + 1) {
                     ForEach(viewModel.entries) { person in
@@ -96,10 +94,10 @@ struct WaitlistManagementView: View {
                 if let actionError = viewModel.actionError {
                     ExtrasInlineError(message: actionError)
                         .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s3)
-                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s0)
+                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
             }
+            .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s8)
         }
     }

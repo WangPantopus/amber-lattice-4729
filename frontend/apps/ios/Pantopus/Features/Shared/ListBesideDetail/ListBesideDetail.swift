@@ -163,6 +163,9 @@ enum ListBesideDetailWidth {
     /// The narrowest screen that holds both, with a little room: an iPad mini upright (744 pt) and the open Duo held
     /// sideways (867 pt inside its side strip) do; the open Duo upright (669 pt) and a third of an iPad don't.
     static let minimumScreenWidth: CGFloat = 720
+    /// The narrowest opened item that may put a side panel of its own beside its body. The list is a third pane then, so
+    /// it takes more room than the page needs alone: a 13" iPad held sideways, not an 11" one.
+    static let minimumDetailWithPanel: CGFloat = 840
 
     /// The list column in a screen this wide: up to the Duo's fold where it runs down the screen and leaves both sides
     /// room, else about a phone's width, a little more on a big window.
