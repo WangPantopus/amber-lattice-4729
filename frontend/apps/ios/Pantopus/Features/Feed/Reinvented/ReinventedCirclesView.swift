@@ -215,6 +215,7 @@ struct ReinventedNewCircleView: View {
     let onMade: (String) -> Void
     @State private var name = ""
     @State private var people: [String] = []
+    @Environment(\.isOpenedBesideList) private var isBeside
     private let model = ReinventedCirclesModel.shared
 
     var body: some View {
@@ -239,6 +240,7 @@ struct ReinventedNewCircleView: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
+        .hasUnsavedChanges(!people.isEmpty || !name.trimmingCharacters(in: .whitespaces).isEmpty)
         .navigationTitleUnlessBesideList("New circle")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.problem = nil }
@@ -251,6 +253,7 @@ struct ReinventedNewCircleView: View {
 
     private var named: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            if isBeside { ReinventedCircleTitle("New circle") }
             Text("Its name (only its people see it)")
                 .pulseFont(13.5, weight: .semibold)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -402,6 +405,22 @@ struct ReinventedCircleNote: View {
             .pulseFont(14)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What is open beside the circles, where no bar says it.
+struct ReinventedCircleTitle: View {
+    let words: String
+
+    init(_ words: String) {
+        self.words = words
+    }
+
+    var body: some View {
+        Text(words)
+            .pulseFont(20, weight: .bold)
+            .foregroundStyle(Theme.Color.appText)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

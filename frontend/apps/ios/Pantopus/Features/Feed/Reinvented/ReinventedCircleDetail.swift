@@ -12,7 +12,9 @@ import SwiftUI
 struct ReinventedCircleDetail: View {
     let circleId: String
     @Binding var path: [ReinventedCircleRoute]
-    @Environment(\.besideList) private var besideList
+    /// Left or ended: beside the circles its page closes, with nothing to ask.
+    var onGone: () -> Void = {}
+    @Environment(\.isOpenedBesideList) private var isBeside
     @State private var name = ""
     @State private var adding: [String] = []
     @State private var confirming: Confirm?
@@ -42,7 +44,8 @@ struct ReinventedCircleDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             model.problem = nil
-            name = model.circle(circleId)?.name ?? ""
+            // Back from its magazine: a new name half typed stays.
+            if name.isEmpty { name = model.circle(circleId)?.name ?? "" }
         }
         // Opened before its circle was read (a link): the name field fills in when it is (I-M7), unless typed in already.
         .onChange(of: model.circle(circleId)?.name) { _, read in
@@ -70,6 +73,7 @@ struct ReinventedCircleDetail: View {
             // the maker's controls on the right. Elsewhere one column, as before.
             WideColumns {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
+                    if isBeside { ReinventedCircleTitle(circle.name) }
                     magazineButton(circle)
                     members(circle)
                 }
@@ -95,7 +99,7 @@ struct ReinventedCircleDetail: View {
             .disabled(model.busy)
             .accessibilityIdentifier("reinventedCircles.keep")
             ReinventedCircleWindowChoice(circleId: circle.id) // phase 4: homes talk to homes (CONTRACT 9f)
-            if circle.mine { makerControls(circle) }
+            if circle.mine { makerControls(circle).hasUnsavedChanges(holdsChanges(circle)) }
             if let problem = model.problem(of: circle.id) { ReinventedCircleProblem(problem) }
             HStack(spacing: Spacing.s2) {
                 ReinventedCircleButton("Leave", busy: model.busy) { confirming = .leave }
@@ -192,10 +196,16 @@ struct ReinventedCircleDetail: View {
         }
     }
 
+    /// A new name not saved, or people picked and not invited.
+    private func holdsChanges(_ circle: ReinventedCircleDTO) -> Bool {
+        let typed = name.trimmingCharacters(in: .whitespaces)
+        return !adding.isEmpty || (!typed.isEmpty && typed != circle.name)
+    }
+
     private func finish(_ what: Confirm) async {
         let endpoint = what == .end ? ReinventedCirclesEndpoints.end(circleId) : ReinventedCirclesEndpoints.leave(circleId)
         guard await model.send(endpoint, of: circleId) else { return }
-        besideList?.close()
+        onGone()
         path.removeAll { $0 == .circle(circleId) || $0 == .magazine(circleId) }
     }
 }
