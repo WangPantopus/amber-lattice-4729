@@ -162,6 +162,7 @@ struct GenericMailDetailLayout: View {
                     openingEnclosure: hooks.openingEnclosure,
                     onOpenEnclosure: hooks.onOpenEnclosure
                 )
+                .marksReadingPiece()
                 .padding(.top, letter.summary == nil ? Spacing.s2 : Spacing.s0)
             }
         }
@@ -196,7 +197,8 @@ struct GenericMailDetailLayout: View {
             trust: content.detailTrust,
             onBack: { @Sendable in Task { @MainActor in onBack() } },
             trailingAction: layOpen,
-            overflowItems: items
+            overflowItems: items,
+            title: letter.senderName
         )
     }
 

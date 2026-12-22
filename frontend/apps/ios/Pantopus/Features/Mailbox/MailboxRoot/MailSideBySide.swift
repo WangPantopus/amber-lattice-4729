@@ -127,9 +127,10 @@ extension EnvironmentValues {
         set { self[OpenMailPieceIdKey.self] = newValue }
     }
 
-    /// Whether a piece's page shows Back. Not where it's the page beside the Mailbox: the list is the way back.
+    /// Whether a piece's page shows Back. Not where it's the page beside the Mailbox or beside the Vault's list: the list
+    /// is the way back.
     var mailPieceShowsBack: Bool {
-        get { self[MailPieceShowsBackKey.self] }
+        get { self[MailPieceShowsBackKey.self] && !isOpenedBesideList }
         set { self[MailPieceShowsBackKey.self] = newValue }
     }
 
@@ -165,7 +166,8 @@ extension MailTopBarConfig {
             trust: trust,
             onBack: nil,
             trailingAction: trailingAction,
-            overflowItems: overflowItems
+            overflowItems: overflowItems,
+            title: title
         )
     }
 }
