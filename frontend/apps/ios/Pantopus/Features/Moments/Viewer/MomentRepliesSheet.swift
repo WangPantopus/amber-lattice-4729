@@ -17,6 +17,8 @@ final class MomentRepliesModel {
     /// Non-nil when the signed-in team manager may answer as the Business Moment's verified business.
     let businessAuthorId: String?
     let businessAuthorName: String?
+    /// Who writes, and in which window: whose half-typed reply waits (`UnsentReplies`).
+    let writer: UnsentReplies.Writer
     var replyAsBusiness = true
     private(set) var replies: [MomentReplyDTO] = []
     private(set) var loading = true
@@ -31,10 +33,16 @@ final class MomentRepliesModel {
 
     private(set) var sending = false
 
-    init(momentId: String, businessAuthorId: String? = nil, businessAuthorName: String? = nil) {
+    init(
+        momentId: String,
+        businessAuthorId: String? = nil,
+        businessAuthorName: String? = nil,
+        writer: UnsentReplies.Writer? = nil
+    ) {
         self.momentId = momentId
         self.businessAuthorId = businessAuthorId
         self.businessAuthorName = businessAuthorName
+        self.writer = writer ?? UnsentReplies.writer
     }
 
     func load() async {
@@ -146,6 +154,10 @@ struct MomentRepliesSheet: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.load() }
+        // Typed on the closed Duo, a reply waits once the Duo has opened.
+        .onChange(of: WideLayout.isBigScreen, initial: true) { _, isBig in
+            if isBig { UnsentReplies.shared.typed(in: model) }
+        }
         .accessibilityIdentifier("moments.replies")
     }
 

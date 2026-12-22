@@ -13,15 +13,18 @@
 
 import Foundation
 import Observation
+import SwiftUI
 
 @Observable
 @MainActor
 final class MomentsWatchSession: Identifiable {
     let id = UUID()
     let model: MomentsViewerModel
+    /// Who watches, and in which window: whose replies wait (`UnsentReplies`).
+    let writer = UnsentReplies.writer
     /// The reply being typed: a fold keeps the words, and on a big screen so does playing another Moment (`UnsentReplies`).
     var replyText = "" {
-        didSet { UnsentReplies.shared.typed(replyText, toAuthorOf: model.brief?.id) }
+        didSet { UnsentReplies.shared.typed(replyText, toAuthorOf: model.brief?.id, by: writer) }
     }
 
     var showsReactions = false
@@ -45,7 +48,7 @@ final class MomentsWatchSession: Identifiable {
 
     init(request: MomentsWatchRequest, onWatched: @escaping @MainActor (Set<String>) -> Void) {
         model = MomentsViewerModel(request: request, onWatched: onWatched)
-        replyText = UnsentReplies.shared.words(toAuthorOf: model.brief?.id)
+        replyText = UnsentReplies.shared.words(toAuthorOf: model.brief?.id, by: writer)
     }
 
     /// Sends the reply. Until the server has answered, sending to the same Moment again (⌘↩ held, a second tap) does
@@ -55,21 +58,26 @@ final class MomentsWatchSession: Identifiable {
         guard let id = model.moment?.id, replyingTo != id else { return false }
         replyingTo = id
         defer { if replyingTo == id { replyingTo = nil } }
-        // On its way, the words no longer wait for this Moment to be opened again; they do if it doesn't go. Never once
-        // the session has ended: they are private, and the next account may open the same Moment.
+        // On its way, the words no longer wait for this Moment to be opened again; they do if it doesn't go.
         let unsent = UnsentReplies.shared
         let generation = AuthManager.shared.requestSessionGeneration
-        unsent.typed("", toAuthorOf: id)
+        unsent.typed("", toAuthorOf: id, by: writer)
         guard await model.reply(text) else {
+            // Not when it didn't go because the session ended: signing out leaves no words behind.
             guard AuthManager.shared.requestSessionGeneration == generation else { return false }
-            if unsent.words(toAuthorOf: id).isEmpty { unsent.typed(text, toAuthorOf: id) }
+            if unsent.words(toAuthorOf: id, by: writer).isEmpty { unsent.typed(text, toAuthorOf: id, by: writer) }
             return false
         }
         if model.brief?.id == id { return true }
-        // It went, and another Moment is up. What was written to this one meanwhile waits without the words that went.
-        let kept = unsent.words(toAuthorOf: id)
-        unsent.typed(kept.hasPrefix(text) ? String(kept.dropFirst(text.count)) : "", toAuthorOf: id)
+        unsent.went(text, toAuthorOf: id, by: writer)
         return false
+    }
+
+    /// The Duo opened on a reply typed while it was closed: from here on it waits like one typed open. Not one that is on
+    /// its way.
+    func keepReply() {
+        guard let id = model.brief?.id, replyingTo != id, !replyText.isEmpty else { return }
+        UnsentReplies.shared.typed(replyText, toAuthorOf: id, by: writer)
     }
 
     /// The reply box had the keyboard a moment ago and nobody closed it: a fold took it.
@@ -87,5 +95,21 @@ final class MomentsWatchSession: Identifiable {
     /// The real close: the viewer stops (a screen going away never stops it).
     func end() {
         model.stop()
+    }
+}
+
+/// The viewer's reply box, and what waits for it (`UnsentReplies`).
+struct MomentsReplyWaits: ViewModifier {
+    let session: MomentsWatchSession
+
+    func body(content: Content) -> some View {
+        content
+            // A reply half-typed for one person is never left in the next person's box.
+            .onChange(of: session.model.brief?.id) { _, id in
+                session.replyText = UnsentReplies.shared.words(toAuthorOf: id, by: session.writer)
+            }
+            .onChange(of: WideLayout.isBigScreen, initial: true) { _, isBig in
+                if isBig { session.keepReply() }
+            }
     }
 }

@@ -784,6 +784,8 @@ public final class PulsePostDetailViewModel {
                 composerText = ""
                 replyTarget = nil
                 selectedReplyAttachment = nil
+            } else {
+                UnsentReplies.shared.went(body, from: self)
             }
             await fetch(force: true)
             if bizId != nil {

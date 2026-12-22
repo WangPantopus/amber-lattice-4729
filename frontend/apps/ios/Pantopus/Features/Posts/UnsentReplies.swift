@@ -4,8 +4,9 @@
 //
 //  Replies half typed on an iPad or the open iPhone Duo. The list or the map stays beside an open post or Moment there,
 //  and one tap on another row or pin takes its reply box away. What was typed waits here, in memory only, and is in the
-//  box again when that post or Moment is opened again; sent or cleared, it is gone. Phones and the closed Duo keep
-//  nothing, as before: there the box goes only when the person leaves its screen.
+//  box again when the same person opens that post or Moment again in the same window; sent or cleared, it is gone. Words
+//  typed on the closed Duo wait once it has opened. Phones and the closed Duo keep nothing, as before: there the box
+//  goes only when the person leaves its screen.
 //
 
 import UIKit
@@ -14,74 +15,139 @@ import UIKit
 final class UnsentReplies {
     static let shared = UnsentReplies()
 
-    /// By post. The page's model and not only its words: whom they answer, the business or made-up name they go out
-    /// under, and a send still on its way stay with them. And the window it was typed in: the page holds its menus and
-    /// choosers too, so another window opens a page of its own.
-    private var pages: [String: (page: PulsePostDetailViewModel, window: String?)] = [:]
-    /// By Moment: the reply everyone who sees it can read, with who writes it, the same way.
-    private var replies: [String: MomentRepliesModel] = [:]
-    /// By Moment: the private reply to its author.
-    private var words: [String: String] = [:]
+    /// Who types, and in which of the app's windows.
+    struct Writer: Hashable {
+        let person: String?
+        let window: String?
+    }
+
+    private struct Place: Hashable {
+        /// The post or the Moment.
+        let id: String
+        let writer: Writer
+    }
+
+    /// A post's page: its model and not only its words. Whom they answer, the business or made-up name they go out under,
+    /// and a send still on its way stay with them. It holds its menus and choosers too, so each window has a page of its
+    /// own.
+    private var pages: [Place: PulsePostDetailViewModel] = [:]
+    /// The reply everyone who sees a Moment can read, with who writes it, the same way.
+    private var replies: [Place: MomentRepliesModel] = [:]
+    /// The private reply to a Moment's author.
+    private var words: [Place: String] = [:]
+
+    /// The person signed in, in the window they are using. A Moment's viewer asks once, as it opens: it plays on to the
+    /// next Moment while the person types in another window.
+    static var writer: Writer {
+        inWindowInUse(signedIn)
+    }
+
+    private static func inWindowInUse(_ person: String?) -> Writer {
+        Writer(person: person, window: AppScenes.current?.session.persistentIdentifier)
+    }
+
+    private static var signedIn: String? {
+        if case let .signedIn(user) = AuthManager.shared.state { user.id } else { nil }
+    }
+
+    /// On a big screen, and only for the person signed in: a box can still write as its screens go away, and a reply can
+    /// fail to go because the session ended. The next account must never find the last one's words.
+    private func waits(_ text: String, of person: String?) -> Bool {
+        WideLayout.isBigScreen && !text.isEmpty && person != nil && person == Self.signedIn
+    }
 
     // MARK: - A post
 
     /// What a post's page opens with: the model a reply waits in, else a new one.
-    func page(postId: String, viewerId: String?) -> PulsePostDetailViewModel {
-        if let kept = pages[postId], kept.page.currentUserId == viewerId, kept.window == window { return kept.page }
-        return PulsePostDetailViewModel(postId: postId, currentUserId: viewerId)
+    func page(postId: String, viewerId: String?, client: APIClient = .shared) -> PulsePostDetailViewModel {
+        pages[Place(id: postId, writer: Self.inWindowInUse(viewerId))]
+            ?? PulsePostDetailViewModel(postId: postId, currentUserId: viewerId, client: client)
     }
 
     func typed(in page: PulsePostDetailViewModel) {
-        if waits(page.composerText) {
-            pages[page.postId] = (page, window)
-        } else if pages[page.postId]?.page === page {
-            pages[page.postId] = nil
+        if waits(page.composerText, of: page.currentUserId) {
+            keep(page)
+        } else if isKept(page) {
+            pages = pages.filter { $0.value !== page }
         }
     }
 
-    /// A screen of a post's page left. With none in its place once a fold or a turn would be over, the page was closed:
-    /// opened again later it has the words, but not the keyboard, nor a message or a menu from the last time.
+    /// A screen of a post's page left. With none in its place once a fold or a turn would be over, the page closed.
     func left(_ page: PulsePostDetailViewModel) {
-        guard pages[page.postId]?.page === page else { return }
+        // Words typed on the closed Duo before it opened are not kept yet.
+        keep(page)
+        guard isKept(page) else { return }
         Task {
             try? await Task.sleep(for: .seconds(PulseScreenRebuilds.moveWindow))
-            guard pages[page.postId]?.page === page, !page.screens.isShowing else { return }
-            page.isComposing = false
-            page.toastMessage = nil
-            page.showsOverflowMenu = false
-            page.showsCloseAskConfirm = false
-            page.repostChooser = nil
+            if !page.screens.isShowing { closed(page) }
         }
     }
 
-    /// The window the person is using.
-    private var window: String? {
-        AppScenes.current?.session.persistentIdentifier
+    /// A post's page closed: opened again later it has the words, but not the keyboard, nor a message or a menu from the
+    /// last time.
+    func closed(_ page: PulsePostDetailViewModel) {
+        keep(page)
+        guard isKept(page) else { return }
+        page.isComposing = false
+        page.toastMessage = nil
+        page.showsOverflowMenu = false
+        page.showsCloseAskConfirm = false
+        page.repostChooser = nil
+    }
+
+    /// A reply went, but its box was written in after the tap that sent it. With its page closed, only what came after
+    /// the words that went still waits: they can't be in the box again, to go twice.
+    func went(_ sent: String, from page: PulsePostDetailViewModel) {
+        guard isKept(page), !page.screens.isShowing else { return }
+        page.selectedReplyAttachment = nil
+        page.composerText = Self.rest(of: page.composerText, after: sent)
+    }
+
+    /// Kept for the window in use, which is the one it is typed in.
+    private func keep(_ page: PulsePostDetailViewModel) {
+        guard waits(page.composerText, of: page.currentUserId), !isKept(page) else { return }
+        pages[Place(id: page.postId, writer: Self.inWindowInUse(page.currentUserId))] = page
+    }
+
+    private func isKept(_ page: PulsePostDetailViewModel) -> Bool {
+        pages.values.contains { $0 === page }
     }
 
     // MARK: - A Moment
 
     /// What a Moment's replies open with, written as the person or as the business that posted it.
-    func replies(toMoment id: String, businessId: String? = nil, businessName: String? = nil) -> MomentRepliesModel {
-        if let model = replies[id], model.businessAuthorId == businessId { return model }
-        return MomentRepliesModel(momentId: id, businessAuthorId: businessId, businessAuthorName: businessName)
+    func replies(
+        toMoment id: String,
+        businessId: String? = nil,
+        businessName: String? = nil,
+        by writer: Writer? = nil
+    ) -> MomentRepliesModel {
+        let writer = writer ?? Self.writer
+        if let model = replies[Place(id: id, writer: writer)], model.businessAuthorId == businessId { return model }
+        return MomentRepliesModel(momentId: id, businessAuthorId: businessId, businessAuthorName: businessName, writer: writer)
     }
 
     func typed(in model: MomentRepliesModel) {
-        if waits(model.draft) {
-            replies[model.momentId] = model
-        } else if replies[model.momentId] === model {
-            replies[model.momentId] = nil
+        let place = Place(id: model.momentId, writer: model.writer)
+        if waits(model.draft, of: model.writer.person) {
+            replies[place] = model
+        } else if replies[place] === model {
+            replies[place] = nil
         }
     }
 
-    func words(toAuthorOf id: String?) -> String {
-        id.flatMap { words[$0] } ?? ""
+    func words(toAuthorOf id: String?, by writer: Writer) -> String {
+        id.flatMap { words[Place(id: $0, writer: writer)] } ?? ""
     }
 
-    func typed(_ text: String, toAuthorOf id: String?) {
+    func typed(_ text: String, toAuthorOf id: String?, by writer: Writer) {
         guard let id else { return }
-        words[id] = waits(text) ? text : nil
+        words[Place(id: id, writer: writer)] = waits(text, of: writer.person) ? text : nil
+    }
+
+    /// The private reply went while another Moment was up: as with a post, only what came after it still waits.
+    func went(_ sent: String, toAuthorOf id: String, by writer: Writer) {
+        typed(Self.rest(of: words(toAuthorOf: id, by: writer), after: sent), toAuthorOf: id, by: writer)
     }
 
     // MARK: - All of them
@@ -92,9 +158,13 @@ final class UnsentReplies {
         words = [:]
     }
 
-    /// Nothing once the session has ended: a box can still write as the signed-in screens go away.
-    private func waits(_ text: String) -> Bool {
-        guard case .signedIn = AuthManager.shared.state else { return false }
-        return WideLayout.isBigScreen && !text.isEmpty
+    /// What was written after `sent`, from the next word on: the keyboard finishing or correcting the last word adds
+    /// nothing to say.
+    private static func rest(of text: String, after sent: String) -> String {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sent = sent.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix(sent) else { return "" }
+        let rest = text.dropFirst(sent.count)
+        return rest.first?.isWhitespace == true ? rest.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
 }
