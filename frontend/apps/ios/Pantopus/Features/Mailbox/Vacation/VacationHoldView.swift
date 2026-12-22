@@ -787,6 +787,7 @@ private struct VacationDatePickerSheet: View {
             Spacer(minLength: 0)
         }
         .background(Theme.Color.appBg)
+        .dismissesOnEscape()
         // The graphical calendar, title and Done don't fit the medium detent. On an iPad, a card fitted to them.
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
     }

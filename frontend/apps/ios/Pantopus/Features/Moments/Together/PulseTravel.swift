@@ -249,6 +249,7 @@ struct ReinventedPassOnSheet: View {
         }
         .padding(Spacing.s5)
         .background(Theme.Color.appBg)
+        .mailClosesOnEscape("Cancel", dropsWords: busy != nil || !words.isEmpty) { dismiss() }
     }
 
     private func send() async {

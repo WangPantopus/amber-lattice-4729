@@ -73,6 +73,7 @@ struct MomentsFrontBackScreen: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        .closesOnEscape { done(nil) }
         .task {
             guard !MomentsFrontBackStandIn.isOn else { return }
             guard AVCaptureMultiCamSession.isMultiCamSupported else {

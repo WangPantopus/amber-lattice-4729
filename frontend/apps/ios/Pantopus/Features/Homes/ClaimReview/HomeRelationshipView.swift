@@ -65,6 +65,10 @@ struct HomeRelationshipView: View {
                 }
             }
         }
+        .mailClosesOnEscape(dropsWords: !model.note.isEmpty) {
+            model.suspend()
+            dismiss()
+        }
     }
 
     private func currentClaim(_ claim: HomeRelationshipReview.Claim) -> some View {

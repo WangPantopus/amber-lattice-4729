@@ -283,6 +283,7 @@ struct MomentsAreaPicker: View {
                 }
             }
         }
+        .closesOnEscape("Done", perform: onClose)
     }
 
     private func row(title: String, icon: PantopusIcon, selected: Bool, action: @escaping () -> Void) -> some View {

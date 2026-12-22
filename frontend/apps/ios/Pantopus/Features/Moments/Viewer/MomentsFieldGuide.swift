@@ -73,6 +73,7 @@ struct MomentsFieldGuide: View {
         }
         .background(Theme.Color.appBg.ignoresSafeArea())
         .task { await load(reset: true) }
+        .closesOnEscape("Done", perform: onClose)
         .accessibilityIdentifier("moments.fieldGuide")
     }
 

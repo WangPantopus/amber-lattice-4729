@@ -60,6 +60,7 @@ struct InviteMemberWizardView: View {
             }.padding(Spacing.s5).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appBg)
+        .mailClosesOnEscape(dropsWords: model.pending == nil && !(model.email.isEmpty && model.message.isEmpty)) { onClose(nil) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inviteMemberWizard")
         .task { visible = true

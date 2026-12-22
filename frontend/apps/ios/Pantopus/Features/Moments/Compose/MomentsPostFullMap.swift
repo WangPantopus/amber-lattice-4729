@@ -79,6 +79,7 @@ struct MomentsPostFullMap: View {
                 .padding(.bottom, Spacing.s3)
             }
         }
+        .closesOnEscape("Back") { dismiss() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.post.fullMap")
     }

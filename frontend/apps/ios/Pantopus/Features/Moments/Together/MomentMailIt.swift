@@ -151,7 +151,17 @@ struct MomentMailItForm: View {
     init(moment: MomentDTO, onDone: @escaping () -> Void) {
         self.moment = moment
         self.onDone = onDone
-        _words = State(initialValue: (moment.caption ?? moment.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+        _words = State(initialValue: Self.words(of: moment))
+    }
+
+    /// The Moment's own words, which the letter starts with.
+    private static func words(of moment: MomentDTO) -> String {
+        (moment.caption ?? moment.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Something was written, or someone chosen, that isn't mailed yet.
+    private var holdsWords: Bool {
+        sent == nil && (to != nil || words != Self.words(of: moment))
     }
 
     /// The postcard's width beside the form: what a phone-wide column for the form leaves of the sheet. nil on phones, in
@@ -176,6 +186,7 @@ struct MomentMailItForm: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task { if LaunchFeatures.mailExtras { await people.readIfNeeded() } }
         .onAppear { MomentMailItPrompt.shared.shown = true }
+        .mailClosesOnEscape("Cancel", dropsWords: busy || holdsWords, perform: onDone)
         .accessibilityIdentifier("together.mailIt")
     }
 

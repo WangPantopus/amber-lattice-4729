@@ -278,6 +278,7 @@ struct MomentsAdultSheet: View {
         .padding(Spacing.s5)
         .padding(.top, Spacing.s2)
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Not now", perform: onDecline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.adult")
     }

@@ -27,6 +27,8 @@ struct ReinventedKeptItem: View {
             if inWindow { ReinventedKeptWindow(moment: moment, laid: laid) { beside } } else { page }
         }
         .background(Theme.Color.appBg)
+        // In the window over the map Esc is the window's.
+        .closesOnEscape(enabled: !inWindow, perform: onClose)
         .accessibilityIdentifier("reinventedPulse.keptItem")
     }
 

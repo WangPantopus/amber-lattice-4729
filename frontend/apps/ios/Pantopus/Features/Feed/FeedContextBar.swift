@@ -440,6 +440,7 @@ struct FeedLocationSwitcherSheet: View {
                 }
             }
         }
+        .closesOnEscape("Done") { viewModel.isSheetPresented = false }
     }
 
     private var useMyLocationRow: some View {

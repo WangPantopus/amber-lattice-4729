@@ -28,6 +28,10 @@ struct HomeTaskRecurrenceView: View {
                         }
                     }
             }
+            .mailClosesOnEscape(dropsWords: model.holdsUnsavedPicks) {
+                model.suspend()
+                dismiss()
+            }
         }
     }
 

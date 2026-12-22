@@ -72,6 +72,7 @@ struct TimeRangePickerSheet: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             if width > 0 { hasRoom = width >= 500 }
         }
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
         .accessibilityIdentifier("scheduling.weeklyHours.timeRangeSheet")
     }

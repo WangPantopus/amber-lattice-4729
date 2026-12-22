@@ -28,6 +28,10 @@ struct HomeResidencyReviewView: View {
             NavigationStack {
                 whileOnScreen(sheetForm)
             }
+            .mailClosesOnEscape(dropsWords: holdsReason) {
+                model.suspend()
+                dismiss()
+            }
         }
     }
 
@@ -91,7 +95,11 @@ struct HomeResidencyReviewView: View {
             besideList?.itemChanged()
         }
         // Another request, a tab or Back asks before it throws the reason away.
-        .hasUnsavedChanges(!model.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .hasUnsavedChanges(holdsReason)
+    }
+
+    private var holdsReason: Bool {
+        !model.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// The read when it shows, and nothing of it kept once it doesn't.
