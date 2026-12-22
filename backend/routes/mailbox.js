@@ -34,7 +34,7 @@ const emailService = require('../services/emailService');
 const smsService = require('../services/smsService');
 const { isBlocked } = require('../services/blockService');
 const cardNotice = require('../services/cardNotice');
-const { skipForLaunchCut, areLaunchFeaturesEnabled, cardImprovementsOn, cardEverydayOn, cardGuestOpenEnabled, cardMediaFreeLimit } = require('../utils/featureFlags');
+const { skipForLaunchCut, areLaunchFeaturesEnabled, cardImprovementsOn, cardEverydayOn, cardGuestOpenEnabled, cardGuestSendEnabled, cardMediaFreeLimit } = require('../utils/featureFlags');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
 const { loadChatPeople } = require('../services/chatPeople');
 const { localDisplayNames } = require('../utils/identityProfiles');
@@ -48,6 +48,7 @@ const cardMedia = require('../services/holidayCardMedia');
 const cardVoice = require('../services/cardVoice');
 const mailStamps = require('../services/mailStamps');
 const mailClaimCode = require('../services/mailClaimCode');
+const adminAlerts = require('../services/adminAlerts');
 const { recordFunnelEvent } = require('../services/funnelEvents');
 const { clientIpKey } = require('../utils/clientIpKey');
 const { getPublicUrl } = require('../services/s3Service');
@@ -403,6 +404,10 @@ function closedEscrowReason(mail) {
     return closed(409, `This ${thing} has already been added to a mailbox.`, 'MAIL_CLAIMED');
   }
   if (mail.escrow_status === 'withdrawn') {
+    // Reported from its own link (a card made before signing up): closed for whoever has the link.
+    if (mail.mail_extracted?.card?.withdrawn?.reason === 'reported') {
+      return closed(410, 'This card was reported, so it’s closed.', 'MAIL_WITHDRAWN');
+    }
     if ((mail.mail_extracted?.card?.withdrawn || mail.mail_extracted?.withdrawn)?.reason === 'blocked') {
       return closed(410, `This ${thing} is no longer available.`, 'MAIL_WITHDRAWN');
     }
@@ -448,6 +453,8 @@ function cardLinkFront(card, sealed = card?.arrival === 'sealed_christmas') {
 // before it's sent (POST /cards/preview): the name neighbors see (their Local Profile) and whether they still have a
 // verified home.
 async function claimPagePerson(senderUserId, storedDisplay) {
+  // No account behind it: a card made before signing up, or one whose sender's account is gone.
+  if (!senderUserId) return { senderName: storedDisplay || 'Someone nearby', senderVerified: false };
   const person = (await loadChatPeople([senderUserId])).get(String(senderUserId));
   return {
     senderName: person?.displayName || storedDisplay || 'Someone nearby',
@@ -2602,8 +2609,10 @@ router.get('/cards/designs', (req, res) => {
     year: holidayCards.SEASON.year,
     collections: holidayCards.COLLECTIONS,
     opening: holidayCards.OPENING,
-    designs: holidayCards.DESIGNS.map(({ id, number, slug, caption, paper, collection, table, mood, verse, credit }) =>
-      ({ id, number, slug, caption, paper, collection, table, mood, ...(verse ? { verse } : {}), ...(credit ? { credit } : {}) })),
+    designs: holidayCards.DESIGNS.map((design) => {
+      const { id, number, slug, caption, paper, collection, table, mood, verse } = design;
+      return { id, number, slug, caption, paper, collection, table, mood, ...(verse ? { verse } : {}), credit: holidayCards.listedCredit(design) };
+    }),
     // The shelves, a page per collection (launch key card_shelves). Absent: today's pages.
     ...(cardShelvesOn() ? { shelves: true } : {}),
     // The pictures and collections taken out of Pantopus (founder, 2026-11-30), never among the fields above: only so
@@ -2627,6 +2636,8 @@ router.get('/cards/designs', (req, res) => {
     // photo addable, as GET /cards gives `free_allowance`), how many. Both absent while the round is off.
     ...(cardImprovementsOn() ? { improved: true } : {}),
     ...(publicMediaFreeLimit() > 0 ? { media_free_limit: publicMediaFreeLimit() } : {}),
+    // A card can be made and shared by link without an account (POST /cards/guest), for the public card pages.
+    ...(cardGuestSendOn() ? { guest_send: true } : {}),
   });
 });
 
@@ -3213,6 +3224,175 @@ router.post('/cards', verifyToken, validate(sendCardSchema), async (req, res) =>
   } catch (err) {
     logger.error('Card send error', { error: err.message, userId: senderId });
     return sendCardUnavailable(res);
+  }
+});
+
+// ---- A card sent before signing up (featureFlags cardGuestSendEnabled; the founder's request of December 21, 2026) ----
+// Someone on a card's public page writes it, signs it with a name they type and gets a link to share themselves. It is
+// stored as any card by link is, with no sender account, so every reader already copes with it (a deleted account's
+// cards have none either). It takes no stamp, and Pantopus emails and texts nobody for it. What protects the person it
+// reaches: no web address, email or phone number in it (holidayCards.guestCanReach), a page that says its sender typed
+// their own name, "Report this card" without signing in (which closes it), and the limits here.
+const cardGuestSendOn = () => cardTableOn() && cardGuestSendEnabled();
+const CARD_GUEST_SEND_LIMIT = { error: 'That’s a lot of cards in one hour. Try again a little later, or sign in to send more now.', code: 'CARD_GUEST_SEND_LIMIT' };
+// By network address (a family on one Wi-Fi shares it, and so can many phones of one carrier), and all of them together,
+// so a flood can't fill the store. The second counts only cards that were made: refused ones can't use it up for others.
+const cardGuestSendNetworkLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 60, keyGenerator: (req) => `guest-send:${clientIpKey(req)}`, message: CARD_GUEST_SEND_LIMIT });
+const cardGuestSendAllLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 1500, skipFailedRequests: true, keyGenerator: () => 'guest-send:all', message: CARD_GUEST_SEND_LIMIT });
+const whileCardGuestSendOn = (req, res, next) => (cardGuestSendOn() ? next() : sendCardsOff(res));
+const guestCardSchema = Joi.object({
+  design: Joi.string().max(64).required(),
+  message: Joi.string().allow('').max(4000).required(),
+  from_name: Joi.string().allow('').max(400).required(),
+  to_name: Joi.string().allow('', null).max(400),
+  signature: CARD_SIGNATURE_FIELD,
+  // The visitor's own clock, for the last day cards can go; Pacific when it isn't a zone we know.
+  time_zone: Joi.string().allow('', null).max(64),
+  request_id: Joi.string().uuid().required(),
+  // The browser's random counting id (packages/api funnel): counts only.
+  anon_id: Joi.string().allow('', null).pattern(/^[A-Za-z0-9_-]+$/).max(64),
+});
+const guestZone = (zone) => {
+  try { return zone && Intl.DateTimeFormat('en-US', { timeZone: zone }) ? zone : mailDelivery.FALLBACK_TIME_ZONE; } catch { return mailDelivery.FALLBACK_TIME_ZONE; }
+};
+
+/** What a guest card must pass, in words for its page: { refusal }, or { design, message, fromName, toName, signature }. */
+function checkGuestCard(body, now) {
+  const refuse = refuseCard;
+  const zone = guestZone(body.time_zone);
+  const thankYou = cardImprovementsOn() && holidayCards.isThankYouDesign(body.design);
+  const design = thankYou ? holidayCards.designOf(body.design) : holidayCards.pickableDesign(body.design);
+  if (!design) return refuse(400, 'Pick one of the cards.', 'CARD_DESIGN_UNKNOWN');
+  if (thankYou ? holidayCards.thankYouSendable(design.id, zone, now) !== 'open' : !holidayCards.seasonOpen(zone, now)) {
+    return refuse(410, thankYou ? 'Thank-you cards aren’t open right now.' : 'Christmas cards are done for this year.', 'CARDS_CLOSED');
+  }
+  const message = cardNote(holidayCards.seenText(body.message));
+  if (!message) return refuse(400, 'Write a few words on the back of the card.', 'CARD_MESSAGE_EMPTY');
+  if ([...message].length > holidayCards.MESSAGE_LIMIT) {
+    return refuse(400, `Keep the note to ${holidayCards.MESSAGE_LIMIT} letters.`, 'CARD_MESSAGE_TOO_LONG');
+  }
+  const from = holidayCards.cleanToName(holidayCards.seenText(body.from_name));
+  if (from.refusal) return refuse(400, `Keep your name to ${holidayCards.TO_NAME_LIMIT} letters.`, 'CARD_FROM_NAME_TOO_LONG');
+  if (!from.name) return refuse(400, 'Add your name, so they know who it’s from.', 'CARD_FROM_NAME_EMPTY');
+  const to = holidayCards.cleanToName(holidayCards.seenText(body.to_name));
+  if (to.refusal) return refuse(400, `Keep the name on the envelope to ${holidayCards.TO_NAME_LIMIT} letters.`, 'CARD_TO_NAME_TOO_LONG');
+  if ([message, from.name, to.name].some(holidayCards.guestCanReach)) {
+    return refuse(400, 'Leave out web addresses, emails and phone numbers. To add one, sign in and send your card from there.', 'CARD_GUEST_NO_LINKS');
+  }
+  const signed = holidayCards.cleanSignature(body.signature);
+  if (signed.refusal) return refuse(400, 'Your signature didn’t come through. Sign again, or leave your name typed.', signed.refusal);
+  // Printed as it was typed ("Aunt Lin", "Your neighbors"): a no-break space holds the words together where the apps
+  // shorten a member's full name to the first ("Ana Reyes" is signed Ana).
+  return { design, message, fromName: from.name.replace(/ /g, '\u00a0'), toName: to.name, signature: signed.signature };
+}
+
+const guestCardAnswer = (mail, now) => ({ card: holidayCards.sentSummary(mail, now),
+  link: cardEmail.guestCardLink(holidayCards.guestLinkCode(mail.id)), keep: holidayCards.guestKeepToken(mail.id) });
+
+/**
+ * POST /api/mailbox/cards/guest  { design, message, from_name, to_name?, signature?, time_zone?, request_id }
+ * Public (no sign-in). Makes a card by link signed with the name its sender typed: 201 { card, link, keep }. `keep` is
+ * its sender's alone, to take it back. A repeat with the same request ID answers the card it made (200), or 409 when
+ * what it says changed.
+ */
+router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, cardGuestSendAllLimiter, validate(guestCardSchema), async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const now = new Date();
+  const checked = checkGuestCard(req.body, now);
+  if (checked.refusal) return reply(res, checked.refusal);
+  const { design, message, fromName, toName, signature } = checked;
+  const requestId = String(req.body.request_id).toLowerCase();
+  const rowId = holidayCards.requestRowId('guest', requestId);
+  const code = holidayCards.guestLinkCode(rowId);
+  const digest = holidayCards.requestDigest({ design: design.id, message, arrival: 'now', toEmail: 'link', signature, toName: `${toName}\n${fromName}` });
+  let objectId = null;
+  try {
+    if (!code) throw new Error('no card link secret');
+    const earlier = async () => {
+      const { data, error } = await supabaseAdmin.from('Mail').select(CARD_REQUEST_SELECT).eq('id', rowId).maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data) return null;
+      if (data.escrow_status === 'withdrawn') return cardTakenBack(data);
+      return cardRequestOf(data)?.digest === digest
+        ? { status: 200, body: guestCardAnswer(data, now) }
+        : { status: 409, body: { error: 'You’ve already made this card.', code: 'CARD_REQUEST_SENT' } };
+    };
+    const repeated = await earlier();
+    if (repeated) return reply(res, repeated);
+
+    const card = {
+      design: design.id, caption: design.caption, holiday: holidayCards.SEASON.holiday,
+      year: holidayCards.kindOf(design.id) ? Number(mailDelivery.localDate(now, guestZone(req.body.time_zone)).slice(0, 4)) : holidayCards.SEASON.year,
+      arrival: 'now', sealed_until: null, take_back_until: null, by_link: true, guest: true, to_name: toName || null,
+      request: { id: requestId, digest, settled_at: now.toISOString() },
+    };
+    // The note and signature live only in the card's private copy, as every card's do.
+    ({ objectId } = await createMailObject({ senderId: null, objectPayload: {
+      version: 'mailjson_v1', objectFormat: 'plain_text', mimeType: 'text/plain',
+      envelope: { type: 'letter', subject: holidayCards.subjectOf(card), attachments: [] },
+      recipient: { mode: 'contact' },
+      body: { content: message, payload: { card, ...(signature ? { signature } : {}) } },
+      createdAt: now.toISOString(),
+    } }));
+    const { data: mail, error } = await insertMailWithCompatibility({
+      id: rowId, sender_user_id: null, sender_entity_id: null, sender_display: fromName, sender_trust: 'unknown',
+      sender_business_name: null, sender_address: null,
+      type: 'letter', subject: holidayCards.subjectOf(card), display_title: holidayCards.subjectOf(card), content: '', content_excerpt: '',
+      preview_text: null, attachments: [], payout_amount: null, category: holidayCards.CARD_TAG,
+      tags: [holidayCards.CARD_TAG, holidayCards.tagOf(card)], priority: 'normal', expires_at: null,
+      object_id: objectId, mail_type: 'letter', primary_action: 'open', action_required: false,
+      ack_required: false, ack_status: null, mail_object_type: 'envelope', mail_extracted: { card },
+      recipient_user_id: null, recipient_home_id: null, delivery_target_type: null, delivery_target_id: null,
+      recipient_type: null, recipient_id: null, address_id: null, address_home_id: null, attn_user_id: null, attn_label: null,
+      delivery_visibility: null, escrow_recipient_contact: null, escrow_status: 'pending',
+      escrow_expires_at: new Date(now.getTime() + ESCROW_EXPIRY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+      escrow_claim_token_hash: hashClaimToken(code),
+    }, { delivery: { delivered_at: now.toISOString(), special_delivery: false } });
+    if (error || !mail) {
+      await removeCardObject(objectId);
+      // Another copy of this send (a double tap) stored it first.
+      const stored = await earlier();
+      if (stored) return reply(res, stored);
+      throw new Error(error?.message || 'not stored');
+    }
+    logger.info('Guest card made', { mailId: mail.id, design: design.id });
+    void recordFunnelEvent('card_sent', { anonId: req.body.anon_id || null,
+      meta: { via: 'link', list_size: 1, stamp: 'none', travels: false, guest: true } });
+    return res.status(201).json(guestCardAnswer(mail, now));
+  } catch (err) {
+    logger.error('Guest card error', { error: err.message });
+    return res.status(503).json({ error: 'Couldn’t make your card just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
+  }
+});
+
+/**
+ * POST /api/mailbox/cards/guest/:id/take-back  { keep }
+ * Its sender takes a guest card back, from the browser that made it, until someone saves it to a mailbox.
+ */
+router.post('/cards/guest/:id/take-back', cardGuestSendNetworkLimiter, validate(Joi.object({ keep: Joi.string().max(256).required() })), async (req, res) => {
+  const { id } = req.params;
+  const keep = UUID_REGEX.test(id) ? holidayCards.guestKeepToken(id) : '';
+  if (!keep || !mailClaimCode.timingSafeTokenCompare(keep, req.body.keep)) {
+    return res.status(404).json({ error: 'This card isn’t here any more.', code: 'CARD_NOT_FOUND' });
+  }
+  try {
+    const { data, error } = await supabaseAdmin.from('Mail').update({ escrow_status: 'withdrawn' })
+      .eq('id', id).eq('escrow_status', 'pending').contains('mail_extracted', { card: { guest: true } }).select('id');
+    if (error) throw new Error(error.message);
+    if (data?.length) {
+      void recordFunnelEvent('card_taken_back', { meta: { via: 'link', guest: true } });
+      return res.json({ taken_back: true });
+    }
+    // Its link is dead already (taken back before, reported, or past its 90 days), which is what was asked for. A card
+    // someone saved to their mailbox is theirs.
+    const { data: now, error: readError } = await supabaseAdmin.from('Mail').select('escrow_status').eq('id', id).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    if (['withdrawn', 'expired'].includes(now?.escrow_status)) return res.json({ taken_back: true });
+    if (!now) return res.status(404).json({ error: 'This card isn’t here any more.', code: 'CARD_NOT_FOUND' });
+    return res.status(409).json({ error: 'Someone already saved this card to their mailbox, so it can’t be taken back.', code: 'CARD_ALREADY_SENT' });
+  } catch (err) {
+    logger.error('Guest card take-back error', { error: err.message, mailId: id });
+    return res.status(503).json({ error: 'Couldn’t take your card back just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
   }
 });
 
@@ -5706,6 +5886,10 @@ router.get('/claim/:mailId', async (req, res) => {
           front: cardLinkFront(card, cardSealed),
           ...(improved ? { guest_open: cardTableOn() && cardGuestOpenEnabled() } : {}),
           ...(toName ? { to_name: toName } : {}),
+          // Made before signing up: the page says its sender typed their own name, and offers "Report this card".
+          ...(holidayCards.isGuestCard(mail) ? { guest: true } : {}),
+          // The person reading it can send one of their own without an account (POST /cards/guest).
+          ...(cardGuestSendOn() ? { guest_send: true } : {}),
           ...(card.by_link ? { by_link: true } : {}),
           ...(travel ? { travel } : {}) } : null,
         // The address or number to sign in with, masked as in the sender's expiry notice. A card by link went to none.
@@ -5717,6 +5901,25 @@ router.get('/claim/:mailId', async (req, res) => {
   } catch (err) {
     logger.error('Escrow claim preview error', { error: err.message, mailId: req.params.mailId });
     return res.status(500).json({ error: 'Server error' });
+  }
+});
+
+/**
+ * GET /api/mailbox/claim/code/:code
+ * Public (no sign-in): the card behind a short link (pantopus.com/c/<code>), { mail_id }. The page then opens it as it
+ * opens any card's link, with the code as its token. An unknown code answers as a link that doesn't work.
+ */
+router.get('/claim/code/:code', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { code } = req.params;
+  if (!holidayCards.isGuestCode(code)) return sendClaimLinkInvalid(res);
+  try {
+    const { data, error } = await supabaseAdmin.from('Mail').select('id').eq('escrow_claim_token_hash', hashClaimToken(code)).limit(1);
+    if (error) throw new Error(error.message);
+    return data?.length ? res.json({ mail_id: data[0].id }) : sendClaimLinkInvalid(res);
+  } catch (err) {
+    logger.error('Card code read failed', { error: err.message });
+    return res.status(503).json({ error: 'Couldn’t open this card just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
   }
 });
 
@@ -5816,6 +6019,10 @@ router.post('/claim/:mailId/open', whileCardRoundOn, cardGuestOpenNetworkLimiter
     const note = typeof payload?.body?.content === 'string' ? payload.body.content : '';
     const view = holidayCards.cardView({ ...mail, object_payload: payload, card_photo_covered: true }, now);
     logger.info('Card guest opened', { mailId: mail.id, via: cardVia(mail) });
+    // Counted at most once a minute per card: whether a link that was shared gets opened.
+    if (pageSeenDue(`${mail.id}:opened`)) {
+      void recordFunnelEvent('card_opened', { meta: { via: cardVia(mail), ...(holidayCards.isGuestCard(mail) ? { guest: true } : {}) } });
+    }
 
     return res.json({
       senderName: sender.senderName,
@@ -5829,10 +6036,41 @@ router.post('/claim/:mailId/open', whileCardRoundOn, cardGuestOpenNetworkLimiter
       },
       journey: journeyId,
       by_link: Boolean(card.by_link),
+      ...(holidayCards.isGuestCard(mail) ? { guest: true } : {}),
     });
   } catch (err) {
     logger.error('Guest card open error', { error: err.message, mailId: req.params.mailId });
     return res.status(503).json({ error: 'Couldn’t open this card just now. Try again in a moment.' });
+  }
+});
+
+/**
+ * POST /api/mailbox/claim/:mailId/report  { token }
+ * Public (no sign-in): "Report this card" on a card made before signing up. No account stands behind such a card, so
+ * whoever has its link can close it at once, for everyone, and an admin is told. Its row and private copy stay for them.
+ */
+router.post('/claim/:mailId/report', cardGuestOpenNetworkLimiter, validate(cardGuestOpenSchema), async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { mailId } = req.params;
+  if (!UUID_REGEX.test(mailId)) return sendClaimLinkInvalid(res);
+  try {
+    const { data: mail, error } = await supabaseAdmin.from('Mail')
+      .select('id, escrow_status, escrow_claim_token, escrow_claim_token_hash, mail_extracted').eq('id', mailId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!mail || !claimTokenMatches(mail, req.body.token) || !holidayCards.isGuestCard(mail)) return sendClaimLinkInvalid(res);
+    const { data: closed, error: closeError } = await supabaseAdmin.from('Mail')
+      .update({ escrow_status: 'withdrawn' }).eq('id', mail.id).eq('escrow_status', 'pending').select('id');
+    if (closeError) throw new Error(closeError.message);
+    if (closed?.length) {
+      await holidayCards.setCardKeys(mail.id, { set: { withdrawn: { reason: 'reported', at: new Date().toISOString() } } });
+      logger.warn('Guest card reported', { mailId: mail.id });
+      void recordFunnelEvent('card_reported', { meta: { via: 'link', guest: true } });
+      void adminAlerts.notifyGuestCardReported({ mailId: mail.id }).catch(() => {});
+    }
+    return res.json({ reported: true });
+  } catch (err) {
+    logger.error('Guest card report error', { error: err.message, mailId });
+    return res.status(503).json({ error: 'Couldn’t send your report just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
   }
 });
 
@@ -6094,6 +6332,11 @@ router.post('/claim/:mailId', verifyToken, async (req, res) => {
             new_account: Boolean(claimer && Date.parse(claimer.created_at) > Date.parse(mail.created_at)),
             after: cardTakenAfter(mail.created_at) } });
         })().catch((countErr) => logger.warn('Card claim not counted', { mailId, error: countErr.message }));
+      }
+      // A card made before signing up has no account to tell, or to give a free card to.
+      if (!mail.sender_user_id) {
+        if (card?.travel) await cardTravel.reached(mailId);
+        return;
       }
       try {
         // The person who opened it, as neighbors see them (their Local Profile).

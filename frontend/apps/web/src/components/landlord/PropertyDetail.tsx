@@ -92,6 +92,8 @@ export default function PropertyDetail({ homeId }: Props) {
   const refreshCurrent = () => { if (isCurrent()) void loadDetail(); };
 
   const handleTabChange = (newTab: PropertyTab) => {
+    // Opening the address you're on goes back to the page's top (instrumentation-client.ts); an open tab stays put.
+    if (newTab === tab) return;
     const params = new URLSearchParams(searchParams.toString());
     params.set('tab', newTab);
     router.push(`?${params.toString()}`, { scroll: false });

@@ -21,10 +21,13 @@ struct BookingsInboxView: View {
     /// Business Mode's Orders · Bookings (2026-12-20): the tab's header replaces Back and the title; Search and
     /// Filter stay.
     private let embedded: Bool
+    /// What Business Mode last asked its Orders tab for: "1 booking request" opens on the requests.
+    private let asked: BusinessTabRequest?
 
-    init(viewModel: BookingsInboxViewModel, embedded: Bool = false) {
+    init(viewModel: BookingsInboxViewModel, embedded: Bool = false, asked: BusinessTabRequest? = nil) {
         _viewModel = State(wrappedValue: viewModel)
         self.embedded = embedded
+        self.asked = asked
     }
 
     var body: some View {
@@ -45,6 +48,10 @@ struct BookingsInboxView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .task { await viewModel.readAccess() }
+        .onChange(of: asked, initial: true) { _, asked in
+            guard asked?.waiting == true, asked?.subTab == .bookings else { return }
+            Task { await viewModel.selectTab(.pending) }
+        }
         .onBookingsChanged { await viewModel.reread() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in

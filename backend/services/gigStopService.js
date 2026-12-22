@@ -252,7 +252,9 @@ async function reconcilePending(limit = 100) {
         // payment or issues a new refund on behalf of an absent client.
         await refunds.reconcile(data.request.payment_id);
       }
-      if (project(await rpc('finish_gig_stop', { ...args, p_proof: proof })).status === 'completed') completed += 1;
+      if (project(await rpc('finish_gig_stop', { ...args, p_proof: proof })).status !== 'completed') continue;
+      completed += 1;
+      require('./liveCards').followTask(candidate.gig_id, 'status-change');
     } catch (_) { /* Fair next scan retains unresolved original operations. */ }
   }
   return { checked: requests.length, completed };

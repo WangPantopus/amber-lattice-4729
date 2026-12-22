@@ -127,7 +127,7 @@ enum CheckoutLinks {
     }
 
     /// One of our own addresses: the app's scheme, pantopus.com, or this build's web site.
-    private static func isOurs(_ url: URL) -> Bool {
+    static func isOurs(_ url: URL) -> Bool {
         if url.scheme?.lowercased() == "pantopus" { return true }
         guard ExternalLink.isWeb(url), let host = url.host?.lowercased() else { return false }
         let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host

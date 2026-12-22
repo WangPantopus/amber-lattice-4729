@@ -19,8 +19,13 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { afterInboxRows } from '@/lib/shellReads';
 
 // Launch cut #10 (Mailbox): the Mail tab's count. Loaded only while Mailbox is
-// on, so the shell's first scripts leave the Mailbox's queries out.
-const MailUnreadReader = dynamic(() => import('@/components/mailbox/MailUnreadReader'), { ssr: false });
+// on, so the shell's first scripts leave the Mailbox's queries out. If its code
+// can't be fetched (a saved chat opened offline), there's no count until the next
+// load; without the catch the whole page would fall to the error screen.
+const MailUnreadReader = dynamic<{ onCount: (count: number, known: boolean) => void }>(
+  () => import('@/components/mailbox/MailUnreadReader').catch(() => ({ default: () => null })),
+  { ssr: false },
+);
 
 // ── Types ────────────────────────────────────────────────────
 export interface BadgeCounts {
@@ -43,6 +48,8 @@ export interface BadgeCounts {
 interface BadgeContextValue extends BadgeCounts {
   /** Unopened mail in Me, Home and Biz: the Mail tab badge (0 while Mailbox is off). */
   unreadMail: number;
+  /** That count was read. False until then, after a read that failed, and while Mailbox is off. */
+  mailKnown: boolean;
   /** true when the socket is connected */
   connected: boolean;
   /** the underlying socket instance (for gig detail real-time, etc.) */
@@ -62,6 +69,7 @@ const defaultCounts: BadgeCounts = {
 const BadgeContext = createContext<BadgeContextValue>({
   ...defaultCounts,
   unreadMail: 0,
+  mailKnown: false,
   connected: false,
   socket: null,
   setUnreadMessages: () => {},
@@ -76,7 +84,8 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
   const connected = useSocketConnected();
   const [counts, setCounts] = useState<BadgeCounts>(defaultCounts);
   // The Mail tab's count, from MailUnreadReader (rendered below while Mailbox is on).
-  const [unreadMail, setUnreadMail] = useState(0);
+  const [mail, setMail] = useState({ unreadMail: 0, mailKnown: false });
+  const takeMail = useCallback((unreadMail: number, mailKnown: boolean) => setMail({ unreadMail, mailKnown }), []);
   const socketNotifications = useRef<number | null>(null);
   // When this session's last full badge read succeeded, and the notification
   // total it saw. The socket's own badge:update on connect carries the same
@@ -262,13 +271,13 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
   }, [connected, pollBadges]);
 
   const contextValue = useMemo(
-    () => ({ ...counts, unreadMail, connected, socket, setUnreadMessages, setTotalMessages }),
-    [counts, unreadMail, connected, socket, setUnreadMessages, setTotalMessages],
+    () => ({ ...counts, ...mail, connected, socket, setUnreadMessages, setTotalMessages }),
+    [counts, mail, connected, socket, setUnreadMessages, setTotalMessages],
   );
 
   return (
     <BadgeContext.Provider value={contextValue}>
-      {launchFeatures.mailbox && <MailUnreadReader onCount={setUnreadMail} />}
+      {launchFeatures.mailbox && <MailUnreadReader onCount={takeMail} />}
       {children}
     </BadgeContext.Provider>
   );

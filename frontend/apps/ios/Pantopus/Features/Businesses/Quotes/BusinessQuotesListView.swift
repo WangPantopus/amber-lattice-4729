@@ -10,12 +10,16 @@ import SwiftUI
 
 public struct BusinessQuotesListView: View {
     @State private var viewModel: BusinessQuotesListViewModel
+    /// What Business Mode last asked its Orders tab for: "1 quote asked" opens on what is pending.
+    private let asked: BusinessTabRequest?
 
-    public init(
+    init(
         businessId: String,
         onOpenChat: @escaping @MainActor (InboxConversationDestination) -> Void,
-        onOpenRequest: @escaping @MainActor @Sendable (String) -> Void = { _ in }
+        onOpenRequest: @escaping @MainActor @Sendable (String) -> Void = { _ in },
+        asked: BusinessTabRequest? = nil
     ) {
+        self.asked = asked
         _viewModel = State(initialValue: BusinessQuotesListViewModel(
             businessId: businessId,
             onOpenChat: onOpenChat,
@@ -29,6 +33,9 @@ public struct BusinessQuotesListView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             // Every arrival: a quote moves while nobody is looking (an accept, a deposit, its last day).
             .task { await viewModel.refresh() }
+            .onChange(of: asked) { _, asked in
+                if asked?.waiting == true, asked?.subTab == .quotes { viewModel.showPending() }
+            }
             // A quote request answered or passed on (Track A dispatch).
             .onReceive(NotificationCenter.default.publisher(for: .dispatchInvitesChanged)) { _ in
                 Task { await viewModel.refresh() }

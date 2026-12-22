@@ -11,13 +11,14 @@
 // design's sold tally is omitted rather than faked.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import {
   ArchiveRestore,
   Copy,
   EllipsisVertical,
   Layers,
+  Lock,
   Pencil,
   Plus,
 } from "lucide-react";
@@ -45,12 +46,15 @@ import {
   StripeGate,
 } from "@/components/scheduling/packages/ui";
 import PaidFeatureGate from "@/components/scheduling/packages/PaidFeatureGate";
+import { useCatalogLocked } from "@/components/scheduling/business/useCatalogLocked";
 
 const BASE = "/app/scheduling/packages";
 
 export default function PackageList({ owner }: { owner: SchedulingOwnerRef }) {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const pillar = pillarForOwner(owner.ownerType);
+  // Someone on the team who may not change them: the list as it is, and no button the server would refuse.
+  const locked = useCatalogLocked(owner);
 
   const [phase, setPhase] = useState<"loading" | "error" | "ready">("loading");
   const [packages, setPackages] = useState<Package[]>([]);
@@ -174,20 +178,37 @@ export default function PackageList({ owner }: { owner: SchedulingOwnerRef }) {
                 <PillarPill pillar={pillar} />
               </div>
               <h1 className="text-xl font-bold text-app-text">Packages</h1>
-              <p className="mt-0.5 text-sm text-app-text-secondary">
-                Sell a bundle of sessions at a better rate. Buyers keep their
-                price if you change it later.
-              </p>
+              {!locked && (
+                <p className="mt-0.5 text-sm text-app-text-secondary">
+                  Sell a bundle of sessions at a better rate. Buyers keep their
+                  price if you change it later.
+                </p>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => router.push(`${BASE}/new/edit`)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700"
-            >
-              <Plus className="h-4 w-4" strokeWidth={2.4} aria-hidden />
-              New
-            </button>
+            {!locked && (
+              <button
+                type="button"
+                onClick={() => router.push(`${BASE}/new/edit`)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700"
+              >
+                <Plus className="h-4 w-4" strokeWidth={2.4} aria-hidden />
+                New
+              </button>
+            )}
           </div>
+
+          {/* As on the services list. */}
+          {locked && phase === "ready" && (
+            <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-app-border bg-app-surface-sunken px-3 py-2.5">
+              <Lock
+                className="h-[15px] w-[15px] shrink-0 text-app-text-muted"
+                aria-hidden
+              />
+              <span className="text-[11.5px] font-medium text-app-text-secondary">
+                Your role can’t change packages. Ask the owner.
+              </span>
+            </div>
+          )}
 
           {phase === "ready" && (
             <div className="mt-4 flex gap-1 rounded-[10px] bg-app-surface-sunken p-1">
@@ -237,7 +258,7 @@ export default function PackageList({ owner }: { owner: SchedulingOwnerRef }) {
             title="Sell a package of sessions"
             body="Bundle sessions so regulars can prepay and rebook fast."
             action={
-              needsPayouts ? (
+              locked ? undefined : needsPayouts ? (
                 <div className="w-60">
                   <StripeGate
                     compact
@@ -264,7 +285,7 @@ export default function PackageList({ owner }: { owner: SchedulingOwnerRef }) {
               <p className="px-1 py-10 text-center text-sm text-app-text-secondary">
                 {filter === "archived"
                   ? "Nothing archived. Archived packages show up here."
-                  : "No active packages. Switch to Archived or create a new one."}
+                  : `No active packages. Switch to Archived${locked ? "" : " or create a new one"}.`}
               </p>
             ) : (
               <>
@@ -277,6 +298,7 @@ export default function PackageList({ owner }: { owner: SchedulingOwnerRef }) {
                       key={pkg.id}
                       pkg={pkg}
                       busy={busyId === pkg.id}
+                      locked={locked}
                       last={i === shown.length - 1}
                       onEdit={() => router.push(`${BASE}/${pkg.id}/edit`)}
                       onDuplicate={() => duplicate(pkg)}
@@ -297,6 +319,7 @@ export default function PackageList({ owner }: { owner: SchedulingOwnerRef }) {
 function PackageRow({
   pkg,
   busy,
+  locked,
   last,
   onEdit,
   onDuplicate,
@@ -305,6 +328,7 @@ function PackageRow({
 }: {
   pkg: Package;
   busy: boolean;
+  locked: boolean;
   last?: boolean;
   onEdit: () => void;
   onDuplicate: () => void;
@@ -353,8 +377,8 @@ function PackageRow({
 
       <button
         type="button"
-        onClick={archived ? undefined : onEdit}
-        disabled={archived}
+        onClick={archived || locked ? undefined : onEdit}
+        disabled={archived || locked}
         className="min-w-0 flex-1 text-left disabled:cursor-default"
       >
         <span className="block truncate text-[13.5px] font-bold text-app-text">
@@ -377,7 +401,7 @@ function PackageRow({
         </span>
       </button>
 
-      {archived ? (
+      {locked ? null : archived ? (
         <button
           type="button"
           onClick={onRestore}

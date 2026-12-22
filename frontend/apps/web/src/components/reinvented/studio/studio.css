@@ -171,19 +171,31 @@
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
 }
 
-/* The tool rail: label on the left of each round button. */
+/* The tool rail: label on the left of each round button. It ends above the bottom bar (--st-foot-h): with less room the
+   tools stand closer, and with less still the rail scrolls, so the bar never covers one. The 6 px at each side are room for a
+   button's focus ring. */
 .st-rail {
   position: absolute;
-  top: max(16px, env(safe-area-inset-top));
-  right: 16px;
-  display: grid;
-  gap: 12px;
+  top: calc(max(16px, env(safe-area-inset-top)) - 6px);
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - var(--st-foot-h, 0px) - max(16px, env(safe-area-inset-top)) + 6px);
+  padding: 0 6px;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 .st-tool {
   display: flex;
+  flex: 0 1 56px;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+  min-height: 46px;
+}
+/* A line around the round buttons: the half of one that stands on the dark margin beside the picture looked cut off. */
+:is(.st-rail, .st-top) .st-round:not([aria-pressed='true']) {
+  box-shadow: inset 0 0 0 1px var(--st-line);
 }
 /* Only the round buttons take presses: the rows and their labels reach over the picture, where a press is the picture's
    (or the eyedropper's) (LEAD-7's look, 08:55: the rows were 159 px wide to the pointer). */
@@ -1100,8 +1112,8 @@
   position: absolute;
   border: 2px dashed rgba(255, 255, 255, 0.85);
   border-radius: 6px;
-  backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 .st-blur-draft {
   border-color: #7dd3fc;

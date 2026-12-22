@@ -14,7 +14,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { MailItemV2 } from '@/types/mailbox';
 import { PantopusMark } from '@/components/brand/PantopusMark';
-import { cardPicture, cardStampFile, TABLE_ART } from './cards/cardArt';
+import { firstNameOf, cardPicture, cardStampFile, TABLE_ART } from './cards/cardArt';
 import { cardPen } from './cards/cardFont';
 import { cardKindName, cardKindTitle, cardStrip, isCreamCard } from './cards/cardKind';
 import { CardThumbFace, cardOwnCaption, shownThumb } from './cards/CardFrontThumb';
@@ -93,7 +93,7 @@ export function pieceSentence(item: MailItemV2, opened: boolean): string {
   }
   if (item.card_reply) {
     // Write back (mail-cards-experience Part 3): a reply to your card (a thank-you card's, Wave 5, in its words).
-    return `${(item.sender_display || 'Someone').trim().split(/\s+/)[0]} wrote back to your ${cardKindName(item.card_reply)}${opened ? ', opened' : ''}`;
+    return `${firstNameOf(item.sender_display)} wrote back to your ${cardKindName(item.card_reply)}${opened ? ', opened' : ''}`;
   }
   const what = item.local_offer?.label || (item.special_delivery ? `Special delivery ${KIND_WORDS[kind].toLowerCase()}` : KIND_WORDS[kind]);
   const from = item.sender_display || 'an unknown sender';
@@ -286,7 +286,7 @@ export default function MailPiece({ item, recipientName, recipientLine, opened, 
     // says "{First name} wrote back" in the pen.
     const pen = `${cardPen.style.fontFamily}, ui-serif, Georgia, serif`;
     const [month = '', date = ''] = postDate.split(' ');
-    const who = (from.trim().split(/\s+/)[0]) || 'Someone';
+    const who = firstNameOf(from);
     const reply = item.card_reply;
     body = (
       <div
@@ -308,7 +308,7 @@ export default function MailPiece({ item, recipientName, recipientLine, opened, 
           <span className="block truncate">{sentTo ? 'You wrote back' : `${who} wrote back`}</span>
         </div>
         <div className="absolute left-[158px] right-3 top-[18px] text-[#f4e2bf]">
-          <div className="truncate text-[22px] leading-[26px]" style={{ fontFamily: pen }}>{sentTo ? `To ${sentTo.trim().split(/\s+/)[0]}` : `From ${who}`}</div>
+          <div className="truncate text-[22px] leading-[26px]" style={{ fontFamily: pen }}>{sentTo ? `To ${firstNameOf(sentTo)}` : `From ${who}`}</div>
           <div className="mt-1 line-clamp-2 text-[15px] italic leading-[19px] text-[#fbeed2]" style={{ fontFamily: SERIF }}>{reply.caption || 'A Christmas card'}</div>
           <div className="mt-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-[#d8b76f]" style={{ fontFamily: SERIF }}>
             {month} {date}{opened ? ' · Opened' : ''}
@@ -322,7 +322,7 @@ export default function MailPiece({ item, recipientName, recipientLine, opened, 
     // (a thank-you card's, Wave 5: its cream linen one, in the letter's inks).
     const pen = `${cardPen.style.fontFamily}, ui-serif, Georgia, serif`;
     const [month = '', date = ''] = postDate.split(' ');
-    const who = ((sentTo ?? from).trim().split(/\s+/)[0]) || (sentTo ? 'them' : 'Someone');
+    const who = (sentTo ?? from).trim() ? firstNameOf(sentTo ?? from) : sentTo ? 'them' : 'Someone';
     const cream = isCreamCard(item.card);
     // A photo card's own photo in its frame, where the read gives it (the card round): covered or absent, the stock picture.
     const thumb = shownThumb(item.card);

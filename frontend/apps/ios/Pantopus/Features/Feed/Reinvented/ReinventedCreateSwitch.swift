@@ -29,6 +29,8 @@ struct ReinventedPostDraft {
     var videoLeftOut = false
     /// The Studio's model it was read from; nil for a composer opened without one (a long press on +).
     var studio: ObjectIdentifier?
+    /// What is counted about it (`ReinventedMaking`); nil when the new Pulse's + didn't start it.
+    var making: ReinventedMaking?
 }
 
 @MainActor
@@ -66,20 +68,28 @@ final class ReinventedCreateSwitch {
         let kind = chosen
         chosen = nil
         switch kind {
-        case .moment: openMoment()
-        case .post: openPost()
+        case .moment: openMoment(by: .chooser)
+        case .post: startPost(by: .chooser)
         case nil: break
         }
     }
 
+    /// Post was chosen from + itself: an empty composer.
+    func startPost(by start: ReinventedMaking.Start) {
+        var draft = ReinventedPostDraft()
+        draft.making = ReinventedMaking(.post, by: start)
+        openPost(draft)
+    }
+
     /// Post was chosen (in the Studio, or by a long press on +): the Studio closes and the composer opens.
-    func openPost(_ draft: ReinventedPostDraft = ReinventedPostDraft()) {
+    func openPost(_ draft: ReinventedPostDraft, by start: ReinventedMaking.Start = .other) {
         let studio = ReinventedStudioPresenter.shared
         // Read from a Studio that is no longer the one open (a video takes seconds to read: it was closed meanwhile,
         // or a second tap's draft comes after the first opened the composer): nothing opens a second time.
         if let from = draft.studio, studio.composing.map({ ObjectIdentifier($0.model) }) != from { return }
         pending = draft
         if let composing = studio.composing {
+            if pending?.making == nil { pending?.making = composing.model.making?.switched(to: .post, by: start) }
             // The pictures were read into the draft already: what the Studio made ready for a Moment goes.
             composing.model.abandon()
             studio.close()
@@ -97,7 +107,7 @@ final class ReinventedCreateSwitch {
             model.error = "Couldn't open those. Try again."
             return
         }
-        openPost(draft)
+        openPost(draft, by: .several)
     }
 
     /// The draft for the composer opening now, once.
@@ -108,8 +118,10 @@ final class ReinventedCreateSwitch {
 
     /// Moment was chosen in the composer: the Studio opens with the first picture and the words, or the words as a
     /// card when there is no picture.
-    func openMoment(_ draft: ReinventedPostDraft? = nil) {
+    /// `by`: chosen from + itself; nil from "Create or ask", which isn't counted.
+    func openMoment(_ draft: ReinventedPostDraft? = nil, by start: ReinventedMaking.Start? = nil) {
         let model = MomentsComposerModel()
+        model.making = start.map { ReinventedMaking(.moment, by: $0) } ?? draft?.making?.switched(to: .moment)
         offered = model
         givenAudience = draft == nil ? nil : model
         var request = MomentsComposeRequest(model: model, studio: true)
@@ -125,6 +137,13 @@ final class ReinventedCreateSwitch {
             }
         }
         ReinventedStudioPresenter.shared.composing = request
+    }
+
+    /// "Open in Moments" on a Moment the assistant wrote: the Studio, as + opens it, with it filled in.
+    func openMoment(from draft: AIMomentDraft) {
+        let model = MomentsComposerModel(assistantDraft: draft)
+        offered = model
+        ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: model, studio: true)
     }
 
     /// A composer picture as a file, for the Studio to take as it takes one shared from another app.
@@ -171,7 +190,7 @@ struct ReinventedAddButton: View {
                 LongPressGesture(minimumDuration: 0.4)
                     .onEnded { _ in
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        ReinventedCreateSwitch.shared.openPost()
+                        ReinventedCreateSwitch.shared.startPost(by: .hold)
                     }
                     .exclusively(before: TapGesture().onEnded { ReinventedCreateSwitch.shared.ask() })
             )
@@ -180,8 +199,8 @@ struct ReinventedAddButton: View {
             .accessibilityLabel("Create")
             .accessibilityHint("Choose a Moment, which disappears in 24 hours, or a Post, which stays.")
             .accessibilityAction { ReinventedCreateSwitch.shared.ask() }
-            .accessibilityAction(named: "Moment") { ReinventedCreateSwitch.shared.openMoment() }
-            .accessibilityAction(named: "Post") { ReinventedCreateSwitch.shared.openPost() }
+            .accessibilityAction(named: "Moment") { ReinventedCreateSwitch.shared.openMoment(by: .chooser) }
+            .accessibilityAction(named: "Post") { ReinventedCreateSwitch.shared.startPost(by: .chooser) }
             .accessibilityIdentifier("reinventedPulse.add")
     }
 }
@@ -424,61 +443,5 @@ struct ReinventedPickedChoice: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
-    }
-}
-
-extension ReinventedPulseModel {
-    /// A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close
-    /// circle, one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved,
-    /// the answer is the line that says where it went; on its own list already, the list reads again so the post shows,
-    /// and there is no line.
-    func showPosted(_ created: PulsePostCreated) async -> String? {
-        let home = created.toConnections ? "close" : "around"
-        guard reach != home else {
-            await refresh()
-            return nil
-        }
-        Task { await pick(reach: home, miles: miles) }
-        return created.toConnections
-            ? "Posted to your connections. It's here in Close circle."
-            : "Posted for people near you. It's here in Around me."
-    }
-}
-
-/// A post made in the composer (`PulsePostsRefresh.notifyPostCreated`): the new Pulse opens the list it is in (Close
-/// circle or Around me, `ReinventedPulseModel.showPosted`) and, when that moved the list, says where it went until the
-/// line fades.
-struct ReinventedPostedNote: ViewModifier {
-    let pulse: ReinventedPulseModel
-    let map: ReinventedMapModel
-    @State private var note: String?
-
-    func body(content: Content) -> some View {
-        content
-            .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { change in
-                guard let created = change.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else {
-                    // A post deleted on its own page (in its window, the list stays beside it), or one edited, closed
-                    // or its author blocked: the list reads again, as today's feed does. One changed where it is (a
-                    // reaction, a save, a reply) leaves the list and the reader's place in it alone.
-                    let changed = change.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange
-                    // The loaded list hears this itself (`ReinventedPulseList`): read here only when it is not drawn
-                    // (its skeleton or failure, or My Atlas in its place). Both reading, one cancelled the other.
-                    let listHears = pulse.load == .loaded && !map.atlas
-                    if !listHears, changed == nil || changed?.removed == true {
-                        Task { await pulse.refresh(forgettingKept: true) }
-                    }
-                    return
-                }
-                Task { note = await pulse.showPosted(created) }
-            }
-            .overlay(alignment: .bottom) {
-                if let note {
-                    ToastView(message: ToastMessage(text: note, kind: .success))
-                        .padding(.bottom, Spacing.s10)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                        .dismissToast(after: note, minimum: 4) { self.note = nil }
-                        .accessibilityIdentifier("reinventedPulse.postedNote")
-                }
-            }
     }
 }

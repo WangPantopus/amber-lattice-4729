@@ -58,6 +58,8 @@ async function main() {
   let streetOnIndividual = 0;
   let pointOnRegistryOnly = 0;
   let individualWithFold = 0;
+  let storefronts = 0;
+  let storefrontPhones = 0;
   let sampleNumber = null;
   let sampleIndividual = null;
   let colCount = 0;
@@ -73,7 +75,16 @@ async function main() {
     homeLike += raw.prepare('SELECT count(*) AS n FROM places WHERE is_home_like = 1').get().n;
     if (columns.includes('is_individual')) {
       streetOnIndividual += raw.prepare('SELECT count(*) AS n FROM places WHERE is_individual = 1 AND street IS NOT NULL').get().n;
-      pointOnRegistryOnly += raw.prepare('SELECT count(*) AS n FROM places WHERE has_place_listing = 0 AND (lat IS NOT NULL OR lng IS NOT NULL OR geohash6 IS NOT NULL)').get().n;
+      // The only registry records with a point are storefronts pinned from a public permit (lib/storefronts.cjs).
+      const storefront = columns.includes('permit_key') ? 'permit_key IS NOT NULL AND is_home_like = 0 AND is_individual = 0 AND street IS NOT NULL' : '0';
+      pointOnRegistryOnly += raw.prepare(`SELECT count(*) AS n FROM places WHERE has_place_listing = 0 AND NOT (${storefront})
+        AND (lat IS NOT NULL OR lng IS NOT NULL OR geohash6 IS NOT NULL)`).get().n;
+      if (columns.includes('permit_key')) {
+        const pins = raw.prepare(`SELECT count(*) AS n, coalesce(sum(phone_e164 IS NOT NULL AND phone_is_registry = 0), 0) AS phones FROM places
+          WHERE permit_key IS NOT NULL`).get();
+        storefronts += pins.n;
+        storefrontPhones += pins.phones;
+      }
       individualWithFold += raw.prepare('SELECT count(*) AS n FROM places WHERE is_individual = 1 AND name_fold IS NOT NULL').get().n;
       if (!sampleNumber) {
         const numRow = raw.prepare('SELECT num FROM business_numbers LIMIT 1').get();
@@ -87,8 +98,9 @@ async function main() {
     raw.close();
   }
   console.log(`privacy (${filesToCheck.map((f) => path.basename(f)).join(' + ')}): ${homeLike} home-like rows (${streetOnHomeLike} with street), ${streetOnIndividual} individual with street, `
-    + `${pointOnRegistryOnly} registry-only with map point, ${individualWithFold} individual with name_fold; columns ${colCount}`);
-  if (streetOnHomeLike > 0 || streetOnIndividual > 0 || pointOnRegistryOnly > 0 || individualWithFold > 0) {
+    + `${storefronts} storefronts from permits (${storefrontPhones} with a phone shown), ${pointOnRegistryOnly} other registry-only with map point, `
+    + `${individualWithFold} individual with name_fold; columns ${colCount}`);
+  if (streetOnHomeLike > 0 || streetOnIndividual > 0 || pointOnRegistryOnly > 0 || individualWithFold > 0 || storefrontPhones > 0) {
     throw new Error('the search file breaks a privacy rule');
   }
   const { out: opened, ms: openMs } = ms(() => ({

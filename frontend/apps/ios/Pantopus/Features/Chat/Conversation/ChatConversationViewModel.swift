@@ -57,9 +57,14 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// then sends the question again.
     /// `dispatch`: "What do you need?" cards (Track A, addendum `ta-ai` B), offered by the server only while it is on
     /// for the person; their taps are the draft and route requests in `AIActionAllowlist`.
-    public static let supportedCards = [
-        "pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch"
-    ]
+    /// `new_menu`: this app has the simpler side menu (Pay & Wallet, one activity screen, Business Mode), so the
+    /// assistant names its rows, not the old ones.
+    /// Then the drafts this build opens in the app's own composers (`AIComposerDraft.cardNames`).
+    public static var supportedCards: [String] {
+        ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
+            + AIComposerDraft.cardNames
+    }
+
     /// Added to `cards` when this phone's identity check for Mail and the
     /// Wallet (Face ID or the passcode) would pass right now. The server reads
     /// Mail and the Wallet for the assistant only with it; without it the
@@ -291,6 +296,10 @@ final class AIChatStreamClient: AIChatStreaming, @unchecked Sendable {
         let draft = object["draft"] as? [String: Any] ?? [:]
         if type == "action" {
             return actionCard(from: draft)
+        }
+        // A Moment, a letter or a Christmas card: the app's own composer opens it (AI everywhere contract, section 4).
+        if AIComposerDraft.types.contains(type) {
+            return AIComposerDraft.read(type: type, draft: draft).map { ChatAIDraftCard(type: type, valid: valid, opens: $0) }
         }
         let story = (draft["story"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let content = (draft["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)

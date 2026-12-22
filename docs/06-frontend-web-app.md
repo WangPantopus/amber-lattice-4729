@@ -209,7 +209,7 @@ Design tokens exported via `@pantopus/theme/tailwind`:
 ```
 src/app/
 ├─ layout.tsx                      ← Root: QueryProvider, Toast, ConfirmDialog
-├─ middleware.ts                   ← Cookie-based auth checks
+├─ proxy.ts                        ← Cookie-based auth checks
 │
 ├─ (auth)/                         ← Public auth group
 │  ├─ login/page.tsx
@@ -288,7 +288,7 @@ src/app/
 
 ### Middleware Route Protection
 
-**File**: `src/middleware.ts`
+**File**: `src/proxy.ts` (Next.js 16's name for the middleware)
 
 The middleware runs on every request matching `['/', '/app/:path*', '/login', '/register']` and enforces auth routing rules:
 
@@ -323,6 +323,14 @@ Request
 | `pantopus_session` | Session presence flag (`"1"`) | Non-httpOnly (JS-visible) |
 | `pantopus_refresh` | Refresh token | httpOnly, path: `/api/users/refresh` |
 | `pantopus_csrf` | CSRF token | Non-httpOnly (read by JS for headers) |
+
+### Opening Pages
+
+- The menus and the bottom bar load a page before it's opened with `router.prefetch(path, { kind: 'full' })`. Without
+  `kind`, Next.js 16 loads only the page's frame, up to its first loading screen, and opening it waits for the server.
+- Opening the page you're already on goes back to its top (`src/instrumentation-client.ts`). On its own, Next.js 16
+  refreshes the page and leaves it where it was scrolled.
+
 
 ---
 
@@ -881,6 +889,20 @@ The home/household system manages physical addresses and their occupants:
 - Utility-first approach across all components
 - Responsive breakpoints: `sm:`, `md:`, `lg:`, `xl:`
 - Dark mode via `dark:` prefix classes
+
+### What Turbopack does differently
+
+Next.js 16 builds and serves the site with Turbopack, which reads three things differently from webpack without a
+warning, so they are written one way here:
+
+- `composes` in a CSS module is followed one step: a class built on `.btnLight`, itself built on `.btn`, names both
+  (`composes: btn btnLight`).
+- `-webkit-backdrop-filter` goes before `backdrop-filter`; the other way round, only the prefixed line is kept and
+  Chrome and Firefox draw no blur.
+- `next/font/local` names the font family after its constant; a `font-family` in `declarations` doesn't reach the
+  class or the CSS variable, and the text falls back.
+
+`.browserslistrc` holds the oldest browsers the site is built for.
 
 ### Color System
 

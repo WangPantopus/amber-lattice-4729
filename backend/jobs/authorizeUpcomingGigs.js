@@ -118,6 +118,7 @@ async function authorizeUpcomingGigs() {
       try {
         const result = await recover({ gigId: gig.id, scheduler: true, mode: 'cancel', expectedPaymentId: gig.payment_id });
         if (!result.cancelled) continue;
+        require('../services/liveCards').followTask(gig.id, 'status-change');
 
         // Notify both parties
         createNotification({

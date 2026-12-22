@@ -14,6 +14,9 @@
  *   cms_pos        CMS Provider of Services (iQIES) active Medicare/Medicaid certified healthcare facilities (~75k)
  *   king_health    King County, WA Public Domain food establishment inspections (~12.5k active food businesses)
  *
+ * `permit` on a row: the publisher's own types for it, and its own point if it gives one. The catalog build decides from
+ * them whether it may be a storefront on the map (config/publicRecordSources.js#pinFor); nothing else reads it.
+ *
  * Privacy firewall: all sources here are commercial/institutional business entities (`is_individual: false`); no owner
  * names or emails are read or stored.
  */
@@ -29,7 +32,7 @@ const titleCase = (text) => {
   const s = String(text || '').replace(/\s+/g, ' ').trim();
   if (!s) return null;
   if (s === s.toUpperCase() || s === s.toLowerCase()) {
-    return s.toLowerCase().replace(/\b([a-z])/g, (ch) => ch.toUpperCase())
+    return s.toLowerCase().replace(/(?<![a-z]['’])\b([a-z])/g, (ch) => ch.toUpperCase())
       .replace(/\b(Llc|Llp|Lp|Pc|Na|N\.a\.|Fsb|Ssb|Usa|Us)\b/g, (w) => w.toUpperCase());
   }
   return s;
@@ -48,7 +51,7 @@ const stateSet = (scope) => (scope?.states && scope.states !== 'ALL' && Array.is
 
 // ── 1. FDIC BankFind Active Insured Banks & Branches (~82k locations) ────────────────────────────────────────────────
 const FDIC_INST_FIELDS = 'CERT,NAME,ADDRESS,CITY,STALP,ZIP,WEBADDR,ESTYMD,BKCLASS';
-const FDIC_LOC_FIELDS = 'UNINUM,CERT,NAME,OFFNAME,ADDRESS,CITY,STALP,ZIP';
+const FDIC_LOC_FIELDS = 'UNINUM,CERT,NAME,OFFNAME,ADDRESS,CITY,STALP,ZIP,MAINOFF,SERVTYPE,LATITUDE,LONGITUDE';
 
 async function fetchFdicPages(baseUrl, filter, fields, dest) {
   const out = fs.createWriteStream(dest, { highWaterMark: 1 << 20 });
@@ -94,7 +97,7 @@ const fdicBanks = {
       {
         role: 'locations',
         name: 'fdic-locations.ndjson',
-        fetch: (dest) => fetchFdicPages(config.SOURCES.fdic_banks.files.locations.url, `MAINOFF:0${stFilter}`, FDIC_LOC_FIELDS, dest),
+        fetch: (dest) => fetchFdicPages(config.SOURCES.fdic_banks.files.locations.url, `(MAINOFF:0 OR MAINOFF:1)${stFilter}`, FDIC_LOC_FIELDS, dest),
       },
     ];
   },
@@ -103,6 +106,16 @@ const fdicBanks = {
     const wantedStates = stateSet(ctx.scope);
     const bankMeta = new Map();
     let kept = 0;
+    const readLocations = () => readline.createInterface({ input: fs.createReadStream(ctx.file('locations'), { encoding: 'utf8' }), crlfDelay: Infinity });
+    const officeOf = (row) => ({ types: [row.SERVTYPE], lat: row.LATITUDE, lng: row.LONGITUDE });
+    const isMainOffice = (row) => Number(row.MAINOFF) === 1;
+
+    // What the main offices are: the institutions file says neither their service type nor their point.
+    const mainOffices = new Map();
+    for await (const line of readLocations()) {
+      const row = line ? JSON.parse(line) : null;
+      if (row && isMainOffice(row)) mainOffices.set(String(row.CERT || '').trim(), { street: n.clean(row.ADDRESS), office: officeOf(row) });
+    }
 
     // Main offices (institutions)
     const rlInst = readline.createInterface({ input: fs.createReadStream(ctx.file('institutions'), { encoding: 'utf8' }), crlfDelay: Infinity });
@@ -116,10 +129,12 @@ const fdicBanks = {
       const domain = domainOf(row.WEBADDR);
       const formed = n.isoDate(row.ESTYMD);
       bankMeta.set(cert, { domain, formed });
+      const main = mainOffices.get(cert);
       const more = await ctx.put({
         source_id: `cert-${cert}`,
         kind: 'registration',
         name,
+        permit: main && main.street && main.street.toLowerCase() === String(n.clean(row.ADDRESS)).toLowerCase() ? main.office : null,
         address: row.ADDRESS,
         city: titleCase(row.CITY),
         state: st,
@@ -138,10 +153,10 @@ const fdicBanks = {
     }
 
     // Active branches (locations)
-    const rlLoc = readline.createInterface({ input: fs.createReadStream(ctx.file('locations'), { encoding: 'utf8' }), crlfDelay: Infinity });
-    for await (const line of rlLoc) {
+    for await (const line of readLocations()) {
       if (!line) continue;
       const row = JSON.parse(line);
+      if (isMainOffice(row)) continue;
       const uninum = String(row.UNINUM || '').trim();
       const cert = String(row.CERT || '').trim();
       const name = n.clean(row.NAME);
@@ -152,6 +167,7 @@ const fdicBanks = {
         source_id: `branch-${uninum}`,
         kind: 'registration',
         name,
+        permit: officeOf(row),
         address: row.ADDRESS,
         city: titleCase(row.CITY),
         state: st,
@@ -173,7 +189,7 @@ const fdicBanks = {
 };
 
 // ── 2. USDA FNS SNAP Active Retail Food Locations (~247k) ────────────────────────────────────────────────────────────
-const SNAP_FIELDS = 'ObjectId,Record_ID,Store_Name,Store_Street_Address,Additonal_Address,City,State,Zip_Code,Store_Type';
+const SNAP_FIELDS = 'ObjectId,Record_ID,Store_Name,Store_Street_Address,Additonal_Address,City,State,Zip_Code,Store_Type,Latitude,Longitude';
 
 const usdaSnap = {
   key: 'usda_snap',
@@ -246,6 +262,7 @@ const usdaSnap = {
         source_id: id,
         kind: 'registration',
         name,
+        permit: { types: [row.Store_Type], lat: row.Latitude, lng: row.Longitude },
         address: row.Store_Street_Address,
         address2: row.Additonal_Address,
         city: titleCase(row.City),
@@ -535,6 +552,26 @@ async function fetchLatestNcuaZip(dest) {
   throw new Error('Could not download latest NCUA quarterly call-report zip');
 }
 
+/**
+ * What members call a credit union. The file leaves "Credit Union" off ("ONPOINT COMMUNITY"), and one better known by
+ * another name (BECU, Maps Credit Union) lists it among its trade names, beside its mortgage and investment businesses.
+ */
+function creditUnionName(filed, tradeNames = []) {
+  const name = String(filed || '').replace(/,\s*A$/i, '').replace(/\bCU\b/i, 'CREDIT UNION').trim();
+  if (!name) return null;
+  const full = /\b(credit union|fcu)\b/i.test(name) ? name : `${name} CREDIT UNION`;
+  const letters = full.split(/[^A-Za-z0-9]+/).filter((word) => word && !/^(and|of|the)$/i.test(word));
+  const initials = letters.map((word) => word[0]).join('').toUpperCase();
+  const known = tradeNames.map((trade) => String(trade || '').trim());
+  const best = known.find((trade) => trade.toUpperCase() === initials)
+    || known.find((trade) => /\bcredit union$/i.test(trade)
+      && (trade.toUpperCase().startsWith(letters[0].toUpperCase()) || (known.length === 1 && trade[0].toUpperCase() === initials[0])));
+  return best || titleCase(full);
+}
+
+// A branch by name only: the staff's offices, not a counter.
+const NOT_A_BRANCH = /\b(admin\w*|operations?|corporate|head\s?quarters?|hq|call center|contact center|data center|training|warehouse|mortgage|loan center|annex|back office|support center)\b/i;
+
 const ncuaCu = {
   key: 'ncua_cu',
   files: () => [{
@@ -548,7 +585,17 @@ const ncuaCu = {
     const zipPath = ctx.file('call_report');
     const extractDir = path.join(path.dirname(zipPath), 'ncua-extracted');
     fs.mkdirSync(extractDir, { recursive: true });
-    execFileSync('unzip', ['-oq', zipPath, 'FOICU.txt', 'Credit Union Branch Information.txt', '-d', extractDir]);
+    execFileSync('unzip', ['-oq', zipPath, 'FOICU.txt', 'Credit Union Branch Information.txt', 'TradeNames.txt', '-d', extractDir]);
+
+    const tradeNames = new Map();
+    for await (const row of ctx.csvRows(path.join(extractDir, 'TradeNames.txt'), {
+      label: 'NCUA TradeNames.txt',
+      columns: ['cunumber', 'tradename'],
+    })) {
+      const cuNum = String(row.cunumber || '').trim();
+      if (!tradeNames.has(cuNum)) tradeNames.set(cuNum, []);
+      tradeNames.get(cuNum).push(row.tradename);
+    }
 
     const cuMeta = new Map();
     const foicuPath = path.join(extractDir, 'FOICU.txt');
@@ -562,7 +609,7 @@ const ncuaCu = {
         optional: ['yearopened'],
       })) {
         const cuNum = String(row.cunumber || '').trim();
-        const name = titleCase(row.cuname);
+        const name = creditUnionName(row.cuname, tradeNames.get(cuNum));
         const yearOpened = /^\d{4}$/.test(String(row.yearopened || '').trim()) ? `${String(row.yearopened).trim()}-01-01` : null;
         if (cuNum && name) cuMeta.set(cuNum, { name, formed: yearOpened });
       }
@@ -583,7 +630,7 @@ const ncuaCu = {
         const st = n.state(row.physicaladdressstatecode);
         if (!cuNum || !siteId || !st || (wantedStates && !wantedStates.has(st))) continue;
         const meta = cuMeta.get(cuNum);
-        const name = titleCase(row.sitename) || meta?.name || titleCase(row.cuname);
+        const name = meta?.name || creditUnionName(row.cuname, tradeNames.get(cuNum));
         if (!name) continue;
         const isMain = /^yes$/i.test(String(row.mainoffice || '').trim());
         if (isMain) seenCuWithMain.add(cuNum);
@@ -592,6 +639,7 @@ const ncuaCu = {
           source_id: `site-${siteId}`,
           kind: 'registration',
           name,
+          permit: NOT_A_BRANCH.test(row.sitename) ? null : { types: [row.sitetypename] },
           address: row.physicaladdressline1,
           address2: row.physicaladdressline2,
           city: titleCase(row.physicaladdresscity),
@@ -629,7 +677,7 @@ const ncuaCu = {
         const cuNum = String(row.cunumber || '').trim();
         if (!cuNum || seenCuWithMain.has(cuNum)) continue;
         const st = n.state(row.state);
-        const name = titleCase(row.cuname);
+        const name = creditUnionName(row.cuname, tradeNames.get(cuNum));
         if (!name || !st || (wantedStates && !wantedStates.has(st))) continue;
         const formed = /^\d{4}$/.test(String(row.yearopened || '').trim()) ? `${String(row.yearopened).trim()}-01-01` : null;
         const more = await ctx.put({
@@ -787,18 +835,20 @@ const kingHealth = {
     const { normalize: n } = ctx;
     // Keep establishments inspected within the past 3 years so long-closed venues do not inflate active counts.
     const cutoff = new Date(Date.now() - 3 * 365 * 86400000).toISOString().slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
     // Deduplicate inspection log to the single most recent inspection per food establishment.
     const latest = new Map();
     for await (const row of ctx.csvRows(ctx.file('inspections'), {
       label: 'King County Food Inspections file',
       columns: ['name', 'programidentifier', 'inspectiondate', 'address', 'city', 'zipcode',
         'inspectionscore', 'inspectionresult', 'inspectionclosedbusiness', 'businessid'],
-      optional: ['grade', 'seatingrange'],
+      optional: ['grade', 'seatingrange', 'classification'],
     })) {
       const id = (row.businessid || row.programidentifier || '').replace(/\s/g, '');
       const name = n.clean(row.name);
       if (!id || !name) continue;
       const date = n.isoDate(row.inspectiondate) || '';
+      if (date > today) continue; // a typing mistake in the county's log
       const prev = latest.get(id);
       if (!prev || date >= prev.date) {
         latest.set(id, {
@@ -812,6 +862,7 @@ const kingHealth = {
           result: row.inspectionresult,
           closed: /^(true|yes|1)$/i.test(String(row.inspectionclosedbusiness || '').trim()),
           grade: row.grade,
+          classification: row.classification,
         });
       }
     }
@@ -822,6 +873,7 @@ const kingHealth = {
         source_id: item.id,
         kind: 'registration',
         name: titleCase(item.name) || item.name,
+        permit: { types: [item.classification] },
         address: item.address,
         city: titleCase(item.city),
         state: 'WA',

@@ -5,6 +5,8 @@ package app.pantopus.android.ui.screens.mailbox.cards
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.ai.AIComposerDraft
+import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.data.api.models.mailbox.CardFrontBody
 import app.pantopus.android.data.api.models.mailbox.CardMediaFile
@@ -362,7 +364,18 @@ class SendCardViewModel
         private val _load = MutableStateFlow<SendCardLoad>(SendCardLoad.Loading)
         val load: StateFlow<SendCardLoad> = _load.asStateFlow()
 
-        private val _form = MutableStateFlow(restoredForm())
+        /**
+         * The card the assistant drafted ("Open the card" in the Pantopus AI thread), on first opening only: after that
+         * the flow saved with the screen stands, with whatever the person changed.
+         */
+        private val assistantDraft: AIComposerDraft.ChristmasCard? =
+            if (saved.contains(KEY_STEP)) {
+                null
+            } else {
+                AIComposerDrafts.take(saved.get<String>(AIComposerDrafts.KEY)) as? AIComposerDraft.ChristmasCard
+            }
+
+        private val _form = MutableStateFlow(assistantDraft?.let(::draftForm) ?: restoredForm())
         val form: StateFlow<SendCardForm> = _form.asStateFlow()
 
         /** The account's saved signature (founder, 2026-11-16): a new card starts signed with it (CardSignaturePad.kt). */
@@ -433,6 +446,9 @@ class SendCardViewModel
 
         private var theirsJob: Job? = null
 
+        /** The flow opened on the assistant's draft and its look hasn't been read yet ([lookOverDraft]). */
+        private var looksAtDraft = assistantDraft != null
+
         init {
             viewModelScope.launch {
                 val profile = (localProfiles.me() as? NetworkResult.Success)?.data?.profile
@@ -467,6 +483,24 @@ class SendCardViewModel
             if (lookAgain) look()
         }
 
+        /**
+         * The assistant's draft once the cards are read: its arrival while that's open for who it's for (else the first
+         * that is), then "Look it over", the step where the person sees the card as it will arrive. A refusal stays on
+         * step 4 with the server's sentence, as a tap on "Look it over" would. A draft from a thread can be old: its
+         * picture may be gone (Pick a card, the rest kept), or Christmas cards over (the screen says what's open now). A
+         * card that would first ask where it starts its travels waits on step 4 too, as on the web.
+         */
+        private suspend fun lookOverDraft() {
+            val read = cards.value ?: return
+            // With digital stamps on, who it's for is a list of one, as picking them by hand leaves it.
+            if (maxRecipients > 1) _form.update { it.copy(listed = listOfNotNull(it.to), byEmail = false, email = "") }
+            if (read.designs.none { it.id == _form.value.design }) dropDesign()
+            if (!read.open || read.todaysCard != null) return
+            theirsJob?.join()
+            _form.update { form -> form.to?.let { form.copy(arrival = arrivalFor(it, form.arrival, form.theirs)) } ?: form }
+            if (_form.value.step == SendCardStep.Seal && !town.needsTown(_form.value)) look()
+        }
+
         /** Read the cards again (and Try again). */
         fun reload() {
             if (cards.value == null) _load.value = SendCardLoad.Loading
@@ -485,6 +519,10 @@ class SendCardViewModel
                                 },
                             )
                     }
+                if (looksAtDraft && loaded is NetworkResult.Success) {
+                    looksAtDraft = false
+                    lookOverDraft()
+                }
             }
         }
 
@@ -1002,6 +1040,33 @@ class SendCardViewModel
             if (saved.get<String>(KEY_STEP) != null) return null
             val userId = saved.get<String>(SEND_CARD_TO_USER_KEY)?.takeIf { it.isNotBlank() } ?: return null
             return CardRecipient.Person(userId, saved.get<String>(SEND_CARD_TO_NAME_KEY).orEmpty())
+        }
+
+        /**
+         * The flow with [draft]'s picture, person or address, note and arrival chosen, on "Seal it for the day"; "Look it
+         * over" opens from there once the cards are read ([lookOverDraft]). Signing, a photo or voice greeting, stamps and
+         * "Seal and send" stay the person's.
+         */
+        private fun draftForm(draft: AIComposerDraft.ChristmasCard): SendCardForm {
+            val to =
+                draft.toUserId?.let { CardRecipient.Person(it, draft.toName.orEmpty()) }
+                    ?: draft.toEmail?.let { CardRecipient.Email(it) }
+            val message = draft.message.takeLetters(cards.value?.messageLimit ?: DEFAULT_LIMIT)
+            val step =
+                when {
+                    to == null -> SendCardStep.To
+                    message.isBlank() -> SendCardStep.Write
+                    else -> SendCardStep.Seal
+                }
+            return SendCardForm(
+                step = step,
+                byEmail = to is CardRecipient.Email,
+                email = draft.toEmail.orEmpty(),
+                to = to,
+                design = draft.design,
+                message = message,
+                arrival = draft.arrival,
+            )
         }
 
         /** The step saved with the screen (step 5 is read again from step 4); none saved: the first, or [opensAtPick]. */

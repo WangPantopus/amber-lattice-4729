@@ -27,7 +27,7 @@ const { Readable } = require('node:stream');
 const { lines } = require('../lib/lines.cjs');
 const { STATES } = require('../lib/states.cjs');
 const { normalizePhone } = require('../../../backend/utils/businessTieRule.js');
-const { compactKey } = require('../../property-index/lib/exportCompact.cjs');
+const { compactKey } = require('../../../backend/services/propertyRecords/compactKey');
 
 const DEFAULT_RELEASE = '2024-12';
 const WDC_BASE = (release) => `https://data.dws.informatik.uni-mannheim.de/structureddata/${release}/quads/classspecific/LocalBusiness`;

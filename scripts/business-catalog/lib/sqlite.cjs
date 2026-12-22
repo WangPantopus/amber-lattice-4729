@@ -12,13 +12,13 @@ const { groupOf } = require('../../../backend/services/businessCatalog/groups.js
 // sizes (geohash letters, about 156, 39, 4.9 and 1.2 km; the reader sums them into coarser cells). The finest is for a
 // close view too dense for pins (a downtown): about 235,000 rows for New York, Washington and Oregon.
 const CELL_PRECISIONS = [3, 4, 5, 6];
-const PINNABLE = `geohash6 IS NOT NULL AND is_home_like = 0 AND has_place_listing = 1 AND is_individual = 0
+const PINNABLE = `geohash6 IS NOT NULL AND is_home_like = 0 AND (has_place_listing = 1 OR permit_key IS NOT NULL) AND is_individual = 0
   AND coalesce(open_status, 'open') <> 'closed' AND category_group IS NOT NULL`;
 
 /**
- * Each place listing's group (backend/services/businessCatalog/groups.js, the mapping the reader uses): the build
- * writes NULL for rows never on the map (registry-only, individuals, not-commercial kinds) and '' for the rest, and
- * this fills the ''s from the main kind and its alternates.
+ * Each row's group on the map (backend/services/businessCatalog/groups.js, the mapping the reader uses): the build writes
+ * NULL for rows never on it (registry records without a storefront pin, individuals, not-commercial kinds) and '' for
+ * the rest, and this fills the ''s from the main kind and its alternates.
  */
 function fillGroups(db) {
   const read = db.prepare("SELECT rid, category, categories_json FROM places WHERE category_group = ''");
@@ -75,7 +75,8 @@ const PLACES = `CREATE TABLE places (
   is_individual INTEGER NOT NULL DEFAULT 0,
   phone_is_registry INTEGER NOT NULL DEFAULT 0,
   category_group TEXT,
-  address_status TEXT
+  address_status TEXT,
+  permit_key TEXT
 )`;
 
 const REGISTRY_META = `CREATE TABLE registry_meta (
@@ -135,9 +136,11 @@ function finishSearchFile(file, stageFile, meta, log, { registryOnly = false } =
     log(`${tag}: ${label} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   };
   db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -1000000; PRAGMA temp_store = FILE;');
-  // Partial cell index: registry-only rows and individuals have geohash6 IS NULL and never appear on maps.
+  // Partial cell index: rows never on the map (registry records without a storefront pin, individuals) have no geohash6.
   if (!registryOnly) {
     addMapTables(db, (label, sql) => (sql ? step(label, sql) : log(`${tag}: ${label}`)));
+    // The server looks up the storefronts at each Pantopus home's address (businessMap/exclusions.js).
+    step('permit index', 'CREATE INDEX places_permit ON places (permit_key) WHERE permit_key IS NOT NULL');
   }
   step('phone index', `CREATE INDEX places_phone ON places (phone_e164) WHERE phone_e164 IS NOT NULL;
     CREATE INDEX registry_meta_phone ON registry_meta (reg_phone_e164) WHERE reg_phone_e164 IS NOT NULL;`);

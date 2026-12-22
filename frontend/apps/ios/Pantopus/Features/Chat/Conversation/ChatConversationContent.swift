@@ -280,6 +280,10 @@ public struct ChatAIDraftCard: Identifiable, Sendable, Hashable {
     public var pickup: ChatAIPickupSchedule?
     /// An action card: what one tap sends, and where it stands.
     public var action: ChatAIActionCard?
+    /// A Moment, a letter or a Christmas card: what its button carries into the app's own composer.
+    public var opens: AIComposerDraft?
+    /// Lines under the summary: how long and for whom, the kind of letter, when the card arrives.
+    public var details: [String] = []
 }
 
 /// The household's pickup days as the assistant read them. Save writes them

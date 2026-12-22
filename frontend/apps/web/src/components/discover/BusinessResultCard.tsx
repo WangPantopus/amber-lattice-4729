@@ -2,18 +2,19 @@
 
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { CATEGORY_MAP } from './constants';
+import { categoryLabel } from './constants';
 import type { DiscoverySearchResult, CatalogPreviewItem } from '@pantopus/api';
 import { EndorsementBadge } from '@/components/endorsement';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 import { MatchedItems } from '@/components/storefront/ItemResults';
 import { leadAction, type DoorwayIntent } from './doorwayIntents';
 
-const ACTION_LOOK: Record<NonNullable<ReturnType<typeof leadAction>>, string> = {
+const ACTION_LOOK: Record<NonNullable<ReturnType<typeof leadAction>> | 'View', string> = {
   Order: 'bg-violet-600 text-white hover:bg-violet-700',
   Book: 'border border-violet-300 text-violet-700 hover:bg-violet-50 dark:border-violet-500/40 dark:text-violet-200 dark:hover:bg-violet-900/30',
   'Ask quote': 'border border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200 dark:hover:bg-amber-500/10',
   'Sold out': 'bg-surface-muted text-app-secondary',
+  View: 'border border-app text-app-strong hover:bg-surface-raised',
 };
 
 function formatDistance(miles: number): string {
@@ -55,8 +56,11 @@ export default function BusinessResultCard({
   intent?: DoorwayIntent | null;
 }) {
   const router = useRouter();
-  // The action the card leads with (spec 2.1b): it opens the business's page, where ordering, booking and quotes live.
-  const action = leadAction(result, intent);
+  // The action the card leads with (spec 2.1b): it opens the business's page, where ordering, booking and quotes live, at
+  // the menu when something the words found can be ordered. "View" when what the business takes isn't known.
+  const action = leadAction(result, intent) ?? 'View';
+  const openAction = () => router.push(businessPagePath(result.username, 'search',
+    action === 'Order' && result.matched_items?.some((item) => item.is_orderable && item.in_stock) ? { order: '1' } : undefined));
 
   const rating = result.average_rating;
   const reviewCount = result.review_count;
@@ -66,7 +70,7 @@ export default function BusinessResultCard({
   const showEndorsement = result.endorsement_count >= 2;
   const categoryLabels = (result.categories || [])
     .slice(0, 3)
-    .map((c: string) => CATEGORY_MAP[c] || c);
+    .map(categoryLabel);
 
   return (
     <div className="bg-surface rounded-2xl shadow-sm border border-app p-4 hover:shadow-md transition-shadow">
@@ -112,18 +116,15 @@ export default function BusinessResultCard({
           </div>
         </div>
 
-        {action && (
-          <button
-            type="button"
-            onClick={() => router.push(businessPagePath(result.username, 'search'))}
-            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${ACTION_LOOK[action]}`}
-            aria-label={`${action}: ${result.name}`}
-            data-testid="business-lead-action"
-          >
-            {action}
-          </button>
-        )}
-        <HoursBadge isOpen={result.is_open_now} />
+        <button
+          type="button"
+          onClick={openAction}
+          className={`min-h-[28px] shrink-0 rounded-full px-3 text-xs font-bold transition ${ACTION_LOOK[action]}`}
+          aria-label={`${action}: ${result.name}`}
+          data-testid="business-lead-action"
+        >
+          {action}
+        </button>
       </div>
 
       {/* Row 2: Trust signals */}
@@ -137,8 +138,9 @@ export default function BusinessResultCard({
             )}
           </span>
         )}
-        <span className="text-app-muted">·</span>
+        {rating != null && <span className="text-app-muted">·</span>}
         <span>{distance}</span>
+        <HoursBadge isOpen={result.is_open_now} />
 
         {showNeighborCount && (
           <>

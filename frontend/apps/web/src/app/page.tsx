@@ -39,13 +39,12 @@ import styles from './_components/home.module.css';
 // Not preloaded: first paint waits for the stylesheets, and on a slow connection these 152 KB, requested alongside
 // them, usually reach the wire first (about a second's delay at 1.5 Mbit/s). A first visit paints the heading in its
 // size-matched fallback and swaps when the font lands; a return visit has the font from the cache before first paint.
-const serif = localFont({
+// next/font names the family after this constant, and the stylesheets ask for 'Newsreader' (letter case doesn't matter).
+const newsreader = localFont({
   src: [
     { path: './_components/fonts/newsreader-core.woff2', weight: '200 800', style: 'normal' },
     { path: './_components/fonts/newsreader-italic-core.woff2', weight: '200 800', style: 'italic' },
   ],
-  // next/font/local would otherwise name the family after this constant ("serif").
-  declarations: [{ prop: 'font-family', value: 'Newsreader' }],
   variable: '--home-serif',
   display: 'swap',
   adjustFontFallback: false,
@@ -91,7 +90,7 @@ export const revalidate = 3600;
 export default async function HomePage() {
   const data = await getHomePageData();
   return (
-    <div className={`${styles.page} ${serif.variable} ${mono.variable}`}>
+    <div className={`${styles.page} ${newsreader.variable} ${mono.variable}`}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(siteLd(DESCRIPTION)) }} />
       <HomeStage />
 

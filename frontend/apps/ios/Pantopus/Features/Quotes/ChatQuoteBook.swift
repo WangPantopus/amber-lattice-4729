@@ -250,7 +250,7 @@ final class ChatQuoteBook {
         if case let .error(message) = payment.state { return .failed(message: message) }
         await payment.payNow()
         switch payment.paymentStatus {
-        case .paid:
+        case .paid, .unconfirmed:
             // Accepted only when the server has said so.
             return await isAcceptedSoon(quoteId)
                 ? .done(message: "Deposit paid. Quote accepted.")

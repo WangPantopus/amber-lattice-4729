@@ -7,6 +7,7 @@ const logger = require('../utils/logger');
 
 /** Emit a real-time event to gig detail viewers */
 function emitGigUpdate(req, gigId, eventType) {
+  require('../services/liveCards').followTask(gigId, eventType);
   const io = req.app.get('io');
   if (!io) return;
   io.to(`gig:${gigId}`).emit(`gig:${eventType}`, {

@@ -30,6 +30,7 @@ const iso = (at) => {
   return t && !Number.isNaN(t.getTime()) ? t.toISOString() : null;
 };
 const discountText = (cents) => (cents > 0 ? `-${money(cents)}` : money(0));
+const ms = (at) => (at ? Date.parse(at) : NaN);
 const pickupSlots = () => require('./pickupSlots');
 // The zone a location's pickup times are worked out in, so its words are always in that same one.
 const locationZone = (location) => require('../scheduling/businessHours').locationZone(location);
@@ -40,7 +41,6 @@ const locationZone = (location) => require('../scheduling/businessHours').locati
  * neither ready nor promised for a time.
  */
 function noShowFromMs(order) {
-  const ms = (at) => (at ? Date.parse(at) : NaN);
   const ready = [ms(order.ready_at), ms(order.ready_by_at)].filter((at) => !Number.isNaN(at));
   if (!ready.length) return null;
   const windowEnd = ms(order.pickup_window_end_at);
@@ -113,6 +113,58 @@ function buyerStatusText(order, businessName, pickupText = null) {
     case 'no_show': return 'Not picked up';
     default: return order.status;
   }
+}
+
+function clock(at, timeZone) {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: timeZone || 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
+  } catch (_) {
+    return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
+  }
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+/** status → [the card's step, its title, what it adds]. A step the apps don't know is drawn as its words alone. */
+const CARD_WORDS = {
+  placed: ['sent', 'Order sent', 'Waiting for them to accept'],
+  accepted: ['accepted', 'Accepted'],
+  preparing: ['preparing', 'Being prepared'],
+  ready: ['ready', 'Ready for pickup'],
+  completed: ['picked_up', 'Picked up'],
+  declined: ['ended', "They couldn't take this order"],
+  expired: ['ended', "They didn't answer in time"],
+  cancelled: ['ended', 'Order cancelled'],
+  no_show: ['ended', 'Not picked up'],
+};
+
+/**
+ * What the live card on the buyer's phone says (services/liveCards.js; the apps draw these words as they are). The Lock
+ * Screen shows it to anyone near the phone, so it has the step and the time, and never what was ordered, what it cost
+ * or where it is. `stale_at`: with no word by then, the card says it may be out of date. `over`: nothing more will come.
+ * Null for an order that was never sent.
+ */
+function liveCard(order, timeZone) {
+  const words = order.placed_at ? CARD_WORDS[order.status] : null;
+  if (!words) return null;
+  const [step, title, said = null] = words;
+  const coming = step === 'accepted' || step === 'preparing';
+  const pickup = coming ? scheduleKeys(order, timeZone).scheduled_pickup_text : null;
+  const at = coming ? order.scheduled_for_at || order.ready_by_at : null;
+  const quietFrom = {
+    sent: ms(order.accept_deadline_at) + HOUR_MS / 12,
+    accepted: ms(order.pickup_window_end_at || at || order.accepted_at) + HOUR_MS,
+    ready: ms(order.ready_at) + 4 * HOUR_MS,
+  }[coming ? 'accepted' : step];
+  return {
+    over: step === 'picked_up' || step === 'ended',
+    stale_at: quietFrom ? iso(quietFrom) : null,
+    state: {
+      step,
+      title,
+      line: pickup ? `Pickup ${pickup}` : at ? `Ready around ${clock(at, timeZone)}` : said,
+      time: at ? clock(at, timeZone) : null,
+    },
+  };
 }
 
 const BUSINESS_STATUS_WORDS = {
@@ -207,6 +259,7 @@ function buyerView({ order, items, payment, business, review = null, gift = null
     },
     ...refundedOf(payment, gift),
     is_guest: !order.customer_user_id,
+    ...(order.customer_user_id ? { card: liveCard(order, business?.timezone) } : {}),
     can_cancel: ['pending_payment', 'placed'].includes(order.status),
     can_review: Boolean(review),
     review_paid_badge: order.payment_mode === 'prepaid',
@@ -488,6 +541,6 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
 
 module.exports = {
   OPEN, CLOSED, RELEASED, NO_SHOW_GRACE_MS, iso, paymentState, buyerView, businessView, buyerViews, businessViews, allowedActions, canRefund,
-  noShowFromMs, scheduleKeys, pickupZones,
+  noShowFromMs, scheduleKeys, pickupZones, clock, liveCard,
   itemsOf, paymentsOf, customerCards, businessCards, reviewFor, guestFirstName, verifiedHomes, byIds, itemView, giftOf, dueOf,
 };

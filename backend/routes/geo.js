@@ -486,7 +486,7 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
         ]);
         const out = [];
         for (const p of places || []) {
-          if (!p || p.is_individual || p.home_like || p.has_place_listing === false || p.open_status === 'closed') continue;
+          if (!p || !p.on_map || p.home_like || p.open_status === 'closed') continue;
           if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
           if (ex && businessExclusions.hides(ex, p.pantopus_id)) continue;
           const ov = ex?.overrides?.get(p.pantopus_id);

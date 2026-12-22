@@ -194,9 +194,11 @@ final class DispatchDetailModel {
         if case let .error(message) = payment.state { return .stays(message) }
         await payment.payNow()
         switch payment.paymentStatus {
-        case .paid:
-            await settle()
-            return .done("Deposit paid. You're booked.")
+        case .paid, .unconfirmed:
+            // Booked only when the server has said so.
+            return await isBookedSoon()
+                ? .done("Deposit paid. You're booked.")
+                : .done("Payment sent. This request will update in a moment.")
         case .canceled:
             await load()
             return .done("Payment canceled. Nothing was charged. Pay the deposit to keep the booking.")
@@ -209,13 +211,14 @@ final class DispatchDetailModel {
         }
     }
 
-    /// The server hears the deposit a moment after the card sheet: read again a few times.
-    private func settle() async {
+    /// The server hears the deposit a moment after the card sheet: read again a few times, until it says so.
+    private func isBookedSoon() async -> Bool {
         for seconds in [0.0, 1, 2, 3] {
             if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
             await load()
-            if let status = dispatch?.status, status != "offers_ready" { return }
+            if let status = dispatch?.status, status != "offers_ready" { return true }
         }
+        return false
     }
 
     func payOwedDeposit() async {

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Shield, Clock, MoreVertical, Mail } from 'lucide-react';
 import type { SeatListItem } from '@pantopus/types';
 
-const ROLE_LABELS: Record<string, string> = {
+export const ROLE_LABELS: Record<string, string> = {
   owner: 'Owner',
   admin: 'Admin',
   editor: 'Editor',

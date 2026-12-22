@@ -1,7 +1,8 @@
 'use strict';
 // Mecklenburg County, North Carolina: the county's own CAMA parcel service, with the bedrooms and baths the statewide parcels lack. No
 // terms are stated on the service. Owner, mailing, grantor and exemption columns are in the layer and never asked for; the layer's zipcode
-// sits with the mailing columns, so a home's ZIP isn't read from it and the county's ZIPs come from the Census list. totmarkval is the
+// sits with the mailing columns, so a home's ZIP isn't read from it: each is looked up by the ZIP and town of its address on the state's own
+// list (lib/nc-addresses.cjs), beside the Census's ZIPs for the county. totmarkval is the
 // county's market value at its last revaluation. Its address column runs on into the town and is only read for a condo's unit.
 
 const path = require('node:path');
@@ -10,6 +11,7 @@ const { year, isoDate, realUnit, streetParts, onRecord } = require('../lib/addre
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { addressList, fillPlaces, STATE_PLANE_FEET } = require('../lib/nc-addresses.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
@@ -117,19 +119,23 @@ function fromRow(row) {
 }
 
 async function* build({ work, today }) {
+  const addresses = addressList(work, 'mecklenburg');
+  const places = new Map();
   const records = [];
   const seen = new Set();
   let noAddress = 0;
-  for await (const row of cached(path.join(work, 'nc-mecklenburg', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { oid: 'objectid_1' }))) {
+  for await (const row of cached(path.join(work, 'nc-mecklenburg', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { oid: 'objectid_1', centroids: STATE_PLANE_FEET }))) {
     const record = fromRow(row);
     if (!record) noAddress += 1;
     else if (!seen.has(record.id)) {
       seen.add(record.id);
       records.push(record);
+      places.set(record.id, addresses.placeOf(record.address, row.centroid));
     }
   }
   log(`${COUNTY}: ${records.length} parcels, ${noAddress} without a street number`);
   for (const building of condoBuildings(records, { fips: FIPS, county: COUNTY })) records.push(building);
+  fillPlaces(records, places);
   yield {
     fips: FIPS, state: 'NC', name: COUNTY, publisher: 'Mecklenburg County Assessor', dataset: 'CAMA parcels', method: 'county', source: 'nc-mecklenburg', as_of: isoDate(today.getTime()), stale_after_days: 400, extra_zips: zipsByCounty(work, ['37']).get(FIPS) || [], records,
   };

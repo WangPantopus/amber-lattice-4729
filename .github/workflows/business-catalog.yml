@@ -36,6 +36,8 @@ on:
       - scripts/business-catalog/**
       - backend/services/businessCatalog/**
       - backend/services/publicRecords/**
+      - backend/services/propertyRecords/addressKey.js
+      - backend/services/propertyRecords/compactKey.js
       - backend/config/publicRecordSources.js
       - backend/utils/poBoxDetect.js
       - backend/utils/businessTieRule.js

@@ -370,11 +370,13 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   // first purchase, is Pantopus's; a pay-link or the counter is the business's own. A quote's final bill is charged as
   // its deposit was: one sale, so a small deposit never buys the rest a lower rate. A quote's invoice without that (its
   // deposit, or the bill of a quote with no deposit) is charged at the basis it was made with (quotes.quoteFeeBasis, as
-  // its preview showed): it never changes between the quote and the payment.
+  // its preview showed): it never changes between the quote and the payment. Any other invoice sent at the business's own
+  // rate keeps it too: its form showed that rate, and a customer marked since as one Pantopus brought (crewDayHouseholds)
+  // never makes it dearer.
   const quoteBasis = invoice.quote_id
     ? (!isDeposit(invoice) && await quotes().feeBasisOf(invoice.quote_id)) || invoice.fee_basis || null
     : null;
-  const basis = quoteBasis || (way === 'invoice'
+  const basis = quoteBasis || (way === 'invoice' && invoice.fee_basis !== 'own'
     ? await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, lead: Boolean(invoice.gig_id) })
     : 'own');
   // A person's name never goes on the payer's card statement.

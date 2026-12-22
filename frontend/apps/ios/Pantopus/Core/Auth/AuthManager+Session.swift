@@ -700,9 +700,9 @@ extension AuthManager {
 
     /// What the last account left open or waiting in memory, which the next one on this phone would be shown: a
     /// viewer or the Studio left open (their presenters outlive the tabs), a share's cover with the photos read for
-    /// it, a shared photo waiting for a card or for the Moments composer, the layers read for posts, and the replies
-    /// open over a Moment. A session the server ends can go while any of these is up. And one thing kept on the phone:
-    /// where the business map was left.
+    /// it, a shared photo waiting for a card or for the Moments composer, a Moment the assistant wrote, the layers read
+    /// for posts, and the replies open over a Moment. A session the server ends can go while any of these is up. And one
+    /// thing kept on the phone: where the business map was left.
     private func closeWhatWasLeftOpen() {
         BusinessMapModel.signedOut()
         ReinventedViewerPresenter.shared.close()
@@ -710,6 +710,7 @@ extension AuthManager {
         ShareInCoordinator.shared.presented = nil
         ShareInCardPhoto.shared.clear()
         MomentsNavigator.shared.pendingShare = nil
+        MomentsNavigator.shared.pendingDraft = nil
         ReinventedPostLayersStore.shared.signedOut()
         MomentRepliesPrompt.shared.signedOut()
         CustomerPapers.clear()

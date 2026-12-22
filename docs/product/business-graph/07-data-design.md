@@ -293,6 +293,13 @@ Rules for every fetch:
 - A fetch that comes back much smaller than the last one (under 90% of its
   rows) is kept aside and not used. A source having a bad day must not mark
   thousands of licences as gone.
+- AllThePlaces is judged one store finder at a time, because its weekly run
+  often loses some: 17 of about 670 in Washington and Oregon on December 5,
+  Dollar Tree's and Goodwill's among them, and many more on December 19. A
+  finder with under half of the rows it had in the last copy keeps that copy's
+  rows, with the date they were read, for up to 60 days (`fillFromLastCopy`).
+  What a build read this way is saved as
+  `raw/alltheplaces/<date>/us.filled.parquet`.
 - The fetch writes the untouched copy to S3 first, then everything else is
   built from that copy. A build can always be repeated from what was saved.
 
@@ -575,9 +582,24 @@ A build is refused, and last month's stays, when any of these is off:
 - Total rows moved by more than 5% from last month (the test saw +2.0%).
 - More than 1% of last month's ids are missing (the test saw 0.04%).
 - Any state lost more than 10% of its rows.
+- Any source has under 90% of the rows it had last month.
 - A sample of 50 new ties and 50 non-ties has not been read by a person and
   written into the report. The plan promised this every release; the hand
   check in section 3.2 is the first one.
+
+When a new rule leaves out rows the last build had (`RULES` in
+`scripts/business-catalog/lib/categories.cjs`), the next build has fewer rows
+on purpose. That one build passes with 70% of a source's rows and with up to
+3% of the ids missing; the limits for the total and for each state stay.
+`RULES` was raised in December 2026 for these:
+
+- Things that aren't businesses: book boxes, parcel drop boxes, single charging
+  posts, parks with their fields and art, trails, bridges, waterfalls, National
+  Register houses, airstrips, Amtrak's stops and bike docks.
+- Fake pages. Overture carries farms of them: one made-up brand over hundreds
+  of "restaurants" and "beauty salons" that are named like people and have no
+  phone and no website, 0.2% to 0.35% of the places in seven areas measured.
+  `fakeBrandsSql` finds the brands by that pattern.
 
 ## 10. What it costs each month
 

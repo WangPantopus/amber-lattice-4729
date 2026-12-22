@@ -3,6 +3,7 @@ package app.pantopus.android.data.api.models.feed
 import app.pantopus.android.core.identity.MadeUpUsername
 import app.pantopus.android.data.api.models.posts.PostReactionCountDto
 import app.pantopus.android.data.api.models.posts.PostReactionSummary
+import app.pantopus.android.data.api.models.posts.PostSignalCountDto
 import app.pantopus.android.data.api.models.posts.PostSource
 import app.pantopus.android.data.api.models.posts.permitsExternalPostShare
 import app.pantopus.android.data.api.models.pulse.PostLifecycleMetadata
@@ -50,6 +51,8 @@ data class FeedPost(
      * null while open. A value this build doesn't know shows no status.
      */
     val resolution: String? = null,
+    /** When an Ask was solved, or a lost or found thing claimed; null while open. */
+    @Json(name = "resolved_at") val resolvedAt: String? = null,
     /** When the post ends (S7): a heads-up's named time, or its type's window. */
     @Json(name = "expires_at") val expiresAt: String? = null,
     @Json(name = "post_metadata") val lifecycleMetadata: PostLifecycleMetadata? = null,
@@ -77,6 +80,13 @@ data class FeedPost(
     @Json(name = "event_end_date") val eventEndDate: String? = null,
     @Json(name = "event_venue") val eventVenue: String? = null,
     @Json(name = "lost_found_type") val lostFoundType: String? = null,
+    /** The point the post shows on the map; null without a place. */
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    /** What a Heads-up warns of (`road_hazard`, `power_outage`, …, `other`). */
+    @Json(name = "safety_alert_kind") val safetyAlertKind: String? = null,
+    /** How many chose each of the five signals ("Want to go"); only for a reader with `pulse_reinvented` on. */
+    val signals: List<PostSignalCountDto>? = null,
     @Json(name = "media_urls") val mediaUrls: List<String> = emptyList(),
     @Json(name = "media_thumbnails") val mediaThumbnails: List<String> = emptyList(),
     @Json(name = "media_types") val mediaTypes: List<String> = emptyList(),

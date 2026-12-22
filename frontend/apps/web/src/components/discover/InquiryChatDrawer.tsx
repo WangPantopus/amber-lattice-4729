@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import * as api from '@pantopus/api';
 import type { InquirySource } from '@pantopus/api';
 import ConversationView from '@/components/chat/ConversationView';
@@ -57,11 +58,18 @@ export default function InquiryChatDrawer({
     })();
   }, [businessUserId, source]);
 
-  // Escape key to close + focus trap
+  // Escape key to close + focus trap. One listener for as long as the drawer is open, so it hears a key before the panels
+  // the conversation opens: put on again with every new `onClose`, it came after them and closed the drawer with the panel.
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // A panel the conversation opened (Chat details, a photo, Report, Block's question) is over the drawer: the keys are its.
+      if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some((dialog) => dialog !== drawerRef.current)) return;
       if (e.key === 'Escape') {
-        onClose();
+        // Taken: the business's card on the map under this must not close with the same press.
+        e.preventDefault();
+        close.current();
         return;
       }
       // Simple focus trap
@@ -82,16 +90,27 @@ export default function InquiryChatDrawer({
       }
     };
     document.addEventListener('keydown', handleKeyDown);
-    // Focus the drawer on mount
-    drawerRef.current?.focus();
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, []);
 
-  return (
+  // The drawer takes the focus as it opens, and gives it back to the button that opened it.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => {
+    drawerRef.current?.focus();
+    return () => {
+      const active = document.activeElement;
+      if ((!active || active === document.body) && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [opener]);
+
+  // On document.body, after the app's bars (z-50 too) and before the sheets the conversation opens (a quote, Decline, a deposit:
+  // BottomSheet, z-50), so each covers the one before. Inside <main>, its own stacking context, the bars covered the header and
+  // the message box.
+  return createPortal(
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-[1000] bg-black/30 animate-fade-in"
+        className="fixed inset-0 z-50 bg-black/30 animate-fade-in"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -103,7 +122,7 @@ export default function InquiryChatDrawer({
         aria-modal="true"
         aria-labelledby={headingId}
         tabIndex={-1}
-        className="fixed top-0 right-0 bottom-0 z-[1001] w-full max-w-md bg-surface shadow-2xl flex flex-col animate-slide-in-right outline-none"
+        className="fixed top-0 right-0 bottom-0 z-50 w-full max-w-md bg-surface shadow-2xl flex flex-col animate-slide-in-right outline-none"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-app">
@@ -169,6 +188,7 @@ export default function InquiryChatDrawer({
           )}
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   );
 }

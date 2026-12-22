@@ -15,6 +15,7 @@ import { isPantopusMediaUrl } from '@/lib/media-hosts';
 import { personColor, personInitials } from '@/lib/personColor';
 import { visitorAddress } from '@/lib/server/visitorAddress';
 import { howText } from '@/components/profile/sources/inks';
+import { cardFonts } from '../_font';
 import { markDataUri } from '../_mark';
 
 export const runtime = 'edge';
@@ -115,6 +116,6 @@ export async function GET(req: NextRequest) {
       </div>
     ),
     // Crawlers keep a picture for a while: the page's link changes `v` whenever what the picture shows changes.
-    { width: 1200, height: 630, headers: { 'Cache-Control': 'public, max-age=300' } },
+    { width: 1200, height: 630, fonts: await cardFonts(), headers: { 'Cache-Control': 'public, max-age=300' } },
   );
 }

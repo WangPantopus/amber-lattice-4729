@@ -10,23 +10,26 @@
 import '@/components/reinvented/pulse/pulse.css';
 import './businessMap.css';
 import dynamic from 'next/dynamic';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { MapPin, Menu, Search, Store, X } from 'lucide-react';
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { List, MapPin, Menu, Search, Store, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { BusinessMapGroup, BusinessSuggestion, DiscoverySearchResult, MapBusinessMarker, MapBusinessesResponse, MapListing, SearchListing } from '@pantopus/api';
 import { useMe } from '@/lib/me';
 import { useMyHomeCenter } from '@/lib/myHomes';
 import { shareBusinessInvite } from '@/lib/businessInvite';
+import { DISCOVER_PATH, doorwayListHref, readMapOpening, type MapOpening } from '@/lib/doorway';
+import { queryKeys } from '@/lib/query-keys';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
+import { categoryLabel, MAX_RADIUS_MILES } from '@/components/discover/constants';
 import InquiryChatDrawer from '@/components/discover/InquiryChatDrawer';
 import PulseSheet, { type Rest } from '@/components/reinvented/pulse/PulseSheet';
 import PulseRail from '@/components/reinvented/pulse/PulseRail';
 import { openSideMenu } from '@/components/reinvented/pulse/sideMenu';
 import type { Box, Point } from '@/components/reinvented/pulse/listApi';
 import type { MapEngine } from '@/components/reinvented/pulse/pulseMapEngine';
-import { ListingCard, PantopusCard } from './BusinessCard';
+import { ListingCard, listingQuery, PantopusCard } from './BusinessCard';
 import SuggestBusinessModal from './SuggestBusinessModal';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 import ItemResults, { offerWord, ResultKinds } from '@/components/storefront/ItemResults';
@@ -44,10 +47,15 @@ const FLOAT_PX = 1024;
 const TOP_WIDE_PX = 64;
 const TOP_PHONE_PX = 112;
 /** Where the map opens with nothing kept and no home: the country, in bubbles. */
-const COUNTRY: { center: Point; zoom: number } = { center: { latitude: 39.5, longitude: -98.35 }, zoom: 4 };
+const COUNTRY: { center: Point; zoom: number; known: boolean } = { center: { latitude: 39.5, longitude: -98.35 }, zoom: 4, known: false };
 const HOME_ZOOM = 14;
+/** From this close the server sends the places themselves; further out, counts. */
+const PLACES_ZOOM = 13;
 /** A row chosen in the list flies to at least this zoom, where its pin has its icon. */
 const ROW_ZOOM = 16;
+/** A part of the map this many degrees across, or less, is a town and what is around it: small enough to search words in. */
+const TOWN_DEGREES = 1;
+const isTown = (box: Box) => box.north - box.south <= TOWN_DEGREES && box.east - box.west <= TOWN_DEGREES;
 const LIST_PAGE = 30;
 /** The search box moved this far (a share of the box) or the zoom this much: "Search this area". */
 const MOVED_SHARE = 0.25;
@@ -63,7 +71,11 @@ interface Kept {
   groups: BusinessMapGroup[];
   filters: Filters;
   find: string;
+  /** The part of the map those words were searched in; none while they wait for a town. */
+  searchedIn: Box | null;
   chosen: Chosen | null;
+  /** The list's own chip (Order, Book, Ask quote), which the map has no use for: its List button takes it back. */
+  intent: string | null;
 }
 
 const KEPT = 'pantopus.businessMap.view.';
@@ -77,7 +89,9 @@ function readKept(account: string): Kept | null {
       groups: Array.isArray(raw.groups) ? raw.groups.filter((g: string) => GROUP_CHIPS.some((c) => c.key === g)) : [],
       filters: { ...NO_FILTERS, ...(raw.filters || {}) },
       find: typeof raw.find === 'string' ? raw.find : '',
+      searchedIn: ['south', 'west', 'north', 'east'].every((side) => typeof raw.searchedIn?.[side] === 'number') ? raw.searchedIn : null,
       chosen: raw.chosen && (raw.chosen.kind === 'listing' ? typeof raw.chosen.id === 'string' : typeof raw.chosen.marker?.business_user_id === 'string') ? raw.chosen : null,
+      intent: typeof raw.intent === 'string' ? raw.intent : null,
     };
   } catch {
     return null;
@@ -103,23 +117,69 @@ function movedFrom(a: Box, b: Box): boolean {
   return dx > MOVED_SHARE || dy > MOVED_SHARE || scale > 0.5;
 }
 
+/** Leaflet's scale at which this many miles either side of a point fit in the part of the map left open, no closer than a home. */
+function zoomHolding(miles: number, lat: number): number {
+  const wide = window.innerWidth >= WIDE_PX + 64;
+  const open = wide ? Math.min(window.innerWidth - 480, window.innerHeight - 128) : Math.min(window.innerWidth, window.innerHeight / 2 - TOP_PHONE_PX);
+  const metresAPixel = (2 * miles * 1609.344) / Math.max(200, open);
+  return Math.min(HOME_ZOOM, Math.max(COUNTRY.zoom, Math.log2((156_543 * Math.cos((lat * Math.PI) / 180)) / metresAPixel)));
+}
+
 /** One row of the list: a business on Pantopus or a listing. */
 type Row =
   | { kind: 'business'; key: string; result: DiscoverySearchResult; marker: MapBusinessMarker | null }
   | { kind: 'marker'; key: string; marker: MapBusinessMarker }
   | { kind: 'listing'; key: string; listing: SearchListing };
 
-export default function BusinessMapScreen() {
-  const account = useMe().data?.id ?? null;
-  // The view kept on this device is the account's: the map is made once that is known (the board waits, empty, till then).
-  if (!account) return <div className="rp-board bm-board" data-testid="business-map" />;
-  return <BusinessMap key={account} account={account} />;
+/**
+ * What another screen opens the map on (lib/doorway.ts): the list's words and chips, or one place. Read once and taken out of
+ * the address, so a reload, or Back from a business's page, opens the map as it was left.
+ */
+function useOpening(): { on: MapOpening | null; serial: number } {
+  const params = useSearchParams();
+  const [opening, setOpening] = useState(() => ({ on: readMapOpening(params), serial: 0 }));
+  const read = useRef(opening.on ? params.toString() : null);
+  useEffect(() => {
+    const on = readMapOpening(params);
+    if (on && read.current !== params.toString()) setOpening((was) => ({ on, serial: was.serial + 1 }));
+    read.current = on ? params.toString() : null;
+    if (on) window.history.replaceState(null, '', DISCOVER_PATH);
+  }, [params]);
+  return opening;
 }
 
-function BusinessMap({ account }: { account: string }) {
+export default function BusinessMapScreen() {
+  const account = useMe().data?.id ?? null;
+  const opening = useOpening();
+  // The view kept on this device is the account's: the map is made once that is known (the board waits, empty, till then).
+  if (!account) return <div className="rp-board bm-board" data-testid="business-map" />;
+  return <BusinessMap key={`${account}:${opening.serial}`} account={account} opening={opening.on} />;
+}
+
+/** What the map starts with: as it was left. Opened on what a list shows (its words, a place, all its places), that, with no kind or filter of its own to hide it. */
+function viewFor(account: string, opening: MapOpening | null) {
+  const left = readKept(account);
+  const groups = left?.groups ?? [];
+  const filters = left?.filters ?? NO_FILTERS;
+  if (!opening)
+    return { left, groups, filters, find: left?.find ?? '', searchedIn: left?.searchedIn ?? null, chosen: left?.chosen ?? null, intent: left?.intent ?? null };
+  const own = !opening.words && !opening.place && !opening.miles;
+  return {
+    left,
+    groups: own ? groups : [],
+    filters: { ...(own ? filters : NO_FILTERS), open_now: !!opening.openNow },
+    find: opening.words ?? '',
+    searchedIn: null,
+    chosen: opening.place ? ({ kind: 'listing', id: opening.place } as const) : null,
+    intent: opening.intent ?? null,
+  };
+}
+
+function BusinessMap({ account, opening }: { account: string; opening: MapOpening | null }) {
   const router = useRouter();
+  const client = useQueryClient();
   const home = useMyHomeCenter();
-  const [kept] = useState(() => readKept(account));
+  const [view] = useState(() => viewFor(account, opening));
 
   // ── The board's shape (as the Pulse board reads it) ──
   const board = useRef<HTMLDivElement>(null);
@@ -154,10 +214,30 @@ function BusinessMap({ account }: { account: string }) {
     else delete el.dataset.moving;
   }, []);
 
+  // The map opens on the place, or around where the list looked (for its words, or for all of its nearby places); else where it
+  // was left, at home, where the list looks, or on the country.
+  const start = useMemo(
+    () => {
+      const at = (point: { lat: number; lng: number }, zoom: number) => ({ center: { latitude: point.lat, longitude: point.lng }, zoom, known: true });
+      const looked = opening && client.getQueryData<{ lat: number; lng: number }>(queryKeys.discoverCenter());
+      if (opening?.at) return at(opening.at, ROW_ZOOM);
+      if (looked && (opening.words || opening.miles || opening.place)) {
+        // No wider than the list itself looks: with nothing that near, the server looks farther and the map glides to the closest.
+        const holding = opening.miles ? zoomHolding(Math.min(opening.miles, MAX_RADIUS_MILES), looked.lat) : HOME_ZOOM;
+        return at(looked, opening.words ? holding : Math.max(PLACES_ZOOM, holding));
+      }
+      if (view.left) return { center: view.left.center, zoom: view.left.zoom, known: false };
+      return home || looked ? at((home || looked)!, HOME_ZOOM) : COUNTRY;
+    },
+    // Only the first answer counts: the map is made once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   // ── What is asked for ──
-  const [groups, setGroups] = useState<BusinessMapGroup[]>(kept?.groups ?? []);
-  const [filters, setFilters] = useState<Filters>(kept?.filters ?? NO_FILTERS);
-  const [typed, setTyped] = useState(kept?.find ?? '');
+  const [groups, setGroups] = useState<BusinessMapGroup[]>(view.groups);
+  const [filters, setFilters] = useState<Filters>(view.filters);
+  const [typed, setTyped] = useState(view.find);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [activeSuggest, setActiveSuggest] = useState(-1);
   const [liveSuggestions, setLiveSuggestions] = useState<BusinessSuggestion[]>([]);
@@ -166,10 +246,14 @@ function BusinessMap({ account }: { account: string }) {
   const [searchedAddress, setSearchedAddress] = useState<{ label: string; shortLabel: string; latitude: number; longitude: number; isAddress: boolean } | null>(null);
   const searchWrap = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const lastExpandedKey = useRef<string>('');
+  /** The search the map last glided for; one kept from before had its glide. */
+  const lastExpandedKey = useRef(view.searchedIn ? `${view.find}|${boxKey(view.searchedIn)}` : '');
+  /** Words the map opens on with no place known for them: they wait in the search box until the map is on a town, so the whole country isn't searched. */
+  const [waitingWords, setWaitingWords] = useState(start.known || view.searchedIn ? '' : view.find);
   /** The words searched, and the part of the map they were searched in. */
-  const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(kept?.find ? { q: kept.find, box: null } : null);
-  const [chosen, setChosen] = useState<Chosen | null>(kept?.chosen ?? null);
+  const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(view.find && !waitingWords ? { q: view.find, box: view.searchedIn } : null);
+  const stillWaiting = !searched && typed.trim() === waitingWords ? waitingWords : '';
+  const [chosen, setChosen] = useState<Chosen | null>(view.chosen);
   /** Wave D: with words searched, things to buy or book nearby instead of the businesses. */
   const [asItems, setAsItems] = useState(false);
   /** A listing chosen from the list, kept so its pin is drawn even where the map's last read didn't hold it. */
@@ -181,15 +265,8 @@ function BusinessMap({ account }: { account: string }) {
   const engine = useRef<MapEngine | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  // The map opens where it was left, else at home, else on the country.
-  const start = useMemo(
-    () => (kept ? { center: kept.center, zoom: kept.zoom } : home ? { center: { latitude: home.lat, longitude: home.lng }, zoom: HOME_ZOOM } : COUNTRY),
-    // Only the first answer counts: the map is made once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
   // A home that arrives after the map was made on the country (a first visit): the map goes there once.
-  const wentHome = useRef(!!kept || !!home);
+  const wentHome = useRef(start !== COUNTRY);
   useEffect(() => {
     if (wentHome.current || !home) return;
     wentHome.current = true;
@@ -209,8 +286,8 @@ function BusinessMap({ account }: { account: string }) {
   // Kept on the device, so a reload opens the same view, chips, words and card.
   useEffect(() => {
     if (!map) return;
-    keep(account, { center: map.openCenter, zoom: map.zoom, groups, filters, find: searched?.q ?? '', chosen });
-  }, [account, map, groups, filters, searched, chosen]);
+    keep(account, { center: map.openCenter, zoom: map.zoom, groups, filters, find: searched?.q ?? stillWaiting, searchedIn: searched?.box ?? null, chosen, intent: view.intent });
+  }, [account, map, groups, filters, searched, stillWaiting, chosen, view]);
 
   // ── The map's read: listings (pins, or count bubbles) and the businesses on Pantopus in the whole view ──
   const groupsParam = groups.length ? [...groups].sort().join(',') : undefined;
@@ -247,7 +324,14 @@ function BusinessMap({ account }: { account: string }) {
   useEffect(() => {
     if (searched && !searched.box && map) setSearched({ q: searched.q, box: map.open });
   }, [searched, map]);
-  const listing = !!listBox && (!!words || mode === 'pins');
+  // The words that waited are searched on the first town the map comes to, unless the search box says something else by then.
+  useEffect(() => {
+    if (!waitingWords || !map || !isTown(map.open)) return;
+    setWaitingWords('');
+    if (stillWaiting) setSearched({ q: stillWaiting, box: map.open });
+  }, [waitingWords, stillWaiting, map]);
+  // While words wait for a town the list says so instead: nothing is read for it.
+  const listing = !!listBox && (!!words || (mode === 'pins' && !stillWaiting));
   // The box alone says where (CONTRACT §7): the businesses on Pantopus and the listings both from the part in view, nearest
   // its middle first. Distances are worked out here, from the home or the device.
   const list = useInfiniteQuery({
@@ -261,7 +345,8 @@ function BusinessMap({ account }: { account: string }) {
           listings: 1,
           ...(groupsParam ? { groups: groupsParam } : {}),
           ...(filters.open_now ? { open_now: true } : {}),
-          ...(filters.on_pantopus ? { on_pantopus: true } : {}),
+          // Without words, the places around are read for a town, never for the whole country.
+          ...(filters.on_pantopus || (!words && !isTown(listBox!)) ? { on_pantopus: true } : {}),
           ...(filters.verified ? { verified: true, verified_only: true } : {}),
           page: pageParam,
           listings_page: pageParam,
@@ -327,6 +412,14 @@ function BusinessMap({ account }: { account: string }) {
   const listingsTotal = filters.on_pantopus || filters.verified ? 0 : firstPage?.listings_total ?? 0;
 
   // ── What the map draws ──
+  // The chosen listing's pin: the row's own, else (a place the map was opened on, a card kept over a reload) its card's read.
+  const chosenListing = chosen?.kind === 'listing' ? chosen.id : null;
+  const card = useQuery({ ...listingQuery(chosenListing ?? ''), enabled: !!chosenListing }).data?.listing;
+  const pin = useMemo<MapListing | null>(() => {
+    if (!chosenListing || chosenPin?.id === chosenListing) return chosenListing ? chosenPin : null;
+    if (!card || card.serves_area || card.lat == null || card.lng == null) return null;
+    return { id: card.id, name: card.name, group: card.group, category: card.category, lat: card.lat, lng: card.lng, open_now: card.open_now, brand: null };
+  }, [chosenListing, chosenPin, card]);
   // With words searched, the map shows what they found: the listings the search gave, and the businesses it named.
   const drawnListings = useMemo(() => {
     const drawn: MapListing[] = !words
@@ -337,9 +430,8 @@ function BusinessMap({ account }: { account: string }) {
       .filter((r): r is Extract<Row, { kind: 'listing' }> => r.kind === 'listing' && r.listing.lat != null && r.listing.lng != null && !r.listing.serves_area)
       .map((r) => ({ id: r.listing.id, name: r.listing.name, group: r.listing.group, category: r.listing.category, lat: r.listing.lat!, lng: r.listing.lng!, open_now: r.listing.open_now, brand: null }));
     // The chosen one stays on the map.
-    if (chosen?.kind === 'listing' && chosenPin?.id === chosen.id && !drawn.some((l) => l.id === chosenPin.id)) return [...drawn, chosenPin];
-    return drawn;
-  }, [words, mode, answer, rows, chosen, chosenPin]);
+    return pin && !drawn.some((l) => l.id === pin.id) ? [...drawn, pin] : drawn;
+  }, [words, mode, answer, rows, pin]);
   const drawnMarkers = useMemo(() => {
     let drawn = markers;
     if (words) {
@@ -350,7 +442,6 @@ function BusinessMap({ account }: { account: string }) {
     if (chosen?.kind === 'business' && !drawn.some((m) => m.business_user_id === chosen.marker.business_user_id)) return [...drawn, chosen.marker];
     return drawn;
   }, [words, markers, rows, chosen]);
-  const chosenListing = chosen?.kind === 'listing' ? chosen.id : null;
   const chosenBusiness = chosen?.kind === 'business' ? chosen.marker.business_user_id : null;
   const layer = useMemo(
     () => ({ listings: drawnListings, cells: !words && mode === 'cells' ? answer?.cells ?? [] : [], chosen: chosenListing }),
@@ -549,10 +640,15 @@ function BusinessMap({ account }: { account: string }) {
   const cellsTotal = (answer?.cells ?? []).reduce((s, c) => s + c.count, 0);
   const viewTotal = answer?.listings_total ?? cellsTotal;
   const waiting = (listing && list.isFetching && !list.isFetchingNextPage) || mapRead.isFetching;
+  // The map's own read failed, and there are no words whose list could still answer.
+  const mapFailed = mapRead.isError && !answer && !listing;
+  /** The words that wait, while the map isn't on a town. */
+  const zoomInFor = map && !isTown(map.open) ? stillWaiting : '';
   let line: string;
   let sub: string | null = null;
-  if (!answer && !mapRead.isError) line = 'Finding businesses…';
-  else if (mapRead.isError && !answer) line = 'Couldn’t load businesses';
+  if (zoomInFor) line = `Zoom in to look for “${zoomInFor}”`;
+  else if (!answer && !mapRead.isError) line = 'Finding businesses…';
+  else if (mapFailed || (list.isError && !list.data)) line = 'Couldn’t load businesses';
   else if (!words && mode === 'zoom_in') line = 'Zoom in to see businesses';
   else if (!words && mode === 'cells') {
     line = `${viewTotal.toLocaleString('en-US')} businesses in view`;
@@ -576,6 +672,8 @@ function BusinessMap({ account }: { account: string }) {
   const attribution = answer?.attribution ?? null;
 
   const rowsFor = () => {
+    // The line above says what for.
+    if (zoomInFor) return <Empty title="Move in on a town" body="Or search a city or an address." />;
     if (!words && mode === 'zoom_in')
       return (
         <Empty title="Zoom in to see businesses" body="Move in on a town, or search for a kind of business or a name." />
@@ -595,10 +693,18 @@ function BusinessMap({ account }: { account: string }) {
           )}
         </>
       );
-    if (list.isError && !list.data)
+    if (mapFailed || (list.isError && !list.data))
       return (
         <Empty title="Couldn’t load the list" body="Check your connection.">
-          <button type="button" className="bm-action" data-first onClick={() => void list.refetch()}>
+          <button
+            type="button"
+            className="bm-action"
+            data-first
+            onClick={() => {
+              if (mapRead.isError) void mapRead.refetch();
+              if (list.isError) void list.refetch();
+            }}
+          >
             Try again
           </button>
         </Empty>
@@ -816,6 +922,11 @@ function BusinessMap({ account }: { account: string }) {
               onSuggestionsChange={setLiveSuggestions}
             />
           </div>
+          {/* Back to Order, book & shop's list, with the words searched here and its chips (its Map button opens this map). */}
+          <button type="button" className="bm-list" onClick={() => router.push(doorwayListHref(words || stillWaiting, { intent: view.intent, openNow: filters.open_now }))} data-testid="business-map-list">
+            <List size={18} aria-hidden />
+            List
+          </button>
           {wide && chips}
         </div>
         {!wide && chips}
@@ -897,12 +1008,7 @@ function BusinessMap({ account }: { account: string }) {
         </ErrorBoundary>
       </div>
 
-      {/* Over the app's top bar too (data-covers-shell lifts the page's layer), so its own header and close button show. */}
-      {chatWith && (
-        <div data-covers-shell="">
-          <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} source="business_map" onClose={() => setChatWith(null)} />
-        </div>
-      )}
+      {chatWith && <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} source="business_map" onClose={() => setChatWith(null)} />}
 
       {missingModalOpen && (
         <SuggestBusinessModal
@@ -953,7 +1059,7 @@ function ListingRow({ listing: l, here, onPick }: { listing: SearchListing; here
 
 function BusinessRow({ result: r, marker, here, onPick }: { result: DiscoverySearchResult; marker: MapBusinessMarker | null; here: Here | null; onPick(): void }) {
   const dist = marker ? distanceLine(here, marker.latitude, marker.longitude)?.replace(/ from .*/, '') : null;
-  const kind = r.categories?.[0] || null;
+  const kind = r.categories?.[0] ? categoryLabel(r.categories[0]) : null;
   return (
     <button type="button" className="bm-row" onClick={onPick}>
       <span className="bm-tile bm-tile-pantopus" aria-hidden="true">
@@ -978,7 +1084,7 @@ function BusinessRow({ result: r, marker, here, onPick }: { result: DiscoverySea
 
 function MarkerRow({ marker: m, here, onPick }: { marker: MapBusinessMarker; here: Here | null; onPick(): void }) {
   const dist = distanceLine(here, m.latitude, m.longitude)?.replace(/ from .*/, '') ?? null;
-  const kind = m.categories?.[0] || null;
+  const kind = m.categories?.[0] ? categoryLabel(m.categories[0]) : null;
   return (
     <button type="button" className="bm-row" onClick={onPick}>
       <span className="bm-tile bm-tile-pantopus" aria-hidden="true">

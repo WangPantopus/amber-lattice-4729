@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'react';
 import { useMouseDragScroll } from './mouseDragScroll';
 import { MomentFace } from '@/components/moments/MomentFace';
 import { colors } from '@/components/moments/momentState';
-import { statusLine } from './PostRow';
+import { kindLine } from './kindNames';
 import { MAP_TIMES, MAP_TIME_WORDS, ticketWhen, type MapTime } from './listApi';
 import type { Pin } from './pins';
 
@@ -93,15 +93,13 @@ function Card({ pin, now }: { pin: Pin; now: number }) {
   }
   if (pin.type === 'mark') {
     const post = pin.mark.post;
-    const status = pin.mark.heads_up ? { words: 'Heads-up', tone: 'alert' } : statusLine(post);
+    const status = kindLine(post);
     const words = (post.title || post.content || '').trim();
     return (
       <span className="rp-card-words rp-card-wide">
-        {status && (
-          <span className="rp-status" data-tone={status.tone}>
-            {status.words}
-          </span>
-        )}
+        <span className="rp-status" data-tone={status.tone}>
+          {status.words}
+        </span>
         <strong className="rp-card-clamp">{words || 'Post'}</strong>
         {post.location_name && <span className="rp-card-line">{post.location_name}</span>}
       </span>

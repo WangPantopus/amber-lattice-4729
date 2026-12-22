@@ -12,6 +12,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import UIKit
 
 @Observable
 @MainActor
@@ -30,16 +31,79 @@ final class ReinventedHomePrompt {
         self.defaults = defaults
     }
 
-    /// The server offered it after a post (`offered`): shown once per account, a moment after the composer has closed.
+    /// Counts the offers taken: Pulse asks when it is quiet.
+    private(set) var offers = 0
+    /// When this run of the app took the offer; nil for one kept from before.
+    @ObservationIgnored private var offeredAt: Date?
+    @ObservationIgnored private var answered = false
+
+    /// The server offered it after a post (`offered`): kept until Pulse can ask (`askWhenQuiet`), once per account.
     func offer(if offered: Bool) {
-        guard offered, PulseReinventedFlags.shared.isOn, case let .signedIn(user) = AuthManager.shared.state else { return }
-        let key = "pantopus.homePrompt.shown.\(user.id)"
-        guard !defaults.bool(forKey: key) else { return }
-        defaults.set(true, forKey: key)
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(900))
-            isPresented = true
+        guard offered, PulseReinventedFlags.shared.isOn, let user, !defaults.bool(forKey: Self.shown(user)) else { return }
+        defaults.set(true, forKey: Self.waits(user))
+        offeredAt = Date()
+        offers += 1
+    }
+
+    /// While Pulse is in front: asks 8 seconds after the new post was shown or later, with nothing open over it, no
+    /// finger on the screen and a quiet second (founder, 2026-12-21: it used to come over the post just made). Pulse left
+    /// before that ends this; coming back starts it again.
+    func askWhenQuiet() async {
+        guard let user, defaults.bool(forKey: Self.waits(user)) else { return }
+        var quiet = 0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(250))
+            // Set since the server offered it: nothing to ask any more.
+            if RootTabOrder.knownHome(defaults: defaults) { return defaults.removeObject(forKey: Self.waits(user)) }
+            guard isDue, ReinventedFront.isClear, !ReinventedFront.isTouched else {
+                quiet = 0
+                continue
+            }
+            quiet += 1
+            if quiet >= 4, await ask() {
+                defaults.set(true, forKey: Self.shown(user))
+                defaults.removeObject(forKey: Self.waits(user))
+                return
+            }
         }
+    }
+
+    /// Eight seconds after its row showed; for a post that never came to show (held for review), a while after it, and
+    /// never while a Moment's files are still going up or its row is still to be shown.
+    private var isDue: Bool {
+        let own = ReinventedOwnPost.shared
+        guard own.waiting == nil else { return false }
+        if let shownAt = own.shownAt, shownAt >= offeredAt ?? .distantPast { return Date().timeIntervalSince(shownAt) >= 8 }
+        guard let offeredAt else { return true }
+        return Date().timeIntervalSince(offeredAt) >= 60 && !MomentsUploader.shared.postings.contains { $0.phase != .live }
+    }
+
+    /// Whether the question really came up: something else opening at that moment can keep it away.
+    private func ask() async -> Bool {
+        answered = false
+        isPresented = true
+        try? await Task.sleep(for: .milliseconds(700))
+        if answered || (isPresented && !ReinventedFront.isClear) { return true }
+        isPresented = false
+        return false
+    }
+
+    /// A button of it was tapped.
+    func answer() {
+        answered = true
+    }
+
+    private var user: String? {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return nil }
+        return user.id
+    }
+
+    private static func shown(_ user: String) -> String {
+        "pantopus.homePrompt.shown.\(user)"
+    }
+
+    private static func waits(_ user: String) -> String {
+        "pantopus.homePrompt.waits.\(user)"
     }
 }
 
@@ -50,8 +114,11 @@ struct ReinventedHomePromptModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert(ReinventedHomePrompt.words, isPresented: $prompt.isPresented) {
-            Button("Set my Home", action: onSetHome)
-            Button("Not now", role: .cancel) {}
+            Button("Set my Home") {
+                prompt.answer()
+                onSetHome()
+            }
+            Button("Not now", role: .cancel) { prompt.answer() }
         }
     }
 }

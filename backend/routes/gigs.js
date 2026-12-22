@@ -47,6 +47,7 @@ const optionalAuth = require('../middleware/optionalAuth');
 const homeTaskGigService = require('../services/homeTaskGigService');
 const gigPricingService = require('../services/gig/gigPricingService');
 const { canonicalGigCategory } = require('../services/magicTaskService');
+const liveCards = require('../services/liveCards');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
 const { haversineMiles } = require('../utils/geo');
 const { hasUsableCoordinates } = require('../services/seederProvisioningService');
@@ -663,6 +664,8 @@ async function getViewerSavedGigIds(userId, gigIds) {
  * Payload is lightweight — clients refetch what they need.
  */
 function emitGigUpdate(req, gigId, eventType) {
+  // The task's live cards, on phones where the app may be closed.
+  liveCards.followTask(gigId, eventType);
   const io = req.app.get('io');
   if (!io) return;
   io.to(`gig:${gigId}`).emit(`gig:${eventType}`, {
@@ -7623,6 +7626,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
         .catch(notifyErr => logger.warn('No-show notice failed', { gigId, error: notifyErr.message }));
     }
 
+    liveCards.followTask(gigId, 'status-change');
     logger.info('No-show reported', {
       gigId,
       reportedBy: userId,

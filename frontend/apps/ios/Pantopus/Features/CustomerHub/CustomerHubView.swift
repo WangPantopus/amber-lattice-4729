@@ -33,9 +33,8 @@ public struct CustomerHubView: View {
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
             .accessibilityIdentifier("customerHub")
+            // The list reads itself on every arrival: something may have been paid or answered since.
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            // Every arrival: something may have been paid or answered since.
-            .task { await viewModel.refresh() }
             // The receipt, with the system's own Share and Save.
             .quickLookPreview($viewModel.paper)
             .sheet(item: $viewModel.writing) { model in

@@ -4,9 +4,8 @@
 // `scripts/business-catalog/lib/validateAddresses.cjs` (docs/product/business-catalog-v2/02-data-and-api-contracts.md §2.2).
 //
 // Schema: state, zip5, house_num, street_norm, lat, lng, quality, use
-// `street_norm` is `pre|name|suffix|post` as the registry's own parser reads an address (addressKey.js), so a listing's
-// "15005 SE 172nd Avenue" and a county's "172 AVE" with SE in its own column join. compactKey() below is the only place
-// the key is made: the catalog reads a listing's street with it too.
+// `street_norm` is `pre|name|suffix|post` as backend/services/propertyRecords/compactKey.js makes it: the catalog reads a
+// listing's street with the same function, so the two join.
 //
 // Streams normalized building/property rows per county straight to a temp NDJSON file (O(1) JS heap even for
 // 15M-address states like CA/TX) and lets DuckDB deduplicate per `(zip5, house_num, street_norm)` and write
@@ -16,7 +15,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { QUALITIES } = require('../../../backend/services/propertyRecords/registryFormat');
-const { parse, zip5 } = require('../../../backend/services/propertyRecords/addressKey');
+const { zip5 } = require('../../../backend/services/propertyRecords/addressKey');
+const { keyOf } = require('../../../backend/services/propertyRecords/compactKey');
 
 const QUALITY_RANK = new Map(QUALITIES.map((q, i) => [q, i]));
 const USE_LABEL = { c: 'commercial', r: 'residential', m: 'mixed' };
@@ -27,35 +27,6 @@ function qualityRank(q) {
 
 function useLabel(code) {
   return USE_LABEL[code] || 'unknown';
-}
-
-// One highway has many names: US-101, Highway 101, Hwy 101, State Route 410, WA-410. At one house number in one ZIP its
-// number says which it is. A county road keeps its own name.
-const HIGHWAY = /^(US|SR|HIGHWAY|ROUTE|UNITED STATES HIGHWAY|[A-Z]{2}) (\d+[A-Z]?)$/;
-
-function roadOf({ name, suffix }, state) {
-  if (suffix === 'HWY' && /^\d+[A-Z]?$/.test(name)) return { name: `HWY ${name}`, suffix: '' };
-  const [, word = '', number] = HIGHWAY.exec(name) || [];
-  return number && (word.length !== 2 || word === 'US' || word === 'SR' || word === state) ? { name: `HWY ${number}`, suffix: '' } : { name, suffix };
-}
-
-/** The join key of an address the parser has read: the house number without padding, and `pre|name|suffix|post`. */
-function keyOf(address, state) {
-  const { name, suffix } = roadOf(address, state);
-  return {
-    house_num: String(address.number).replace(/^0+(?=\d)/, ''),
-    street_norm: [address.pre, name, suffix, address.post].map((part) => part || '').join('|'),
-  };
-}
-
-/**
- * `{ zip5, house_num, street_norm }` for a written street line, or null for one with no house on a street: a PO box, a
- * rural route, a missing house number or ZIP.
- */
-function compactKey(street, zipcode, state) {
-  const zip = zip5(zipcode);
-  const address = zip ? parse(street, '', { state, zip }) : null;
-  return address?.form === 'street' ? { zip5: zip, ...keyOf(address, state) } : null;
 }
 
 /**
@@ -190,4 +161,4 @@ function createCompactStateCollector(state, workDir) {
   return { addRecords, writeParquet, size: () => writtenRaw };
 }
 
-module.exports = { createCompactStateCollector, compactKey, qualityRank, useLabel };
+module.exports = { createCompactStateCollector, qualityRank, useLabel };

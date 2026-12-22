@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.feed.reinvented.after
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.posts.PostCreateRequest
@@ -9,15 +10,22 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.moments.MomentMediaFile
 import app.pantopus.android.data.plans.PlanLocationResolver
 import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
+import app.pantopus.android.data.pulse.MADE_FROM_KEY
+import app.pantopus.android.data.pulse.MADE_FROM_PULSE
 import app.pantopus.android.data.pulse.StudioPostRepository
+import app.pantopus.android.ui.screens.feed.reinvented.PulsePress
+import app.pantopus.android.ui.screens.feed.reinvented.PulseRefusal
 import app.pantopus.android.ui.screens.moments.compose.ComposePin
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.screens.moments.studio.StudioMotion
 import app.pantopus.android.ui.screens.moments.studio.sentStamps
 import app.pantopus.android.ui.screens.moments.studio.stampElevation
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -36,7 +44,16 @@ class StudioPostViewModel
         private val repository: StudioPostRepository,
         private val locations: PlanLocationResolver,
         private val postsRefresh: PulsePostsRefreshNotifier,
+        savedState: SavedStateHandle,
     ) : ViewModel() {
+        /** The Studio was opened from the new Pulse's +: the new post shows first in its list there. */
+        private val fromPulse = savedState.get<String>(MADE_FROM_KEY) == MADE_FROM_PULSE
+
+        private val _presses = MutableSharedFlow<PulsePress>(extraBufferCapacity = 4)
+
+        /** What became of each press on Post, for the counting. */
+        val presses: SharedFlow<PulsePress> = _presses.asSharedFlow()
+
         private val _posting = MutableStateFlow(false)
         val posting: StateFlow<Boolean> = _posting.asStateFlow()
 
@@ -76,8 +93,8 @@ class StudioPostViewModel
             val draft = StudioPostState.draft.value
             val kind = state.studioPostKind(draft) ?: return false
             if (_posting.value) return true
-            state.studioKindBlocker(draft)?.let { blocker ->
-                _note.value = blocker
+            state.studioKindBlocker(draft)?.let { (why, words) ->
+                refused(why, words)
                 return true
             }
             val requestId = draft.requestId ?: UUID.randomUUID().toString()
@@ -88,7 +105,7 @@ class StudioPostViewModel
             viewModelScope.launch {
                 val ready = readyForKind(state)
                 if (ready == null) {
-                    _note.value = "The picture could not be confirmed. Try again."
+                    refused(PulseRefusal.Details, "The picture could not be confirmed. Try again.")
                 } else if (send(ready, kind, draft.copy(requestId = requestId), motion)) {
                     StudioPostState.reset()
                     onDone()
@@ -96,6 +113,14 @@ class StudioPostViewModel
                 _posting.value = false
             }
             return true
+        }
+
+        private fun refused(
+            why: PulseRefusal,
+            words: String,
+        ) {
+            _note.value = words
+            _presses.tryEmit(PulsePress.Refused(why))
         }
 
         private suspend fun send(
@@ -113,26 +138,32 @@ class StudioPostViewModel
             val studio = studioFields(state, kind, draft, pin.takeIf { placed }, fresh, photo != null)
             return when (val made = repository.create(request, studio)) {
                 is NetworkResult.Failure -> {
-                    _note.value = made.error.displayMessage("Couldn't post. Try again.")
+                    refused(PulseRefusal.Server, made.error.displayMessage("Couldn't post. Try again."))
                     false
                 }
                 is NetworkResult.Success -> {
                     val postId = made.data
                     when {
                         postId == null -> {
-                            _note.value = "Post could not be confirmed. Try again."
+                            refused(PulseRefusal.Server, "Post could not be confirmed. Try again.")
                             false
                         }
                         photo != null && !repository.sendPhoto(postId, photo) { motion?.fileFor(state) } -> {
                             // The post is made: Post again sends the same request (its id), then the photo again.
+                            _presses.tryEmit(PulsePress.Sent)
                             _note.value = "Post saved. The photo could not be confirmed. Try again."
                             false
                         }
                         else -> {
+                            _presses.tryEmit(PulsePress.Sent)
                             postsRefresh.notifyPostCreated(
-                                postId = postId,
-                                latitude = request.latitude ?: request.gpsLatitude,
-                                longitude = request.longitude ?: request.gpsLongitude,
+                                PulsePostsRefreshNotifier.CreatedPost(
+                                    postId = postId,
+                                    latitude = request.latitude ?: request.gpsLatitude,
+                                    longitude = request.longitude ?: request.gpsLongitude,
+                                    toConnections = !placed,
+                                    fromPulse = fromPulse,
+                                ),
                             )
                             true
                         }
@@ -169,7 +200,7 @@ class StudioPostViewModel
                 postAs = if (madeUp) "pen_name" else "personal",
                 latitude = at?.first?.takeIf { placed },
                 longitude = at?.second?.takeIf { placed },
-                locationName = venue?.name?.takeIf { placed },
+                locationName = state.studioPlaceName()?.takeIf { placed },
                 // The picked venue's key, so a Spot or an Event at a venue keeps its tag, as the web sends it (and Eyes on needs it).
                 geocodePlaceId = venue?.placeId?.takeIf { placed && it.startsWith("osm:") },
                 gpsTimestamp = fresh?.at?.toString(),

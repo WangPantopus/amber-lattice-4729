@@ -92,7 +92,7 @@ public struct PulsePostPurposePickerView: View {
                         Icon(purposeIcon(purpose), size: 18, strokeWidth: 2, color: accent)
                     }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(purpose.label)
+                    Text(purpose.shownLabel)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
                         .lineLimit(1)
@@ -117,7 +117,7 @@ public struct PulsePostPurposePickerView: View {
             .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(purpose.label). \(purposeDescription(purpose))")
+        .accessibilityLabel("\(purpose.shownLabel). \(purposeDescription(purpose))")
         .accessibilityIdentifier("pulsePurpose-\(purpose.rawValue)")
     }
 

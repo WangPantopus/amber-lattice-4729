@@ -26,6 +26,8 @@ struct NavigationDrawerView: View {
     /// "Send a Christmas card" above Manage in the personal menu, while cards
     /// are open (TABCARD): the send flow. Nil leaves the row out.
     var onSendChristmasCard: (@MainActor () -> Void)?
+    /// "Live page" under a business's name: its public page.
+    var onOpenLivePage: (@MainActor () -> Void)?
 
     /// The panel's widest: more than it is on any iPhone (440 × 0.82 = 361 pt), so only a wide screen is capped.
     private static let maxPanelWidth: CGFloat = 400
@@ -42,6 +44,7 @@ struct NavigationDrawerView: View {
                         // Each opening, and each Home or Business picked: what
                         // the person may open there decides its rows.
                         .task(id: viewModel.accessKey) { await viewModel.loadAccess() }
+                        .task(id: viewModel.accessKey) { await viewModel.loadOrdersNow() }
                 }
             }
             .animation(.easeOut(duration: 0.22), value: isPresented)
@@ -123,72 +126,94 @@ struct NavigationDrawerView: View {
     // MARK: Context pill
 
     /// The pill drops the switcher down (and folds it back up): Personal, the
-    /// person's Homes and Businesses (founder, 2026-12-03).
+    /// person's Homes and Businesses (founder, 2026-12-03). In a business, its
+    /// state is on a line under it (spec 3.3).
     private var contextPill: some View {
         let pillar = viewModel.pillar
         let open = viewModel.isSwitcherOpen
-        return Button {
-            withAnimation(.easeOut(duration: 0.18)) { viewModel.isSwitcherOpen.toggle() }
-            if !open { onSwitcherOpened?() }
-        } label: {
-            HStack(spacing: Spacing.s3) {
-                pillIdentity(pillar: pillar)
-                Spacer(minLength: Spacing.s2)
-                // The explicit "Switch ⌄" cue (spec NAV-4, 2026-12-20).
-                HStack(spacing: 3) {
-                    Text("Switch")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundStyle(pillar.tint)
-                        .lineLimit(1)
-                        .fixedSize()
-                    Icon(open ? .chevronUp : .chevronDown, size: 14, strokeWidth: 2.6, color: pillar.tint)
+        return VStack(alignment: .leading, spacing: Spacing.s0) {
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) { viewModel.isSwitcherOpen.toggle() }
+                if !open { onSwitcherOpened?() }
+            } label: {
+                // The whole name: "Switch" beside it where both fit on a line, else under it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s3) {
+                        pillAvatar(pillar)
+                        pillNames(pillar, lines: 1)
+                        Spacer(minLength: Spacing.s2)
+                        switchCue(pillar, open: open)
+                    }
+                    HStack(alignment: .top, spacing: Spacing.s3) {
+                        pillAvatar(pillar)
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            pillNames(pillar, lines: 2)
+                            switchCue(pillar, open: open)
+                        }
+                        Spacer(minLength: Spacing.s0)
+                    }
                 }
-                .padding(.horizontal, Spacing.s2)
-                .frame(minHeight: 28)
-                .background(Theme.Color.appSurface.opacity(0.7), in: Capsule())
-                .overlay(Capsule().stroke(pillar.tint.opacity(0.35), lineWidth: 1))
-                .accessibilityHidden(true)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, Spacing.s2)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.vertical, Spacing.s2)
-            .background(pillar.tintBackground)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-            .overlay {
-                RoundedRectangle(cornerRadius: Radii.lg)
-                    .stroke(open ? pillar.tint : Color.clear, lineWidth: 1)
-            }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("navDrawer.contextPill")
+            .accessibilityLabel("\(viewModel.headerTitle), \(viewModel.headerSubtitle)")
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            .accessibilityHint(open ? "Closes the list" : "Switch between Personal, your homes and your businesses")
+            businessState
         }
-        .buttonStyle(.plain)
+        .background(pillar.tintBackground)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radii.lg)
+                .stroke(open ? pillar.tint : Color.clear, lineWidth: 1)
+        }
         .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s12)
         .padding(.bottom, Spacing.s3)
-        .accessibilityIdentifier("navDrawer.contextPill")
-        .accessibilityLabel("\(viewModel.headerTitle), \(viewModel.headerSubtitle)")
-        .accessibilityValue(open ? "Expanded" : "Collapsed")
-        .accessibilityHint(open ? "Closes the list" : "Switch between Personal, your homes and your businesses")
     }
 
-    /// The pill's avatar, context title and subtitle.
-    private func pillIdentity(pillar: NavigationDrawerPillar) -> some View {
-        HStack(spacing: Spacing.s3) {
-            Circle()
-                .fill(pillar.tint)
-                .frame(width: 38, height: 38)
-                .overlay {
-                    Icon(pillar.icon, size: 19, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
-                }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(viewModel.headerTitle)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
-                Text(viewModel.headerSubtitle)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(pillar.tint)
-                    .lineLimit(1)
-            }
+    /// The explicit "Switch ⌄" cue (spec NAV-4, 2026-12-20).
+    private func switchCue(_ pillar: NavigationDrawerPillar, open: Bool) -> some View {
+        HStack(spacing: 3) {
+            Text("Switch")
+                .font(.system(size: 12.5, weight: .bold))
+                .foregroundStyle(pillar.tint)
+                .lineLimit(1)
+                .fixedSize()
+            Icon(open ? .chevronUp : .chevronDown, size: 14, strokeWidth: 2.6, color: pillar.tint)
         }
+        .padding(.horizontal, Spacing.s2)
+        .frame(minHeight: 28)
+        .background(Theme.Color.appSurface.opacity(0.7), in: Capsule())
+        .overlay(Capsule().stroke(pillar.tint.opacity(0.35), lineWidth: 1))
+        .accessibilityHidden(true)
+    }
+
+    private func pillAvatar(_ pillar: NavigationDrawerPillar) -> some View {
+        Circle()
+            .fill(pillar.tint)
+            .frame(width: 38, height: 38)
+            .overlay {
+                Icon(pillar.icon, size: 19, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
+            }
+    }
+
+    /// The pill's context title and subtitle.
+    private func pillNames(_ pillar: NavigationDrawerPillar, lines: Int) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(viewModel.headerTitle)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+                .lineLimit(lines)
+            Text(viewModel.headerSubtitle)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(pillar.tint)
+                .lineLimit(lines)
+        }
+        .multilineTextAlignment(.leading)
     }
 
     // MARK: Sections

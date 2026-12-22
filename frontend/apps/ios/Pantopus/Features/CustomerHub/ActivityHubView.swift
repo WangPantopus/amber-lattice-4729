@@ -134,8 +134,9 @@ struct ActivityHubView: View {
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("activityHub")
         .task { await rewardsOffer.refresh(account: signedInUserID) }
-        .onChange(of: active.isQuiet) { _, quiet in
-            if quiet { Task { await openOnOrdersIfOnlyPast() } }
+        // The first time everything answered: the last order picked up later never moves the person off this segment.
+        .onChange(of: active.hasSettled) { _, settled in
+            if settled, active.isQuiet { Task { await openOnOrdersIfOnlyPast() } }
         }
     }
 

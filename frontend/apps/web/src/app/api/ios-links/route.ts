@@ -23,13 +23,17 @@ const RULES_FIRST: Component[] = [
   { '/': '/book/*/packages/*', exclude: true, comment: 'The app has no screen that sells a package' },
 ];
 
-const APP_DIR = path.join(process.cwd(), 'src/app');
+const APP_DIR = path.join(/* turbopackIgnore: true */ process.cwd(), 'src/app');
 
-/** The site's own one-word pages ("pricing"), read from the app folder: a page added later is never taken for a person. */
-const ownPages = (dir = APP_DIR): string[] => fs.readdirSync(dir, { withFileTypes: true })
+/**
+ * The site's own one-word pages ("pricing"), read from the app folder: a page added later is never taken for a person.
+ * Read while the site is built, so nothing here goes with the server: without the turbopackIgnore notes, Turbopack packs
+ * the whole project (190 MB) into this route.
+ */
+const ownPages = (dir = APP_DIR): string[] => fs.readdirSync(/* turbopackIgnore: true */ dir, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .flatMap(({ name }) => {
-    if (name.startsWith('(')) return ownPages(path.join(dir, name));
+    if (name.startsWith('(')) return ownPages(path.join(/* turbopackIgnore: true */ dir, name));
     return /^[a-z0-9][a-z0-9_]{2,29}$/.test(name) ? [name] : [];
   });
 

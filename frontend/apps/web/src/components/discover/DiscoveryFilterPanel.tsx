@@ -197,7 +197,7 @@ export default function DiscoveryFilterPanel({
         {/* ─── Minimum Rating ─── */}
         <div>
           <h3 className="text-xs font-bold text-app-secondary uppercase tracking-wider mb-2">Minimum Rating</h3>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             {[null, 1, 2, 3, 4, 5].map((r) => (
               <button
                 key={r ?? 'any'}

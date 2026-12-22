@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
@@ -14,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
+import app.pantopus.android.ui.screens.feed.reinvented.PulseMakeCountsViewModel
+import app.pantopus.android.ui.screens.feed.reinvented.PulseMakeStep
 import app.pantopus.android.ui.screens.pennames.PenNameChoiceViewModel
 import java.io.File
 
@@ -47,6 +50,8 @@ fun PulseComposeFlowScreen(
      * Connections (what Repost reaches), as a plain Connections post; the composer's view-model reads the same id.
      */
     quotedPostId: String? = null,
+    /** The new Pulse is on for the person: the kinds go by their names there (`PulsePostKind`). */
+    newNames: Boolean = false,
 ) {
     // Saved, so the draft step is still there when an opened post comes back to it.
     var step by rememberSaveable(stateSaver = FlowStepSaver) {
@@ -68,6 +73,17 @@ fun PulseComposeFlowScreen(
     val penNameChoice: PenNameChoiceViewModel = hiltViewModel(key = "composePenName")
     LaunchedEffect(penNameChoice) { penNameChoice.load() }
 
+    val counts: PulseMakeCountsViewModel = hiltViewModel()
+    SideEffect {
+        counts.at(
+            when (step) {
+                PulseComposeFlowStep.TargetPicker -> PulseMakeStep.Where
+                is PulseComposeFlowStep.PurposePicker -> PulseMakeStep.WhatFor
+                is PulseComposeFlowStep.Draft -> PulseMakeStep.Form
+            },
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize().testTag("pulseComposeFlow")) {
         when (val current = step) {
             PulseComposeFlowStep.TargetPicker ->
@@ -81,6 +97,7 @@ fun PulseComposeFlowScreen(
             is PulseComposeFlowStep.PurposePicker ->
                 PulsePostPurposePickerScreen(
                     target = current.target,
+                    newNames = newNames,
                     onSelect = { purpose -> step = PulseComposeFlowStep.Draft(current.target, purpose) },
                     onBack = { step = PulseComposeFlowStep.TargetPicker },
                 )
@@ -88,6 +105,7 @@ fun PulseComposeFlowScreen(
                 val resolvedPurpose =
                     current.purpose ?: prefillPurpose(current.target, prefillFeedIntent, prefillDraft)
                 val composer: PulseComposeViewModel = hiltViewModel()
+                LaunchedEffect(composer) { composer.presses.collect { counts.press(it) } }
                 // Today's sky goes in the draft once; it stays when the person changes the audience.
                 LaunchedEffect(composer, prefillAttachment) { prefillAttachment?.let(composer::attachShared) }
                 PulseComposeScreen(
@@ -96,6 +114,7 @@ fun PulseComposeFlowScreen(
                     onPosted = onPosted,
                     flowTarget = current.target,
                     flowPurpose = resolvedPurpose,
+                    newNames = newNames,
                     onOpenPost = onOpenPost,
                     // "Repost with your words" opens on Connections; the audience is picked on the first step.
                     onChangeTarget =

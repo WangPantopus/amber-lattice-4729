@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.BuildConfig
 import app.pantopus.android.data.api.models.mailbox.CardPhoto
+import app.pantopus.android.ui.screens.mailbox.cards.saidName
 import app.pantopus.android.ui.screens.mailbox.mail_detail.letter.MailLetterCard
 import app.pantopus.android.ui.theme.PantopusColors
 import coil.compose.AsyncImage
@@ -394,7 +395,7 @@ internal fun TableMedia(
         val top = under + g.mediaRoom * 0.04f + if (gift) width * 0.06f else 0f
         CardGreeting(
             voice = voice,
-            forFirst = card.to?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() } ?: "you",
+            forFirst = saidName(card.to).ifEmpty { "you" },
             fromFirst = card.fromFirst,
             gift = gift,
             tilt = 3f,

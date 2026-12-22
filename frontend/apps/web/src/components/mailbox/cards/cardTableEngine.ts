@@ -14,7 +14,7 @@ export type TableStep = 'front' | 'back' | 'flap' | 'pulling' | 'out';
  * Sealing it by hand (design plan Part 2): the receiving moment run backwards. ready: the card note side up in front
  * of the open envelope; putting: it goes in; in: its top edge shows in the V; closing: the flap comes down; seal: shut,
  * waiting for the press; sending: the seal is on and the card is going; addressed: the envelope turns over, the name is
- * written, the stamp and the postmark land; gone: it slides up and off the table.
+ * written, the stamp and the postmark land; gone: it slides up and off the table (a card by link, once its link is sent).
  */
 export type SendStep = 'ready' | 'putting' | 'in' | 'closing' | 'seal' | 'sending' | 'addressed' | 'gone';
 
@@ -52,6 +52,8 @@ export type TableCallbacks = {
   onSeal?: () => void;
   /** A quiet paper sound (design plan 8.3): the card sliding, the seal pressing or breaking, the card set down. */
   onSound?: (name: 'card-slide' | 'seal' | 'card-down') => void;
+  /** Whether the addressed envelope stays on the table for now (a card by link, until its link is sent). */
+  stays?: () => boolean;
 };
 
 type Spring = { x: number; v: number; t: number; k: number; c: number };
@@ -477,16 +479,26 @@ export class CardTableEngine {
     if (this.quick) {
       this.sendTimers.push(window.setTimeout(() => tick(16), QUICK_STAMP_AT));
       this.sendTimers.push(window.setTimeout(() => tick(24), QUICK_POSTMARK_AT));
-      this.sendTimers.push(window.setTimeout(() => { this.v.drop.t = 1; this.setSend('gone'); }, QUICK_POSTMARK_AT + 380));
+      this.sendTimers.push(window.setTimeout(() => this.finish(), QUICK_POSTMARK_AT + 380));
       return;
     }
     this.sendTimers.push(window.setTimeout(() => tick(16), STAMP_AT));
     this.sendTimers.push(window.setTimeout(() => tick(24), POSTMARK_AT));
     if (this.sealedMark) this.sendTimers.push(window.setTimeout(() => tick(16), SEALED_MARK_AT));
-    this.sendTimers.push(window.setTimeout(() => {
-      this.v.drop.t = 1;
-      this.setSend('gone');
-    }, (this.sealedMark ? SEALED_MARK_AT : POSTMARK_AT) + 900));
+    this.sendTimers.push(window.setTimeout(() => this.finish(), (this.sealedMark ? SEALED_MARK_AT : POSTMARK_AT) + 900));
+  }
+
+  /** Addressed and postmarked, it slides up and off the table; a card by link waits there until its link is sent. */
+  private finish() {
+    if (!this.callbacks.stays?.()) this.v.drop.t = 1;
+    this.setSend('gone');
+  }
+
+  /** A card by link that was waiting: its link has been sent, so its envelope goes too. */
+  leave() {
+    if (this.send !== 'gone' || reducedMotion()) return;
+    this.v.drop.t = 1;
+    this.wake();
   }
 
   /**

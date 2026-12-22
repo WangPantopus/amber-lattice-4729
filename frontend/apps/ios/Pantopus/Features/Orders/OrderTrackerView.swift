@@ -75,7 +75,7 @@ struct OrderTrackerView: View {
             message(
                 icon: .receipt,
                 headline: "We couldn't find this order",
-                text: "It may belong to another account. Your own orders are under My orders in the menu."
+                text: "It may belong to another account. Your own orders are in the menu, in Orders, bookings & rewards."
             )
         case let .failed(text):
             message(icon: .alertCircle, headline: "Couldn't load this order", text: text)

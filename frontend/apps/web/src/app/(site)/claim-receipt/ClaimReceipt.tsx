@@ -8,6 +8,7 @@ import { apiError } from '@/components/money/money';
 import ReviewSheet from '@/components/reviews/ReviewSheet';
 import StarPicker from '@/components/reviews/StarPicker';
 import { renewSignIn } from '@/components/scheduling/public/confirm/renewSignIn';
+import { activityHref } from '@/lib/activityHub';
 import { authPageHref } from '@/lib/auth-utils';
 import { CLAIM_RECEIPT_PATH, dropClaim, keepClaim, pendingClaim, takeClaimFromAddress } from '@/lib/claimReceipt';
 import { useMe } from '@/lib/me';
@@ -112,7 +113,7 @@ export default function ClaimReceipt() {
           {preview?.amount_text && <p className="text-sm text-app-text-secondary">{[preview.title, preview.amount_text].filter(Boolean).join(' · ')}</p>}
         </div>
         <Link href={saved.link} className={PRIMARY}>{saved.kind === 'booking' ? 'See your booking' : saved.kind === 'order' ? 'See your order' : 'See your receipt'}</Link>
-        <Link href="/app/invoices" className={SECONDARY}>All your receipts</Link>
+        <Link href={activityHref('receipts')} className={SECONDARY}>All your receipts</Link>
         {saved.business && saved.review?.eligible && !reviewed && (
           <div className="flex flex-col items-center border-t border-app-border pt-4">
             <p className="text-sm font-semibold text-app-text">{saved.review.prompt || `How was ${saved.business?.name ?? 'it'}?`}</p>
@@ -131,7 +132,7 @@ export default function ClaimReceipt() {
       <div className="space-y-3">
         <Notice tone={problem.over ? 'warn' : 'error'}>{problem.message}</Notice>
         {problem.over
-          ? <Link href={signedIn ? '/app/invoices' : '/'} className={SECONDARY}>{signedIn ? 'Your receipts' : 'Go to Pantopus'}</Link>
+          ? <Link href={signedIn ? activityHref('receipts') : '/'} className={SECONDARY}>{signedIn ? 'Your receipts' : 'Go to Pantopus'}</Link>
           : <button type="button" disabled={busy} onClick={() => void (preview && signedIn ? save() : open())} className={SECONDARY}>Try again</button>}
       </div>
     );

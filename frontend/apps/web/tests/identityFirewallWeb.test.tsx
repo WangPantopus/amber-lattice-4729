@@ -173,7 +173,7 @@ const AudienceProfileSettingsPage = require('../src/app/(site)/(app)/app/persona
 const PersonaBroadcastPage = require('../src/app/(site)/(app)/app/persona/broadcast/page').default;
 const AudienceProfilePage = require('../src/app/(site)/persona/[personaHandle]/page').default;
 const LegacyPublicProfilePage = require('../src/app/(site)/[username]/page').default;
-const { middleware } = require('../src/middleware');
+const { proxy } = require('../src/proxy');
 const { toast: mockToast } = require('@/components/ui/toast-store');
 
 function buildLocalProfile(overrides: Record<string, any> = {}) {
@@ -224,7 +224,7 @@ function buildAudienceProfile(overrides: Record<string, any> = {}) {
   };
 }
 
-function buildMiddlewareRequest(input: string) {
+function buildProxyRequest(input: string) {
   const url = new URL(input);
   return {
     url: input,
@@ -1118,17 +1118,17 @@ describe('Profiles & Privacy web pages', () => {
   });
 
   test('public routes keep username profile and Beacon pages separate', async () => {
-    const personaResponse = middleware(buildMiddlewareRequest('https://web.test/@mayabuilds?tab=posts'));
+    const personaResponse = proxy(buildProxyRequest('https://web.test/@mayabuilds?tab=posts'));
     expect(personaResponse.headers.get('x-middleware-rewrite')).toBe('https://web.test/persona/mayabuilds?tab=posts');
 
-    const encodedPersonaResponse = middleware(buildMiddlewareRequest('https://web.test/%40mayabuilds?tab=posts'));
+    const encodedPersonaResponse = proxy(buildProxyRequest('https://web.test/%40mayabuilds?tab=posts'));
     expect(encodedPersonaResponse.headers.get('x-middleware-rewrite')).toBe('https://web.test/persona/mayabuilds?tab=posts');
 
-    const legacyUsernameResponse = middleware(buildMiddlewareRequest('https://web.test/riverhome?ref=legacy'));
+    const legacyUsernameResponse = proxy(buildProxyRequest('https://web.test/riverhome?ref=legacy'));
     expect(legacyUsernameResponse.headers.get('location')).toBeNull();
     expect(legacyUsernameResponse.headers.get('x-middleware-rewrite')).toBeNull();
 
-    const legacyUPrefixResponse = middleware(buildMiddlewareRequest('https://web.test/u/riverhome'));
+    const legacyUPrefixResponse = proxy(buildProxyRequest('https://web.test/u/riverhome'));
     expect(legacyUPrefixResponse.headers.get('location')).toBeNull();
     expect(legacyUPrefixResponse.headers.get('x-middleware-rewrite')).toBeNull();
 

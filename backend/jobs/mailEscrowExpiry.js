@@ -43,6 +43,9 @@ async function mailEscrowExpiry() {
           .update({ escrow_status: 'expired' })
           .eq('id', mail.id);
 
+        // A card made before signing up (or one whose sender's account is gone) has nobody to tell.
+        if (!mail.sender_user_id) { totalExpired++; continue; }
+
         // Mask the contact for the notification (e.g., j***@gmail.com or +1***456)
         const contact = mail.escrow_recipient_contact || 'the recipient';
         const maskedContact = maskContact(contact);

@@ -386,6 +386,9 @@ function InvoiceContent() {
   );
 }
 
+/** Nobody has said what became of the payment: it may have gone through, so this never says the card wasn't charged. */
+const PAYMENT_UNCONFIRMED = "We couldn't confirm this payment yet. Reload this page to check the invoice before paying again.";
+
 function InvoicePaymentForm({ invoiceId, amountLabel, offerId, onPaid, onCancel }: {
   invoiceId: string;
   /** The offer whose coupon this payment uses. */
@@ -419,7 +422,7 @@ function InvoicePaymentForm({ invoiceId, amountLabel, offerId, onPaid, onCancel 
           redirect: 'if_required',
         });
         if (error) {
-          setMessage(error.message || 'Your card was not charged. Please try again.');
+          setMessage(error.message || PAYMENT_UNCONFIRMED);
           return;
         }
         setAccepted(true);
@@ -427,7 +430,7 @@ function InvoicePaymentForm({ invoiceId, amountLabel, offerId, onPaid, onCancel 
       const res = await api.businesses.confirmInvoicePayment(invoiceId);
       onPaid(res.invoice);
     } catch (err: unknown) {
-      setMessage(err instanceof Error && err.message ? err.message : 'Payment failed. Please try again.');
+      setMessage(err instanceof Error && err.message ? err.message : PAYMENT_UNCONFIRMED);
     } finally {
       setProcessing(false);
     }

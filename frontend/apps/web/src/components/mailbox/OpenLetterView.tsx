@@ -35,6 +35,7 @@ import CardTable, { type TableMenuItem } from './cards/CardTable';
 import { firstNameOf } from './cards/cardArt';
 import { travelCameLine } from './cards/TravelPostmarks';
 import { markCardClaimPath } from './cards/cardNoticeHold';
+import { rememberCardTo } from './cards/guestCards';
 import { CardStripContext, cardKindName, cardStrip, isCreamCard } from './cards/cardKind';
 
 type Letter = EscrowedMailView['mail'];
@@ -472,7 +473,8 @@ export function CardLinkWords({ letter }: { letter: LinkPageLetter }) {
   return (
     <div className={table.words}>
       {/* A thank-you card (Wave 5): the server's name for it. */}
-      <h1>{`A ${cardKindName(letter.card)} for you`}</h1>
+      {/* ...for the name its sender wrote on the envelope, when there is one. */}
+      <h1>{`A ${cardKindName(letter.card)} for ${letter.card?.to_name?.trim() || 'you'}`}</h1>
       <p className={table.from}>From {letter.senderName}</p>
       {/* A travelling card past its first stop (Part 7): how far it came. */}
       {travelCameLine(letter.card?.travel) ? <p className={table.line} data-testid="cardLinkTravelLine">{travelCameLine(letter.card?.travel)}</p> : null}
@@ -495,6 +497,7 @@ export function CardLinkSignIn({
   guestOpenError = null,
   guestOpenedOnce = false,
   initialCode = '',
+  onSendBack,
 }: {
   letter: LinkPageLetter;
   loginHref?: string;
@@ -502,7 +505,10 @@ export function CardLinkSignIn({
   mailId?: string;
   token?: string;
   onSignedIn?: () => void;
-  onGuestOpen?: () => void;
+  /** Send its sender a card of their own, without an account (server switch CARD_GUEST_SEND): offered once it's read. */
+  onSendBack?: () => void;
+  /** `straight`: the card already out of its envelope, for someone in a hurry. */
+  onGuestOpen?: (straight?: boolean) => void;
   openingGuest?: boolean;
   guestOpenError?: string | null;
   guestOpenedOnce?: boolean;
@@ -515,11 +521,13 @@ export function CardLinkSignIn({
   const guestOpen = Boolean(card?.guest_open);
   const live = Boolean(mailId && token);
   const first = firstNameOf(letter.senderName);
-  const [showSignIn, setShowSignIn] = useState(Boolean(initialCode || guestOpenedOnce));
+  // With a card of their own to send back (below), saving waits behind its button, not an email box.
+  const answers = Boolean(onSendBack) && guestOpenedOnce && !sealed;
+  const [showSignIn, setShowSignIn] = useState(Boolean(initialCode || (guestOpenedOnce && !answers)));
 
   useEffect(() => {
-    if (initialCode || guestOpenedOnce) setShowSignIn(true);
-  }, [initialCode, guestOpenedOnce]);
+    if (initialCode || (guestOpenedOnce && !answers)) setShowSignIn(true);
+  }, [initialCode, guestOpenedOnce, answers]);
 
   if (guestOpen) {
     const primaryWords = sealed
@@ -529,13 +537,18 @@ export function CardLinkSignIn({
       ? (byLink
         ? 'Save it to your mailbox so it’s waiting for you on Christmas morning.'
         : 'We’ll email you on Christmas morning when the seal lifts — or save it to your mailbox now.')
-      : guestOpenedOnce
-        ? `Save ${first}’s card to your free Pantopus mailbox to keep it on your Mantel, write back, or send your own.`
-        : 'Open and read it right here — no account needed.';
+      : answers
+        ? 'Free, with no account. You get a link to text back.'
+        : guestOpenedOnce
+          ? `Save ${first}’s card to your free Pantopus mailbox to keep it on your Mantel, write back, or send your own.`
+          : 'Open and read it right here — no account needed.';
     return (
       <div className={table.actions} data-testid="cardLinkGuestActions">
+        {answers ? (
+          <button type="button" className={table.primary} onClick={onSendBack} data-testid="cardLinkSendBack">Send {first} one back</button>
+        ) : null}
         {live && onGuestOpen ? (
-          <button type="button" className={table.primary} disabled={openingGuest} onClick={onGuestOpen} data-testid="cardLinkGuestOpen">
+          <button type="button" className={answers ? table.secondary : table.primary} disabled={openingGuest} onClick={() => onGuestOpen()} data-testid="cardLinkGuestOpen">
             {openingGuest ? <Loader2 size={18} className="animate-spin" /> : null}
             {primaryWords}
           </button>
@@ -543,6 +556,9 @@ export function CardLinkSignIn({
           <span className={table.primary}>{primaryWords}</span>
         )}
         <p className={table.line}>{subline}</p>
+        {live && onGuestOpen && !sealed && !guestOpenedOnce ? (
+          <button type="button" className={table.textButton} disabled={openingGuest} onClick={() => onGuestOpen(true)} data-testid="cardLinkStraight">Skip the envelope</button>
+        ) : null}
         {guestOpenError ? <div role="alert" className={table.alert}>{guestOpenError}</div> : null}
         {!live ? (
           <span className={table.secondary}>{sealed ? 'Save for Christmas morning' : 'Save to my mailbox'}</span>
@@ -739,6 +755,20 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** A short link (/c/<code>) that names no card, or a server that didn't answer. */
+export function CardLinkMissing({ answered }: { answered: boolean }) {
+  return (
+    <CardLinkScene>
+      <div className={table.words}><h1>{answered ? 'This link doesn’t work' : 'Couldn’t open the card'}</h1></div>
+      <div className={table.actions}>
+        <p className={table.line}>
+          {answered ? 'Check that you opened the whole link, or ask the person who sent it to send it again.' : 'Check your connection, then open the link again.'}
+        </p>
+      </div>
+    </CardLinkScene>
+  );
+}
+
 export default function OpenLetterView({ mailId, token, isCard = false }: {
   mailId: string;
   token: string;
@@ -862,8 +892,11 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
     void readName();
   }, [signedIn, ready, hasName]);
 
-  const openGuest = async () => {
+  // "Skip the envelope": the card starts out on the table; "Open it again" plays the envelope as usual.
+  const [straight, setStraight] = useState(false);
+  const openGuest = async (skipEnvelope = false) => {
     if (openingGuest) return;
+    setStraight(skipEnvelope);
     if (guestCard) {
       setGuestTableOpen(true);
       setGuestOpenedOnce(true);
@@ -886,6 +919,27 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
     } finally {
       setOpeningGuest(false);
     }
+  };
+
+  // "Report this card", on one made without an account: it closes for everyone with its link.
+  const [reporting, setReporting] = useState(false);
+  const report = async () => {
+    const yes = await confirmStore.open({
+      title: 'Report this card?',
+      description: 'It closes right away for everyone who has its link, and we’re told about it. This can’t be undone.',
+      confirmLabel: 'Report and close it',
+    });
+    if (!yes) return;
+    setReporting(true);
+    try {
+      await api.mailCompose.reportGuestCard(mailId, token);
+      setGuestTableOpen(false);
+      setKeepIntent(null);
+      setState({ phase: 'closed', code: 'MAIL_WITHDRAWN', card: true, said: 'Thank you. This card is closed.' });
+    } catch (err: unknown) {
+      setGuestOpenError(serverWords(err) ?? 'Couldn’t send your report just now. Check your connection and try again.');
+    }
+    setReporting(false);
   };
 
   const claim = async (explicitIntent: KeepIntent | null = null) => {
@@ -1042,15 +1096,23 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
 
   if (launchFeatures.cardTable && card) {
     const first = firstNameOf(letter.senderName);
+    // Made without an account: its sender typed their own name and has no mailbox to write back to.
+    const unsigned = Boolean(card.guest);
+    // Signed out, one goes back the way this one came: a card of their own and its link, with no account.
+    const sendBackHere = signedIn === false && card.guest_send && !card.sealed
+      ? () => { rememberCardTo(letter.senderName); router.push(letter.card?.kind === 'thank_you' ? '/cards#shelf-thank-you-christmas' : '/cards'); }
+      : null;
     if (guestTableOpen && guestCard) {
       const guestSealed = guestCard.card.sealed;
       const guestMenu: TableMenuItem[] = [
         { label: 'Open it again', onSelect: () => setGuestReplay((n) => n + 1) },
         { label: guestSealed ? 'Save for Christmas morning' : 'Save to my mailbox', onSelect: () => setKeepIntent('save') },
         ...(guestSealed ? [] : [
-          { label: `Write back to ${first}`, onSelect: () => setKeepIntent('reply') },
-          { label: `Send ${first} a card`, onSelect: () => setKeepIntent('send-back') },
+          ...(unsigned ? [] : [{ label: `Write back to ${first}`, onSelect: () => setKeepIntent('reply') }]),
+          ...(sendBackHere ? [{ label: `Send ${first} one back`, onSelect: sendBackHere }]
+            : unsigned ? [] : [{ label: `Send ${first} a card`, onSelect: () => setKeepIntent('send-back') }]),
         ]),
+        ...(unsigned ? [{ label: 'Report this card', onSelect: () => { void report(); } }] : []),
         ...(guestCard.journey && !guestSealed ? [{ label: 'See its journey', onSelect: () => router.push(`/cards/journey/${guestCard.journey}`) }] : []),
       ];
       return (
@@ -1061,13 +1123,16 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
           fromName={guestCard.senderName}
           toName={guestCard.toName || 'You'}
           mailedOn={guestCard.mailedOn}
+          startOnTable={straight}
           replay={guestReplay}
           paused={keepIntent !== null}
           closeLabel="Close card"
           menu={guestMenu}
-          writeBack={guestSealed ? null : { label: `Write back to ${first}`, short: 'Write back', onSelect: () => setKeepIntent('reply') }}
+          writeBack={guestSealed || unsigned ? null : { label: `Write back to ${first}`, short: 'Write back', onSelect: () => setKeepIntent('reply') }}
           // Growth G5.2: the row leads with the two ways on (write back, send one); saving stays first under ⋯.
-          sendBack={guestSealed ? null : { label: `Send ${first} a card`, short: 'Send a card', onSelect: () => setKeepIntent('send-back') }}
+          sendBack={guestSealed ? null
+            : sendBackHere ? { label: `Send ${first} one back`, short: 'Send one back', onSelect: sendBackHere }
+              : unsigned ? null : { label: `Send ${first} a card`, short: 'Send a card', onSelect: () => setKeepIntent('send-back') }}
           passOn={!guestSealed && guestCard.journey ? { label: 'Pass it on', onSelect: () => setKeepIntent('pass-on') } : null}
           journey={!guestSealed && guestCard.journey ? { label: 'See its journey', onSelect: () => router.push(`/cards/journey/${guestCard.journey}`) } : null}
           mediaFrom={(fileId) => ({ claim: mailId, token, fileId })}
@@ -1113,11 +1178,12 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
             mailId={mailId}
             token={token}
             onSignedIn={() => void claim()}
-            onGuestOpen={() => void openGuest()}
+            onGuestOpen={(skipEnvelope) => void openGuest(skipEnvelope)}
             openingGuest={openingGuest}
             guestOpenError={guestOpenError}
             guestOpenedOnce={guestOpenedOnce}
             initialCode={initialCode}
+            onSendBack={sendBackHere ?? undefined}
           />
         )}
 
@@ -1175,6 +1241,13 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
             : `Only the account with that ${byNumber ? 'number' : 'address'} can ${improved ? 'save it to' : 'add it to'} a mailbox. `}
           <Link href="/start">What is Pantopus?</Link>
         </p>
+        {card.guest_open && !card.sealed ? <p className={table.small} data-testid="cardLinkNoCode">Opening a card here never takes a password or a code.</p> : null}
+        {unsigned ? (
+          <p className={table.small} data-testid="cardLinkUnsigned">
+            Its sender signed it {letter.senderName}. We haven’t checked who that is. If you don’t know them,{' '}
+            <button type="button" className={table.textButton} onClick={() => void report()} disabled={reporting} data-testid="cardLinkReport">report this card</button>.
+          </p>
+        ) : null}
       </CardLinkScene>
       </CardStripContext.Provider>
     );

@@ -52,7 +52,8 @@ public struct UniversalSearchView: View {
         .onAppear {
             guard !focusedOnOpen else { return }
             focusedOnOpen = true
-            fieldFocused = true
+            // Opened on words typed before: their results, not the keyboard.
+            if viewModel.query.isEmpty { fieldFocused = true } else { viewModel.onQueryChanged() }
         }
         .accessibilityIdentifier("universalSearch")
     }

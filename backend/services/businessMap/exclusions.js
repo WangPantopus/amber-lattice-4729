@@ -4,17 +4,20 @@
 // business-catalog-v2 Step 2):
 //   - claimed: a Pantopus business holds the listing's id (attributes.catalog_ids.pantopus_id, after a claim); its own
 //     marker stands for it.
-//   - suppressed: an admin accepted a report of kind closed, not_a_business, duplicate or remove_my_listing.
+//   - suppressed: an admin accepted a report of kind closed, not_a_business, duplicate or remove_my_listing, or a
+//     Pantopus home is at the address of a storefront pinned from a public permit, a suggestion or a correction (./homesAt.js).
 //   - overrides: an admin accepted a wrong_place report with corrected fields or saved a direct listing override.
 // All three are read whole and kept a minute (with <1 s cross-instance invalidation via Postgres LISTEN/NOTIFY on the
 // shared sync_changed channel), and every id is followed through the live catalog file's aliases so claims,
 // suppressions and overrides outlive monthly rebuilds.
 
+const crypto = require('node:crypto');
 const logger = require('../../utils/logger');
-const { encodeGeohash } = require('../../utils/geohash');
+const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const catalog = require('../businessCatalog');
 const cache = require('./cache');
 const { shapeSubmission } = require('./submissions');
+const { listingsAtHomes } = require('./homesAt');
 
 const TTL_MS = 60 * 1000;
 const HIDING_KINDS = ['closed', 'not_a_business', 'duplicate', 'remove_my_listing'];
@@ -34,10 +37,9 @@ const SUBMISSION_SELECT = [
 
 // { version, at, release, claimed: Map(id → business_user_id), byBusiness: Map(business_user_id → id),
 //   suppressed: Set(id), overrides: Map(id → Override), submissions: Map(id → Submission),
-//   where: Map(id → { geohash6, group, pinnable }) }
+//   where: Map(id → { geohash6, group, pinnable }), taken: [{ name, street, lat, lng }] }
 let state = null;
 let loading = null;
-let version = 0;
 let syncSubscribed = false;
 
 async function readAll(build) {
@@ -140,10 +142,14 @@ async function load() {
     readOverrides(supabaseAdmin),
     readApprovedSubmissions(supabaseAdmin),
   ]);
+  const atHomes = await listingsAtHomes([...submissionRows, ...overrideRows.map((o) => ({
+    pantopus_id: o.pantopus_id, street: o.override_street, state: o.override_state, zipcode: o.override_zipcode,
+  }))]);
   const rawIds = [...new Set([
     ...claims.map((c) => c.pantopus_id),
     ...reports.map((r) => r.pantopus_id),
     ...overrideRows.map((o) => o.pantopus_id),
+    ...atHomes,
   ].filter(Boolean))];
   const resolved = await catalog.resolveIds(rawIds);
   const idOf = (raw) => resolved.get(raw)?.id || raw;
@@ -156,7 +162,7 @@ async function load() {
     if (!claimed.has(osmId)) claimed.set(osmId, c.business_user_id);
     if (!byBusiness.has(c.business_user_id)) byBusiness.set(c.business_user_id, osmId);
   }
-  const suppressed = new Set(reports.map((r) => idOf(r.pantopus_id)));
+  const suppressed = new Set([...reports.map((r) => r.pantopus_id), ...atHomes].map(idOf));
   const overrides = new Map();
   for (const row of overrideRows) {
     if (!row.pantopus_id) continue;
@@ -173,8 +179,20 @@ async function load() {
   for (const value of resolved.values()) {
     where.set(value.id, { geohash6: value.geohash6, group: value.group, pinnable: value.pinnable });
   }
-  version += 1;
-  return { version, at: Date.now(), release: catalog.status().release, claimed, byBusiness, suppressed, overrides, submissions, where };
+  // Where the listings kept off the map are, and where the corrected ones were: OpenStreetMap's copy of one mustn't
+  // bring it back (./osmFallback.js).
+  const taken = [...resolved.values()].filter((place) => place.pinnable).map(({ name, street, lat, lng }) => ({ name, street, lat, lng }));
+  for (const [id, place] of submissions) {
+    if (suppressed.has(id) || claimed.has(id)) taken.push({ name: place.name, street: place.street, lat: place.lat, lng: place.lng });
+  }
+  const says = { claimed, byBusiness, suppressed, overrides, submissions, where, taken };
+  return { version: versionOf(says), at: Date.now(), release: catalog.status().release, ...says };
+}
+
+/** The same for the same content, on every server and after a reload that found nothing new: what the caches' keys carry. */
+function versionOf(says) {
+  const content = Object.values(says).map((part) => [...part].map((entry) => JSON.stringify(entry)).sort());
+  return crypto.createHash('sha256').update(JSON.stringify(content)).digest('base64url').slice(0, 16);
 }
 
 /**
@@ -277,6 +295,22 @@ function indexSubmissions(ex) {
   return byCell5;
 }
 
+/**
+ * The geohash-5 cells of an index (indexOverrides, indexSubmissions) that a view touches, south to north and west to
+ * east. The view's own cells are listed only when they are fewer than the index's; otherwise the index is walked, so
+ * a view of the whole world costs no more than the overrides or submissions there are.
+ */
+function indexedCellsIn(byCell5, view) {
+  const covering = catalog.cellsCovering(view, 5, byCell5.size);
+  if (covering) return covering.filter((cell) => byCell5.has(cell));
+  return [...byCell5.keys()]
+    .map((cell) => ({ cell, box: decodeGeohashBbox(cell) }))
+    .filter(({ box }) => box.minLat <= view.north && box.maxLat > view.south
+      && box.minLng <= view.east && box.maxLng > view.west)
+    .sort((a, b) => a.box.minLat - b.box.minLat || a.box.minLng - b.box.minLng)
+    .map(({ cell }) => cell);
+}
+
 /** Overlay non-null override fields onto a raw catalog SQLite row (for map.js / search.js). */
 function applyOverrideToRow(row, ov) {
   if (!ov) return row;
@@ -328,6 +362,7 @@ module.exports = {
   invalidate,
   hides,
   indexOverrides,
+  indexedCellsIn,
   indexSubmissions,
   applyOverrideToRow,
   applyOverrideToPlace,

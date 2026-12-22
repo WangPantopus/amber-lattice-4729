@@ -3,8 +3,9 @@
 // county's GIS Division, on the county's own GIS server. Its terms of use say the data is provided as is and with all faults, without warranty,
 // and ask that anyone shown the county as the source be told so; maps and apps using it may not carry the county's logo or look like the
 // county's own product. They state no limit on use or resale. Year built, heated area, bedrooms, baths, style, condition, walls, roof,
-// foundation, heating, acres, values and the last qualified sale. The owner and mailing columns are never asked for. Parcels carry no site ZIP,
-// so the county's ZIPs come from the Census.
+// foundation, heating, acres, values and the last qualified sale. The owner and mailing columns are never asked for. Parcels carry no site ZIP:
+// each is looked up by the ZIP and town of its address on the state's own list (lib/nc-addresses.cjs). With the Census's ZIPs for the whole county
+// alone, 45 of its 54,373 listed addresses found a home in another ZIP (December 2026): 377 street addresses here stand in two.
 
 const path = require('node:path');
 const { layerRows, cached } = require('../lib/services.cjs');
@@ -12,6 +13,7 @@ const { streetParts, year, isoDate, onRecord } = require('../lib/addresses.cjs')
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { addressList, fillPlaces, STATE_PLANE_FEET } = require('../lib/nc-addresses.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
@@ -100,18 +102,24 @@ function fromRow(row, latest) {
 
 async function* build({ work, today }) {
   const latest = isoDate(today.getTime());
+  const addresses = addressList(work, 'carteret');
+  const places = new Map();
   const records = new Map();
   let noAddress = 0;
   let repeated = 0;
-  for await (const row of cached(path.join(work, 'nc-carteret', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { pageSize: 1000 }))) {
+  for await (const row of cached(path.join(work, 'nc-carteret', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { pageSize: 1000, centroids: STATE_PLANE_FEET }))) {
     const record = fromRow(row, latest);
     if (!record) noAddress += 1;
     else if (records.has(record.id)) repeated += 1;
-    else records.set(record.id, record);
+    else {
+      records.set(record.id, record);
+      places.set(record.id, addresses.placeOf(record.address, row.centroid));
+    }
   }
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} parcels, ${noAddress} without a street number, ${repeated} repeated`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  fillPlaces(list, places);
   yield {
     fips: FIPS, state: 'NC', name: COUNTY, publisher: 'Carteret County', dataset: 'tax parcels', method: 'county', source: 'nc-carteret', as_of: latest, stale_after_days: 450, notice: 'provided as is, without warranty', extra_zips: zipsByCounty(work, ['37']).get(FIPS) || [], records: list,
   };

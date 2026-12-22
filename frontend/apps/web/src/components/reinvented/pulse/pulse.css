@@ -384,9 +384,6 @@
 .rp-top .rp-place-pill {
   margin-right: auto;
 }
-.rp-top[data-phone] .rp-place-pill {
-  max-width: none;
-}
 .rp-place-pill svg {
   flex: none;
 }
@@ -396,7 +393,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rp-place-pill button {
+.rp-place-x {
   position: relative;
   display: grid;
   flex: none;
@@ -410,7 +407,7 @@
   color: inherit;
 }
 /* 44 px to the finger, past the 28 px pill. */
-.rp-place-pill button::before {
+.rp-place-x::before {
   content: '';
   position: absolute;
   inset: -8px;
@@ -551,6 +548,37 @@
 .rp-top[data-phone] .rp-scope-dot {
   width: 8px;
   height: 8px;
+}
+/* With a place searched the two pills are one here (the bag beside Messages took the second's room): pin and name open the
+   dial, ✕ puts the place away. Drawn as the place's pill, 28 px in the line's 44; the dial opens where it always does. */
+.rp-top .rp-scope-wrap[data-place] {
+  display: flex;
+  align-items: center;
+}
+.rp-top .rp-scope-wrap[data-place]::before {
+  content: '';
+  position: absolute;
+  inset: 4px 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--rp-brand) 14%, transparent);
+}
+.rp-top .rp-scope-wrap[data-place] .rp-scope {
+  position: relative;
+  padding: 0 0 0 9px;
+}
+.rp-top .rp-scope-wrap[data-place] .rp-scope::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+.rp-top .rp-scope-wrap[data-place] :is(.rp-scope, .rp-place-x) {
+  color: var(--rp-brand);
+}
+.rp-top .rp-scope-wrap[data-place] .rp-scope strong {
+  font-size: 12px;
+}
+.rp-top .rp-scope-wrap[data-place] .rp-scope svg {
+  flex: none;
 }
 @media (max-width: 340px) {
   .rp-top[data-phone] {
@@ -953,7 +981,8 @@
 .rp-items[data-stale] {
   opacity: 0.6;
 }
-.rp-items > li[data-selected] {
+.rp-items > li[data-selected],
+.rp-items > li[data-mine] {
   border-radius: 18px;
   box-shadow: 0 0 0 2px var(--rp-brand);
 }
@@ -1432,6 +1461,12 @@
   touch-action: pan-y;
   padding: 4px 12px calc(var(--rp-sheet-below, 0px) + 24px);
   transition: opacity 0.16s ease;
+}
+/* Small, and opened by a swipe up (listPull.ts): a drag up or down on it is the page's own, sideways stays the browser's. Said
+   again on what scrolls in it (the strips, a box for words), which starts over with a `touch-action` of its own. */
+.rp-list[data-pull],
+.rp-list[data-pull] :is(.rp-alive-row, .hw-windows ul, textarea:not(:focus)) {
+  touch-action: pan-x;
 }
 /* At peek on phone width, hide clipped list rows so nothing bleeds behind translucent bottom chrome. */
 .rp-sheet[data-rest='peek']:not([data-dragging]) .rp-list {
@@ -1962,6 +1997,11 @@
   background: #ccfbf1;
   color: #115e59;
 }
+/* A kind with no colour of its own: a Post, an Update, a Visitor guide, a story's topic. */
+.rp-status[data-tone='plain'] {
+  background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
+  color: var(--rp-ink);
+}
 .rp-post .rp-place-button {
   color: var(--rp-brand);
 }
@@ -2195,6 +2235,9 @@
   background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
   font-size: 11px;
   font-weight: 700;
+}
+.rp-atlas-post-picture[data-kind] {
+  color: var(--rp-muted);
 }
 .rp-atlas-post-picture img {
   width: 100%;

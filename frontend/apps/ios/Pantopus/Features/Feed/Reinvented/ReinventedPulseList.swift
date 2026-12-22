@@ -4,8 +4,8 @@
 //
 //  The new Pulse's list (PHASE-1 §2 pieces 3 and 4): two looks for two lifetimes. A Moment that fades is a borderless
 //  tile, two to a row, with its time left (`ReinventedMomentTiles.swift`); a post that stays is today's Pulse card
-//  (`PulsePostCard`, its reactions, Save, Repost and Reply as everywhere) under a status line ("Question, 3 answers",
-//  "Solved", "Spot", "Plan"). The band's label where the distance band changes ("Your street", "Camas", "2 mi"); the
+//  (`PulsePostCard`, its reactions, Save, Repost and Reply as everywhere) under a status line ("Question · 3 answers",
+//  "Heads-up · Road hazard", "Spot", "Plan"). The band's label where the distance band changes ("Your street", "Camas", "2 mi"); the
 //  end line from the server ("Caught up around you. Keep exploring?").
 //
 
@@ -47,7 +47,7 @@ struct ReinventedPulseList: View {
     var body: some View {
         switch model.load {
         case .loading:
-            ScrollView { ReinventedTilesSkeleton() }
+            ScrollView { ReinventedTilesSkeleton().modifier(ReinventedRaisesSheet()) }
                 .accessibilityLabel("Loading Pulse")
         case let .failed(message):
             EmptyState(
@@ -103,14 +103,20 @@ struct ReinventedPulseList: View {
                 // A pin tapped on the map (PHASE-6 B): the list goes to the line that shows its row.
                 .onChange(of: model.scrollTarget) { _, target in
                     guard let target else { return }
+                    model.place.leavesOff(gliding: model.landings)
                     let line = lines.first { $0.shows(target) }?.id ?? target
                     withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(line, anchor: .top) }
                     model.scrollTarget = nil
                 }
-                // A new area's first page (PHASE-6 B, H): back to the top, unless a pin's row is about to be shown.
-                .onChange(of: model.areasShown) { _, _ in
-                    guard model.scrollTarget == nil else { return }
-                    proxy.scrollTo(Self.top, anchor: .top)
+                // Another list's rows (PHASE-6 B, H): the row first on the screen stays where it is (founder, 2026-12-21),
+                // or the list starts at its top.
+                .onChange(of: model.landings) { _, _ in
+                    // Asked for in the same moment, the glide to a pin's row has the last word.
+                    guard model.place.glided != model.landings else { return }
+                    guard let spot = model.place.landing, let row = spot.rows.first,
+                          let line = lines.first(where: { $0.shows(row) }) else { return proxy.scrollTo(Self.top, anchor: .top) }
+                    proxy.scrollTo(line.id, anchor: model.place.anchor(keeping: spot))
+                    model.place.check(spot)
                 }
         }
     }
@@ -158,7 +164,11 @@ struct ReinventedPulseList: View {
                     emptyNote
                 }
                 ForEach(lines) { line in
-                    lineView(line).id(line.id)
+                    lineView(line)
+                        .modifier(ReinventedOwnLight(rows: line.things))
+                        // A heading is no row to keep a place by.
+                        .background { if !line.things.isEmpty { ReinventedLineMark(rows: line.things, place: model.place) } }
+                        .id(line.id)
                 }
                 // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
                 if !model.isLocallyEmpty, !model.hasMore { ReinventedNoPlaceRow(model: model).padding(.horizontal, Spacing.s3) }
@@ -168,9 +178,10 @@ struct ReinventedPulseList: View {
             .opacity(model.stale ? 0.6 : 1)
             .animation(.easeOut(duration: 0.2), value: model.stale)
             .padding(.bottom, 120)
+            .modifier(ReinventedRaisesSheet { model.place.found($0) })
         }
         .refreshable {
-            await model.refresh()
+            await model.pulled()
             await onRefreshStrip()
         }
         // Tonight in <town> (8k): only in the evening, only once the list's first page is here (this view is the loaded list).
@@ -185,12 +196,15 @@ struct ReinventedPulseList: View {
             here = DeviceLocationProvider.shared.lastKnown().map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
         }
         // A post edited or deleted on its own page, or someone blocked there: the list reads again, as today's Pulse does
-        // (coming back no longer reads it). A reaction, a save or a reply leaves the list and its pages as they are, and
-        // a new post is shown by `ReinventedPostedNote`.
+        // (coming back no longer reads it). A reaction, a save or a reply changes its card where it is ("1 answer") and
+        // leaves the list and its pages, and a new post is shown by `ReinventedPostedNote`.
         .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { note in
             guard note.userInfo?[PulsePostsRefresh.createdKey] == nil else { return }
-            let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange
-            if change?.removed ?? true { Task { await model.refresh(forgettingKept: true) } }
+            if let change = note.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange, !change.removed {
+                model.cards.apply(change)
+            } else {
+                Task { await model.refresh(forgettingKept: true) }
+            }
         }
         .accessibilityIdentifier("reinventedPulse.list")
     }
@@ -217,7 +231,7 @@ struct ReinventedPulseList: View {
                 // Once per page: a row that stays on screen after a page came (or after the area's first page came back)
                 // reads the next one, instead of spinning. And again when a read ends without a page (one of an area the
                 // list had left was dropped): the row is still here and nothing else asked.
-                .task(id: "\(model.nextPage ?? "")|\(model.loadingMore)") { await model.loadMore() }
+                .task(id: "\(model.nextPage ?? "")|\(model.loadingMore)|\(model.counting)") { await model.loadMore() }
         } else if let end = model.end, !model.isEmpty {
             Text(end)
                 .pulseFont(14, weight: .semibold)
@@ -314,14 +328,12 @@ struct ReinventedPulseList: View {
         let reply: @MainActor () -> Void = { onOpenPost(postId) }
         let going: @MainActor () -> Void = { Task { await cards.tapReaction(postId: postId) } }
         return VStack(alignment: .leading, spacing: 0) {
-            if let status = Self.status(of: card) {
-                Text(status)
-                    .pulseFont(12.5, weight: .bold)
-                    .foregroundStyle(Theme.Color.primaryTint)
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.top, Spacing.s3)
-                    .accessibilityIdentifier("reinventedPulse.status.\(postId)")
-            }
+            Text(Self.status(of: card))
+                .pulseFont(12.5, weight: .bold)
+                .foregroundStyle(Theme.Color.primaryTint)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.top, Spacing.s3)
+                .accessibilityIdentifier("reinventedPulse.status.\(postId)")
             if let line = model.travel(of: postId)?.line {
                 Text(line)
                     .pulseFont(12.5, weight: .semibold)
@@ -332,6 +344,7 @@ struct ReinventedPulseList: View {
             }
             PulsePostCard(
                 content: card,
+                showsKind: false,
                 onTap: { onOpenPost(postId) },
                 onPickReaction: { emoji in Task { await cards.pickReaction(postId: postId, emoji: emoji) } },
                 onRSVP: card.attendees == nil ? nil : going,
@@ -358,23 +371,14 @@ struct ReinventedPulseList: View {
         .padding(.horizontal, Spacing.s3)
     }
 
-    /// The status line for a post that stays, from the kinds today's Pulse has.
-    static func status(of card: PulsePostCardContent) -> String? {
-        let replies = card.commentCount
-        switch card.intent {
-        case .ask:
-            if card.actions.isSolved { return "Solved" }
-            return replies == 1 ? "Question, 1 answer" : "Question, \(replies) answers"
-        case .recommend:
-            // "Spot, 8 want to go" (PHASE-1 §2.3): the Want to go signal's count, on a post that carries signals.
-            let want = card.reaction.signals?.count(of: .wantToGo) ?? 0
-            return want > 0 ? "Spot, \(want) want to go" : "Spot"
-        case .event:
-            let going = card.reaction.likeCount
-            return going > 0 ? "Plan, \(going) going" : "Plan"
-        default:
-            return nil
-        }
+    /// The one line over a post that stays, and the only place its card says its kind (`ReinventedPostKind`); a story from
+    /// Around you says its topic.
+    static func status(of card: PulsePostCardContent) -> String {
+        card.story?.topic ?? card.postKind.line(
+            answers: card.commentCount,
+            wantToGo: card.reaction.signals.map { PostSignalStore.shared.shown($0).count(of: .wantToGo) } ?? 0,
+            going: card.reaction.likeCount
+        )
     }
 }
 

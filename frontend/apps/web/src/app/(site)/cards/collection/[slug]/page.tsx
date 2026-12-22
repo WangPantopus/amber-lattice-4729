@@ -80,6 +80,7 @@ export default async function CollectionPage({ params, searchParams }: Collectio
         store={store}
         year={data?.year ?? new Date().getFullYear()}
         improved={data?.improved === true}
+        guestSend={data?.guest_send === true}
       />
       {/* For search engines, the collection's cards in its order (data only; nothing drawn). */}
       <script

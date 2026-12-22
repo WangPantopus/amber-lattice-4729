@@ -643,14 +643,18 @@ struct OwnerEditFrame: View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             if let home {
                 BusinessCommandCenter(
-                    pendingOrders: home.openOrders == nil ? 0 : content.pendingOrders ?? 0,
+                    businessId: content.businessId,
+                    pendingOrders: content.pendingOrders ?? 0,
                     actions: home,
                     onPostMoment: onShareMoment
                 )
             }
             topCards(onOpenReviews: onOpenReviews)
-            ProfileStrengthCard(strength: content.profileStrength) { _ in onEditPage() }
-                .disabled(!content.allows("profile.edit"))
+            ProfileStrengthCard(
+                strength: content.profileStrength,
+                businessId: content.businessId,
+                canEdit: content.allows("profile.edit")
+            ) { _ in onEditPage() }
                 .padding(.top, Spacing.s3)
 
             OwnerSectionHeader(title: "Categories", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
@@ -837,7 +841,8 @@ private extension OwnerEditFrame {
             )
             .padding(.top, 14)
         }
-        let waiting = onOpenOrders == nil ? 0 : content.pendingOrders ?? 0
+        // Business Mode's Home says it in its red banner right above.
+        let waiting = onOpenOrders == nil || home?.openOrders != nil ? 0 : content.pendingOrders ?? 0
         if content.liveInsights?.actionQueue != nil || waiting > 0 {
             OwnerActionQueue(
                 queue: content.liveInsights?.actionQueue,
@@ -850,12 +855,15 @@ private extension OwnerEditFrame {
             )
             .padding(.top, 14)
         }
-        InsightTiles(
-            insights: content.insights,
-            onOpenInsights: openInsights,
-            title: content.hasInsightsV2 ? "Last 7 days" : "This week"
-        )
-        .padding(.top, 14)
+        // Someone who may not see the numbers gets no empty box in their place.
+        if !content.insights.isEmpty || openInsights != nil {
+            InsightTiles(
+                insights: content.insights,
+                onOpenInsights: openInsights,
+                title: content.hasInsightsV2 ? "Last 7 days" : "This week"
+            )
+            .padding(.top, 14)
+        }
     }
 
     /// Wave D: the counter's screen, for whoever runs orders.

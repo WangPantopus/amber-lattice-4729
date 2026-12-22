@@ -325,6 +325,10 @@ final class HolidayCardFlowViewModel {
 
     /// The person "Send {first name} a card" chose on a card's table (plan Part 3): the flow opens at Pick a card.
     @ObservationIgnored private var chosenAtStart: HolidayCardRecipient?
+    /// The card the assistant put together ("Open the card" in the Pantopus AI thread), until the cards have loaded; and
+    /// then, that its look is still to be read.
+    @ObservationIgnored private var assistantDraft: AIChristmasCardDraft?
+    @ObservationIgnored private var looksOverDraft = false
     /// Opened for someone or for a picture on purpose (send one back, a card's link): no draft comes back.
     @ObservationIgnored private let openedOnPurpose: Bool
     /// "Send this card to someone else" (experience plan Part 6): the picture is kept, so Who it's for goes straight on
@@ -338,14 +342,16 @@ final class HolidayCardFlowViewModel {
         fromName: String,
         designId: String? = nil,
         to person: (id: String, name: String)? = nil,
-        keepsPicture: Bool = false
+        keepsPicture: Bool = false,
+        draft: AIChristmasCardDraft? = nil
     ) {
         self.api = api
         noteHelp = HolidayCardNoteHelp(api: api)
         self.fromName = fromName
-        self.designId = designId
+        self.designId = draft?.design ?? designId
+        assistantDraft = draft
         chosenAtStart = person.map { .person(userId: $0.id, name: $0.name) }
-        openedOnPurpose = designId != nil || person != nil
+        openedOnPurpose = designId != nil || person != nil || draft != nil
         self.keepsPicture = keepsPicture && designId != nil
     }
 
@@ -467,17 +473,19 @@ final class HolidayCardFlowViewModel {
         }
         // Chosen on a card's table: straight to Pick a card while sending is open and today's card is free, or with
         // stamp books on, where a card uses a stamp instead (as web does).
-        if let chosen = chosenAtStart, let cards, cards.open, HolidayCardWords.today(cards) == nil {
+        let drafted = takeAssistantDraft()
+        if !drafted, let chosen = chosenAtStart, let cards, cards.open, HolidayCardWords.today(cards) == nil {
             chosenAtStart = nil
             choose(chosen)
             // With `improved`, someone chosen at the start (Write back, chat, a profile) still picks the card first.
             if improved { step = .pick }
-        } else if improved, step == .to, recipient == nil {
+        } else if !drafted, improved, step == .to, recipient == nil {
             // Pick a card first; a picture already chosen goes on to Who it's for (cards-next 3.1).
             step = design != nil ? .to : .pick
         }
         travels = travelStartsOn
         restoreDraftOnce()
+        await lookOverAssistantDraft()
         await readOwnName()
     }
 
@@ -493,9 +501,10 @@ final class HolidayCardFlowViewModel {
     func retry() async {
         state = .loading
         await fetch()
-        if improved, step == .to, recipient == nil, !draftRead { step = design != nil ? .to : .pick }
+        if !takeAssistantDraft(), improved, step == .to, recipient == nil, !draftRead { step = design != nil ? .to : .pick }
         travels = travelStartsOn
         restoreDraftOnce()
+        await lookOverAssistantDraft()
     }
 
     private func fetch() async {
@@ -1229,6 +1238,43 @@ extension HolidayCardFlowViewModel {
         guard recipient != nil else { return }
         readTheirs()
         if arrival.map({ !arrivals.contains($0) }) ?? true { arrival = arrivals.first }
+    }
+}
+
+// MARK: - A card the assistant put together
+
+extension HolidayCardFlowViewModel {
+    /// Once the cards have loaded: the draft's picture, person or address, note and arrival, chosen as the person's own
+    /// picks are. Signing, a photo or greeting, stamps and "Seal and send" stay theirs. A draft in a thread can be old:
+    /// a picture that can't go any more leaves Pick a card, the rest kept, and with sending closed, or today's card
+    /// already sent, the screen says so. True when there was one.
+    private func takeAssistantDraft() -> Bool {
+        guard let drafted = assistantDraft, let cards else { return false }
+        assistantDraft = nil
+        guard cards.open, HolidayCardWords.today(cards) == nil else { return true }
+        recipient = drafted.to
+        if maxRecipients > 1 {
+            listed = [drafted.to]
+        } else if case let .email(address) = drafted.to {
+            (byEmail, email) = (true, address)
+        }
+        message = String(drafted.message.prefix(cards.messageLimit))
+        arrival = drafted.arrival.flatMap(HolidayCardArrival.init(rawValue:))
+        looksOverDraft = design != nil
+        step = design != nil ? .seal : .pick
+        readTheirs()
+        return true
+    }
+
+    /// Then Look it over, where the person sees the card as it will arrive (its arrival while that's still open for who
+    /// it's for, else the first that is). A refusal stays on Seal it for the day with the server's sentence, and a card
+    /// that would first ask where it starts its travels waits there too, as on the web.
+    private func lookOverAssistantDraft() async {
+        guard looksOverDraft else { return }
+        looksOverDraft = false
+        await theirsTask?.value
+        if arrival.map({ !arrivals.contains($0) }) ?? true { arrival = arrivals.first }
+        if step == .seal, !letsTravel || startTown != nil { await lookItOver() }
     }
 }
 

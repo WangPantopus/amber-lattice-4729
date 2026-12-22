@@ -9,6 +9,16 @@
 import MapKit
 import SwiftUI
 
+/// What the business map opens on when the door that opened it asked for something ("Order, book & shop").
+public enum BusinessMapOpening: Hashable, Sendable {
+    /// One place: its card in the sheet, the map at its pin (around where the list looked, for one that only serves an
+    /// area).
+    case place(BusinessMapSearchListing, around: UserCoordinate?)
+    /// Around where the list looked (`around`), else the person's home, else the phone, looking for `words` when there
+    /// are some.
+    case nearby(words: String?, around: UserCoordinate?)
+}
+
 /// What a card asks of the screen around the map.
 struct BusinessMapActions {
     /// A business's own page.

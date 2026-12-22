@@ -17,6 +17,12 @@
 // Around me's first page also says how many there are (`no_place_count`, and `no_place_count_more` past the cap; 2026-11-29),
 // counted by the same read that lists them, so the apps can offer them in one row at the list's end.
 //
+// The small list in the published order (founder, 2026-12-21): with `order=place` the box's items come as Around me lists
+// them, by band from the reader's place and newest first inside a band, so moving the map no longer reshuffles them and
+// opening the list keeps them where they are. Without it the box's order is as it was: the apps already installed
+// scroll to the top after a tap on a pin, because that pin's row comes first there.
+// `first` (the same day): the reader's own new post or Moment leads the list it went to, wherever it stands in it.
+//
 // The map's time row (founder, 2026-11-30): sent as `time`, the list keeps what the map draws for it (filters.timeRule),
 // with the map's box or without it; a Heads-up follows What and the time like any other post.
 
@@ -75,6 +81,8 @@ const BOX_END = "That's everything on the map here.";
 const MAP_CAP = 200;
 // Without a place (CONTRACT 11b): the band they follow under, and how many of each (posts, Moments) at most.
 const NO_PLACE_BAND = { band: 'no_place', label: 'Without a place' };
+// The box in the published order: what the map shows farther from the reader's place than the last band reaches.
+const BEYOND_BAND = { band: 'beyond', label: `Over ${MAX_MILES} mi` };
 const MAX_NO_PLACE = 100;
 // Nobody meets an empty Pulse (2026-11-30): Around me with fewer things than this is followed by up to ELSEWHERE_MAX of
 // Explore's, under this band.
@@ -127,7 +135,7 @@ function boxSignature(box) {
   return box ? [box.south, box.west, box.north, box.east].map((n) => Number(n).toFixed(6)).join(',') : null;
 }
 
-function decodeCursor(text, { reach, miles, chip, circle = null, filters = null, box = null, noPlace = false }) {
+function decodeCursor(text, { reach, miles, chip, circle = null, filters = null, box = null, noPlace = false, order = null }) {
   if (text == null || text === '') return null;
   let state;
   try {
@@ -137,12 +145,12 @@ function decodeCursor(text, { reach, miles, chip, circle = null, filters = null,
   }
   const sameAsk = state && state.v === 1 && state.r === reach && state.mi === miles && state.c === chip
     && (state.ci || null) === (circle || null) && (state.f || null) === filtersOf.signature(filters)
-    && (state.x || null) === boxSignature(box) && Boolean(state.np) === Boolean(noPlace);
+    && (state.x || null) === boxSignature(box) && Boolean(state.np) === Boolean(noPlace) && (state.o || null) === order;
   // The map's box (CONTRACT 11a) and the part without a place (11b) go on from a mark of their own.
   if (sameAsk && state.z === 'box' && box) {
     const key = state.k;
-    if (key == null || (Number.isFinite(key.d) && Number.isFinite(key.at) && typeof key.id === 'string')) {
-      return { stage: 'box', key: key ?? null };
+    if (key == null || (Number.isFinite(order ? key.b : key.d) && Number.isFinite(key.at) && typeof key.id === 'string')) {
+      return { stage: 'box', key: key ?? null, near: Boolean(state.nr) };
     }
   }
   if (sameAsk && state.z === 'np' && noPlace) {
@@ -393,7 +401,17 @@ async function readerPlace(userId, latitude, longitude) {
  * "See what's near me".
  */
 async function listFor(userId, query) {
-  const page = await listPage(userId, query);
+  const { reach = 'around', cursor = null, first = null } = query;
+  const led = cursor ? leadOfCursor(cursor) : leadId(first);
+  // Read beside the page, never after it.
+  const leadRead = led && !cursor ? leadRow(userId, led, reach) : null;
+  const page = await withShelf(userId, await listPage(userId, query), query);
+  const lead = await leadRead;
+  return led && (cursor || lead) ? ledPage(page, led, lead) : page;
+}
+
+/** `page`, followed by Explore's shelf when it is thin (listFor). */
+async function withShelf(userId, page, query) {
   const { reach = 'around', chip = 'all', cursor = null, filters = null } = query;
   // The time row alone narrows nothing the shelf is for: Explore follows when what is here is thin. Not under Tonight or
   // This weekend: those list what is still to come, and Explore's Moments are live now.
@@ -424,9 +442,64 @@ async function withElsewhere(userId, page, { latitude = null, longitude = null }
   return { ...page, bands: [...page.bands, ELSEWHERE_BAND], items: [...page.items, ...elsewhere] };
 }
 
+// ─── The reader's own new item leads (2026-12-21) ──────────────────────────
+
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+/** `first` as an id, or null: anything else is no question at all, and never fails the list. */
+function leadId(value) {
+  return typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : null;
+}
+
+/** The id a cursor's list is led by, or null (decodeCursor checks the cursor itself). */
+function leadOfCursor(text) {
+  try {
+    return leadId(JSON.parse(Buffer.from(String(text), 'base64url').toString('utf8')).fi);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The reader's own live post or Moment `id`, as a row of the list for `reach`, or null: not theirs, not live (archived,
+ * ended, its picture still being checked, held), or not this list's (Around me: a post sent to people nearby, a Moment
+ * with a place; Close circle: a post sent to connections, any Moment). It never says which, and a failed read is a null.
+ */
+async function leadRow(userId, id, reach) {
+  try {
+    const [row, posts] = await Promise.all([store.ownMoment(id, userId), feedService.getReadablePostsByIds({ userId, ids: [id] })]);
+    let item = null;
+    if (row) {
+      const placed = row.latitude != null && row.longitude != null;
+      if (store.momentState(row) === 'live' && !row.archived_at && (placed || reach === 'close')) item = { type: 'moment', row };
+    } else {
+      const post = posts.find((found) => found.id === id && String(found.user_id) === String(userId));
+      if (post?.distribution_targets?.includes(reach === 'close' ? 'connections' : 'place')) item = { type: 'post', post };
+    }
+    if (!item) return null;
+    // Made ready as every row is, by the page's own last step.
+    return (await answer({ userId, reach, chip: 'all', bands: [], items: [item], next: null })).items[0] || null;
+  } catch (error) {
+    logger.warn('reinvented.list_first_failed', { error: error.message });
+    return null;
+  }
+}
+
+/** `page` with the item `id` out of its own place, and on the first page (`lead`) at its top; the cursor keeps the id. */
+function ledPage(page, id, lead = null) {
+  const held = lead && page.items.find((item) => item.id === id);
+  const rest = page.items.filter((item) => item.id !== id);
+  const state = page.next_cursor && JSON.parse(Buffer.from(page.next_cursor, 'base64url').toString('utf8'));
+  return {
+    ...page,
+    items: lead ? [{ ...(held || lead), band: null }, ...rest] : rest,
+    next_cursor: state ? encodeCursor({ ...state, fi: id }) : page.next_cursor,
+  };
+}
+
 async function listPage(userId, {
   reach = 'around', miles = MAX_MILES, chip = 'all', latitude = null, longitude = null, cursor = null, limit = 20, circle = null,
-  filters = null, box = null, noPlace: noPlaceAsked = false,
+  filters = null, box = null, noPlace: noPlaceAsked = false, order: orderAsked = null,
 }) {
   if (!REACHES.includes(reach)) throw fail(400, 'LIST_INVALID', 'Choose Close circle or Around me.');
   if (!CHIP_NAMES.includes(chip)) throw fail(400, 'LIST_INVALID', 'Choose one of the chips.');
@@ -434,9 +507,11 @@ async function listPage(userId, {
   if (box && reach !== 'around') throw fail(400, 'LIST_INVALID', "The map's area goes with Around me.");
   // Without a place (CONTRACT 11b): Close circle already lists them by time, so there it changes nothing.
   const noPlace = Boolean(noPlaceAsked) && reach === 'around';
-  const from = decodeCursor(cursor, { reach, miles, chip, circle, filters, box, noPlace });
+  // The published order is a question about the map's box only: Around me's whole list has no other.
+  const order = box && orderAsked === 'place' ? 'place' : null;
+  const from = decodeCursor(cursor, { reach, miles, chip, circle, filters, box, noPlace, order });
   // The map's box (CONTRACT 11a): what the map shows there, in a read of its own.
-  if (box) return boxListFor(userId, { box, chip, filters, from, limit, noPlace, miles });
+  if (box) return boxListFor(userId, { box, chip, filters, from, limit, noPlace, miles, order, latitude, longitude });
   // Around me's part without a place, once its placed bands are all read (CONTRACT 11b).
   if (from?.stage === 'np') {
     // Caught where it starts: filters that need no time zone never await it, and a rejection nobody waits on stops the server.
@@ -734,29 +809,44 @@ function inBox(point, box) {
     && point.latitude >= box.south && point.latitude <= box.north && point.longitude >= box.west && point.longitude <= box.east;
 }
 
-// Nearest the box's middle first, then newest first, then by id: the order of the box's items, and what its cursor names.
+// Nearest first, then newest first, then by id: the order of the box's items, and what its cursor names. How near is the
+// distance from the box's middle (`d`), or in the published order the band from the reader's place (`b`).
+const nearness = (key) => key.b ?? key.d;
+
 function nearerFirst(a, b) {
-  if (a.key.d !== b.key.d) return a.key.d - b.key.d;
-  return newerFirst(a, b);
+  return (nearness(a.key) - nearness(b.key)) || newerFirst(a, b);
 }
 
 function afterKey(key, mark) {
   if (!mark) return true;
-  if (key.d !== mark.d) return key.d > mark.d;
+  if (nearness(key) !== nearness(mark)) return nearness(key) > nearness(mark);
   return below(key, mark);
+}
+
+/**
+ * What `order=place` measures the box's items from: the reader's place (`near`), when it is on the map or within MAX_MILES
+ * of its middle; else the middle, in the same distances but with no bands to show, since "Your street" would be untrue.
+ */
+async function boxOrigin(userId, box, middle, { latitude, longitude }) {
+  const place = await readerPlace(userId, latitude, longitude).catch(() => null);
+  const near = Boolean(place) && (inBox(place, box)
+    || haversineMeters(place.latitude, place.longitude, middle.latitude, middle.longitude) <= MAX_MILES * MILE);
+  return { point: near ? place : middle, near };
 }
 
 /**
  * GET /list with the map's box (CONTRACT 11a): what the map shows in it, by the map's own reads (map.js: the Place map's
  * posts, cap and all; the Moments and kept Moments the reader may see whose shown point is in it), read once, side by
- * side; then the chip or filters, the order (nearest the middle first) and the page. Only the page's Moments are made ready.
+ * side; then the chip or filters, the order (nearest the middle first, or `order` 'place': as Around me lists them) and the
+ * page. Only the page's Moments are made ready.
  */
 const BOX_READ_BACK_MS = { live: 25 * 3600 * 1000, today: 48 * 3600 * 1000, week: (7 * 24 + 1) * 3600 * 1000 };
 
-async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, miles }) {
+async function boxListFor(userId, {
+  box, chip, filters, from, limit, noPlace, miles, order = null, latitude = null, longitude = null,
+}) {
   const middle = { latitude: (box.south + box.north) / 2, longitude: (box.west + box.east) / 2 };
-  const askMarks = { x: boxSignature(box), ...(noPlace ? { np: 1 } : {}) };
-  const bands = noPlace ? [NO_PLACE_BAND] : [];
+  const askMarks = { x: boxSignature(box), ...(noPlace ? { np: 1 } : {}), ...(order ? { o: order } : {}) };
   const filteredRead = filters ? filteredShape(userId, filters, { placeRead: Promise.resolve(middle) }) : null;
   filteredRead?.catch(() => {});
   // Without a place (2026-11-29): the first page counts them beside the box's own reads.
@@ -767,7 +857,7 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
     const filtered = await filteredRead;
     const np = await noPlacePage(userId, { shape: filtered ? filtered.shape : CHIPS[chip], filtered, chip, mark: from.mark, room: limit });
     return answer({
-      userId, reach: 'around', miles, chip, chipsRead: null, readyRead: null, place: null, bands,
+      userId, reach: 'around', miles, chip, chipsRead: null, readyRead: null, place: null, bands: [NO_PLACE_BAND],
       items: np.items.map((item) => ({ ...item, bandIndex: 0 })),
       next: np.more ? { z: 'np', m: np.mark, ...askMarks } : null, filters, endLine: BOX_END, extra: { count: null },
     });
@@ -779,6 +869,15 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
   const recentPasses = require('./passOn').recentPasses();
   recentPasses.catch(() => {});
   const distance = (point) => Math.round(haversineMeters(middle.latitude, middle.longitude, point.latitude, point.longitude) * 10) / 10;
+  // In the published order: the band from the reader's place (one past the last for what is farther than it reaches).
+  const originRead = order ? boxOrigin(userId, box, middle, { latitude, longitude }) : null;
+  originRead?.catch(() => {});
+  // The second band names the town; a slow lookup holds up nothing but the answer itself.
+  const townRead = originRead?.then(({ near, point }) => (near ? momentPlace.townAt(point.latitude, point.longitude) : null))
+    .catch(() => momentPlace.FALLBACK_LABEL);
+  const placeBands = bandsUpTo(MAX_MILES, null);
+  const bandFrom = (origin, point, round = (meters) => meters) => bandIndexOf(
+    round(haversineMeters(origin.point.latitude, origin.point.longitude, point.latitude, point.longitude)), placeBands) ?? placeBands.length;
   // With the time row (`time`), as the map draws them: the live ones, then the kept ones that ended (a live kept one is
   // a ring on the map).
   const keptRead = store.shownKept(userId, { box });
@@ -786,11 +885,12 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
     ? keptRead.then((kept) => kept.filter((entry) => store.momentState(entry.row) === 'ended')) : keptRead);
   // The page's Moments are among the `limit` nearest Moments after the cursor: they are made ready as soon as the
   // Moments are read, beside the posts' read, not after it (the opening time, as 6a's prepare).
-  const placedMomentsRead = Promise.all([momentsRead, filteredRead]).then(([moments, filtered]) => {
+  const placedMomentsRead = Promise.all([momentsRead, filteredRead, originRead]).then(([moments, filtered, origin]) => {
     const shape = filtered ? filtered.shape : CHIPS[chip];
     const placed = moments.filter((entry) => inBox(entry.point, box));
     const listed = (shape.moments ? keptByFilters(placed, filtered) : []).map((entry) => ({
-      ...momentItem(entry), key: { d: distance(entry.point), at: micros(store.shownAt(entry.row)), id: entry.row.id },
+      ...momentItem(entry),
+      key: { ...(origin ? { b: bandFrom(origin, entry.point) } : { d: distance(entry.point) }), at: micros(store.shownAt(entry.row)), id: entry.row.id },
     })).sort(nearerFirst);
     return { placed, listed };
   });
@@ -798,42 +898,63 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
     .filter((item) => afterKey(item.key, from?.key ?? null)).slice(0, limit)));
   const connectionsOnly = filters?.shared === 'connections';
   const boxPostOpts = {
-    userId, ...box, limit: MAP_CAP, allowWide: true,
+    userId, ...box, limit: MAP_CAP, allowWide: true, withReposts: Boolean(order),
     includePlace: !connectionsOnly, includeConnections: true,
     ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
     // With the time row, read from before its start (Today's midnight is the place's own, never more than a day
     // back; two days hold it anywhere): the filters' own time test below is the rule, this only spares older posts.
     ...(BOX_READ_BACK_MS[filters?.time] ? { createdAfter: new Date(Date.now() - BOX_READ_BACK_MS[filters.time]).toISOString() } : {}),
   };
-  const [postFeed, { placed: placedMoments, listed }, filtered] = await Promise.all([
+  const [postFeed, { placed: placedMoments, listed }, filtered, origin] = await Promise.all([
     // Place + readable Connections posts in one shared enrichment pass, matching GET /api/reinvented/map.
     feedService.getCombinedMapFeed(boxPostOpts),
     placedMomentsRead,
     filteredRead,
+    originRead,
   ]);
-  const { posts, capped: postsCapped } = postFeed;
+  // The bands in a cursor count from where its first page did: with the reader's place read then and not now (or the other
+  // way round) the same numbers mean other rows, and a page would skip or repeat some.
+  if (origin && from && from.near !== origin.near) throw fail(400, 'INVALID_CURSOR', 'This list has changed. Pull to refresh.');
+  const { posts, capped: postsCapped, reposts } = postFeed;
   const shape = filtered ? filtered.shape : CHIPS[chip];
   const placedPosts = posts.filter((post) => inBox(post, box));
   // Place and Connections together can be more than the map draws: the list keeps the ones the map keeps.
   const passing = placedPosts.filter((post) => postPasses(post, { shape, filtered, chip }));
   const overCap = passing.length > MAP_CAP;
+  // In the published order a post is as near (to the metre) and as new (its latest repost) as Around me counts it, and a
+  // Pantopus-wide notice leads, as there.
+  const postKey = (post) => {
+    if (!origin) return { d: distance(post), at: micros(post.created_at), id: post.id };
+    if (post.is_global_pin) return { b: -1, at: Number.MAX_SAFE_INTEGER, id: post.id };
+    return { b: bandFrom(origin, post, Math.round), at: micros(feedService.reachedTime(post, reposts)), id: post.id };
+  };
   const byPeople = [
-    ...(overCap ? keptByMap(passing, box, userId) : passing).map((post) => ({
-      type: 'post', key: { d: distance(post), at: micros(post.created_at), id: post.id }, post,
-    })),
+    ...(overCap ? keptByMap(passing, box, userId) : passing).map((post) => ({ type: 'post', key: postKey(post), post })),
     ...listed.filter((item) => !isBusinessItem(item)),
   ].sort(nearerFirst);
-  // Business Moments set in among them, each with the place in the order of the item it follows: just after its id.
+  // Business Moments set in among them, each with the place in the order of the item it follows: just after its id. In the
+  // published order one waits for things as far as it is, as in Around me, and is listed under its own band if that is farther.
   const all = amongPeople(byPeople, listed.filter(isBusinessItem), {
-    set: (moment, item) => (item ? { ...moment, key: { ...item.key, id: String(item.key.id).slice(0, -1) } } : moment),
+    ...(origin ? { fits: (moment, item) => moment.key.b <= item.key.b } : {}),
+    set: (moment, item) => (item ? {
+      ...moment, key: { ...item.key, id: String(item.key.id).slice(0, -1) }, ...(origin ? { ownBand: moment.key.b } : {}),
+    } : moment),
   }).items;
   const left = all.filter((item) => afterKey(item.key, from?.key ?? null));
-  const items = left.slice(0, limit).map((item) => ({ ...item, bandIndex: null }));
-  let next = left.length > limit ? { z: 'box', k: items[items.length - 1].key, ...askMarks } : null;
+  // The bands to show: only measured from the reader's own place, the last one only when something is that far.
+  const bandOf = (item) => Math.max(item.key.b, item.ownBand ?? 0);
+  const shownBands = origin?.near ? [
+    ...bandsUpTo(MAX_MILES, await townRead), ...(all.some((item) => bandOf(item) === placeBands.length) ? [BEYOND_BAND] : []),
+  ] : [];
+  const bands = noPlace ? [...shownBands, NO_PLACE_BAND] : shownBands;
+  const items = left.slice(0, limit)
+    .map((item) => ({ ...item, bandIndex: shownBands.length && item.key.b >= 0 ? bandOf(item) : null }));
+  let next = left.length > limit
+    ? { z: 'box', k: items[items.length - 1].key, ...askMarks, ...(origin?.near ? { nr: 1 } : {}) } : null;
   if (!next && noPlace) {
     if (items.length < limit) {
       const np = await noPlacePage(userId, { shape, filtered, chip, mark: null, room: limit - items.length });
-      items.push(...np.items.map((item) => ({ ...item, bandIndex: 0 })));
+      items.push(...np.items.map((item) => ({ ...item, bandIndex: shownBands.length })));
       next = np.more ? { z: 'np', m: np.mark, ...askMarks } : null;
     } else {
       next = { z: 'np', m: null, ...askMarks };
@@ -850,6 +971,8 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
     timedMoments.length ? 'live' : null,
     ...POST_CHIPS.filter((name) => timedPosts.some((post) => inChip(name, post))),
   ]) : null;
+  // A repost lifts a post in the published order, so its row says whose, as in Around me.
+  if (origin) await sayReposts(items, reposts, userId);
   return answer({
     userId, reach: 'around', miles, chip, chipsRead, readyRead, place: null, bands, items, next, studioInBox, recentPasses,
     filters, endLine: BOX_END,
@@ -858,6 +981,16 @@ async function boxListFor(userId, { box, chip, filters, from, limit, noPlace, mi
       ...(await noPlaceCountRead),
     },
   });
+}
+
+/** Puts the "reposted" line (`reposted_by`) on the page's posts that have one, as getListFeed does. */
+async function sayReposts(items, reposts, userId) {
+  const posts = items.filter((item) => item.type === 'post' && reposts?.has(item.post.id)).map((item) => item.post);
+  if (!posts.length) return;
+  const lines = await feedService.repostedByLines(posts, reposts, userId);
+  for (const item of items) {
+    if (item.type === 'post' && lines.has(item.post.id)) item.post = { ...item.post, reposted_by: lines.get(item.post.id) };
+  }
 }
 
 /**
@@ -919,7 +1052,8 @@ function cutWhole(whole, moments, bands, limit) {
       key: { at: post.is_global_pin ? Number.MAX_SAFE_INTEGER : micros(reachedAt), id: post.id },
       reachedAt,
       post,
-      bandIndex: post.is_global_pin ? -1 : bandIndexOf(post.distance_meters, bands),
+      // How far a post under a made-up name is, no answer says (its `distance_meters` is null, which read as "Your street").
+      bandIndex: post.is_global_pin ? -1 : bandIndexOf(whole.metersAway?.get(post.id) ?? post.distance_meters, bands),
     };
   }).filter((item) => item.bandIndex != null);
   const all = [...postItems, ...moments].sort((a, b) => (a.bandIndex - b.bandIndex) || newerFirst(a, b));

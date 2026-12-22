@@ -10,6 +10,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.ai.AIComposerDraft
+import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.api.models.moments.BusinessMomentDailyCapDto
 import app.pantopus.android.data.api.models.moments.BusinessMomentLocationDto
 import app.pantopus.android.data.api.models.moments.BusinessMomentOptionDto
@@ -42,6 +44,8 @@ import app.pantopus.android.data.moments.PreparedVideo
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.plans.PlanGpsFix
 import app.pantopus.android.data.plans.PlanLocationResolver
+import app.pantopus.android.data.pulse.MADE_FROM_KEY
+import app.pantopus.android.data.pulse.MADE_FROM_PULSE
 import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.sharein.shareInFile
 import app.pantopus.android.ui.screens.compose.placepicker.PostPlaceTag
@@ -49,6 +53,8 @@ import app.pantopus.android.ui.screens.compose.pulse.MediaLocationAccess
 import app.pantopus.android.ui.screens.compose.pulse.PickedPlace
 import app.pantopus.android.ui.screens.compose.pulse.readPickedPlace
 import app.pantopus.android.ui.screens.feed.living.livingHeading
+import app.pantopus.android.ui.screens.feed.reinvented.PulsePress
+import app.pantopus.android.ui.screens.feed.reinvented.PulseRefusal
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherCreate
 import app.pantopus.android.ui.screens.feed.reinvented.after.sentExplore
 import app.pantopus.android.ui.screens.moments.MomentsRoutes
@@ -94,8 +100,11 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -471,12 +480,39 @@ class MomentsComposeViewModel
         private val choices = context.getSharedPreferences(CHOICES_PREFS, Context.MODE_PRIVATE)
         private val accountId: String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
+        /** Opened from the new Pulse's +: once live, the Moment shows first in its list there. */
+        private val fromPulse = savedState.get<String>(MADE_FROM_KEY) == MADE_FROM_PULSE
+
+        private val _presses = MutableSharedFlow<PulsePress>(extraBufferCapacity = 4)
+
+        /** What became of each press on Post, for the counting. */
+        val presses: SharedFlow<PulsePress> = _presses.asSharedFlow()
+
+        /**
+         * Opened from a draft the assistant wrote ("Open in Moments" in the Pantopus AI thread): the text card's words
+         * and background, or a photo's caption, with the draft's "How long" and "Who sees it". Everything else, and
+         * Post, is the person's, as on any Moment.
+         */
+        private val draft: AIComposerDraft.Moment? =
+            AIComposerDrafts.take(savedState.get<String>(AIComposerDrafts.KEY)) as? AIComposerDraft.Moment
+
+        /** What the caption starts as: a photo draft's words until one posts with them (a Retake keeps them), else empty. */
+        private var startingCaption: String = draft?.caption?.take(MAX_CAPTION).orEmpty()
+
         private val _state =
             MutableStateFlow(
                 MomentsComposeUiState(
                     step = if (savedState.get<String>(MomentsRoutes.MODE_KEY) == "text") ComposeStep.Text else ComposeStep.Camera,
-                    hours = choices.getInt("$accountId.hours", DEFAULT_HOURS).takeIf { it in ALLOWED_HOURS } ?: DEFAULT_HOURS,
-                    audience = choices.getString("$accountId.audience", null).takeIf { it in ALLOWED_AUDIENCES } ?: "nearby",
+                    text = draft?.text?.take(MAX_TEXT).orEmpty(),
+                    background = draft?.background?.let(MomentCardBackground::fromWire) ?: MomentCardBackground.Teal,
+                    hours =
+                        draft?.hours?.takeIf { it in ALLOWED_HOURS }
+                            ?: choices.getInt("$accountId.hours", DEFAULT_HOURS).takeIf { it in ALLOWED_HOURS }
+                            ?: DEFAULT_HOURS,
+                    audience =
+                        draft?.audience?.takeIf { it in ALLOWED_AUDIENCES }
+                            ?: choices.getString("$accountId.audience", null).takeIf { it in ALLOWED_AUDIENCES }
+                            ?: "nearby",
                     showHeight = choices.getBoolean("$accountId.showHeight", false),
                     showWeather = choices.getBoolean("$accountId.showWeather", true),
                 ),
@@ -682,7 +718,7 @@ class MomentsComposeViewModel
                     takenAt = takenAt,
                     shot = shot,
                     step = ComposeStep.Review,
-                    caption = "",
+                    caption = startingCaption,
                     notice = null,
                     videoParts = 1,
                 )
@@ -813,6 +849,7 @@ class MomentsComposeViewModel
                 is VideoReady.Failed -> {
                     // One that couldn't be read is tried again on the next Post; one too large stays too large.
                     if (ready.message != TOO_LARGE) preparation = null
+                    _presses.tryEmit(PulsePress.Refused(PulseRefusal.Details))
                     _state.update { it.copy(posting = false, notice = ready.message) }
                     null
                 }
@@ -879,6 +916,8 @@ class MomentsComposeViewModel
          * opened is passed over), or with none left the composer closes.
          */
         private fun postedOne() {
+            _presses.tryEmit(PulsePress.Sent)
+            startingCaption = ""
             viewModelScope.launch {
                 requestId = java.util.UUID.randomUUID().toString()
                 while (waiting.isNotEmpty()) {
@@ -949,7 +988,7 @@ class MomentsComposeViewModel
                         pinsAtPlace = it.pinsAtPlaceFor(pin),
                         takenAt = takenAt,
                         step = ComposeStep.Review,
-                        caption = "",
+                        caption = startingCaption,
                         notice = null,
                         videoParts = 1,
                     )
@@ -1717,6 +1756,7 @@ class MomentsComposeViewModel
             return when (val result = create(body, current)) {
                 is NetworkResult.Success -> {
                     val moment = result.data
+                    if (fromPulse) posting.madeFromPulse(moment.id)
                     val video = videos?.firstOrNull()
                     when {
                         media == null -> posting.posted(moment)
@@ -1785,6 +1825,7 @@ class MomentsComposeViewModel
                 }
             }
             handOff(media, videos)
+            if (fromPulse) made.forEach { posting.madeFromPulse(it.id) }
             made.zip(videos).forEach { (moment, video) -> startUpload(moment, video, pinned) }
             return true
         }
@@ -1955,12 +1996,21 @@ class MomentsComposeViewModel
             _state.value.selectedBusinessId?.let { refreshBusinessPreview(it, storefront) }
         }
 
+        /** An old fix is read again and posted once more by itself: that isn't an answer to the press yet. */
+        private fun countRefusal(
+            error: NetworkError,
+            retried: Boolean,
+        ) {
+            if (retried || error.serverCode != "LOCATION_TOO_OLD") _presses.tryEmit(PulsePress.Refused(error.refusal))
+        }
+
         private fun handlePostFailure(
             error: NetworkError,
             retried: Boolean,
             motion: StudioMotion.Selection? = null,
         ) {
             _state.update { it.copy(posting = false) }
+            countRefusal(error, retried)
             when (error.serverCode) {
                 "ADULT_CONFIRM_REQUIRED" -> _state.update { it.copy(gate = ComposeGate.NeedsAdult) }
                 "AGE_NOT_ELIGIBLE" -> _state.update { it.copy(gate = ComposeGate.NotEligible) }
@@ -1971,7 +2021,10 @@ class MomentsComposeViewModel
                                 val pin = freshPin(fix, _state.value.place)
                                 _state.update { it.copy(pin = pin) }
                                 post(retried = true, motion = motion)
-                            } ?: _state.update { it.copy(notice = NO_FIX) }
+                            } ?: run {
+                                _presses.tryEmit(PulsePress.Refused(PulseRefusal.Place))
+                                _state.update { it.copy(notice = NO_FIX) }
+                            }
                         }
                     } else {
                         _state.update { it.copy(notice = NO_FIX) }
@@ -2034,3 +2087,9 @@ class MomentsComposeViewModel
             const val MARKS_FAILED = "Couldn't make your changes to the photo. Try again."
         }
     }
+
+/** What the server's refusal of a Moment is counted as: the place, or anything else. */
+private val NetworkError.refusal: PulseRefusal
+    get() = if (serverCode in PLACE_REFUSALS) PulseRefusal.Place else PulseRefusal.Server
+
+private val PLACE_REFUSALS = setOf("LOCATION_TOO_OLD", "PLACE_NOT_NEARBY", "NO_PLACE_HERE")

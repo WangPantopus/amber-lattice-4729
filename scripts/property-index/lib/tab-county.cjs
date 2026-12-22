@@ -2,7 +2,9 @@
 // A Texas appraisal district's "external" tables: a name-and-address table with situs, use code, heated area, year built and
 // values, and a building elements table with bedrooms and plumbing. Only the named columns are read. The name column is read
 // only to ask whether the district marked a protected person's account (Tax Code 25.025), then dropped; mailing and agent
-// columns aren't read. Sale prices aren't public in Texas. Situs rows carry no ZIP, so the county's ZIPs come from the Census.
+// columns aren't read. Sale prices aren't public in Texas. Situs rows carry no ZIP, so the county's ZIPs come from the Census. A district
+// with a `map` ({ url, account: its account column, oid }) has each account looked up by the ZIP and town of its address in Pantopus's own
+// address registry (lib/address-places.cjs).
 
 const path = require('node:path');
 const { download, zipMembers, zipDates, zipTable } = require('./tables.cjs');
@@ -11,6 +13,8 @@ const { positive, put, word } = require('./values.cjs');
 const { newestFile, bathsIn, USES, whole } = require('./pacs-county.cjs');
 const { CATEGORY_WORDS, useOf } = require('./texas.cjs');
 const { zipsByCounty } = require('./zcta.cjs');
+const { layerMiddles } = require('./services.cjs');
+const { placeRecords } = require('./address-places.cjs');
 const { condoBuildings } = require('./condos.cjs');
 const { keepSplit } = require('./held.cjs');
 const { log } = require('./log.cjs');
@@ -21,7 +25,7 @@ const COLUMNS = {
   landSqft: 'LAND SQFT', living: 'BLDG HEAT AREA', built: 'YEAR_BUILT', market: 'MKT VAL', landValue: 'LAND MKT VALUE', building: 'TOTAL BUILDING VALUE', subdivision: 'SUBDIVISION',
 };
 
-function tabCounty({ fips, county, publisher, source, page, pattern, table = 'externalnal.tab', delimiter = '\t', columns = {}, uses = {}, useOfRow = null, keyOf = (account) => account, dataset = 'certified appraisal export', keepsSplit = false }) {
+function tabCounty({ fips, county, publisher, source, page, pattern, table = 'externalnal.tab', delimiter = '\t', columns = {}, uses = {}, useOfRow = null, keyOf = (account) => account, dataset = 'certified appraisal export', keepsSplit = false, map = null }) {
   const names = { ...COLUMNS, ...columns };
   const asked = [...new Set(Object.values(names).filter(Boolean))];
   const quoted = delimiter !== '\t';
@@ -116,6 +120,10 @@ function tabCounty({ fips, county, publisher, source, page, pattern, table = 'ex
     // A live county's page keeps the full and half baths it showed until its bath_totals switch is on (held.cjs keepSplit).
     if (keepsSplit) log(`${county}: ${keepSplit(list, { zeroFull: true })} homes keep the full and half baths their bath total was split into, until the county's bath_totals switch is on`);
     for (const building of condoBuildings(list, { fips, county })) list.push(building);
+    if (map) {
+      const middles = await layerMiddles(map.url, map.account, { oid: map.oid });
+      placeRecords(list, ({ facts }) => middles.get(facts.parcel_number), { work, fips, state: 'TX', name: county });
+    }
     yield {
       fips, state: 'TX', name: county, publisher, dataset, method: 'county', source, as_of: asOf, stale_after_days: 450, extra_zips: zipsByCounty(work, ['48']).get(fips) || [], records: list,
     };

@@ -94,7 +94,7 @@ function sendError(res, err, fallback, logLine) {
 // What the payer may see of an invoice: never the staff's note, the address a link was emailed to, the link's
 // secret, or who holds its checkout.
 const PAYER_HIDDEN = ['pay_link_token', 'recipient_email', 'customer_label', 'checkout_payer_id', 'checkout_hold_until',
-  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'guest_token_hash', 'claimed_by_user_id'];
+  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'repeat_ids', 'guest_token_hash', 'claimed_by_user_id'];
 function payerView(invoice) {
   const out = { ...invoice };
   for (const key of PAYER_HIDDEN) delete out[key];

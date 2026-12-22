@@ -28,7 +28,7 @@ final class DeepLinkRouter {
         case mail, reviews
         /// The web dashboard's other tabs (2026-12-20, NAV-6): each opens its Business Mode tab and sub-tab, or its
         /// screen over the owner view outside Business Mode.
-        case bookings, inbox, catalog, customers, loyalty, insights, team, activity, profile, pages, settings
+        case bookings, inbox, catalog, locations, registers, customers, loyalty, insights, team, activity, profile, pages, settings
     }
 
     /// Full routing table from `docs/07-frontend-mobile-app.md §9`.
@@ -841,6 +841,12 @@ final class DeepLinkRouter {
             // `/app/today/around/:storyId`: the story in Around you's reader.
             if segments.count == 3, segments[1] == "around", !segments[2].isEmpty { return .todayStory(key: segments[2]) }
             return .unknown(url)
+        case "hub" where rawSegments.first == "app" || (url.scheme != "http" && url.scheme != "https"):
+            // The Hub left the apps. Its web addresses open what replaced it:
+            // `/app/hub` Your Place (as on the web), `/app/hub/today` the Today tab.
+            // `pantopus.com/hub` can be a person's own address (`ProfileWebLink`).
+            if segments.count == 1 { return .place(homeId: nil, slug: nil) }
+            return segments.count == 2 && segments[1] == "today" ? .todayTab : .unknown(url)
         case "news":
             // A public story, `/news/:state/:city/:slug` (`statewide` for a state's own stories): opened in the reader.
             guard segments.count == 4, !segments[3].isEmpty else { return .unknown(url) }

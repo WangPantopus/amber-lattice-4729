@@ -39,9 +39,14 @@
 }
 .card.withCredit { width: min(calc(100vw - 32px), 720px, calc((100dvh - 236px) / 1.2)); }
 .card.withVerse { width: min(calc(100vw - 32px), 720px, calc((100dvh - 340px) / 1.2)); }
+.card.withVerse.withCredit { width: min(calc(100vw - 32px), 720px, calc((100dvh - 366px) / 1.2)); }
 .dragging { transition: none; }
 .credit { margin: 0; max-width: min(34rem, calc(100vw - 40px)); text-align: center; font: 0.8125rem/1.4 var(--serif); letter-spacing: 0.01em; color: var(--cream-soft); }
 .verse { margin: 0; max-width: min(34rem, calc(100vw - 40px)); text-align: center; font: 1.1875rem/1.45 var(--serif); color: var(--cream); text-wrap: pretty; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35); }
+/* Under a verse the picture's label sits close, and a short phone sets the verse a little smaller (as the iPhone app
+   does), so the longest verse and the label clear the button. */
+.verse + .credit { margin-top: -8px; }
+@media (max-height: 700px) { .verse { font-size: 1.0625rem; } }
 .bottom {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 8px max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) max(16px, env(safe-area-inset-left, 0px));

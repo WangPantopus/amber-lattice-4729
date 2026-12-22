@@ -289,7 +289,8 @@ class ReinventedMapViewModel
                                 null
                             }
                             is MomentPostingOutcome.Live -> {
-                                outcome.moment.liveNotice()?.let(_postingMessages::tryEmit)
+                                // Made from Pulse's +, its line comes with its row ([ReinventedPulseViewModel.own]).
+                                if (!posting.isFromPulse(outcome.moment.id)) outcome.moment.liveNotice()?.let(_postingMessages::tryEmit)
                                 spotlight(outcome.moment.id)
                                 frame(outcome.moment.latitude, outcome.moment.longitude)
                             }
@@ -396,10 +397,13 @@ class ReinventedMapViewModel
             readSoon(waitMs = 0L)
         }
 
-        /** The deck moved to [item]: its pin lights and the map glides to it. */
-        fun focus(item: ReinventedMapItem) {
+        /** The deck moved to [item]: its pin lights and the map glides to it. A row opened ([glide] false) only lights it. */
+        fun focus(
+            item: ReinventedMapItem,
+            glide: Boolean = true,
+        ) {
             _state.update { it.copy(focused = item.id) }
-            flyTo(ReinventedPoint(item.latitude, item.longitude))
+            if (glide) flyTo(ReinventedPoint(item.latitude, item.longitude))
         }
 
         /** Glides the map to a place (a card's place, a pin the deck moved to). */
@@ -584,7 +588,7 @@ private fun ReinventedBox?.destinationBox(
     )
 }
 
-private fun MomentDto.liveNotice(): String? {
+internal fun MomentDto.liveNotice(): String? {
     val shows = "It shows for ${if (hours == 1) "1 hour" else "$hours hours"}."
     val part = series
     return when {

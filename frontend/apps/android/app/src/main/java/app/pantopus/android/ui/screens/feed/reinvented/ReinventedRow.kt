@@ -8,10 +8,10 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedListItemDto
 import app.pantopus.android.data.api.models.reinvented.shownConvergence
 import app.pantopus.android.data.api.models.reinvented.shownPinboard
 import app.pantopus.android.data.api.models.reinvented.shownRetake
+import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
-import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.profile.ProfilePostCardActions
 import java.time.Instant
@@ -31,7 +31,7 @@ sealed interface ReinventedRow {
         val moment: MomentDto,
         val kept: Boolean,
     ) : ReinventedRow {
-        override val key: String get() = "moment-${moment.id}"
+        override val key: String get() = momentRowKey(moment.id)
     }
 
     /** A post that stays, with its phase 3 keys (who carried it, an Eyes-on window; CONTRACT 8f). */
@@ -39,7 +39,7 @@ sealed interface ReinventedRow {
         val card: PulsePostCardContent,
         val travel: PulseTravelDto? = null,
     ) : ReinventedRow {
-        override val key: String get() = "post-${card.id}"
+        override val key: String get() = postRowKey(card.id)
     }
 
     /** Explore's "Today, elsewhere" and "New elsewhere". */
@@ -107,21 +107,25 @@ private fun ReinventedListItemDto.repeatsPiece(seen: MutableSet<String>): Boolea
     return !seen.add(key)
 }
 
-/** The status line over a post that stays, from the kinds today's Pulse has; null for the rest. */
-internal fun reinventedStatus(card: PulsePostCardContent): String? =
-    when (card.intent) {
-        PulseIntent.Ask ->
-            when {
-                card.actions.isSolved -> "Solved"
-                card.commentCount == 1 -> "Question, 1 answer"
-                else -> "Question, ${card.commentCount} answers"
-            }
-        PulseIntent.Recommend -> "Spot"
-        PulseIntent.Event -> card.reaction.likeCount.let { going -> if (going > 0) "Plan, $going going" else "Plan" }
-        PulseIntent.Lost -> "Lost and found"
-        PulseIntent.Alert -> "Heads-up"
-        else -> null
-    }
+/** These items with one post as its own page just read it ([seen]); null when that changes nothing here. */
+internal fun List<ReinventedListItemDto>.withSeen(seen: PulsePostsRefreshNotifier.SeenPost): List<ReinventedListItemDto>? {
+    val at = indexOfFirst { it.post?.id == seen.postId }
+    val post = getOrNull(at)?.post ?: return null
+    val now =
+        post.copy(
+            commentCount = seen.commentCount,
+            state = seen.state ?: post.state,
+            resolution = seen.resolution ?: post.resolution,
+        )
+    return if (now == post) null else toMutableList().also { it[at] = it[at].copy(post = now) }
+}
+
+/** For the cards of rows that weren't read again: what was tapped on them stays. */
+internal const val NOT_A_READ = -1
+
+/** The line over a post that stays: what it is and how it stands, in the new Pulse's one name for its kind. */
+internal fun reinventedStatus(card: PulsePostCardContent): String =
+    card.kind.line(answers = card.commentCount, going = card.reaction.likeCount)
 
 /** "5h left", "40m left": a Moment's time left, from its end; empty when it can't be read. */
 internal fun momentTimeLeft(
@@ -142,8 +146,8 @@ internal fun reinventedChipTitle(chip: String): String =
         "posts" -> "Posts"
         "learn" -> "Learn"
         "spots" -> "Spots"
-        "ask" -> "Ask"
-        "plans" -> "Plans"
+        "ask" -> "Questions"
+        "plans" -> "Events & plans"
         "sports" -> "Sports"
         else -> chip.replaceFirstChar { it.titlecase() }
     }

@@ -6,6 +6,7 @@
 import { useEffect } from 'react';
 import { Play, X } from 'lucide-react';
 import { colors } from '@/components/moments/momentState';
+import { kindOf } from './kindNames';
 import { ticketWhen } from './listApi';
 import type { Pin } from './pins';
 
@@ -80,9 +81,9 @@ function pinSummary(pin: Pin, now: number): { kind: string; headsUp?: boolean; w
   if (pin.type === 'mark') {
     const p = pin.mark.post;
     return {
-      kind: pin.mark.heads_up ? 'Heads-up' : 'Post',
+      kind: kindOf(p),
       headsUp: pin.mark.heads_up,
-      who: p.author?.displayName || p.creator?.name || 'Neighbor',
+      who: p.author?.displayName || p.creator?.name || 'Someone',
       body: p.title || p.content || p.location_name || 'Post',
       when: relativeTime(p.created_at, now),
     };

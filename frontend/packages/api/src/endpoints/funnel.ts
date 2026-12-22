@@ -26,7 +26,12 @@ export type ClientFunnelEventType =
   // The lookup's new order (LOOKUPORDER): the record button, the Ask row, the end of the page.
   | 't0_record_opened'
   | 't0_ask_opened'
-  | 't0_end_reached';
+  | 't0_end_reached'
+  // Before a card is sent: a public card page seen, the first letter typed, the card on the table, its link handed on.
+  | 'card_door_viewed'
+  | 'card_write_started'
+  | 'card_table_reached'
+  | 'card_link_shared';
 
 /**
  * The order the lookup was drawn in (`meta.layout` on the lookup page's t0_* beacons): v1 the order before
@@ -99,5 +104,34 @@ export function recordFunnelEvent(
     }).catch(() => {});
   } catch {
     // Beacons are best-effort by design.
+  }
+}
+
+// ── The new Pulse's own events (Pulse step 1): signed in, over POST /api/hub/funnel-events ──
+
+type PulseMade = 'post' | 'moment';
+type PulseMadeIn = 'form' | 'studio';
+
+/** What each event may say, the only values the server keeps: no words, ids, places or names. */
+export interface PulseEventMeta {
+  /** The list was opened: once per visit for each way of opening it. */
+  pulse_list_opened: { trigger: 'swipe' | 'header' | 'remembered' };
+  /** A Moment or a Post was chosen from the new Pulse's "+". */
+  pulse_post_started: { kind: PulseMade; trigger: 'chooser' | 'hold' | 'switch' | 'several' };
+  /** Post was pressed and refused: `action` where, `decision` what was missing. */
+  pulse_post_refused: { kind: PulseMade; action: PulseMadeIn; decision: 'kind' | 'place' | 'title' | 'words' | 'details' | 'server' };
+  /** It was closed without posting: `action` at which step. */
+  pulse_post_left: { kind: PulseMade; action: 'where' | 'what_for' | PulseMadeIn };
+  pulse_post_sent: { kind: PulseMade; action: PulseMadeIn };
+}
+
+/**
+ * Sent once and forgotten: never throws, never waits, never sent again. An older server answers 204 and keeps nothing.
+ */
+export function recordPulseEvent<T extends keyof PulseEventMeta>(eventType: T, meta: PulseEventMeta[T]): void {
+  try {
+    void post('/api/hub/funnel-events', { event_type: eventType, meta: { ...meta, platform: 'web' } }).catch(() => {});
+  } catch {
+    // Counting never gets in the way.
   }
 }

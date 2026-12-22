@@ -188,7 +188,7 @@ export default function CompletionActionCards({
           <div className="min-w-0">
             <p className="text-sm font-semibold text-app-text">Loved their work?</p>
             <p className="text-xs text-app-text-secondary">
-              Send them a free link so neighbors can find and hire them on Pantopus.
+              Send them a free link so people nearby can find and hire them on Pantopus.
             </p>
           </div>
           <button
@@ -495,9 +495,9 @@ function GigWorkerBusinessPromptCard({ gig }: { gig: GigPromptInfo | null | unde
             <Store className="w-5 h-5" />
           </span>
           <div>
-            <p className="font-semibold text-app-text">Offer this to more neighbors?</p>
+            <p className="font-semibold text-app-text">Offer this to more people nearby?</p>
             <p className="text-sm text-app-text-secondary mt-0.5">
-              Create your free Pantopus business page in 60 seconds so local neighbors can find and hire you.
+              Create your free Pantopus business page in 60 seconds so people nearby can find and hire you.
             </p>
           </div>
         </div>

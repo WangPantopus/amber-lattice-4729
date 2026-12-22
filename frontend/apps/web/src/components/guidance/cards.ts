@@ -144,7 +144,7 @@ export function verifiedCard({ mailbox }: { mailbox: boolean }): CentreCardConte
   return { id: 'done_verified', title: "You're verified", button: 'Got it', lines };
 }
 
-/** 18. Pulse, right after the person's first post is up. The web's menu row is “My posts”. */
+/** 18. Pulse, right after the person's first post is up. The web's menu row is “My posts”, under More. */
 export function firstPostCard(): CentreCardContent {
   return {
     id: 'done_first_post',
@@ -153,7 +153,7 @@ export function firstPostCard(): CentreCardContent {
     lines: [
       ['users', 'People near you can see it and reply.'],
       ['bell', 'The bell at the top tells you when someone replies.'],
-      ['list', 'Find your posts again in the menu, under “My posts”.'],
+      ['list', 'Find your posts again in the menu: More, then “My posts”.'],
     ],
   };
 }

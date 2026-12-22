@@ -5,7 +5,7 @@
 // keeping DuckDB RAM well under 2 GB and runner disk overhead under ~250 MB.
 //
 // Rules:
-//   - A listing's street is read by the registry's own parser (exportCompact.cjs#compactKey) and matched the way the app's
+//   - A listing's street is read by the registry's own parser (propertyRecords/compactKey.js) and matched the way the app's
 //     address lookup matches it: the same house number, street name and ZIP, with a direction or a street type only ever
 //     left out, never different. At the listing's own pin a wrong ZIP, or a wrong direction or type, still counts,
 //     as long as the pin is in or near the ZIP or town the listing names (a pin put in the wrong town is at a
@@ -30,7 +30,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { rowsOf, literal } = require('./duck.cjs');
 const { lines } = require('./lines.cjs');
-const { compactKey } = require('../../property-index/lib/exportCompact.cjs');
+const { compactKey } = require('../../../backend/services/propertyRecords/compactKey');
 
 const DRIFT_SNAP_MIN_M = 250;
 const DRIFT_SNAP_MAX_M = 50000;
@@ -44,6 +44,25 @@ const NEAR_TOWN_M = 50000;
 const BLOCK_NUMBERS = 100;
 const OFF_BLOCK_PIN_M = 600;
 const OFF_BLOCK_POINT_M = 1000;
+
+/** SQL for the metres between two points; NULL when either is missing. */
+const metresSql = (lat, lng, toLat, toLng) => `CASE
+          WHEN ${lat} IS NULL OR ${lng} IS NULL THEN NULL
+          ELSE 6371000.0 * 2.0 * asin(least(1.0, sqrt(
+            pow(sin(radians(${toLat} - ${lat}) / 2.0), 2)
+            + cos(radians(${lat})) * cos(radians(${toLat})) * pow(sin(radians(${toLng} - ${lng}) / 2.0), 2)
+          )))
+        END`;
+
+/**
+ * SQL true when two rows' `street_norm` (and its second part, `street_name`) read as one street: the same name, and each
+ * direction and type equal or left out by one of them. The rule propertyRecords/identity.js#onStreet matches by.
+ */
+const sameRoadSql = (a, b) => {
+  const agrees = (part) => `(split_part(${a}.street_norm, '|', ${part}) = split_part(${b}.street_norm, '|', ${part})
+              OR split_part(${a}.street_norm, '|', ${part}) = '' OR split_part(${b}.street_norm, '|', ${part}) = '')`;
+  return `${a}.street_name = ${b}.street_name AND ${agrees(1)} AND ${agrees(3)} AND ${agrees(4)}`;
+};
 
 /**
  * Resolves `<STATE>.parquet` either from a local folder (`compactDir`) or by fetching one state at a time from S3
@@ -78,9 +97,10 @@ function resolveStateParquet(state, { compactDir, s3Bucket, s3Prefix, s3Region, 
 /**
  * Validates house-numbered place listings in DuckDB table `rows`, snapping verified drifted pins (>250 m) in place
  * BEFORE `foldBlocks` so bad-pin duplicates collapse naturally, and attaching `address_status`, `pin_drift_m`, and
- * `nad_use` columns to `rows`.
+ * `nad_use` columns to `rows`. `eachState(state, file)` runs while a state's registry file is here, so whatever else needs
+ * it (lib/storefronts.cjs) doesn't fetch it again.
  */
-async function validateRowAddresses({ run, workDir, compactDir = null, log }) {
+async function validateRowAddresses({ run, workDir, compactDir = null, eachState = async () => {}, log }) {
   const s3Bucket = compactDir ? null : (process.env.PROPERTY_INDEX_BUCKET || '').trim().replace(/^s3:\/\//, '').replace(/\/+$/, '');
   const s3Prefix = (process.env.ADDRESS_REGISTRY_COMPACT_PREFIX || 'index/registry-compact').replace(/^\/+|\/+$/g, '');
   const s3Region = (process.env.PROPERTY_INDEX_REGION || 'us-west-2').trim();
@@ -167,20 +187,10 @@ async function validateRowAddresses({ run, workDir, compactDir = null, log }) {
       }
 
       if (candCount > 0) {
-        // Metres from the listing's own pin; NULL when the listing has none, or there is nothing to measure to.
-        const metres = (lat, lng, toLat, toLng) => `CASE
-          WHEN ${lat} IS NULL OR ${lng} IS NULL THEN NULL
-          ELSE 6371000.0 * 2.0 * asin(least(1.0, sqrt(
-            pow(sin(radians(${toLat} - ${lat}) / 2.0), 2)
-            + cos(radians(${lat})) * cos(radians(${toLat})) * pow(sin(radians(${toLng} - ${lng}) / 2.0), 2)
-          )))
-        END`;
-        const metresTo = (lat, lng) => metres('c.lat', 'c.lng', lat, lng);
+        // From the listing's own pin; NULL when it has none, or there is nothing to measure to.
+        const metresTo = (lat, lng) => metresSql('c.lat', 'c.lng', lat, lng);
         const driftSql = metresTo('n.lat', 'n.lng');
-        // Equal, or one side doesn't say: the rule propertyRecords/identity.js#onStreet matches by.
-        const agrees = (part) => `(split_part(n.street_norm, '|', ${part}) = split_part(c.street_norm, '|', ${part})
-              OR split_part(n.street_norm, '|', ${part}) = '' OR split_part(c.street_norm, '|', ${part}) = '')`;
-        const sameRoad = `n.street_name = c.street_name AND ${agrees(1)} AND ${agrees(3)} AND ${agrees(4)}`;
+        const sameRoad = sameRoadSql('n', 'c');
         const sameStreet = `n.house_num = c.house_num AND ${sameRoad}`;
         // The same street as people write it: OB RILEY and O B RILEY, HWY 99 and HWY 99N, LOWER BOONES FRY and BOONES FRY.
         const bare = (row) => `coalesce(nullif(regexp_extract(${row}.street_name, '^(?:HWY )?(\\d+)[A-Z]?$', 1), ''), replace(${row}.street_name, ' ', ''))`;
@@ -257,7 +267,7 @@ async function validateRowAddresses({ run, workDir, compactDir = null, log }) {
           -- Each listing about to move, against the near numbers on its own street.
           block AS (
             SELECT j.rid, count(*) AS numbers, min(${driftSql}) AS pin_m,
-              min(${metres('j.nad_lat', 'j.nad_lng', 'n.lat', 'n.lng')}) AS point_m
+              min(${metresSql('j.nad_lat', 'j.nad_lng', 'n.lat', 'n.lng')}) AS point_m
             FROM judged j JOIN cand c USING (rid)
             JOIN nad n ON n.zip5 = c.zip5 AND ${sameRoad} AND n.house_num <> c.house_num
               AND abs(try_cast(n.house_num AS BIGINT) - try_cast(c.house_num AS BIGINT)) <= ${BLOCK_NUMBERS}
@@ -281,6 +291,7 @@ async function validateRowAddresses({ run, workDir, compactDir = null, log }) {
         `, { threads: 2 });
         statesValidated += 1;
       }
+      await eachState(state, resolved.file);
     } finally {
       fs.rmSync(rawNdjson, { force: true });
       fs.rmSync(normNdjson, { force: true });
@@ -317,4 +328,7 @@ async function validateRowAddresses({ run, workDir, compactDir = null, log }) {
   return { enabled: statesValidated > 0, states_validated: statesValidated, states_unavailable: statesMissing, ...stats };
 }
 
-module.exports = { validateRowAddresses, resolveStateParquet, DRIFT_SNAP_MIN_M, DRIFT_SNAP_MAX_M };
+module.exports = {
+  validateRowAddresses, resolveStateParquet, metresSql, sameRoadSql,
+  DRIFT_SNAP_MIN_M, DRIFT_SNAP_MAX_M, NEAR_ZIP_M, BLOCK_NUMBERS, OFF_BLOCK_POINT_M,
+};

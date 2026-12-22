@@ -49,6 +49,7 @@ import {
 } from "@/components/scheduling";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
+import { activityHref } from "@/lib/activityHub";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import CancelJobButton from "@/components/quotes/CancelJobButton";
@@ -356,8 +357,8 @@ export default function ManageBookingPanel({ token }: { token: string }) {
       <div className="flex h-12 items-center border-b border-app-border bg-app-surface px-2">
         {signedIn ? (
           <Link
-            href="/app/scheduling/my-bookings"
-            aria-label="My bookings"
+            href={activityHref("bookings")}
+            aria-label="Orders, bookings & rewards"
             className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text hover:bg-app-hover"
           >
             <ChevronLeft className="h-5 w-5" aria-hidden />
@@ -516,7 +517,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         {isPast && !isCancelled && (
           <PolicyCard pillarText={tk.text}>
             {signedIn
-              ? "Booked a follow-up? It's in My bookings."
+              ? "Booked a follow-up? It's in Orders, bookings & rewards, under Bookings."
               : "Booked a follow-up? Manage it from the new confirmation email."}
           </PolicyCard>
         )}

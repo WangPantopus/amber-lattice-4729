@@ -169,6 +169,7 @@ function submissionToCatalogPlace(sub) {
     source_date: (sub.reviewed_at || sub.created_at) ? String(sub.reviewed_at || sub.created_at).slice(0, 10) : null,
     home_like: false,
     has_place_listing: true,
+    on_map: true,
     is_individual: false,
     registry: null,
   };

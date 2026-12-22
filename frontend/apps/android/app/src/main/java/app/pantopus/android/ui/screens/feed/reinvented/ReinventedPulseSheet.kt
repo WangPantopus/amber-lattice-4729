@@ -44,8 +44,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -71,9 +73,9 @@ import kotlin.math.roundToInt
 
 /*
  * PHASE-6 A3 (the founder's points 4 and 6, 2026-11-28): on a phone the list is a sheet over the map with three rests,
- * peek (a grabber and one line), half (about 45% of the height) and full (up to under the top line). It moves only when
- * its header is dragged or tapped: scrolling the list never moves it, at any rest, and it never closes by itself. A fling
- * on the header goes to the rest its speed points at. The heights keep their names: Map is the sheet at peek (the map
+ * peek (a grabber and one line), half (about 45% of the height) and full (up to under the top line). Its header moves it,
+ * dragged or tapped, and in Pulse the list raises it too ([ReinventedSheetRaise], 2026-12-21; the business map's list only
+ * scrolls). It never closes by itself. A fling on the header goes to the rest its speed points at. The heights keep their names: Map is the sheet at peek (the map
  * shown), Middle the sheet at half (how Pulse opens), List the sheet full.
  */
 
@@ -152,15 +154,18 @@ private const val WINDOW_HALF = 0.5f
 
 /**
  * The sheet's drag state, kept in step with [height]: a drag or a fling that settles reports its rest through
- * [onHeight]; a height set elsewhere (the switch, Back, a second tap on the tab) glides the sheet there.
+ * [onHeight]; a height set elsewhere (the switch, Back, a second tap on the tab) glides the sheet there. [onHand] hears
+ * only the rests a person's hand chose (a drag, the header's tap, a screen reader's action), before [onHeight].
  */
 @Composable
+@Suppress("LongParameterList") // The rest and its report, the rests' places, and a hand's own choice.
 internal fun rememberReinventedSheet(
     height: ReinventedHeight,
     onHeight: (ReinventedHeight) -> Unit,
     top: Dp,
     full: Dp,
     half: Float? = null,
+    onHand: (ReinventedHeight) -> Unit = {},
 ): AnchoredDraggableState<ReinventedHeight> {
     val density = LocalDensity.current
     val decay = rememberSplineBasedDecay<Float>()
@@ -187,11 +192,18 @@ internal fun rememberReinventedSheet(
     SideEffect { sheet.updateAnchors(anchors, sheet.targetValue) }
     val latest by rememberUpdatedState(height)
     val report by rememberUpdatedState(onHeight)
+    val chosen by rememberUpdatedState(onHand)
     LaunchedEffect(height) {
         if (sheet.settledValue != height || sheet.targetValue != height) sheet.animateTo(height)
     }
     LaunchedEffect(sheet) {
-        snapshotFlow { sheet.settledValue }.collect { if (it != latest) report(it) }
+        // A height set elsewhere is [latest] by the time the sheet rests at it: any other rest was chosen on the sheet.
+        snapshotFlow { sheet.settledValue }.collect {
+            if (it != latest) {
+                chosen(it)
+                report(it)
+            }
+        }
     }
     return sheet
 }
@@ -203,9 +215,11 @@ internal fun AnchoredDraggableState<ReinventedHeight>.topNow(): Float {
 }
 
 /**
- * The sheet: its header (the grabber and [line], with [headerEnd] at its right) is the only handle; the list below it
- * scrolls on its own. The sheet is laid out once at its full height and slid, so moving it never measures the list
- * again; the list's bottom is lifted by the part of the sheet below the screen at the rest it settled at.
+ * The sheet: its header (the grabber and [line], with [headerEnd] at its right) is its handle, and the list below it
+ * scrolls on its own; with a [raise] (Pulse's) the list lifts the sheet too. The sheet is laid out once at its full
+ * height and slid, so moving it never measures the list again; the list's bottom is lifted by the part of the sheet below
+ * the screen at the rest it settled at. With a [raise] the list has the whole height at every rest and leaves that part
+ * free itself ([LocalReinventedSheetBelow]): lifted, its next rows are there already.
  */
 @Composable
 @Suppress("LongParameterList") // The drag state, its rests, the header's line and end, and the list inside.
@@ -218,15 +232,17 @@ internal fun ReinventedSheet(
     list: @Composable (Modifier) -> Unit,
     half: Float? = null,
     lineDim: Boolean = false,
+    raise: ReinventedSheetRaise? = null,
 ) {
     val density = LocalDensity.current
     val settled = sheet.settledValue
     val corner = if (settled == ReinventedHeight.List) 0.dp else 22.dp
     val shape = RoundedCornerShape(topStart = corner, topEnd = corner)
-    val hidden =
+    val belowAt = { rest: ReinventedHeight ->
         with(density) {
-            (reinventedSheetTop(settled, top.toPx(), full.toPx(), REINVENTED_SHEET_PEEK.toPx(), half) - top.toPx()).toDp()
+            (reinventedSheetTop(rest, top.toPx(), full.toPx(), REINVENTED_SHEET_PEEK.toPx(), half) - top.toPx()).toDp()
         }
+    }
     Column(
         modifier =
             Modifier
@@ -236,12 +252,27 @@ internal fun ReinventedSheet(
                 .shadow(if (settled == ReinventedHeight.List) 0.dp else 8.dp, shape)
                 .clip(shape)
                 .background(PantopusColors.appBg)
-                .testTag("reinventedPulse.sheet"),
+                .testTag("reinventedPulse.sheet")
+                .then(if (raise != null) Modifier.tellsTouches(raise::touch) else Modifier),
     ) {
         SheetHeader(sheet, line, lineDim, headerEnd)
-        list(Modifier.fillMaxWidth().weight(1f).padding(bottom = hidden))
+        val space = Modifier.fillMaxWidth().weight(1f)
+        if (raise == null) {
+            list(space.padding(bottom = belowAt(settled)))
+        } else {
+            // It ends where the screen's own part does: today's tab bar under that lets what lies behind it shine through.
+            val ends = with(density) { (full - REINVENTED_SHEET_PEEK).toPx() }
+            CompositionLocalProvider(
+                LocalReinventedSheetRaise provides raise,
+                LocalReinventedSheetBelow provides belowAt(ReinventedHeight.Middle),
+            ) { list(space.drawnAbove { ends - sheet.topNow() }.liftsWhereNothingScrolls(raise)) }
+        }
     }
 }
+
+/** Draws nothing lower than [bottom], in pixels from its own top. */
+private fun Modifier.drawnAbove(bottom: () -> Float): Modifier =
+    drawWithContent { clipRect(bottom = bottom().coerceIn(0f, size.height)) { this@drawWithContent.drawContent() } }
 
 /** The grabber and the line: dragged, it moves the sheet; tapped, it opens it one rest further (full goes back to half). */
 @Composable
@@ -261,8 +292,12 @@ private fun SheetHeader(
     var go by remember { mutableStateOf<ReinventedHeight?>(null) }
     LaunchedEffect(go) {
         val to = go ?: return@LaunchedEffect
-        sheet.animateTo(to)
-        go = null
+        try {
+            sheet.animateTo(to)
+        } finally {
+            // Also when a finger stopped the glide: left set, the next tap on the header did nothing.
+            if (go == to) go = null
+        }
     }
     Column(
         modifier =
@@ -339,6 +374,14 @@ internal fun BoxScope.ReinventedSheetAdd(
             },
     )
 }
+
+/** What stands over the map fades as the sheet rises over it, as + does: from half on, gone at the top. */
+internal fun Modifier.fadesUnder(sheet: AnchoredDraggableState<ReinventedHeight>): Modifier =
+    graphicsLayer {
+        val top = sheet.anchors.positionOf(ReinventedHeight.List)
+        val span = sheet.anchors.positionOf(ReinventedHeight.Middle) - top
+        alpha = if (span >= 1f) ((sheet.topNow() - top) / span).coerceIn(0f, 1f) else 1f
+    }
 
 /** The sheet's line: "23 here · Tonight", or the person's own count in My Atlas. */
 internal fun reinventedSheetLine(

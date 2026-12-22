@@ -117,6 +117,14 @@ function cardGuestOpenEnabled(env = process.env) {
   return cardImprovementsOn(env) && isOn(env, 'CARD_GUEST_OPEN');
 }
 
+// Sending a card before signing up (founder's request of December 21, 2026): from a card's public page, signed by a name
+// the sender types, for a link they share themselves (POST /api/mailbox/cards/guest). Pantopus emails and texts nobody
+// for such a card. It counts only while guest opening is on, since the link must open without an account too, and
+// CARD_GUEST_SEND=0 is its own emergency off: no new ones, while cards already made keep opening.
+function cardGuestSendEnabled(env = process.env) {
+  return cardGuestOpenEnabled(env) && isOn(env, 'CARD_GUEST_SEND');
+}
+
 // Year-round thank-you cards (the card round, Wave 5; docs/product/card-improvements-2026-11-28/CONTRACT-wave5.md):
 // the "Thank You" collection that opens on January 1 and has no end. OFF unless CARD_EVERYDAY=1, because the app
 // builds already in the stores print "CHRISTMAS" under every card they are sent. It counts only while
@@ -338,6 +346,7 @@ module.exports = {
   cardImprovementsOn,
   cardEverydayOn,
   cardGuestOpenEnabled,
+  cardGuestSendEnabled,
   cardMediaFreeLimit,
   LAUNCH_FEATURE_KEYS,
   isLaunchFeatureEnabled,

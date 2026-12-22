@@ -54,6 +54,8 @@ export const queryKeys = {
   // ── Discover ───────────────────────────────────────────────
   discover: (scope: string, filters: Record<string, any>) =>
     ['discover', scope, filters] as const,
+  /** Where the list looks, for the business map it opens: in memory only, never in the address, since it may be the home. */
+  discoverCenter: () => ['location', 'discover'] as const,
 
   // ── Relationships ──────────────────────────────────────────
   connections: () => ['connections'] as const,

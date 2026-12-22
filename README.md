@@ -62,7 +62,7 @@ pantopus/
 ├── frontend/
 │   ├── apps/
 │   │   ├── web/                  # Next.js web app
-│   │   │   ├── src/app/          # App Router (Next.js 15)
+│   │   │   ├── src/app/          # App Router (Next.js 16)
 │   │   │   └── package.json
 │   │   │
 │   │   ├── ios/                  # Native iOS app (Swift, SwiftUI, iOS 17+)
@@ -204,7 +204,7 @@ pnpm android:install:debug
 
 | App       | Platform              | Stack                                                          |
 |-----------|-----------------------|----------------------------------------------------------------|
-| **Web**   | http://localhost:3000 | Next.js 15 (App Router), React 19, Tailwind CSS                |
+| **Web**   | http://localhost:3000 | Next.js 16 (App Router), React 19, Tailwind CSS                |
 | **iOS**   | iOS 17+               | Swift 5.10, SwiftUI, `@Observable`, async/await, SwiftPM       |
 | **Android** | Android 8.0+ (API 26+) | Kotlin 2.0, Jetpack Compose, Material 3, Hilt, Coroutines/Flow |
 | **Backend** | http://localhost:8000 | Express 5, PostgreSQL (Supabase), Socket.IO                    |
@@ -240,7 +240,7 @@ Native-project-specific commands (lint, format, release builds, store submission
 
 | Layer       | Technologies                                                                                        |
 |-------------|-----------------------------------------------------------------------------------------------------|
-| **Web**     | Next.js 15, React 19, Tailwind CSS, TypeScript, TanStack Query, Socket.IO client, Stripe.js, Leaflet |
+| **Web**     | Next.js 16, React 19, Tailwind CSS, TypeScript, TanStack Query, Socket.IO client, Stripe.js, Leaflet |
 | **iOS**     | Swift 5.10, SwiftUI, Observation, URLSession + async/await, Stripe iOS SDK, Socket.IO-Client-Swift, MapKit, KeychainAccess, swift-log |
 | **Android** | Kotlin 2.0, Jetpack Compose, Material 3, Hilt, Retrofit + OkHttp + Moshi, Kotlinx Coroutines/Flow, Navigation Compose, DataStore, Coil, Stripe Android SDK, Google Maps Compose, Socket.IO Java client |
 | **Backend** | Express 5, Node 18+, PostgreSQL (Supabase + PostGIS), Socket.IO, Supabase Auth, Stripe Connect, Twilio, Anthropic Claude, Winston, Helmet |

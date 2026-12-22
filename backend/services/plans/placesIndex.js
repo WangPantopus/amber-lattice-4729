@@ -45,6 +45,9 @@ const MANIFEST_RETRY_MS = 5 * 60 * 1000;
 const READ_TIMEOUT_MS = 15000;
 // How far past a box (~2 km) the areas are read for parks that reach into it.
 const REACH_DEGREES = 0.02;
+// The most points looked at to find the areas a box touches: a 25-mile search, the widest there is, needs about 1,900 at
+// 45° north and 4,100 at the top of Alaska.
+const MAX_SAMPLES = 10000;
 
 /**
  * A reader for one published index (supporting both local SSD FileHandle reads and HTTPS range requests).
@@ -268,8 +271,8 @@ function createIndexReader({
    * than one area, as a padded geohash-5 cell is), in Overpass's shape. Null
    * when the index can't answer there: not published or unreadable just now,
    * or the box's middle is in no area it holds (outside the US, or a stretch
-   * with no places at all), so the caller asks Overpass. Throws when an area
-   * it holds couldn't be read.
+   * with no places at all), so the caller asks Overpass. Empty for a box over
+   * more areas than are kept. Throws when an area it holds couldn't be read.
    */
   async function elementsIn(box, { reachDegrees = REACH_DEGREES } = {}) {
     const source = await currentManifest();
@@ -283,6 +286,10 @@ function createIndexReader({
     const n = box.north + reach;
     const w = box.west - reach;
     const e = box.east + reach;
+    // Every area the box touches is read at once, so a box over more areas than are kept (a state, the whole country) gets
+    // no elements: starting that many reads stops the server for everybody. By its size first, because only finding the
+    // areas of a country-wide box takes a second. Not null: nobody asks Overpass for a country either.
+    if (sampleDegrees && ((n - s) / sampleDegrees) * ((e - w) / sampleDegrees) > MAX_SAMPLES) return [];
     // The areas the reach box touches: its corners, and with `sampleDegrees` (areas smaller than the box)
     // the ones between them too.
     const along = (from, to) => {
@@ -295,8 +302,9 @@ function createIndexReader({
     for (const lat of along(s, n)) {
       for (const lng of along(w, e)) touched.add(encodeGeohash(lat, lng, precision));
     }
-    const lists = await Promise.all([...touched].filter((area) => current.regions[area])
-      .map((area) => areaElements(source, area)));
+    const held = [...touched].filter((area) => current.regions[area]);
+    if (held.length > keptAreas) return [];
+    const lists = await Promise.all(held.map((area) => areaElements(source, area)));
     // As Overpass: an element counts when any of it is in the box.
     const inside = lists.flat().filter((el) => el.lat - el.halfLat <= box.north && el.lat + el.halfLat >= box.south
       && el.lon - el.halfLng <= box.east && el.lon + el.halfLng >= box.west);

@@ -28,7 +28,7 @@ const { UNPROVEN_SOURCES } = require('../utils/homeAccessPolicy');
 const { fastVerified, fastCheckStands, fastVerifyOn, FAST_CHECK_COLUMNS } = require('../utils/homePermissions');
 const homeFastCheckService = require('../services/homeFastCheckService');
 const { stableEtag } = require('../utils/stableEtag');
-const { recordFunnelEvent, APP_POSTABLE_EVENT_TYPES } = require('../services/funnelEvents');
+const { recordFunnelEvent, APP_POSTABLE_EVENT_TYPES, PULSE_EVENT_VALUES } = require('../services/funnelEvents');
 const { validTimezone } = require('../utils/timezone');
 const { resolveNotificationTimezone } = require('../services/context/locationResolver');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
@@ -45,8 +45,10 @@ router.post('/funnel-events', verifyToken, async (req, res) => {
     return res.status(204).end();
   }
   const input = body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
+  // A Pulse event keeps only the values it may say.
+  const known = PULSE_EVENT_VALUES[body.event_type];
   const meta = Object.fromEntries(PILOT_EVENT_META_KEYS
-    .filter(key => typeof input[key] === 'string' && input[key].length <= 40)
+    .filter(key => typeof input[key] === 'string' && input[key].length <= 40 && (!known || known[key]?.includes(input[key])))
     .map(key => [key, input[key]]));
   await recordFunnelEvent(body.event_type, { userId: req.user.id, meta });
   return res.status(204).end();

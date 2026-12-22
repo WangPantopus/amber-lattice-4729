@@ -7,13 +7,12 @@
 import type { SentPiece, SentTrailStep } from '@pantopus/api';
 import type { MailItemV2 } from '@/types/mailbox';
 import { calendarDay } from '../MailRow';
-import { emailGoesAt, shortDay } from '../cards/cardArt';
+import { emailGoesAt, firstNameOf, shortDay } from '../cards/cardArt';
 import { cardKindTitle, kindFields } from '../cards/cardKind';
 
-/** The first word of their name ("Maya" of "Maya O."). */
+/** Their first name ("Maya" of "Maya O."; "Aunt Lin" and "The Patel family" whole); empty when there is none. */
 export function firstName(name: string | null | undefined): string {
-  const text = (name || '').trim();
-  return text.split(/\s+/)[0] || text;
+  return name?.trim() ? firstNameOf(name) : '';
 }
 
 /** Who it went to, as "Maya’s" phrases name them: their first name, or a household whole ("their household"). */

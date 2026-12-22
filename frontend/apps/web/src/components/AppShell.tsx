@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
@@ -28,9 +28,11 @@ import { primaryHomeQuery } from '@/lib/primaryHome';
 import { myHomesQuery } from '@/lib/myHomes';
 import { showsMyHomesCopy, useAfterRecheck } from '@/lib/householdCopy';
 import { HomePermissionsProvider, useHomePermissions } from '@/components/home/useHomePermissions';
-import { businessSectionForPath, businessSectionHref } from '@/components/business/workspaceTabs';
+import { businessSectionForPath, businessSectionHref, schedulingBusinessId } from '@/components/business/workspaceTabs';
 import { useWorkspaceTabs } from '@/components/business/useWorkspaceTabs';
 import BusinessTabBar from '@/components/business/BusinessTabBar';
+import { businessAccessQuery } from '@/components/business/useBusinessData';
+import { isRefusal } from '@/lib/optionalRead';
 import { useConversationEvents } from '@/lib/conversationEvents';
 import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
@@ -40,6 +42,7 @@ import CreateSheetHost, { openCreateSheet } from '@/components/nav/CreateSheet';
 import { ActiveNowPill, OwnerChip, SeasonalPromo } from '@/components/nav/MenuExtras';
 import { rememberBusiness, useBusinessPendingOrders, useMyBusinessList } from '@/components/nav/ownerBusinesses';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
+import { countLeft, countRefused, countSent, switchMaking, type Making } from '@/lib/pulseCounts';
 import { withFreshFix } from '@/lib/freshPostFix';
 import { identityCopy } from '@/lib/identityLabels';
 import PrerenderSuspense from '@/components/first-content/PrerenderSuspense';
@@ -79,7 +82,8 @@ import { isSwitchedOff } from '@/components/reinvented/switchOff';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
-import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
+import { doorwayHref } from '@/lib/doorway';
+import { useChristmasMail, useMenuCardRow, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
 import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
@@ -211,9 +215,14 @@ const INITIAL_APP_STATE: AppShellState = {
 // page in the same keyed <main>, so the page mounts once.
 function shellFrame(content: React.ReactNode) {
   return (
-    // The script sets --desktop-sidebar on this element before React loads.
+    // The script sets --desktop-sidebar on this element before React loads. Only the server's HTML runs it: one that
+    // React draws in the browser never runs, so there it is plain text, which React doesn't warn about.
     <div className="min-h-screen bg-app text-app" suppressHydrationWarning>
-      <script dangerouslySetInnerHTML={{ __html: COLLAPSED_SIDEBAR_SCRIPT }} />
+      <script
+        type={typeof window === 'undefined' ? undefined : 'text/plain'}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: COLLAPSED_SIDEBAR_SCRIPT }}
+      />
       <header className="fixed top-0 left-0 right-0 md:left-[64px] lg:left-[var(--desktop-sidebar,240px)] h-14 bg-surface border-b border-app z-50" />
       <aside className="hidden md:block fixed top-0 left-0 bottom-0 md:w-[64px] lg:w-[var(--desktop-sidebar,240px)] bg-surface border-r border-app z-40">
         <div className="h-14 border-b border-app" />
@@ -304,13 +313,17 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isHomeContext = !!homeId;
 
   const bizMatch = pathname.match(/^\/app\/business(?:es)?\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i);
-  const businessId = bizMatch?.[1] || null;
+  const addressedBusinessId = bizMatch?.[1] || schedulingBusinessId(pathname, searchParams);
+  // The address of a business this person isn't on: the page says so, inside their own menu and bar. The menu's own read.
+  const seat = useQuery({ ...businessAccessQuery(addressedBusinessId ?? ''), enabled: !!addressedBusinessId });
+  const businessId = seat.isError && isRefusal(seat.error) ? null : addressedBusinessId;
   const isBusinessContext = !!businessId;
   const showMobileTabs = isMobile && !isBusinessContext && !hidesMobileTabs(pathname);
   // Inside a business on a phone, its own bar: the five pillars (navigation simplification, spec 3.4).
   const showBusinessTabs = isMobile && isBusinessContext && !hidesMobileTabs(pathname);
   // A conversation on a phone is exactly the window the browser shows: only its
   // thread scrolls, so the page can't slide its header under the top bar.
+  const phoneConversation = isMobile && isConversation(pathname);
   const isMomentsPage = pathname === '/app/moments' || pathname.startsWith('/app/moments/');
   // Pulse, reinvented (phase 1): while its switch is on for the person, /app/feed is the one Pulse tab, a list over a
   // map that fills the window like the Moments map. The feed page reads the switch itself; this shares its answer.
@@ -322,7 +335,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const mapScreen = reinventedPulse || businessMap;
   const isMapWorkspace = isMomentsPage || pathname === '/app/plans' || mapScreen;
   const pulseOwnsTop = mapScreen && isMobile;
-  const fillsWindow = isMapWorkspace || (isMobile && isConversation(pathname));
+  const fillsWindow = isMapWorkspace || phoneConversation;
   // Today and Pulse (today's; the new Pulse draws its own top, with the + the founder chose): "+" (Create or ask) beside
   // Messages, next to the search that is already in the bar (navigation simplification, spec 2.1).
   const createInBar = (pathname === '/app/today' || pathname === '/app/hub/today' || pathname === '/app/feed') && !mapScreen;
@@ -382,9 +395,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // The new Pulse's "+" (Moment | Post): the composer opened as its Post side, with what the Studio was making (if
   // anything), and "Moment · 24h" beside its title to go (back) to the Studio. `opened` counts the openings, so each
   // one starts its own composer.
-  const [pulsePost, setPulsePost] = useState<{ draft: FeedComposerDraft | null; momentSwitch: boolean; opened: number }>({
+  const [pulsePost, setPulsePost] = useState<{ draft: FeedComposerDraft | null; momentSwitch: boolean; making: Making | null; opened: number }>({
     draft: null,
     momentSwitch: false,
+    making: null,
     opened: 0,
   });
   // What the open composer holds now, for "Moment · 24h" to take to the Studio.
@@ -393,7 +407,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
     const openComposer = (event: Event) => {
       const detail = (event as CustomEvent<FeedComposerOpenDetail | undefined>).detail;
       setQuotedPost(detail?.quotedPost ?? null);
-      setPulsePost((was) => ({ draft: detail?.draft ?? null, momentSwitch: detail?.momentSwitch === true, opened: was.opened + 1 }));
+      setPulsePost((was) => ({ draft: detail?.draft ?? null, momentSwitch: detail?.momentSwitch === true, making: detail?.making ?? null, opened: was.opened + 1 }));
       pulsePostDraft.current = null;
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: true });
     };
@@ -406,6 +420,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       window.removeEventListener(MAGIC_TASK_OPEN_EVENT, openMagicTask);
     };
   }, []);
+
+  // Closed without a post, whichever way (lib/pulseCounts.ts; nothing for a composer that isn't counted).
+  const making = pulsePost.making;
+  useEffect(() => (feedComposerOpen ? () => countLeft(making) : undefined), [feedComposerOpen, making]);
 
   // ── Derived ───────────────────────────────────────────────
   // A made-up username (user_…) is never shown as the person's name.
@@ -425,6 +443,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const visualWidth = hoverExpanded && showCollapsed ? SIDEBAR_EXPANDED : sidebarWidth;
   // Whether to show labels (full text) in sidebar items
   const showLabels = !showCollapsed || hoverExpanded;
+  // The narrow sidebar, open over the page under the pointer: every part keeps the height it has closed, so the row the
+  // pointer is on stays under it (RailOpen).
+  const railOpen = showCollapsed && hoverExpanded;
   // Launch cut #2 (Personas): the Identity Center is hidden; privacy and
   // blocking stay in Settings.
   const showIdentityNavigation = webFeatureFlags.identityFirewall && launchFeatures.personas;
@@ -461,7 +482,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
   // Prefetch notifications when user hovers/focuses the bell in the top bar.
   const prefetchNotifications = useCallback(() => {
-    router.prefetch('/app/notifications');
+    router.prefetch('/app/notifications', { kind: 'full' });
     // Must match useInfiniteQuery on /app/notifications: same key + InfiniteData shape.
     // Older prefetchQuery used this key family with a flat API payload and crashed hasNextPage (pages.length).
     queryClient.prefetchInfiniteQuery({
@@ -487,10 +508,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
     });
   }, [router, queryClient]);
 
-  const openDiscover = () => {
-    const q = discoverQuery.trim();
-    router.push(q ? `/app/discover?q=${encodeURIComponent(q)}` : '/app/discover');
-  };
+  const openDiscover = () => router.push(doorwayHref(discoverQuery));
 
   const creatingFeedPost = useRef(false);
   const handleCreateFeedPost = async (data: PostComposerSubmitData) => {
@@ -517,6 +535,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       if (typeof newPost?.id !== 'string' || !newPost.id.trim()) {
         throw new Error('Post could not be confirmed. Try again.');
       }
+      countSent(making);
       void queryClient.invalidateQueries({ queryKey: ['posts', 'mine'], refetchType: 'none' });
       // Every cached feed list reads again when it's next shown (the feed on screen reads at once: notifyFeedPostCreated).
       void queryClient.invalidateQueries({ queryKey: ['feed'], refetchType: 'none' });
@@ -552,11 +571,12 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           : typeof newPost.longitude === 'number'
             ? newPost.longitude
             : null;
-      notifyFeedPostCreated({ lists: pulseListOf(newPost), postId: newPost.id, latitude: postLat, longitude: postLng });
+      const said = notifyFeedPostCreated({ lists: pulseListOf(newPost), postId: newPost.id, latitude: postLat, longitude: postLng, own: !quotedPost && !withoutLayers });
       if (withoutLayers) toast.success('Posted. The stamp, poll and dots were left off: the new Pulse isn’t on for you right now.');
-      else toast.success('Posted!');
+      else if (!said) toast.success('Posted!');
       return true;
     } catch (err) {
+      countRefused(making, 'server');
       toast.error(err instanceof Error ? err.message : 'Failed to post.');
       return false;
     } finally {
@@ -573,7 +593,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // draws the sidebar's empty frame at the full shell's width (64 px on tablets,
   // 240 px on desktops, 64 px if collapsed there), so nothing moves at the switch.
   const offlineNotice = !isOnline && (
-    <div role="status" className="sticky top-14 z-40 flex items-center justify-center gap-2 bg-amber-500/95 px-3 py-1.5 text-xs font-semibold text-white">
+    // It sticks to the window, below the top bar. On a page that fills the window (a conversation on a phone, the map
+    // pages) it sticks to <main> instead, whose padding already clears the top bar: top-14 there put it over the
+    // page's own controls.
+    <div role="status" className={`sticky ${fillsWindow ? 'top-0' : 'top-14'} z-40 flex items-center justify-center gap-2 bg-amber-500/95 px-3 py-1.5 text-xs font-semibold text-white`}>
       <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>You&apos;re offline. Pantopus will refresh when you reconnect.</span>
     </div>
@@ -602,11 +625,16 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <button onClick={() => sidebarDispatch({ type: 'SET_MOBILE_OPEN', value: !mobileOpen })} className="shrink-0 p-[8px] hover-bg-app rounded-lg transition mr-[8px]" aria-label="Toggle menu" aria-expanded={mobileOpen} aria-controls="mobile-navigation" data-testid="shell.menu">
               {mobileOpen ? <X className="w-[20px] h-[20px] text-app-muted" /> : <Menu className="w-[20px] h-[20px] text-app-muted" />}
             </button>
-            {/* min-w-0 lets the wordmark truncate before the buttons move; mr-auto, not flex-1, keeps its tap
+            {/* min-w-0 lets the wordmark give way before the buttons move; mr-auto, not flex-1, keeps its tap
              *  target to the logo and name, so a tap on the empty bar does not open Place. */}
             <button onClick={() => router.push('/app/place')} className="mr-auto flex min-w-0 items-center gap-[8px]" aria-label="Pantopus, go to Place">
               <PantopusMark size={24} className="shrink-0" />
-              <span className="truncate text-[18px] leading-[28px] font-semibold text-app">Pantopus</span>
+              {/* The whole word or none of it: without room for it (a phone's Today and Pulse, with Create or ask beside
+               *  Messages) it wraps under the empty first item, where it is cut away. */}
+              <span className="flex h-[28px] min-w-0 flex-wrap overflow-hidden" aria-hidden>
+                <span className="h-full" />
+                <span className="whitespace-nowrap text-[18px] leading-[28px] font-semibold text-app">Pantopus</span>
+              </span>
             </button>
           </>
         )}
@@ -627,8 +655,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         </form>
 
         {/* Search icon (mobile) */}
-        {/* While the business map is on this opens the map, with its own search box; otherwise today's search. */}
-        <button onClick={() => router.push('/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
+        {/* Order, book & shop: the list, with the business map one tap from it while it is on (lib/doorway.ts). */}
+        <button onClick={() => router.push(doorwayHref())} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
           <Search className="w-[20px] h-[20px] text-app-muted" />
         </button>
 
@@ -676,6 +704,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           onFocus={() => { if (mapScreen && showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true }); }}
           onBlur={(e) => { if (hoverExpanded && !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: false }); }}
         >
+          <MenuPlace.Provider value={railOpen ? 'over' : 'docked'}>
           {/* ── Brand ── */}
           <div className="h-14 flex items-center gap-3 flex-shrink-0 border-b border-app overflow-hidden" style={sidebarHeaderPadStyle}>
             {showLabels ? (
@@ -692,33 +721,33 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
           {/* ── Context Switcher ── */}
           <div className="border-b border-app flex-shrink-0 overflow-hidden" style={sidebarSectionPadStyle}>
-            {showLabels ? <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} /> : <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} compact />}
+            {showLabels ? <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} low={railOpen} /> : <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} compact />}
             {/* Personal: 1-tap into your business (NAV-4), and "Active now" only while something is active (spec 2.2). */}
-            {isPersonalContext && <OwnerChip collapsed={!showLabels} />}
-            {isPersonalContext && <ActiveNowPill collapsed={!showLabels} enabled={shellReadsReleased} />}
+            {isPersonalContext && <OwnerChip collapsed={!showLabels} low={railOpen} />}
+            {isPersonalContext && <ActiveNowPill collapsed={!showLabels} low={railOpen} enabled={shellReadsReleased} />}
           </div>
 
           {/* ── Navigation ── */}
-          <nav className="flex-1 overflow-y-auto overflow-x-hidden py-2" style={sidebarNavPadStyle}>
+          <MenuScroll style={sidebarNavPadStyle}>
             {isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : (
               <>
                 {/* The tabs keep their place and order on desktop; DO · ACTIVITY · MY PLACES · More follow (spec 2.2). */}
-                <PersonalSidebarContent currentPath={pathname} showLabels={showLabels} chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => {}} />
+                <PersonalSidebarContent part="top" currentPath={pathname} showLabels={showLabels} chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => {}} />
                 <PersonalMenuSections rows={menuRows} showLabels={showLabels} phone={false} onNavigate={() => {}} />
               </>
             )}
-          </nav>
+          </MenuScroll>
 
           {/* ── Bottom Section ── */}
           <div className="border-t border-app flex-shrink-0">
             {/* A Home's or a business's menu keeps the person's own shortcuts here (their Personal menu has them above). */}
-            {!isPersonalContext && <ContextShortcuts rows={menuRows} showLabels={showLabels} onNavigate={() => {}} />}
+            {!isPersonalContext && <ContextShortcuts rows={menuRows} showLabels={showLabels} fold={isBusinessContext} onNavigate={() => {}} />}
 
             {/* Settings | Help (spec 2.2 footer, R7): Help stays one tap from the menu. */}
             <MenuFooter showLabels={showLabels} settingsActive={isSettingsRoute} onNavigate={() => {}} />
 
             {/* User row */}
-            <button onClick={() => router.push('/app/profile')} className={`w-full flex items-center hover-bg-app transition ${showLabels ? 'gap-3 px-4 py-2.5' : 'justify-center py-2.5'}`} title={!showLabels ? userName || 'Profile' : undefined}>
+            <button onClick={() => router.push('/app/profile')} className={`w-full flex items-center hover-bg-app transition ${showLabels ? `gap-3 px-4 ${railOpen ? 'py-2' : 'py-2.5'}` : 'justify-center py-2.5'}`} title={!showLabels ? userName || 'Profile' : undefined}>
               <div className="w-8 h-8 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-semibold text-sm flex-shrink-0">{avatarUrl ? <Image src={avatarUrl} alt="" width={32} height={32} sizes="32px" quality={75} className="w-full h-full object-cover" /> : userInitial}</div>
               {showLabels && (
                 <div className="flex-1 min-w-0 text-left">
@@ -728,20 +757,16 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
               )}
             </button>
 
-            {/* Collapse toggle (desktop only, not during hover-expand) */}
-            {isDesktop && !hoverExpanded && !mapScreen && (
+            {/* Collapse toggle (desktop only). Drawn while the narrow sidebar is open under the pointer too: a mouse never
+                found it there before, and it keeps the rows above it where they are. */}
+            {isDesktop && !mapScreen && (
               <button onClick={() => sidebarDispatch({ type: 'TOGGLE_COLLAPSED' })} className={`w-full flex items-center text-app-muted hover-bg-app transition text-xs border-t border-app ${showLabels ? 'gap-2 px-4 py-2.5' : 'justify-center py-2.5'}`} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-                {collapsed ? (
-                  <ChevronsRight className="w-4 h-4" />
-                ) : (
-                  <>
-                    <ChevronsLeft className="w-4 h-4" />
-                    <span className="whitespace-nowrap">Collapse</span>
-                  </>
-                )}
+                {collapsed ? <ChevronsRight className="w-4 h-4" /> : <ChevronsLeft className="w-4 h-4" />}
+                {showLabels && <span className="whitespace-nowrap">{collapsed ? 'Keep open' : 'Collapse'}</span>}
               </button>
             )}
           </div>
+          </MenuPlace.Provider>
         </aside>
       )}
 
@@ -761,16 +786,16 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             </div>
 
             {/* Nav. Personal: the bottom bar's tabs are not repeated here (NAV-3); they show only on a page that hides the bar. */}
-            <nav className="flex-1 overflow-y-auto px-2 py-2">{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} showPillars={!showBusinessTabs} setupAlwaysOpen /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : (
+            <MenuScroll style={MOBILE_NAV_PAD}>{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} showPillars={!showBusinessTabs} setupAlwaysOpen /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : (
               <>
                 {!showMobileTabs && <PersonalSidebarContent part="tabs" currentPath={pathname} showLabels chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={closeMobileMenu} />}
                 <PersonalMenuSections rows={menuRows} showLabels phone onNavigate={closeMobileMenu} />
               </>
-            )}</nav>
+            )}</MenuScroll>
 
             {/* Bottom */}
             <div className="border-t border-app px-2 py-1">
-              {!isPersonalContext && <ContextShortcuts rows={menuRows} showLabels onNavigate={closeMobileMenu} />}
+              {!isPersonalContext && <ContextShortcuts rows={menuRows} showLabels fold={isBusinessContext} onNavigate={closeMobileMenu} />}
               <MenuFooter showLabels settingsActive={isSettingsRoute} onNavigate={closeMobileMenu} />
               <button
                 onClick={() => {
@@ -841,7 +866,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       {feedComposerOpen && (
         <>
           <div className="fixed inset-0 z-[70] bg-black/35 backdrop-blur-[2px]" onClick={() => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false })} />
-          <div className="fixed left-1/2 top-1/2 z-[71] w-[min(100vw-2rem,44rem)] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[28px] border border-app bg-surface shadow-2xl">
+          <div data-feed-composer className="fixed left-1/2 top-1/2 z-[71] w-[min(100vw-2rem,44rem)] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[28px] border border-app bg-surface shadow-2xl">
             {/* The new Pulse's composer (Moment | Post) lays its header out for the switch; every other composer keeps
                 today's header exactly. */}
             <div
@@ -877,8 +902,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                     disabled={feedPosting}
                     onClick={() => {
                       const draft = pulsePostDraft.current;
+                      const next = switchMaking(making, 'moment');
                       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false });
-                      openPulseStudio(draft);
+                      openPulseStudio(draft, next);
                     }}
                   >
                     Moment <span className="font-medium opacity-70">· 24h</span>
@@ -897,6 +923,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                 handoff={quotedPost ? null : pulsePost.draft}
                 draftRef={pulsePost.momentSwitch && !quotedPost ? pulsePostDraft : undefined}
                 studioBar={pulsePost.momentSwitch && !quotedPost}
+                making={making}
                 // The audience choice (Neighborhood | Connections) and the post types of the Pulse composer.
                 activeSurface={quotedPost ? 'place' : undefined}
                 onCancel={quotedPost ? () => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false }) : undefined}
@@ -938,14 +965,39 @@ export default function AppShell({ children, publicPage = false }: {
   );
 }
 
+const MOBILE_NAV_PAD = { padding: '8px' };
+
+/** The menu's rows, fading out at the bottom while there are more below (navigation simplification). */
+function MenuScroll({ style, children }: { style: React.CSSProperties; children: React.ReactNode }) {
+  const box = useRef<HTMLElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    if (!box.current || !end.current || typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver((seen) => setMore(!seen[seen.length - 1].isIntersecting), { root: box.current });
+    watch.observe(end.current);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div className="relative min-h-0 flex-1">
+      <nav ref={box} className="absolute inset-0 overflow-y-auto overflow-x-hidden" style={style}>
+        {children}
+        <div ref={end} className="h-px" aria-hidden />
+      </nav>
+      {more && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-app-surface to-transparent" aria-hidden data-testid="menu-more-below" />}
+    </div>
+  );
+}
+
 /* ─────────────────────────────────────────────────────────────
  * Personal Sidebar Content
  * ───────────────────────────────────────────────────────────── */
 export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, mailUnread = 0, onNavigate, part = 'all' }: {
   currentPath: string; showLabels: boolean; chatUnread: number; mailUnread?: number; onNavigate: () => void;
-  /** `all`: every entry in its order (the desktop sidebar). `tabs`: the bottom bar's tabs (Place … Mail), for a phone page
-   *  that hides the bar. `extras`: Messages, Scheduling, Audience and My Beacon, for the phone menu's More group. */
-  part?: 'all' | 'tabs' | 'extras';
+  /** `top`: the tabs in their order, the seasonal card and Messages (the desktop sidebar). `tabs`: the bottom bar's tabs
+   *  (Place … Mail), for a phone page that hides the bar. `extras`: Scheduling, Audience and My Beacon, for the More group;
+   *  `phoneExtras`: Messages before them, for the phone menu's. `all`: every entry. */
+  part?: 'all' | 'top' | 'tabs' | 'extras' | 'phoneExtras';
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -957,7 +1009,7 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   const startsWith = (prefix: string) => currentPath.startsWith(prefix);
   // Christmas cards (TABCARD): the red envelope on Mail and "Send a Christmas card" under it, while cards are open.
   const christmasMail = useChristmasMail();
-  const cardsOpen = useCardsOpenInChrome();
+  const cardRow = useMenuCardRow();
   const plansOn = useFeatureFlagState('plans').enabled;
   const momentsOn = useMomentsAccess().data?.enabled;
   const newMoments = useMomentBadge(!!momentsOn);
@@ -967,7 +1019,9 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
 
   // ── Prefetch on hover/focus of primary nav items ──────────
   // Each prefetcher:
-  //  1. router.prefetch() → warms the Next.js route bundle + RSC payload
+  //  1. router.prefetch() → warms the Next.js route bundle + RSC payload. `kind: 'full'`
+  //     asks for the whole page, so opening it waits for nothing; on its own the call
+  //     loads only a page's frame, up to its first loading screen.
   //  2. queryClient.prefetchQuery() → warms the React Query cache (where
   //     the destination page's query key is known ahead of time)
   // Place, Today and Messages warm their screen's own query definition, so
@@ -979,28 +1033,28 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   // Place — warm the route bundle + the primary-home query (the
   // intelligence query key needs the home id, not known on hover).
   const prefetchPlace = useCallback(() => {
-    router.prefetch('/app/place');
+    router.prefetch('/app/place', { kind: 'full' });
     queryClient.prefetchQuery(primaryHomeQuery());
   }, [router, queryClient]);
 
   // Today — the briefing tab; the query key is known ahead of time.
   const prefetchToday = useCallback(() => {
-    router.prefetch('/app/today');
+    router.prefetch('/app/today', { kind: 'full' });
     queryClient.prefetchQuery(hubTodayQuery());
   }, [router, queryClient]);
 
   const prefetchNearby = useCallback(() => {
-    router.prefetch('/app/feed');
+    router.prefetch('/app/feed', { kind: 'full' });
   }, [router]);
 
   // Mail — the Mailbox's Me drawer (launch cut #10: only while Mailbox is on).
   const prefetchMail = useCallback(() => {
-    router.prefetch('/app/mailbox/personal');
+    router.prefetch('/app/mailbox/personal', { kind: 'full' });
   }, [router]);
 
   // Messages — the conversation list.
   const prefetchMessages = useCallback(() => {
-    router.prefetch('/app/chat');
+    router.prefetch('/app/chat', { kind: 'full' });
     // The list's reads and its encrypted copy load with Messages, so a first hover waits for them.
     void import('@/lib/conversations')
       .then(({ conversationsQuery }) => queryClient.prefetchQuery(conversationsQuery())).catch(() => {});
@@ -1009,14 +1063,14 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   // Scheduling hub — the hub query key needs the active owner (resolved client-side
   // via the in-hub pillar switcher), so warm just the route bundle on hover.
   const prefetchScheduling = useCallback(() => {
-    router.prefetch('/app/scheduling');
+    router.prefetch('/app/scheduling', { kind: 'full' });
   }, [router]);
 
   // Audience destination — unified-IA §3.1 + §3.6. Gated per-user behind
   // audience_profile (P0.8) so users without access don't see a 6th tab. Asked only while Beacon is on.
   const audienceFlag = useFeatureFlagState('audience_profile', { enabled: launchFeatures.beacon });
   const prefetchAudience = useCallback(() => {
-    router.prefetch('/app/audience');
+    router.prefetch('/app/audience', { kind: 'full' });
     queryClient.prefetchQuery({
       queryKey: queryKeys.audienceMe(),
       queryFn: () => api.personas.getMyPersona().catch(() => null),
@@ -1024,8 +1078,9 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
     });
   }, [router, queryClient]);
 
-  const tabs = part !== 'extras';
-  const extras = part !== 'tabs';
+  const desktop = part === 'all' || part === 'top';
+  const tabs = desktop || part === 'tabs';
+  const extras = part !== 'top' && part !== 'tabs';
   return (
     <div className="space-y-0.5">
       {/* The tabs (wedge Phase 1.5): Place · Today · Pulse · Messages —
@@ -1040,16 +1095,26 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
       <SidebarItem icon={NavIcons.today} label="Today" active={startsWith('/app/today') || startsWith('/app/hub/today')} onClick={() => go('/app/today')} onPrefetch={prefetchToday} showLabel={showLabels} testId="sidebar-today" />
       {/* The Pulse tab, named Nearby until the founder's November 7 decision (its test id stays). */}
       <SidebarItem icon={NavIcons.pulse} label="Pulse" active={startsWith('/app/feed') || startsWith('/app/beacons') || startsWith('/app/gigs') || startsWith('/app/marketplace')} onClick={() => go('/app/feed')} onPrefetch={prefetchNearby} showLabel={showLabels} testId="sidebar-nearby" />
-      {momentsOn && !reinventedOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments')} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
-      {plansOn && <SidebarItem icon={NavIcons.plans} label="Plans" active={startsWith('/app/plans')} onClick={() => go('/app/plans')} onPrefetch={() => router.prefetch('/app/plans')} showLabel={showLabels} testId="sidebar-plans" />}
-      {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(cardsOpen && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
+      {momentsOn && !reinventedOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments', { kind: 'full' })} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
+      {plansOn && <SidebarItem icon={NavIcons.plans} label="Plans" active={startsWith('/app/plans')} onClick={() => go('/app/plans')} onPrefetch={() => router.prefetch('/app/plans', { kind: 'full' })} showLabel={showLabels} testId="sidebar-plans" />}
+      {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(desktop && cardRow && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
       {/* While Christmas cards are open (Mail's "Send a Christmas card" row shows), the send flow is one step away,
           right under Mail (TABCARD 2d, founder 2026-11-13). */}
       </>}
       {/* The phone menu shows the card under the switcher instead (components/nav/MenuExtras SeasonalPromo). */}
-      {part === 'all' && cardsOpen ? <SidebarItem icon={NavIcons.christmasMail} label={cardsOpen} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" /> : null}
+      {desktop && cardRow ? (
+        <div className="relative">
+          <SidebarItem icon={NavIcons.christmasMail} label={cardRow.label} active={onCards} onClick={() => go('/app/mailbox/cards')} showLabel={showLabels} testId="navDrawer.item.send-a-christmas-card" />
+          {showLabels && (
+            <button type="button" onClick={cardRow.hide} aria-label="Hide until next season" title="Hide until next season"
+              className="absolute right-0.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-app-muted transition hover-bg-app hover:text-app">
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
+        </div>
+      ) : null}
+      {(desktop || part === 'phoneExtras') && <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />}
       {extras && <>
-      <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />
       {/* Discover (the business map while `business_map` is on) is DO → "Order, book & shop" now (spec 2.2). */}
       {/* Launch cut #5 (Public scheduling): the Scheduling entry is hidden. */}
       {webFeatureFlags.scheduling && launchFeatures.publicScheduling ? <SidebarItem icon={NavIcons.scheduling} label="Scheduling" active={startsWith('/app/scheduling')} onClick={() => go('/app/scheduling')} onPrefetch={prefetchScheduling} showLabel={showLabels} testId="sidebar-scheduling" /> : null}
@@ -1080,9 +1145,23 @@ type PersonalMenuRows = {
   mailUnread: number;
 };
 
+/**
+ * Where the menu's rows are drawn. `docked`: the wide sidebar beside the page, a little tighter so a 1080 px high window
+ * holds it. `over`: the narrow sidebar while it is open over the page, its rows where they were closed, not a pixel lower.
+ */
+const MenuPlace = createContext<'phone' | 'docked' | 'over'>('phone');
+
 function SidebarSectionLabel({ label, showLabel }: { label: string; showLabel: boolean }) {
-  if (!showLabel) return <SidebarDivider showLabel={false} />;
-  return <div className="px-4 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-app-muted" role="presentation">{label}</div>;
+  const place = useContext(MenuPlace);
+  if (showLabel && place !== 'over') return <div className={`px-4 text-[11px] font-semibold uppercase tracking-wider text-app-muted ${place === 'docked' ? 'pb-0.5 pt-2.5' : 'pb-1 pt-4'}`} role="presentation">{label}</div>;
+  // The narrow sidebar: a line while it is closed, the name in the same room while it is open.
+  return (
+    <div className="mx-2 flex h-[17px] items-center">
+      {showLabel
+        ? <span className="px-2 text-[11px] font-semibold uppercase leading-none tracking-wider text-app-muted" role="presentation">{label}</span>
+        : <span className="h-px flex-1 bg-app-border" />}
+    </div>
+  );
 }
 
 function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: PersonalMenuRows; showLabels: boolean; phone: boolean; onNavigate: () => void }) {
@@ -1102,7 +1181,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
   const onHomes = currentPath === '/app/homes' || currentPath === '/app/homes/new';
   const onBusinesses = currentPath === '/app/businesses' || currentPath === '/app/businesses/new' || currentPath === '/app/business/new';
   // More (R3): what the spec doesn't name keeps its gate, collapsed until opened or until one of its pages is open.
-  const extrasOpen = phone && (currentPath.startsWith('/app/chat') || currentPath.startsWith('/app/scheduling') || currentPath.startsWith('/app/audience') || currentPath.startsWith('/app/persona'));
+  const extrasOpen = (phone && currentPath.startsWith('/app/chat')) || currentPath.startsWith('/app/scheduling') || currentPath.startsWith('/app/audience') || currentPath.startsWith('/app/persona');
   const inMore = rows.isMyPostsRoute || rows.isIdentityRoute || extrasOpen;
   const [moreOpen, setMoreOpen] = useState(inMore);
   useEffect(() => { if (inMore) setMoreOpen(true); }, [inMore]);
@@ -1110,12 +1189,12 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
   return (
     <div className="space-y-0.5" data-testid="personal-menu-sections">
       <SidebarSectionLabel label="Do" showLabel={showLabels} />
-      <SidebarItem icon={Store} label="Order, book & shop" active={onDoorway} onClick={() => go('/app/discover')} onPrefetch={() => router.prefetch('/app/discover')} showLabel={showLabels} testId="menu-order-book-shop" />
+      <SidebarItem icon={Store} label="Order, book & shop" active={onDoorway} onClick={() => go(doorwayHref())} onPrefetch={() => router.prefetch(doorwayHref(), { kind: 'full' })} showLabel={showLabels} testId="menu-order-book-shop" />
       <SidebarItem icon={PlusCircle} label="Post or ask" onClick={() => { onNavigate(); openCreateSheet(); }} showLabel={showLabels} testId="menu-post-or-ask" />
-      <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet')} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
+      <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet', { kind: 'full' })} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
 
       <SidebarSectionLabel label="Activity" showLabel={showLabels} />
-      <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref())} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
+      <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref(), { kind: 'full' })} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
 
       <SidebarSectionLabel label="My places" showLabel={showLabels} />
       <SidebarItem icon={House} label={noHome ? 'Add your home' : 'My Homes'} active={onHomes} onClick={() => go(noHome ? '/app/homes/new' : '/app/homes')} showLabel={showLabels} testId="menu-my-homes" />
@@ -1128,9 +1207,9 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
         accessory={showLabels ? <ChevronDown className={`h-4 w-4 shrink-0 transition ${moreOpen ? 'rotate-180' : ''}`} aria-hidden /> : undefined} testId="menu-more" />
       {moreOpen && (
         <div className="space-y-0.5" data-testid="menu-more-group">
-          {/* On a phone, what the desktop sidebar lists with the tabs: Messages (also the top bar's 💬), and the entries of
-              features behind launch cuts, each under its own gate. */}
-          {phone && <PersonalSidebarContent part="extras" currentPath={currentPath} showLabels={showLabels} chatUnread={rows.chatUnread} mailUnread={rows.mailUnread} onNavigate={onNavigate} />}
+          {/* The entries of features behind launch cuts, each under its own gate; on a phone, Messages first (also the top
+              bar's 💬), which the desktop sidebar lists with the tabs. */}
+          <PersonalSidebarContent part={phone ? 'phoneExtras' : 'extras'} currentPath={currentPath} showLabels={showLabels} chatUnread={rows.chatUnread} mailUnread={rows.mailUnread} onNavigate={onNavigate} />
           {/* Your posts and the ones you saved (the my-x screens left the main nav; native: drawer "My Pulse", You → "My posts") */}
           <SidebarItem icon={NavIcons.myPulse} label="My posts" active={rows.isMyPostsRoute} onClick={() => go('/app/my-pulse')} showLabel={showLabels} testId="sidebar-my-posts" />
           {rows.showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={rows.isIdentityRoute} onClick={() => { router.push('/app/identity'); onNavigate(); }} showLabel={showLabels} />}
@@ -1140,20 +1219,31 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
   );
 }
 
-/** A Home's or a business's menu: the person's own entries, below its rows (the Personal menu has them in its sections). */
-function ContextShortcuts({ rows, showLabels, onNavigate }: { rows: PersonalMenuRows; showLabels: boolean; onNavigate: () => void }) {
+/**
+ * A Home's or a business's menu: the person's own entries, below its rows (the Personal menu has them in its sections).
+ * In a business they are one row, `Personal`, until it is opened, so the whole of Business setup shows above them.
+ */
+function ContextShortcuts({ rows, showLabels, fold, onNavigate }: { rows: PersonalMenuRows; showLabels: boolean; fold: boolean; onNavigate: () => void }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const go = (path: string) => {
     router.push(path);
     onNavigate();
   };
+  const waiting = rows.activityCount + rows.toPayCount;
   return (
     <>
+      {fold && (
+        <SidebarItem icon={UserRound} label="Personal" onClick={() => setOpen((was) => !was)} showLabel={showLabels} expanded={open} count={open ? undefined : waiting} countLabel="active or to pay"
+          accessory={showLabels ? <ChevronDown className={`h-4 w-4 shrink-0 transition ${open ? 'rotate-180' : ''}`} aria-hidden /> : undefined} testId="menu-personal-group" />
+      )}
+      {(!fold || open) && <>
       <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="sidebar-activity" />
       <SidebarItem icon={Wallet} label="Pay & Wallet" active={rows.currentPath === '/app/wallet'} onClick={() => go('/app/wallet')} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="sidebar-pay-wallet" />
       {rows.showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={rows.isIdentityRoute} onClick={() => go('/app/identity')} showLabel={showLabels} />}
       <SidebarItem icon={NavIcons.connections} label="Connections" active={rows.isConnectionsRoute} onClick={() => go('/app/connections')} showLabel={showLabels} />
       <SidebarItem icon={NavIcons.myPulse} label="My posts" active={rows.isMyPostsRoute} onClick={() => go('/app/my-pulse')} showLabel={showLabels} />
+      </>}
     </>
   );
 }
@@ -1165,15 +1255,17 @@ function MenuFooter({ showLabels, settingsActive, onNavigate }: { showLabels: bo
     router.push(path);
     onNavigate();
   };
-  if (!showLabels) {
+  const place = useContext(MenuPlace);
+  const railOpen = place === 'over';
+  if (!showLabels || railOpen) {
     return (
       <>
-        <SidebarItem icon={NavIcons.settings} label="Settings" active={settingsActive} onClick={() => go('/app/profile/settings')} showLabel={false} testId="menu-settings" />
-        <SidebarItem icon={HelpCircle} label="Help" onClick={() => go('/help')} showLabel={false} testId="menu-help" />
+        <SidebarItem icon={NavIcons.settings} label="Settings" active={settingsActive} onClick={() => go('/app/profile/settings')} showLabel={showLabels} testId="menu-settings" />
+        <SidebarItem icon={HelpCircle} label="Help" onClick={() => go('/help')} showLabel={showLabels} testId="menu-help" />
       </>
     );
   }
-  const half = 'flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition';
+  const half = `flex flex-1 items-center justify-center gap-2 rounded-lg px-3 ${place === 'docked' ? 'py-2' : 'py-2.5'} text-sm font-medium transition`;
   return (
     <div className="flex items-stretch gap-1 px-2 py-1" data-testid="menu-footer">
       <button type="button" onClick={() => go('/app/profile/settings')} aria-current={settingsActive ? 'page' : undefined} data-testid="menu-settings"
@@ -1352,9 +1444,14 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
       setSetupChoice(null);
     }
   }, [storageKey]);
-  const setupOpen = setupAlwaysOpen || !showLabels || activeIsSetup || (setupChoice ?? setupDone === false);
+  const place = useContext(MenuPlace);
+  const railOpen = place === 'over';
+  // Folded while one of its pages is open: until another of them is.
+  const [foldedOn, setFoldedOn] = useState<string | null>(null);
+  const setupOpen = setupAlwaysOpen || !showLabels || railOpen || (activeIsSetup ? foldedOn !== active : setupChoice ?? setupDone === false);
   const toggleSetup = () => {
     const next = !setupOpen;
+    setFoldedOn(next ? null : active);
     setSetupChoice(next);
     try { localStorage.setItem(storageKey, next ? '1' : '0'); } catch { /* the choice lasts for this page */ }
   };
@@ -1377,8 +1474,8 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
       {showPillars && <SidebarDivider showLabel={showLabels} />}
       {showPillars && pillars.map((visible) => row(visible, 'violet'))}
 
-      <SidebarDivider showLabel={showLabels} />
-      {showLabels && !setupAlwaysOpen ? (
+      {!showLabels || railOpen ? <SidebarSectionLabel label="Business setup" showLabel={showLabels} /> : <SidebarDivider showLabel />}
+      {railOpen ? null : showLabels && !setupAlwaysOpen ? (
         <button type="button" onClick={toggleSetup} aria-expanded={setupOpen} data-testid="business-setup-toggle"
           className="flex w-full items-center justify-between rounded-lg px-4 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-app-muted hover-bg-app">
           Business setup
@@ -1447,12 +1544,14 @@ function SidebarItem({
           : 'bg-blue-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-200 border-l-[3px] border-primary-600 dark:border-primary-400';
 
   const inactiveClasses = 'text-app-muted hover-bg-app border-l-[3px] border-transparent';
+  const place = useContext(MenuPlace);
+  const railOpen = place === 'over';
   const ariaLabel = count != null && count > 0 ? `${label}, ${count} ${countLabel}` : undefined;
 
   if (!showLabel) {
     // Icon-only mode
     return (
-      <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center justify-center py-2.5 rounded-lg transition relative group ${active ? activeClasses : inactiveClasses}`} title={label} aria-label={ariaLabel ?? label} aria-expanded={expanded} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
+      <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center justify-center py-2.5 rounded-lg transition relative group ${active ? activeClasses : inactiveClasses}`} title={label} aria-label={ariaLabel ?? label} aria-expanded={expanded} aria-current={active ? 'page' : undefined} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
         <Icon className="w-5 h-5 flex-shrink-0" />
         {accessory ? <span className="absolute bottom-0.5 right-0.5">{accessory}</span> : null}
         {count != null && count > 0 && <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 text-[9px] font-bold rounded-full flex items-center justify-center bg-red-600 text-white">{count > 99 ? '99+' : count}</span>}
@@ -1464,9 +1563,9 @@ function SidebarItem({
 
   // Full mode with label
   return (
-    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
+    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 ${railOpen ? 'h-10' : place === 'docked' ? 'py-2' : 'py-2.5'} rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} aria-current={active ? 'page' : undefined} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
       <Icon className="w-5 h-5 flex-shrink-0" />
-      <span className={`flex-1 text-left ${wrap ? 'break-words leading-snug' : 'truncate'}`}>{label}</span>
+      <span className={`flex-1 text-left ${wrap ? `break-words ${railOpen ? 'text-[13px] leading-[15px]' : 'leading-snug'}` : 'truncate'}`}>{label}</span>
       {accessory}
       {count != null && count > 0 && <span className="min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full flex items-center justify-center bg-red-600 text-white">{count > 99 ? '99+' : count}</span>}
     </button>

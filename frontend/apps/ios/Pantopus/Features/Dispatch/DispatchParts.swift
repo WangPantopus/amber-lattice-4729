@@ -287,3 +287,8 @@ extension AIAskTopic {
         )
     }
 }
+
+extension Notification.Name {
+    /// A business answered or passed on a quote request: its Quotes tab reads its invites again.
+    static let dispatchInvitesChanged = Notification.Name("pantopus.dispatch.invitesChanged")
+}

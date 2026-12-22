@@ -17,6 +17,7 @@ import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.posts.PostCameraPhotos
+import app.pantopus.android.data.pulse.ReinventedOwnNewStore
 import app.pantopus.android.data.saved_places.TodayAreaStore
 import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.widget.TodayWidgetStore
@@ -63,6 +64,7 @@ class AccountDeviceData
         private val momentSignals: MomentSignalStore,
         private val postcards: PostcardWidgetStore,
         private val liveCards: LiveCards,
+        private val ownNew: ReinventedOwnNewStore,
     ) {
         /** Never throws: a part that fails is logged and the rest is still cleared. */
         @OptIn(ExperimentalCoilApi::class)
@@ -70,6 +72,7 @@ class AccountDeviceData
             // First, so a reply still in flight can't write the last account's data back (generation number).
             ReinventedHomePromptOffers.clearAccount()
             liveCards.clearAccount()
+            ownNew.clearAccount()
             momentSignals.clearAccount()
             postcards.clearAccount()
             chatOutbox.clear()

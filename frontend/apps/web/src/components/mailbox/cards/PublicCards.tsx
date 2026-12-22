@@ -21,7 +21,9 @@ import { PaperFront } from './CardPaper';
 import { openingPicks, Row, scrollToStart, useNearPicture } from './CardShelves';
 import CardTable, { type TableCard } from './CardTable';
 import { readPublicCardDraft, savePublicCardDraft } from './cardDraft';
+import GuestCardMaker, { CardsMadeHere } from './GuestCardMaker';
 import { stampEntryIntent } from '@/lib/entryIntent';
+import { launchFeatures } from '@/lib/featureFlags';
 import styles from './PublicCards.module.css';
 
 const art = (name: string) => `${TABLE_ART}${name}`;
@@ -168,6 +170,7 @@ export function PublicCardPage({
   sendable = true,
   improved = false,
   mediaFreeLimit = null,
+  guestSend = false,
 }: {
   design: PublicDesign;
   year: number;
@@ -181,6 +184,8 @@ export function PublicCardPage({
   improved?: boolean;
   /** How many cards with a photo or voice greeting are free (while `improved` is on). */
   mediaFreeLimit?: number | null;
+  /** Someone signed out makes the card right here and gets its link, with no account (server switch CARD_GUEST_SEND). */
+  guestSend?: boolean;
 }) {
   const router = useRouter();
   // A thank-you card (Wave 5): the cream linen envelope, "THANK YOU" under its picture (one page serves every year it
@@ -192,7 +197,10 @@ export function PublicCardPage({
   const [note, setNote] = useState('');
   const [toName, setToName] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  // "Write on this card" pressed on the sample: the maker starts.
+  const [begin, setBegin] = useState(0);
 
+  useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'card' }); }, []);
   useEffect(() => {
     setSignedIn(api.hasActiveSession());
     stampEntryIntent('card');
@@ -230,6 +238,73 @@ export function PublicCardPage({
       }`
     : 'It arrives with their morning mail, and they open it like real mail.';
 
+  // Signed out, with cards that can be made without an account (GuestCardMaker, below).
+  const guestHere = guestSend && canCompose && !signedIn && launchFeatures.cardTable;
+  const words = (
+    <div className={styles.words}>
+      <h1 className={`${styles.caption} ${isVerseReference(design.caption) ? styles.verse : cardHand.className}`}>{design.caption}</h1>
+      {/* A museum painting's artist, date and museum, quietly, under its caption; never on the card itself. */}
+      {design.credit ? <p className={styles.credit} data-testid="publicCardCredit">{design.credit}</p> : null}
+      {/* The whole verse printed on the picture, in readable type (design plan 6.2): here beside the card on a wide
+          screen; under the first button when the words are under the card, so that button stays on the first
+          screen beside a card as wide as the phone (SPEC E3). */}
+      {design.verse ? <blockquote className={`${styles.verseText} ${styles.verseBeside}`} data-testid="publicCardVerse">{design.verse}</blockquote> : null}
+      {shared && (shared.note.trim() || shared.from) ? (
+        <div className={styles.shared} data-testid="publicCardShared">
+          {shared.note.trim() ? <p className={`${styles.sharedNote} ${cardHand.className}`}>{shared.note.trim()}</p> : null}
+          {shared.from ? <p className={`${styles.sharedFrom} ${cardHand.className}`}>— {shared.from}</p> : null}
+        </div>
+      ) : null}
+      <p className={styles.line}>{!sendable ? 'A Christmas card sent on Pantopus' : thanks ? 'A thank-you card you can send on Pantopus' : 'A Christmas card you can send on Pantopus'}</p>
+    </div>
+  );
+  const preview = previewOpen ? (
+    <SampleCardTable
+      design={design}
+      year={year}
+      note={previewNote}
+      fromName={previewFrom}
+      toName={previewTo}
+      improved={improved}
+      sendLabel={guestHere ? 'Write on this card' : sendable ? 'Send this card — free' : 'Send a Christmas card — free'}
+      onSend={() => {
+        setPreviewOpen(false);
+        if (guestHere) setBegin((n) => n + 1);
+        else goSend();
+      }}
+      onClose={() => setPreviewOpen(false)}
+    />
+  ) : null;
+  // Signed out, the card is written on, sealed and handed on right here (GuestCardMaker). Signed in, it goes on in the app.
+  if (guestHere) {
+    return (
+      <TablePage table={design.table}>
+        <div className={styles.one}>
+          <GuestCardMaker
+            design={design}
+            table={tableCardFor(design, year)}
+            year={year}
+            mailedOn={thanks ? THANKS_POSTMARK_DAY : POSTMARK_DAY}
+            words={words}
+            onPreview={() => setPreviewOpen(true)}
+            begin={begin}
+            after={(
+              <>
+                <Link href={authPageHref('/login', sendCardHref(design.id, null, true))} className={`${styles.link} ${styles.appLink}`} data-testid="publicCardSignIn">
+                  Have an account? Sign in to add a photo or your voice
+                </Link>
+                {store ? <PreferTheApp store={store} label="Prefer the Pantopus app?" testId="publicCardGetApp" /> : null}
+                <Link href={withRef('/cards', inviteCode)} className={styles.link} data-testid="publicCardsAll">See all the cards</Link>
+                <Foot />
+              </>
+            )}
+          />
+        </div>
+        {preview}
+      </TablePage>
+    );
+  }
+
   return (
     <TablePage table={design.table}>
       <div className={styles.one}>
@@ -257,22 +332,7 @@ export function PublicCardPage({
         </div>
         {/* Beside the card on a wide screen, under it on a phone (`display: contents` there). */}
         <div className={styles.side}>
-        <div className={styles.words}>
-          <h1 className={`${styles.caption} ${isVerseReference(design.caption) ? styles.verse : cardHand.className}`}>{design.caption}</h1>
-          {/* A museum painting's artist, date and museum, quietly, under its caption; never on the card itself. */}
-          {design.credit ? <p className={styles.credit} data-testid="publicCardCredit">{design.credit}</p> : null}
-          {/* The whole verse printed on the picture, in readable type (design plan 6.2): here beside the card on a wide
-              screen; under the first button when the words are under the card, so that button stays on the first
-              screen beside a card as wide as the phone (SPEC E3). */}
-          {design.verse ? <blockquote className={`${styles.verseText} ${styles.verseBeside}`} data-testid="publicCardVerse">{design.verse}</blockquote> : null}
-          {shared && (shared.note.trim() || shared.from) ? (
-            <div className={styles.shared} data-testid="publicCardShared">
-              {shared.note.trim() ? <p className={`${styles.sharedNote} ${cardHand.className}`}>{shared.note.trim()}</p> : null}
-              {shared.from ? <p className={`${styles.sharedFrom} ${cardHand.className}`}>— {shared.from}</p> : null}
-            </div>
-          ) : null}
-          <p className={styles.line}>{!sendable ? 'A Christmas card sent on Pantopus' : thanks ? 'A thank-you card you can send on Pantopus' : 'A Christmas card you can send on Pantopus'}</p>
-        </div>
+        {words}
         <div className={styles.actions}>
           {canCompose ? (
             <form
@@ -351,23 +411,41 @@ export function PublicCardPage({
         </div>
         </div>
       </div>
-      {previewOpen ? (
-        <SampleCardTable
-          design={design}
-          year={year}
-          note={previewNote}
-          fromName={previewFrom}
-          toName={previewTo}
-          improved={improved}
-          sendLabel={sendable ? 'Send this card — free' : 'Send a Christmas card — free'}
-          onSend={() => {
-            setPreviewOpen(false);
-            goSend();
-          }}
-          onClose={() => setPreviewOpen(false)}
-        />
-      ) : null}
+      {preview}
     </TablePage>
+  );
+}
+
+// The Postal Service's last send-by day for First-Class mail to arrive by Christmas 2026 was December 17 (about.usps.com,
+// September 22, 2026). From the day after until Christmas, by the visitor's own clock, the page says what that means.
+const MAIL_IS_LATE = { from: '2026-12-18', to: '2026-12-25' };
+function useMailIsLate(): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const now = new Date();
+    const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    setLate(day >= MAIL_IS_LATE.from && day <= MAIL_IS_LATE.to);
+  }, []);
+  return late;
+}
+
+/** The line under "Christmas cards", for all the cards' pages. */
+function AllCardsLine({ improved, guestSend }: { improved: boolean; guestSend: boolean }) {
+  const late = useMailIsLate();
+  if (guestSend) {
+    return (
+      <>
+        <p>Pick one, write on the back and seal it. You get a link to text them, and it opens in any browser.</p>
+        {late ? <p className={styles.late} data-testid="publicCardsLate">A mailed card may not make it by Christmas now. This one gets there today.</p> : null}
+      </>
+    );
+  }
+  return (
+    <p>
+      {improved
+        ? 'Pick a card, write a note, and share by link or email. They open it on a real table right in their browser — no account needed.'
+        : 'Pick one and send it to someone. It arrives with their morning mail, and they open it like real mail.'}
+    </p>
   );
 }
 
@@ -380,13 +458,24 @@ function HowSendingWorks({
   freeCards,
   improved = false,
   mediaFreeLimit = null,
+  guestSend = false,
   className = '',
 }: {
   freeCards: number | null;
   improved?: boolean;
   mediaFreeLimit?: number | null;
+  guestSend?: boolean;
   className?: string;
 }) {
+  if (guestSend) {
+    return (
+      <ul className={`${styles.how} ${className}`} data-testid="publicCardsHow">
+        <li>Free, with no account and no app, for you or for them.</li>
+        <li>You send the link yourself, so it comes from you. We don’t contact anyone.</li>
+        <li>To put your own photo or voice in a card, sign in.{mediaFreeLimit ? ` Your first ${mediaFreeLimit} are free.` : ''}</li>
+      </ul>
+    );
+  }
   const firstLine = improved && mediaFreeLimit
     ? (freeCards
       ? `Your first ${freeCards} cards are free — including ${mediaFreeLimit} with your own photo or voice greeting.`
@@ -415,6 +504,7 @@ export function PublicCardsPage({
   year = 2026,
   improved = false,
   mediaFreeLimit = null,
+  guestSend = false,
 }: {
   designs: PublicDesign[];
   collections: PublicCollection[];
@@ -426,9 +516,12 @@ export function PublicCardsPage({
   year?: number;
   improved?: boolean;
   mediaFreeLimit?: number | null;
+  /** Someone signed out can make a card and get its link with no account (server switch CARD_GUEST_SEND). */
+  guestSend?: boolean;
 }) {
   const router = useRouter();
   const [sampleOpen, setSampleOpen] = useState(false);
+  useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'all' }); }, []);
   const byId = new Map(designs.map((design) => [design.id, design]));
   // A server with no collections shows them as one shelf.
   const shelves = collections.length
@@ -440,11 +533,7 @@ export function PublicCardsPage({
       <div className={styles.all}>
         <header className={styles.allHead}>
           <h1>Christmas cards</h1>
-          <p>
-            {improved
-              ? 'Pick a card, write a note, and share by link or email. They open it on a real table right in their browser — no account needed.'
-              : 'Pick one and send it to someone. It arrives with their morning mail, and they open it like real mail.'}
-          </p>
+          <AllCardsLine improved={improved} guestSend={guestSend} />
           <div className={styles.sampleRow}>
             {sampleDesign ? (
               <button
@@ -458,7 +547,7 @@ export function PublicCardsPage({
             ) : null}
             {store ? <PreferTheApp store={store} label="Prefer the app?" testId="publicCardsGetApp" /> : null}
           </div>
-          <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} />
+          <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} guestSend={guestSend} />
           {goal}
         </header>
         {shelves.map((shelf) => (
@@ -487,7 +576,7 @@ export function PublicCardsPage({
           fromName="Clara"
           toName="You"
           improved={improved}
-          sendLabel="Send this card — free"
+          sendLabel={guestSend ? 'Write on this card' : 'Send this card — free'}
           onSend={() => {
             setSampleOpen(false);
             router.push(withRef(`/cards/${sampleDesign.slug}`, inviteCode));
@@ -550,6 +639,7 @@ export function PublicShelvesPage({
   year = 2026,
   improved = false,
   mediaFreeLimit = null,
+  guestSend = false,
 }: {
   designs: PublicDesign[];
   collections: PublicCollection[];
@@ -562,9 +652,12 @@ export function PublicShelvesPage({
   year?: number;
   improved?: boolean;
   mediaFreeLimit?: number | null;
+  /** Someone signed out can make a card and get its link with no account (server switch CARD_GUEST_SEND). */
+  guestSend?: boolean;
 }) {
   const router = useRouter();
   const [sampleOpen, setSampleOpen] = useState(false);
+  useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'all' }); }, []);
   const shelves = shelvesFrom(designs, collections);
   const picks = openingPicks(shelves, opening);
   const sampleDesign = picks[0]?.card ?? shelves[0]?.cards[0] ?? designs[0] ?? null;
@@ -603,11 +696,7 @@ export function PublicShelvesPage({
         <header className={styles.shelvesHead}>
           <div>
             <h1>Christmas cards</h1>
-            <p>
-              {improved
-                ? 'Pick a card, write a note, and share by link or email. They open it on a real table right in their browser — no account needed.'
-                : 'Pick one and send it to someone. It arrives with their morning mail, and they open it like real mail.'}
-            </p>
+            <AllCardsLine improved={improved} guestSend={guestSend} />
             <div className={styles.sampleRow}>
               {sampleDesign ? (
                 <button
@@ -623,9 +712,10 @@ export function PublicShelvesPage({
             </div>
           </div>
           {/* On a phone the cards come first: what sending costs and the goal follow "One from each collection". */}
-          <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} className={styles.wideOnly} />
+          <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} guestSend={guestSend} className={styles.wideOnly} />
           {goal ? <div className={`${styles.goalSlot} ${styles.wideOnly}`}>{goal}</div> : null}
         </header>
+        <div className={styles.madeSlot}><CardsMadeHere /></div>
         <nav ref={indexRef} className={styles.index} aria-label="Collections" data-testid="publicShelvesIndex">
           {shelves.map((shelf) => (
             <a
@@ -657,7 +747,7 @@ export function PublicShelvesPage({
           </section>
         ) : null}
         <div className={`${styles.afterPicks} ${styles.phoneOnly}`}>
-          <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} />
+          <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} guestSend={guestSend} />
           {goal}
         </div>
         {shelves.map((shelf) => (
@@ -688,7 +778,7 @@ export function PublicShelvesPage({
           fromName="Clara"
           toName="You"
           improved={improved}
-          sendLabel="Send this card — free"
+          sendLabel={guestSend ? 'Write on this card' : 'Send this card — free'}
           onSend={() => {
             setSampleOpen(false);
             router.push(withRef(`/cards/${sampleDesign.slug}`, inviteCode));
@@ -711,6 +801,7 @@ export function PublicCollectionPage({
   store = null,
   year = 2026,
   improved = false,
+  guestSend = false,
 }: {
   collection: PublicCollection;
   designs: PublicDesign[];
@@ -718,9 +809,12 @@ export function PublicCollectionPage({
   store?: PublicCardsStore | null;
   year?: number;
   improved?: boolean;
+  /** Someone signed out can make a card and get its link with no account (server switch CARD_GUEST_SEND). */
+  guestSend?: boolean;
 }) {
   const router = useRouter();
   const [sampleOpen, setSampleOpen] = useState(false);
+  useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'collection' }); }, []);
   const [shelf] = shelvesFrom(designs, [collection]);
   const cards = shelf?.cards ?? [];
   const sampleDesign = (collection.pick ? cards.find((c) => c.id === collection.pick) : null) ?? cards[0] ?? null;
@@ -768,7 +862,7 @@ export function PublicCollectionPage({
           fromName="Clara"
           toName="You"
           improved={improved}
-          sendLabel="Send this card — free"
+          sendLabel={guestSend ? 'Write on this card' : 'Send this card — free'}
           onSend={() => {
             setSampleOpen(false);
             router.push(withRef(`/cards/${sampleDesign.slug}`, inviteCode));

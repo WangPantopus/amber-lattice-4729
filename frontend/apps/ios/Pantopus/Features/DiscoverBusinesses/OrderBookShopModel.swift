@@ -1,0 +1,300 @@
+//
+//  OrderBookShopModel.swift
+//  Pantopus
+//
+//  What "Order, book & shop" (`OrderBookShopView`) shows: the intent chips, the person's shortcuts, and the businesses,
+//  items and nearby places that match what is typed, each from a read the app already makes.
+//
+
+import Foundation
+import Observation
+
+/// An intent chip of "Order, book & shop".
+enum OrderBookShopIntent: String, CaseIterable, Hashable {
+    case order
+    case book
+    case quote
+    case openNow
+
+    var label: String {
+        switch self {
+        case .order: "Order pickup"
+        case .book: "Book a service"
+        case .quote: "Ask for a quote"
+        case .openNow: "Open now"
+        }
+    }
+}
+
+@Observable
+@MainActor
+final class OrderBookShopModel {
+    var query = ""
+    var intent: OrderBookShopIntent?
+    private(set) var businesses: [BusinessDiscoverySearchResponse.Item] = []
+    private(set) var listings: [BusinessMapSearchListing] = []
+    private(set) var items: [BusinessItemSearchResponse.Item] = []
+    private(set) var loading = false
+    private(set) var failed = false
+    /// There is nowhere to look: no home, and this phone's location isn't shared.
+    private(set) var needsPlace = false
+    /// "Use my location" was allowed, but the phone couldn't say where it is.
+    private(set) var noFix = false
+    /// The person's earlier orders that can be ordered again, one per business (at most three).
+    private(set) var orderAgain: [StorefrontOrderDTO] = []
+    /// The person's punch cards with something on them.
+    private(set) var punchCards: [LoyaltyCardDTO] = []
+    /// The query the results are for (items need two letters).
+    private(set) var searched = ""
+    /// Where to look for a person with no home (the server looks around the home of one who has it).
+    private(set) var here: UserCoordinate?
+    private var reads = 0
+    private var debounceTask: Task<Void, Never>?
+    private let api: APIClient
+
+    init(api: APIClient = .shared) {
+        self.api = api
+    }
+
+    /// Items matching the intent: orderable, bookable, quotable, or at a business open now.
+    var shownItems: [BusinessItemSearchResponse.Item] {
+        items.filter { item in
+            switch intent {
+            case .order: item.match.isOrderable
+            case .book: item.match.bookable
+            case .quote: item.canAskQuote
+            case .openNow: item.business.openNow == true
+            case nil: true
+            }
+        }
+    }
+
+    /// The businesses that fit the intent: one that takes orders, books, can be asked for a quote, or is open now.
+    var shownBusinesses: [BusinessDiscoverySearchResponse.Item] {
+        businesses.filter { $0.fits(intent) }
+    }
+
+    /// There are results, none of them for the intent picked.
+    var noneFit: Bool {
+        intent != nil && shownItems.isEmpty && shownBusinesses.isEmpty && !(items.isEmpty && businesses.isEmpty)
+    }
+
+    /// Nothing at all to show.
+    var isEmpty: Bool {
+        shownItems.isEmpty && shownBusinesses.isEmpty && shownListings.isEmpty && !noneFit
+    }
+
+    /// Nothing at all to show, in words.
+    var emptyWords: String {
+        switch (intent == .openNow, searched.isEmpty) {
+        case (true, true): "No business near you is open right now."
+        case (true, false): "Nothing that matches \u{201C}\(searched)\u{201D} is open right now."
+        case (false, true): "No businesses nearby yet."
+        case (false, false): "Nothing matches \u{201C}\(searched)\u{201D} here yet."
+        }
+    }
+
+    /// The nearest places not on Pantopus yet, whatever the intent: what they take isn't known, so they only open. The
+    /// first of them; "See all on the map" has the rest.
+    var shownListings: [BusinessMapSearchListing] {
+        let fitting = intent == .openNow ? listings.filter { $0.openNow == true } : listings
+        return Array(fitting.prefix(Self.mostListings))
+    }
+
+    private static let mostListings = 20
+    /// The most a search answers at once: the intent chips pick from what came back.
+    private static let pageSize = 50
+
+    /// Debounced search as the user types (250 ms); Submit bypasses debounce.
+    func scheduleSearch() {
+        debounceTask?.cancel()
+        debounceTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self else { return }
+            await search(cancellingDebounce: false)
+        }
+    }
+
+    func clearQuery() {
+        debounceTask?.cancel()
+        query = ""
+        Task { await search() }
+    }
+
+    /// The shortcuts, read once a visit: both are extra.
+    func loadShortcuts() async {
+        async let pastRead: MyStorefrontOrdersResponse? = try? await StorefrontAPI.send(
+            StorefrontEndpoints.myOrders(status: "past"), api: api
+        )
+        async let cardsRead: MyLoyaltyCardsResponse? = try? await StorefrontAPI.send(LoyaltyEndpoints.mine(), api: api)
+        let (past, cards) = await (pastRead, cardsRead)
+        if let past {
+            var seen = Set<String>()
+            let again = past.orders.filter { order in
+                order.items.contains { $0.catalogItemId != nil } && seen.insert(order.business.id).inserted
+            }
+            orderAgain = Array(again.prefix(3))
+        }
+        if let cards { punchCards = cards.cards }
+    }
+
+    /// "Use my location", for a person with no home: asked for the first time; refused, the app's own alert says where
+    /// to turn it on.
+    func useMyLocation() async {
+        let location = DeviceLocationProvider.shared
+        let found = await location.requestCurrent(timeoutSeconds: 6)
+        guard location.isAuthorized else {
+            ReinventedLocationOff.shared.said = true
+            return
+        }
+        guard let place = found ?? Self.lastKnownPlace() else {
+            noFix = true
+            return
+        }
+        noFix = false
+        here = place
+        await search()
+    }
+
+    /// Reads what matches, near the person's home: businesses, the nearest places not on Pantopus yet (while the business
+    /// map is on), and items once there are two letters. What was found stays when the same words can't be read again.
+    func search(cancellingDebounce: Bool = true) async {
+        if cancellingDebounce { debounceTask?.cancel() }
+        reads += 1
+        let read = reads
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        loading = true
+        failed = false
+        let client = api, around = here ?? Self.homePoint()
+        let withPlaces = BusinessMapFlags.shared.isOn
+        let endpoint = BusinessDiscoveryEndpoints.search(
+            q: text.isEmpty ? nil : text,
+            sort: text.isEmpty ? "distance" : nil,
+            pageSize: Self.pageSize,
+            openNow: intent == .openNow,
+            lat: around?.latitude,
+            lng: around?.longitude,
+            listings: withPlaces
+        )
+        async let businessRead = Self.businesses(endpoint, api: client)
+        async let itemsRead = Self.items(matching: text, around: around, api: client)
+        let (found, matched) = await (businessRead, itemsRead)
+        // Stopped by the next letter: that letter's search answers instead.
+        guard read == reads, !Task.isCancelled else { return }
+        if case .nowhere = found, around == nil {
+            let place = await Self.placeWithNoHome()
+            guard read == reads, !Task.isCancelled else { return }
+            if let place {
+                here = place
+                await search(cancellingDebounce: false)
+                return
+            }
+        }
+        show(found, items: matched, withPlaces: withPlaces, for: text)
+        // The first look at an area can come back before its places are found: they are asked for once more, and until
+        // then the page is still loading, not without businesses.
+        if withPlaces, listings.isEmpty, case .answer = found {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard read == reads, !Task.isCancelled else { return }
+            let again: BusinessMapSearchResponse? = try? await client.request(endpoint)
+            guard read == reads, !Task.isCancelled else { return }
+            if let again { listings = again.listings }
+        }
+        loading = false
+    }
+
+    /// What was read for `text`, on the page.
+    private func show(
+        _ found: Found,
+        items matched: [BusinessItemSearchResponse.Item]?,
+        withPlaces: Bool,
+        for text: String
+    ) {
+        let sameWords = searched == text
+        searched = text
+        if let matched { items = matched } else if !sameWords { items = [] }
+        switch found {
+        case let .answer(answer):
+            businesses = answer.results
+            listings = withPlaces ? answer.listings : []
+        case .failed where sameWords:
+            break
+        case .nowhere, .failed:
+            businesses = []
+            listings = []
+        }
+        needsPlace = found == .nowhere
+        failed = (found == .failed || matched == nil) && businesses.isEmpty && items.isEmpty && listings.isEmpty
+    }
+
+    /// The default Home, for a person with several: left to itself the server looks around the one they have had longest.
+    /// About 100 m, which is all a search nearby needs; with one Home nothing is sent.
+    private static func homePoint() -> UserCoordinate? {
+        guard let homes = HomesStoreReads.peekMyHomes()?.value, homes.sharedHomes.count > 1,
+              let point = homes.defaultSharedHome?.location else { return nil }
+        func rounded(_ value: Double) -> Double {
+            (value * 1000).rounded() / 1000
+        }
+        return UserCoordinate(latitude: rounded(point.latitude), longitude: rounded(point.longitude), accuracyMeters: 0)
+    }
+
+    /// Where a person with no home is looking from, as Today and Pulse take it: an address they saved, else where the
+    /// phone last was, else the area Today shows.
+    private static func placeWithNoHome() async -> UserCoordinate? {
+        if let saved = try? await HomesStoreReads.savedPlaces().value.savedPlaces.first {
+            return UserCoordinate(latitude: saved.latitude, longitude: saved.longitude, accuracyMeters: 0)
+        }
+        return lastKnownPlace() ?? TodayAreaStore.shared.area.map {
+            UserCoordinate(latitude: $0.latitude, longitude: $0.longitude, accuracyMeters: 0)
+        }
+    }
+
+    /// Where the phone last was, while its location is shared; never asks.
+    private static func lastKnownPlace() -> UserCoordinate? {
+        DeviceLocationProvider.shared.lastKnown().map {
+            UserCoordinate(latitude: $0.latitude, longitude: $0.longitude, accuracyMeters: 0)
+        }
+    }
+
+    /// What the business search came to.
+    private enum Found: Equatable {
+        case answer(BusinessMapSearchResponse)
+        /// 400: the person has no home, and the phone's place wasn't sent.
+        case nowhere
+        case failed
+    }
+
+    private static func businesses(_ endpoint: Endpoint, api: APIClient) async -> Found {
+        do {
+            return try await .answer(api.request(endpoint))
+        } catch let APIError.clientError(status, _) where status == 400 {
+            return .nowhere
+        } catch {
+            return .failed
+        }
+    }
+
+    /// Items need two letters: none with fewer, or where the server has none to look through; nil when the search fails.
+    private static func items(
+        matching text: String,
+        around: UserCoordinate?,
+        api: APIClient
+    ) async -> [BusinessItemSearchResponse.Item]? {
+        guard text.count >= 2 else { return [] }
+        let endpoint = StorefrontEndpoints.searchItems(
+            q: text,
+            latitude: around?.latitude,
+            longitude: around?.longitude,
+            radiusMiles: nil,
+            pageSize: pageSize
+        )
+        do {
+            let answer: BusinessItemSearchResponse = try await StorefrontAPI.send(endpoint, api: api)
+            return answer.items
+        } catch let failure as StorefrontFailure {
+            return [400, 404].contains(failure.refusal?.status) ? [] : nil
+        } catch {
+            return nil
+        }
+    }
+}

@@ -678,7 +678,7 @@ export default function ConfirmFlow({
                 />
                 <span className="text-[11px] text-app-text-secondary">
                   {bookingAs
-                    ? "You can change or cancel it in My bookings."
+                    ? "You can change or cancel it in Orders, bookings & rewards."
                     : "You can change or cancel it from your email."}
                 </span>
               </div>

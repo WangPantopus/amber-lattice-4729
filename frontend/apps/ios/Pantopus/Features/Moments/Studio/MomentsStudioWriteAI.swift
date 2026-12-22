@@ -217,23 +217,8 @@ extension MomentsComposerModel {
         if studioPostKind == .event, !studioPost.venue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             fields["eventVenue"] = studioPost.venue
         }
-        if let place = studioWritePlace { fields["place"] = place }
+        if let place = studioPlaceName { fields["place"] = place }
         return fields
-    }
-
-    /// The place, for the words: a venue picked, or the name of where it was taken; at home only the town. A name with
-    /// a number in it could be an address and never goes.
-    private var studioWritePlace: String? {
-        guard !noLocationOn, let place else { return nil }
-        let picked: String? = if let pickedVenue {
-            pickedVenue.name
-        } else if place.atHome || showArea {
-            place.areaLabel
-        } else {
-            place.placeLabel
-        }
-        let name = picked?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty || name.contains(where: \.isNumber) ? nil : name
     }
 
     /// Puts the suggestion in the Studio's own fields: the words are replaced; a venue or a time already set stays.

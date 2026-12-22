@@ -189,7 +189,7 @@ function appealPacketLink(homeId) {
   return web.startsWith('https://') ? `${web}/app/homes/${homeId}/appeal-packet` : `/homes/${homeId}/appeal-packet`;
 }
 
-async function propertyTaxCheck(recordRow) {
+async function propertyTaxCheck(recordRow, userId) {
   const { data: stored } = await recordRow();
   const copy = stored ? await homeRecords.liveCopy(stored) : null;
   const on = Boolean(copy && propertyRecordsRouter.similarHomesFor(copy.jurisdiction));
@@ -202,9 +202,12 @@ async function propertyTaxCheck(recordRow) {
     card.notes = [...card.notes, appeal.note];
     card.action = { label: `Official page: ${appeal.source.name}`, url: appeal.source.url };
   }
-  // The packet to file it oneself, where the county is switched on for it. It is on the web, so a phone opens the page there.
-  const packet = appeal && propertyRecordsRouter.appealPacketFor(copy.jurisdiction)
-    ? appealPacket.card({ state: recordStateCode(stored.state) }, appealPacketLink(stored.id)) : null;
+  // The packet to file it oneself, where the county is switched on for it and this home has what its state's boards go by, or
+  // this owner has already bought it. It is on the web, so a phone opens the page there.
+  const packet = await appealPacket.card(stored, appealPacketLink(stored.id), userId).catch((err) => {
+    logger.warn('placeIntelligence: appeal packet card failed', { error: err.message });
+    return null;
+  });
   return { on, cards: packet ? [card, packet] : [card] };
 }
 
@@ -214,7 +217,7 @@ async function propertyTaxCheck(recordRow) {
  * check stands alone: one that fails or has nothing to say is no card, and the other still shows.
  */
 async function ownerMoneyCards(recordRow, { home, userId }) {
-  const taxRead = propertyTaxCheck(recordRow).catch((err) => {
+  const taxRead = propertyTaxCheck(recordRow, userId).catch((err) => {
     logger.warn('placeIntelligence: property tax check failed', { error: err.message });
     return { on: false, cards: [] };
   });

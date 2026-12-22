@@ -132,6 +132,7 @@ Old readers ignore unknown columns; new readers inspect `PRAGMA table_info(place
 | Column | Type | Added In | Semantics |
 | --- | --- | --- | --- |
 | `address_status` | `TEXT` (`NULL` \| `'verified'` \| `'pin_corrected'` \| `'unverified_street'`) | Step 4 | Result of Address Registry (NAD) validation. `NULL` on older files or home-like rows. |
+| `permit_key` | `TEXT` (`NULL` on every other row) | Step 5 | A storefront pinned from a public permit, by its address: `zip5\|house_num\|name\|pre\|suffix\|post\|unit` (`backend/services/propertyRecords/compactKey.js#permitKey`). Such a row has `has_place_listing = 0`; it is on the map because this is set (§2.4). |
 
 `source_date` stays the existing column, now populated from the **winning address member's date** rather than `max(source_date)` across unrelated merged rows (Step 1).
 
@@ -144,7 +145,7 @@ Exported beside `index/registry/` by `scripts/property-index/build-registry.cjs`
 | `state` | `VARCHAR` | Two-letter state code |
 | `zip5` | `VARCHAR` | 5-digit ZIP |
 | `house_num` | `VARCHAR` | House number without padding (e.g., `4011`) |
-| `street_norm` | `VARCHAR` | `pre\|name\|suffix\|post` as the registry's own parser (`backend/services/propertyRecords/addressKey.js`) reads it, with one name for a highway (`HWY 101`). Made only by `exportCompact.cjs#compactKey`, which the catalog also reads a listing's street with. `businessTieRule.js#normalizeStreet` is a different key and doesn't match the registry: it keeps "172nd" where county records say "172" |
+| `street_norm` | `VARCHAR` | `pre\|name\|suffix\|post` as the registry's own parser (`backend/services/propertyRecords/addressKey.js`) reads it, with one name for a highway (`HWY 101`). Made only by `backend/services/propertyRecords/compactKey.js`, which the catalog also reads a listing's street with. `businessTieRule.js#normalizeStreet` is a different key and doesn't match the registry: it keeps "172nd" where county records say "172" |
 | `lat` | `DOUBLE` | Best-quality point (`rooftop` > `entrance` > `structure` > `site` > `parcel`) |
 | `lng` | `DOUBLE` | Best-quality longitude |
 | `quality` | `VARCHAR` | From `registryFormat.js` `QUALITIES` |
@@ -154,6 +155,20 @@ Exported beside `index/registry/` by `scripts/property-index/build-registry.cjs`
 
 Written to private bucket only: `build/<YYYY-MM>/flagged_addresses.parquet` (never public, never in CI artifacts):
 `pantopus_id, name, state, city, zipcode, street, lat, lng, website, website_domain, source, ovt_dataset, ovt_version, source_date, flag_reason ('unverified_street' | 'frozen_microsoft' | 'pin_corrected'), pin_drift_m`.
+
+### 2.4 Storefronts from Public Permits (Step 5)
+
+`scripts/business-catalog/lib/storefronts.cjs` decides which permits make a pin; the list at the top of that file is the rule. In short:
+
+1. **Allowed:** the source and the type of permit are in `publishable_pin` (`backend/config/publicRecordSources.js`), under the founder's sign-off (`PIN_SIGN_OFF`). A type not listed never makes a pin.
+2. **Open to people:** not a person's name, a PO box, an apartment, a school, church, club, care home, caterer, food truck or an employer's cafeteria.
+3. **On record:** the address is in the state's compact Address Registry, or the list's own point is in the address's ZIP and beside its street. A state without its registry file gets no pins. An inspection older than 400 days doesn't count.
+4. **A place of business:** the registry says commercial or mixed; where it says nothing, other storefronts have to show it (how many depends on the permit; one salon or other kind people often run from home shows nothing). An address the registry has as residential never makes a pin.
+5. **Nobody's home:** the server looks up every Pantopus home at a permit's address when it loads the exclusions and hides the pin (`backend/services/businessMap/homesAt.js`). OpenStreetMap's copy of a hidden, claimed or moved listing stays hidden too (`exclusions.current().taken`).
+
+A permit whose shop already has a listing makes none. The row keeps its `biz_*` id, its registry record and `phone_is_registry = 1`, so no phone is shown, and it takes nothing from other records of the same business: one of them may hold its owner's home address. The build stops if a pinned row breaks a rule, and `measure.cjs` checks the finished file again. `report.json` counts the pins by source and the refusals by reason (`counts.storefronts`), with no names or addresses.
+
+Every reader asks `catalog.onMap(handle, row)` whether a row may be shown (a place listing, or a row with `permit_key`); place objects carry the answer as `on_map`.
 
 ---
 

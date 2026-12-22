@@ -47,7 +47,7 @@ enum ReinventedCreateKind: String, CaseIterable, Identifiable {
                 + "Afterwards it's kept in My Atlas, just for you."
         case .post:
             "Up to 9 photos and videos, a title and room to write. "
-                + "An Ask, Heads Up, Event, Deal or Lost & Found closes once it's done."
+                + "A Question, Heads-up, Event, Deal or Lost and found closes once it's done."
         }
     }
 }

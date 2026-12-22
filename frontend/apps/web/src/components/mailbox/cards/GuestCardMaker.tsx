@@ -1,0 +1,413 @@
+'use client';
+
+// ============================================================
+// Making a card on its public page without an account (server switch
+// CARD_GUEST_SEND, December 21, 2026): the card turns over and is written on
+// its own back, in the pen; signed with a name (or by hand); sealed on the
+// table as every card is; and its maker gets a short link to send themselves.
+// Pantopus contacts nobody. The link and the key that takes the card back are
+// kept in this browser (guestCards), since there is no account to keep them.
+// ============================================================
+
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import * as api from '@pantopus/api';
+import type { CardSignature } from '@pantopus/api';
+import { confirmStore } from '@/components/ui/confirm-store';
+import { cardPicture, WAX } from './cardArt';
+import CardBack, { writingStyle } from './CardBack';
+import CardFlip from './CardFlip';
+import { PaperFront, useNoteFit } from './CardPaper';
+import CardTable, { type TableCard } from './CardTable';
+import { SignaturePad } from './cardSignature';
+import { CardStripContext } from './cardKind';
+import { readPublicCardDraft, savePublicCardDraft } from './cardDraft';
+import {
+  cardToHere, cardsMadeHere, forgetMadeCard, forgetMadeCards, handOn, keepFromName, keepMadeCard, lastFromName, markHandedOn, onMadeCardsChange, plainLink, rememberCardTo, type MadeCard,
+} from './guestCards';
+import type { PublicDesign } from './PublicCards';
+import styles from './PublicCards.module.css';
+
+const NOTE_MAX = 300;
+const NAME_MAX = 40;
+// Beginnings, not whole notes: what follows can only come from the person writing.
+const OPENERS = ['I still think about ', 'Thank you for ', 'This year I was glad ', 'I miss '];
+const THANKS_OPENERS = ['Thank you for ', 'It meant a lot that ', 'Every time I use it, '];
+
+const letters = (text: string) => [...text].length;
+const clip = (text: string, most: number) => [...text].slice(0, most).join('');
+/** A name short enough for a button. */
+const brief = (name: string) => (letters(name) > 26 ? `${clip(name, 25).trimEnd()}…` : name);
+/** The name as the card prints it: whole, as it was typed (firstNameOf leaves words joined this way alone). */
+const asSigned = (name: string) => name.trim().replace(/\s+/g, '\u00a0');
+const said = (error: unknown): string | null => {
+  const answer = error as { message?: unknown; statusCode?: number; data?: { error?: unknown } } | null;
+  return typeof answer?.data?.error === 'string' ? answer.data.error : null;
+};
+const shareWords = (thanks: boolean, to: string) => ({
+  title: `A ${thanks ? 'thank-you' : 'Christmas'} card${to ? ` for ${to}` : ''}`,
+  text: `I made you a ${thanks ? 'thank-you' : 'Christmas'} card:`,
+});
+
+export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0 }: {
+  design: PublicDesign;
+  /** The card as the table draws it (its cloth, strip and envelope). */
+  table: TableCard;
+  year: number;
+  /** The day on a public page's postmark. */
+  mailedOn: string;
+  /** Its caption and lines, shown until it's being written on. */
+  words: ReactNode;
+  /** What follows on the page: the app, all the cards, the foot. */
+  after: ReactNode;
+  /** "See how it opens": a sample of this card, opened as its reader would. */
+  onPreview: () => void;
+  /** Counts up when they chose to write from the sample. */
+  begin?: number;
+}) {
+  const thanks = design.kind === 'thank_you';
+  const strip = thanks ? 'THANK YOU' : null;
+  const [writing, setWriting] = useState(false);
+  const [showBack, setShowBack] = useState(true);
+  const [note, setNote] = useState('');
+  const [to, setTo] = useState('');
+  const [from, setFrom] = useState('');
+  const [signature, setSignature] = useState<CardSignature | null>(null);
+  const [signing, setSigning] = useState(false);
+  const [problem, setProblem] = useState<{ field: 'note' | 'from' | null; text: string } | null>(null);
+  const [sealing, setSealing] = useState(false);
+  const [made, setMade] = useState<MadeCard | null>(null);
+  const [handed, setHanded] = useState<string | null>(null);
+  // Shared from the last screen (a copied link may never be pasted): the envelope leaves the table.
+  const [went, setWent] = useState(false);
+  // One per card: every try to seal this card carries it, so a lost answer never makes two.
+  const requestId = useRef<string | null>(null);
+  const counted = useRef(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const fromBox = useRef<HTMLInputElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const noteStyle = writingStyle(useNoteFit(note));
+
+  useEffect(() => {
+    const draft = readPublicCardDraft(design.id);
+    if (draft) setNote(clip(draft.message, NOTE_MAX));
+    setTo(draft?.toName || cardToHere());
+    setFrom((typed) => typed || lastFromName());
+  }, [design.id]);
+  // Kept on this device as it's written, so leaving the page (or the app the link opened in) doesn't lose it.
+  useEffect(() => {
+    if (writing && !made) savePublicCardDraft({ designId: design.id, message: note, toName: to });
+  }, [writing, made, design.id, note, to]);
+
+  const write = (text: string) => {
+    if (!counted.current && text.trim()) { counted.current = true; api.recordFunnelEvent('card_write_started'); }
+    requestId.current = null;
+    setProblem(null);
+    setNote(clip(text, NOTE_MAX));
+  };
+  const start = (opener?: string) => {
+    setWriting(true);
+    setShowBack(true);
+    if (opener) write(opener);
+    // The focus must be asked for inside the tap, or a phone doesn't bring its keyboard up.
+    box.current?.focus({ preventScroll: true });
+    window.requestAnimationFrame(() => {
+      top.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      const end = box.current?.value.length ?? 0;
+      box.current?.setSelectionRange(end, end);
+    });
+  };
+  const startNow = useRef(start);
+  startNow.current = start;
+  useEffect(() => { if (begin) startNow.current(); }, [begin]);
+  const turnBack = () => { setWriting(false); setProblem(null); };
+
+  const seal = () => {
+    if (!note.trim()) {
+      setShowBack(true);
+      setProblem({ field: 'note', text: 'Write a few words first.' });
+      box.current?.focus();
+      return;
+    }
+    if (!from.trim()) {
+      setProblem({ field: 'from', text: 'Add your name, so they know who it’s from.' });
+      fromBox.current?.focus();
+      return;
+    }
+    keepFromName(from.trim());
+    api.recordFunnelEvent('card_table_reached');
+    setHanded(null);
+    setWent(false);
+    setSealing(true);
+  };
+
+  const send = async (): Promise<{ ok: true } | { ok: false; message: string | null }> => {
+    requestId.current ??= crypto.randomUUID();
+    try {
+      const answer = await api.mailCompose.makeGuestCard({
+        design: design.id, message: note.trim(), from_name: from.trim(), to_name: to.trim() || null, signature,
+        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, request_id: requestId.current,
+      });
+      const card: MadeCard = { id: answer.card.id, link: answer.link, keep: answer.keep, design: design.id, to: to.trim(), at: Date.now() };
+      keepMadeCard(card);
+      savePublicCardDraft({ designId: design.id, message: '', toName: '' });
+      rememberCardTo('');
+      setMade(card);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: said(error) ?? 'Your card didn’t go. Check your connection and try again.' };
+    }
+  };
+
+  const pass = async (copyOnly: boolean) => {
+    if (!made) return;
+    const how = await handOn(made.link, shareWords(thanks, made.to), copyOnly);
+    if (how === 'shared' || how === 'copied') {
+      markHandedOn(made.id, how);
+      api.recordFunnelEvent('card_link_shared', { how: how === 'shared' ? 'share' : 'copy' });
+    }
+    if (how === 'shared') setWent(true);
+    if (how === 'copied') setHanded(`Link copied. Paste it in a message${made.to ? ` to ${made.to}` : ''}.`);
+    else if (how === 'shared') setHanded('They can open it right away, in any browser.');
+    else if (how === 'failed') setHanded('Couldn’t copy it from here. Press and hold the link to copy it.');
+  };
+
+  /** The same card for someone else: its picture, note and signature stay; the name on the envelope goes. */
+  const another = () => {
+    setSealing(false);
+    setMade(null);
+    setTo('');
+    requestId.current = null;
+    start();
+  };
+  const takeBack = async () => {
+    if (!made || !(await takeBackMade(made))) return;
+    setSealing(false);
+    setMade(null);
+    requestId.current = null;
+  };
+
+  const count = letters(note);
+  const share = typeof navigator !== 'undefined' && 'share' in navigator;
+  const who = to.trim();
+
+  return (
+    <>
+      <div ref={top} className={`${styles.lying} ${writing ? styles.writing : ''}`} data-testid="guestCard">
+        <div className={styles.envelope} aria-hidden="true">
+          {/* eslint-disable @next/next/no-img-element */}
+          {['env-flap-in.webp', 'env-inside.webp', 'env-pocket-shadow.webp', 'env-pocket.webp'].map((name, i) => (
+            <img key={name} src={`/holiday-cards/table/${thanks ? 'cream-' : ''}${name}`} alt="" className={i === 0 ? styles.flapIn : undefined} />
+          ))}
+          {/* eslint-enable @next/next/no-img-element */}
+        </div>
+        <div className={styles.card}>
+          <CardFlip
+            showBack={writing && showBack}
+            front={(
+              <button type="button" className={styles.lyingButton} onClick={() => start()} tabIndex={writing && showBack ? -1 : 0}
+                aria-label={`Write on this card: ${design.caption}`} data-testid="guestCardFront">
+                <PaperFront design={design.id} caption={design.caption} paper={design.paper} year={year} mailedOn={mailedOn} strip={strip} />
+              </button>
+            )}
+            back={(
+              <CardStripContext.Provider value={strip}>
+              <CardBack number={design.number} paper={design.paper} fromName={asSigned(from) || '…'} year={year} signature={signature}>
+                <label htmlFor="guest-card-note" className="sr-only">Your note on the back of the card</label>
+                <textarea
+                  ref={box}
+                  id="guest-card-note"
+                  value={note}
+                  onChange={(event) => write(event.target.value)}
+                  placeholder={who ? `Dear ${who},` : 'Write here…'}
+                  aria-invalid={problem?.field === 'note' || undefined}
+                  className="h-full w-full resize-none border-0 bg-transparent p-0 placeholder:text-[#2c4a8a]/45 focus:outline-none focus:ring-0"
+                  style={noteStyle}
+                  tabIndex={writing && showBack ? 0 : -1}
+                  data-testid="guestCardNote"
+                />
+              </CardBack>
+              </CardStripContext.Provider>
+            )}
+          />
+        </div>
+      </div>
+      <div className={styles.side}>
+        {writing ? (
+          <div className={styles.maker} data-testid="guestCardMaker">
+            <div className={styles.makerRow}>
+              <button type="button" className={styles.ghost} aria-pressed={!showBack} onClick={() => setShowBack((back) => !back)} data-testid="guestCardTurn">
+                {showBack ? 'Turn it over' : 'Back to writing'}
+              </button>
+              <span aria-live="polite" className={styles.count} data-full={count >= NOTE_MAX || undefined}>{count} of {NOTE_MAX} letters</span>
+            </div>
+            {count === 0 ? (
+              <div className={styles.openers}>
+                <span id="guest-openers">Not sure how to start?</span>
+                <div role="group" aria-labelledby="guest-openers">
+                  {(thanks ? THANKS_OPENERS : OPENERS).map((opener) => (
+                    <button key={opener} type="button" className={styles.ghost} onClick={() => start(opener)}>{opener.trim()}…</button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <div className={styles.names}>
+              <label className={styles.composeField}>
+                <span className={styles.composeLabel}>To</span>
+                <input type="text" value={to} maxLength={NAME_MAX} autoComplete="off" placeholder="Mom" className={styles.composeInput}
+                  onChange={(event) => { requestId.current = null; setTo(event.target.value); }} data-testid="guestCardTo" />
+              </label>
+              <label className={styles.composeField}>
+                <span className={styles.composeLabel}>From</span>
+                <input ref={fromBox} type="text" value={from} maxLength={NAME_MAX} autoComplete="given-name" placeholder="Your name" className={styles.composeInput}
+                  aria-invalid={problem?.field === 'from' || undefined}
+                  onChange={(event) => { requestId.current = null; setProblem(null); setFrom(event.target.value); }} data-testid="guestCardFrom" />
+              </label>
+            </div>
+            <div className={styles.makerRow}>
+              <button type="button" className={styles.ghost} onClick={() => { setShowBack(true); setSigning(true); }} data-testid="guestCardSign">
+                {signature ? 'Sign again' : 'Sign it by hand'}
+              </button>
+              {signature ? <button type="button" className={styles.ghost} onClick={() => { requestId.current = null; setSignature(null); }}>Use my typed name</button> : null}
+            </div>
+          </div>
+        ) : words}
+        <div className={styles.makerBar}>
+          {problem ? <p role="alert" className={styles.problem} data-testid="guestCardProblem">{problem.text}</p> : null}
+          <button type="button" className={styles.primary} onClick={() => (writing ? seal() : start())} data-testid="guestCardGo">
+            {writing ? 'Seal it' : 'Write on this card'}
+          </button>
+        </div>
+        <div className={styles.actions}>
+          {writing ? (
+            <p className={styles.small}>
+              Next you get a link to send{who ? ` to ${who}` : ''}. We don’t contact anyone, and only people with the link can read it.
+              {' '}By making a card you agree to the <Link href="/terms">Terms</Link>.
+            </p>
+          ) : (
+            <p className={styles.small}>Free, with no account and no app. You get a link to text them, and it opens in any browser.</p>
+          )}
+          {writing
+            ? <button type="button" className={styles.link} onClick={turnBack} data-testid="guestCardBack">Back to the picture</button>
+            : <button type="button" className={styles.secondary} onClick={onPreview} data-testid="publicCardTryOpen">See how it opens</button>}
+          <CardsMadeHere />
+          {after}
+        </div>
+      </div>
+      {signing ? (
+        <SignaturePad initial={signature} wax={WAX} onClose={() => setSigning(false)}
+          onTyped={() => { setSignature(null); setSigning(false); }}
+          onDone={(signed) => { requestId.current = null; setSignature(signed); setSigning(false); }} />
+      ) : null}
+      {sealing ? (
+        <CardTable
+          card={{ ...table, signature }}
+          note={note.trim()}
+          fromName={asSigned(from)}
+          toName={who || 'Someone special'}
+          improved
+          closeLabel={made ? 'Done' : 'Back to writing'}
+          onClose={() => { setSealing(false); if (made) { setMade(null); setWriting(false); setNote(''); setTo(''); setSignature(null); requestId.current = null; } }}
+          sendMoment={{
+            firstName: who || 'whoever opens your link',
+            onSeal: send,
+            stays: !went,
+            goneWords: went ? `On its way${made?.to ? ` to ${made.to}` : ''}.` : 'Your card is ready.',
+            gone: made ? (
+              <>
+                <p data-testid="guestCardNext">{handed ?? `Now send it${made.to ? ` to ${made.to}` : ''}. It isn’t on its way until you do.`}</p>
+                <div data-row>
+                  {went ? <button type="button" data-strong onClick={another} data-testid="guestCardAnother">Same card for someone else</button> : null}
+                  {share ? <button type="button" data-strong={went ? undefined : true} onClick={() => { void pass(false); }} data-testid="guestCardShare">{went ? 'Send it again' : made.to ? `Send it to ${brief(made.to)}` : 'Send the link'}</button> : null}
+                  <button type="button" data-strong={share || went ? undefined : true} onClick={() => { void pass(true); }} data-testid="guestCardCopy">Copy link</button>
+                </div>
+                <p data-testid="guestCardLink" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>{plainLink(made.link)}</p>
+                <div data-row>
+                  <a href={made.link} target="_blank" rel="noreferrer" data-testid="guestCardSee">See it as they will</a>
+                  {went ? null : <button type="button" onClick={another} data-testid="guestCardAnother">Same card for someone else</button>}
+                  <button type="button" onClick={() => { void takeBack(); }} data-testid="guestCardTakeBack">Take it back</button>
+                </div>
+              </>
+            ) : null,
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Asks, takes the card back and forgets it here. Answers whether it's gone. */
+async function takeBackMade(card: MadeCard): Promise<boolean> {
+  const yes = await confirmStore.open({
+    title: 'Take this card back?',
+    description: `Its link stops working${card.to ? `, and ${card.to} can’t open it` : ''}. This can’t be undone.`,
+    confirmLabel: 'Take it back',
+  });
+  if (!yes) return false;
+  try {
+    await api.mailCompose.takeBackGuestCard(card.id, card.keep);
+  } catch (error) {
+    // 404: the server has no such card any more, so there is nothing here to keep. Anything else is said in its words
+    // (someone saved it to their mailbox: it's theirs now), and the card stays in the list.
+    if ((error as { statusCode?: number } | null)?.statusCode !== 404) {
+      await confirmStore.open({ title: 'It wasn’t taken back', description: said(error) ?? 'Check your connection and try again.', confirmLabel: 'OK' });
+      return false;
+    }
+  }
+  forgetMadeCard(card.id);
+  return true;
+}
+
+const HANDED = { shared: 'Link sent', copied: 'Link copied' } as const;
+/** Asks before the links and take-back keys go: nothing else holds them. */
+async function forgetAll(): Promise<void> {
+  const yes = await confirmStore.open({
+    title: 'Forget these cards on this device?',
+    description: 'Links you’ve sent keep working. You won’t be able to send them again or take a card back.',
+    confirmLabel: 'Forget them',
+  });
+  if (yes) forgetMadeCards();
+}
+
+/** The cards made on this device, each with its link again. Nothing shows until there is one. */
+export function CardsMadeHere() {
+  const [cards, setCards] = useState<MadeCard[]>([]);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    const read = () => setCards(cardsMadeHere());
+    read();
+    return onMadeCardsChange(read);
+  }, []);
+  if (!cards.length) return null;
+  const pass = async (card: MadeCard) => {
+    const how = await handOn(card.link, shareWords(card.design.startsWith('thank-you'), card.to));
+    if (how !== 'shared' && how !== 'copied') return;
+    markHandedOn(card.id, how);
+    setCopied(how === 'copied' ? card.id : null);
+    api.recordFunnelEvent('card_link_shared', { how: how === 'shared' ? 'share' : 'copy' });
+  };
+  return (
+    <section className={styles.made} aria-labelledby="cards-made-here" data-testid="cardsMadeHere">
+      <h2 id="cards-made-here">Cards you made here</h2>
+      <ul>
+        {(all ? cards : cards.slice(0, 3)).map((card) => (
+          <li key={card.id}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={cardPicture(card.design, 'thumb')} alt="" loading="lazy" />
+            <span className={styles.madeWords}>
+              <b>{card.to ? `For ${card.to}` : 'A card'}</b>
+              <span>{card.handedOn ? HANDED[card.handedOn] : 'Not sent yet'}</span>
+            </span>
+            <button type="button" className={styles.ghost} onClick={() => { void pass(card); }}>{copied === card.id ? 'Copied' : card.handedOn === 'shared' ? 'Send again' : 'Send it'}</button>
+            <button type="button" className={styles.ghost} onClick={() => { void takeBackMade(card); }} aria-label={`Take back the card${card.to ? ` for ${card.to}` : ''}`}>Take back</button>
+          </li>
+        ))}
+      </ul>
+      <p>
+        {cards.length > 3 && !all ? <button type="button" onClick={() => setAll(true)}>See all {cards.length}</button> : null}
+        <button type="button" onClick={() => { void forgetAll(); }}>Forget these on this device</button>
+      </p>
+    </section>
+  );
+}

@@ -73,7 +73,8 @@ enum class ReinventedCreateKind(
         title = "Post",
         lasts = "Stays until you delete it",
         detail =
-            "Up to 9 photos and videos, a title and room to write. An Ask, Heads Up, Event, Deal or Lost & Found closes once it's done.",
+            "Up to 9 photos and videos, a title and room to write. " +
+                "A Question, Heads-up, Event, Deal or Lost and found closes once it's done.",
     ),
 }
 

@@ -288,6 +288,7 @@ async function stopCode(address, userId) {
 }
 
 module.exports = {
+  timingSafeTokenCompare,
   CODE_MINUTES,
   TRIES_PER_CODE,
   takeTry,

@@ -286,6 +286,7 @@ struct MomentsStudioBar: View {
             // A post (CONTRACT 6d): a detail it still needs opens the drawer at it, with the reason.
             if let blocker = model.studioKindBlocker {
                 model.error = blocker.message
+                model.countStudioBlocker()
                 if blocker.inDrawer { openDrawer() }
                 return
             }
@@ -297,8 +298,14 @@ struct MomentsStudioBar: View {
         }
         .buttonStyle(.plain)
         .disabled(!model.canPost || blocksPost || model.studioBlurring)
-        .accessibilityLabel(model.postLabel)
+        .accessibilityLabel(spokenPost)
         .accessibilityIdentifier("moments.studio.post")
+    }
+
+    /// "Post · shows for 24 hours", or for a post of a kind how long that stays: "Post · stays until answered".
+    private var spokenPost: String {
+        guard model.studioPostKind != nil else { return model.postLabel }
+        return "Post \u{00B7} \(pillTitle.prefix(1).lowercased())\(pillTitle.dropFirst())"
     }
 
     private func send() {
@@ -307,7 +314,7 @@ struct MomentsStudioBar: View {
         model.drawInStudioCutouts()
         Task {
             if model.studioPostKind != nil {
-                if await model.postStudioKind() { onPosted() }
+                if await model.postStudioKind() { onPosted() } else { model.countStudioRefusal() }
             } else if await model.post() {
                 onPosted()
             } else if !model.studioStamps.isEmpty {

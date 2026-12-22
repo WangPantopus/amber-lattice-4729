@@ -23,6 +23,7 @@ final class ReinventedStudioPresenter {
     private(set) var closings = 0
 
     func close() {
+        composing?.model.countStudioClosed()
         composing = nil
         closings += 1
         // What phase 3 chose in the Studio, or opened it for, goes with it.

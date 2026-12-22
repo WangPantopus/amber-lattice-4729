@@ -158,7 +158,7 @@ export default function BuyGiftCard({ businessId, businessName, username, offer,
           <p className="mt-3 text-lg font-bold text-app-text">{bought.initial_text} for {businessName}</p>
           <p className="mt-1 text-sm text-app-text">{sentTo ? `The code is on its way to ${sentTo}.` : bought.recipient_name ? `The code is on its way to ${bought.recipient_name}.` : returnedTo === undefined ? 'The code is on its way by email.' : 'The code is on its way to your email.'}</p>
           <p className="mx-auto mt-3 max-w-xs text-sm text-app-text-secondary">
-            It’s added with its code under Rewards, or used straight from the bag.
+            It’s added with its code in Orders, bookings &amp; rewards, under Rewards, or used straight from the bag.
             {!guest && <> <Link href="/app/rewards" className="font-semibold text-app-text underline">Open Rewards</Link></>}
           </p>
         </div>

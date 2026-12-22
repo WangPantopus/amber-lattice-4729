@@ -27,7 +27,7 @@ export const metadata: Metadata = {
 
 const REACH = [
   { name: 'Close circle', line: 'The people you’re connected with. Newest first.' },
-  { name: 'Around me', line: 'Within 1 to 25 miles of your place, as you choose. Nearest first, newest first inside each distance. Distance is only ever shown as a band (your street, your town, 2, 5, 10 or 25 miles).' },
+  { name: 'Around me', line: 'Within 1 to 25 miles of your place, as you choose. Nearest first, newest first inside each distance. Distance is only ever shown as a band (your street, your town, 2, 5, 10 or 25 miles). While the list is small, it holds what the map shows, in the same order.' },
   { name: 'Explore', line: 'Places beyond your own: ten picked a day, then newest first.' },
 ];
 
@@ -64,7 +64,7 @@ export default function ExploreRulesPage() {
               Explore”, off by default, with one line under it: “People anywhere can see this, with its place.”
             </p>
             <p>
-              It is not offered at home, under a made-up name, for a Moment with no place, or for an Ask, Offer, Heads-up or
+              It is not offered at home, under a made-up name, for a Moment with no place, or for a Question, Offer, Heads-up or
               Lost and found. Those stay tied to the place and who lives there.
             </p>
           </Rule>

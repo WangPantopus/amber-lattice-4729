@@ -124,6 +124,16 @@ class MomentsPosting
         /** Moment ids whose live ring is already shown by another map (such as Reinvented Pulse). */
         private val shownOnMap = MutableStateFlow<Set<String>>(emptySet())
 
+        /** Moments made from the new Pulse's + in this run: once live, its list shows them first. */
+        private val fromPulse = ConcurrentHashMap.newKeySet<String>()
+
+        /** [momentId] was made from the new Pulse's +; told before it is started or posted. */
+        fun madeFromPulse(momentId: String) {
+            fromPulse += momentId
+        }
+
+        fun isFromPulse(momentId: String): Boolean = momentId in fromPulse
+
         /** Tells the posting ring that the map already carries [momentId], so the placeholder clears without blinking. */
         fun markShown(momentId: String) {
             shownOnMap.update { it + momentId }
@@ -272,6 +282,7 @@ class MomentsPosting
             prepared.clear()
             refused.clear()
             seriesParts.clear()
+            fromPulse.clear()
             shownOnMap.value = emptySet()
             _posts.value = emptyList()
             MomentMedia.clear(context)

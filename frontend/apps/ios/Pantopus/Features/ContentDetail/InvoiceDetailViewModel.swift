@@ -17,11 +17,14 @@ import Foundation
 import Observation
 
 /// Where the "Pay" CTA currently sits, so the view can surface the right
-/// result toast (success / declined / canceled) after PaymentSheet returns.
+/// result toast (success / not confirmed yet / declined / canceled) after
+/// PaymentSheet returns.
 public enum InvoicePaymentStatus: Sendable, Equatable {
     case idle
     case paying
     case paid
+    /// The card was accepted, but the server hasn't said the payment went through.
+    case unconfirmed
     case canceled
     case declined(message: String)
 }

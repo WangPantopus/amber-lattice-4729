@@ -8,23 +8,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { posts as postsApi } from '@pantopus/api';
 import type { Post } from '@pantopus/api';
-import { statusLine } from './PostRow';
+import { postTypeIcon } from '@/components/feed/PostCard';
+import { kindLine } from './kindNames';
 
 const PAGE = 20;
 type Shelf = 'published' | 'saved';
-
-/** The words for a kind the status line has none for. */
-const KIND_WORDS: Record<string, string> = {
-  general: 'Post',
-  local_update: 'Local update',
-  deal: 'Deal',
-  service_offer: 'Offer',
-  announcement: 'Announcement',
-  visitor_guide: 'Visitor guide',
-  neighborhood_win: 'Local win',
-  personal_update: 'Update',
-  question: 'Question',
-};
 
 const dateWords = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, {
@@ -50,10 +38,6 @@ function pictureOf(post: Post): string | null {
     if (!String(post.media_types?.[i] || 'image').startsWith('video')) return urls[i];
   }
   return null;
-}
-
-function kindWords(post: Post) {
-  return statusLine(post)?.words || KIND_WORDS[String(post.post_type)] || 'Post';
 }
 
 function authorOf(post: Post): string | null {
@@ -135,6 +119,7 @@ export default function AtlasPosts({ account, onPost }: { account: string; onPos
             const picture = pictureOf(post);
             const count = post.media_urls?.length || 0;
             const author = shelf === 'saved' ? authorOf(post) : null;
+            const KindIcon = postTypeIcon(post.post_type);
             return (
               <li key={post.id}>
                 <button type="button" className="rp-atlas-post" onClick={() => onPost(post.id)}>
@@ -144,13 +129,14 @@ export default function AtlasPosts({ account, onPost }: { account: string; onPos
                       {count > 1 && <small>{count}</small>}
                     </span>
                   ) : (
+                    // Its kind's mark: the words beside it say the kind.
                     <span className="rp-atlas-post-picture" data-kind="">
-                      {(KIND_WORDS[String(post.post_type)] || kindWords(post)).split(' ')[0]}
+                      <KindIcon size={20} aria-hidden />
                     </span>
                   )}
                   <span className="rp-atlas-post-words">
                     <strong>{titleOf(post)}</strong>
-                    <span>{[author, kindWords(post), dateWords(post.created_at)].filter(Boolean).join(' · ')}</span>
+                    <span>{[author, kindLine(post).words, dateWords(post.created_at)].filter(Boolean).join(' · ')}</span>
                   </span>
                 </button>
               </li>

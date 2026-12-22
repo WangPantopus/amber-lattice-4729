@@ -38,6 +38,8 @@ import app.pantopus.android.data.plans.PlanFormat
 import app.pantopus.android.data.posts.PostPrecheckRepository
 import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.data.posts.PulsePostsRefreshNotifier
+import app.pantopus.android.data.pulse.MADE_FROM_KEY
+import app.pantopus.android.data.pulse.MADE_FROM_PULSE
 import app.pantopus.android.data.upload.UploadFile
 import app.pantopus.android.data.upload.UploadRepository
 import app.pantopus.android.ui.screens.compose.listing.ListingPhotoProcessor
@@ -46,7 +48,10 @@ import app.pantopus.android.ui.screens.compose.placepicker.PostPlaceTag
 import app.pantopus.android.ui.screens.feed.pulse.PulseIntent
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCopy
 import app.pantopus.android.ui.screens.feed.pulse.PulseQuotedCard
+import app.pantopus.android.ui.screens.feed.pulse.pulseKindName
 import app.pantopus.android.ui.screens.feed.pulse.pulseQuotedPreview
+import app.pantopus.android.ui.screens.feed.reinvented.PulsePress
+import app.pantopus.android.ui.screens.feed.reinvented.PulseRefusal
 import app.pantopus.android.ui.screens.shared.form.FormAggregate
 import app.pantopus.android.ui.screens.shared.form.FormFieldState
 import app.pantopus.android.ui.screens.shared.form.FormValidator
@@ -59,8 +64,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -130,9 +138,13 @@ enum class PulseComposeIntent(
  * audience) lives on the view-model directly so the field map only
  * carries values the user can type into.
  */
-enum class PulseComposeField(val key: String) {
-    Title("title"),
-    Body("body"),
+enum class PulseComposeField(
+    val key: String,
+    /** What a press on Post is counted as when this field stops it. */
+    val refusal: PulseRefusal = PulseRefusal.Details,
+) {
+    Title("title", PulseRefusal.Title),
+    Body("body", PulseRefusal.Words),
     RecommendBusiness("recommendBusiness"),
     EventDate("eventDate"),
     EventEndDate("eventEndDate"),
@@ -284,6 +296,17 @@ class PulseComposeViewModel
     ) : ViewModel() {
         private val _state = MutableStateFlow<PulseComposeUiState>(PulseComposeUiState.Idle)
         val state: StateFlow<PulseComposeUiState> = _state.asStateFlow()
+
+        /** Opened from the new Pulse's +: the new post shows first in its list there, and Pulse says where it went. */
+        val fromPulse: Boolean = savedStateHandle.get<String>(MADE_FROM_KEY) == MADE_FROM_PULSE
+
+        private val _presses = MutableSharedFlow<PulsePress>(extraBufferCapacity = 4)
+
+        /** What became of each press on Post, for the counting ([PulseMakeCountsViewModel]). */
+        val presses: SharedFlow<PulsePress> = _presses.asSharedFlow()
+
+        /** The post is made but its attachments weren't confirmed: once they are, it is new to the lists all the same. */
+        private var createdAwaitingMedia: PulsePostsRefreshNotifier.CreatedPost? = null
 
         /** Post id when editing an existing post; `null` in create mode. */
         var editingPostId: String? = savedStateHandle.get<String>(POST_ID_KEY)
@@ -617,6 +640,12 @@ class PulseComposeViewModel
         val isFlowMode: Boolean get() = postingTarget != null
 
         val flowPurpose: PulseComposePurpose? get() = composePurpose
+
+        /** An edited post's kind: it can be one the composer never makes (`general`, `announcement`). */
+        private var editedKindName: String? = null
+
+        /** What the new Pulse calls the kind being written or edited. */
+        val kindName: String get() = editedKindName ?: pulseKindName(draftPostType)
 
         val flowTargetLabel: String?
             get() =
@@ -1255,6 +1284,7 @@ class PulseComposeViewModel
             if (_state.value is PulseComposeUiState.Submitting || _state.value is PulseComposeUiState.Success) return
             val invalid = validateAll()
             if (invalid != null) {
+                refused(invalid.refusal)
                 _shakeTrigger.value = _shakeTrigger.value + 1
                 _toast.value = PulseComposeToast("Fix the highlighted field.", isError = true)
                 Analytics.track(
@@ -1266,6 +1296,7 @@ class PulseComposeViewModel
                 return
             }
             if (!networkMonitor.isOnline.value) {
+                refused(PulseRefusal.Server)
                 _toast.value =
                     PulseComposeToast("You're offline. Try again when you're back online.", isError = true)
                 Analytics.track(
@@ -1293,6 +1324,10 @@ class PulseComposeViewModel
                     handleCreate()
                 }
             }
+        }
+
+        private fun refused(why: PulseRefusal) {
+            _presses.tryEmit(PulsePress.Refused(why))
         }
 
         // MARK: - Before you ask (`GET /api/posts/before-you-ask`)
@@ -1395,6 +1430,7 @@ class PulseComposeViewModel
          */
         private fun isBlockedByPrecheck(): Boolean {
             val cooldown = _precheckCooldown.value ?: return false
+            refused(PulseRefusal.Server)
             _toast.value = PulseComposeToast(cooldown, isError = true)
             Analytics.track(
                 AnalyticsEvent.FormPulseComposeSubmit(
@@ -1612,13 +1648,17 @@ class PulseComposeViewModel
                 is NetworkResult.Success -> {
                     val postId = result.data.post?.id ?: result.data.postId
                     if (postId.isNullOrBlank()) {
+                        refused(PulseRefusal.Server)
                         val message = "Post could not be confirmed. Try again."
                         _state.value = PulseComposeUiState.Error(message)
                         _toast.value = PulseComposeToast(message, isError = true)
                         return
                     }
+                    _presses.tryEmit(PulsePress.Sent)
+                    val created = createdPost(postId, request)
                     val (toastText, toastError) = uploadPhotosIfNeeded(postId, isEditing = false)
                     if (toastError) {
+                        createdAwaitingMedia = created
                         // Creation succeeded: retain the draft and retry through the existing edit path.
                         // Repeating create would reject edits to the already-saved draft.
                         editingPostId = postId
@@ -1635,13 +1675,10 @@ class PulseComposeViewModel
                     _state.value = PulseComposeUiState.Success(postId = postId)
                     // A Connections post isn't in the Nearby feed (nor, being yours, in Connections): say where it went.
                     val successText = if (request.visibility == "connections") "Posted to your connections" else toastText
-                    _toast.value = PulseComposeToast(successText, isError = toastError)
+                    // Made from Pulse, it says so there, once.
+                    if (!created.fromPulse) _toast.value = PulseComposeToast(successText, isError = toastError)
                     _shouldDismiss.value = true
-                    postsRefresh.notifyPostCreated(
-                        postId = postId,
-                        latitude = request.latitude ?: request.gpsLatitude,
-                        longitude = request.longitude ?: request.gpsLongitude,
-                    )
+                    postsRefresh.notifyPostCreated(created)
                     Analytics.track(
                         AnalyticsEvent.FormPulseComposeSubmit(
                             intent = _activeIntent.value.key,
@@ -1650,6 +1687,7 @@ class PulseComposeViewModel
                     )
                 }
                 is NetworkResult.Failure -> {
+                    refused(if (_eligibilityWarning.value != null) PulseRefusal.Place else PulseRefusal.Server)
                     // A made-up-name refusal's sentence shows as it is; PEN_NAME_NEEDED opens the name screen.
                     val refusal = PenNameRefusal.from(result.error)
                     if (refusal?.code == PenNameRefusal.NEEDED) _penNameNeeded.value = true
@@ -1676,6 +1714,20 @@ class PulseComposeViewModel
             }
         }
 
+        /** What the rest of the app hears about the post just made. */
+        private fun createdPost(
+            postId: String,
+            request: PostCreateRequest,
+        ): PulsePostsRefreshNotifier.CreatedPost =
+            PulsePostsRefreshNotifier.CreatedPost(
+                postId = postId,
+                latitude = request.latitude ?: request.gpsLatitude,
+                longitude = request.longitude ?: request.gpsLongitude,
+                toConnections = request.visibility == "connections",
+                // A repost with the person's own words stays as reposts are.
+                fromPulse = fromPulse && request.quotedPostId == null,
+            )
+
         private suspend fun handleUpdate(postId: String) {
             when (val result = repo.updatePost(postId, buildUpdateRequest())) {
                 is NetworkResult.Success -> {
@@ -1688,9 +1740,11 @@ class PulseComposeViewModel
                         return
                     }
                     _state.value = PulseComposeUiState.Success(postId = resolvedId)
-                    _toast.value = PulseComposeToast(toastText, isError = toastError)
+                    val created = createdAwaitingMedia
+                    createdAwaitingMedia = null
+                    if (created?.fromPulse != true) _toast.value = PulseComposeToast(toastText, isError = toastError)
                     _shouldDismiss.value = true
-                    postsRefresh.notifyPostsDidChange()
+                    if (created != null) postsRefresh.notifyPostCreated(created) else postsRefresh.notifyPostsDidChange()
                     Analytics.track(
                         AnalyticsEvent.FormPulseComposeSubmit(
                             intent = _activeIntent.value.key,
@@ -1747,6 +1801,7 @@ class PulseComposeViewModel
                     PenNameDto(id = id, name = author?.displayName.orEmpty(), avatarUrl = author?.avatarUrl)
                 }
             composePurpose = PulseComposePurpose.entries.firstOrNull { it.postType == post.postType }
+            editedKindName = pulseKindName(post.postType, post.isPlanPost)
             val intent = composePurpose?.legacyIntent ?: PulseComposeIntent.fromFeedIntent(PulseIntent.fromPostType(post.postType))
             if (composePurpose == PulseComposePurpose.HeadsUp) {
                 _safetyAlertKind.value = post.safetyAlertKind?.let(PulseSafetyAlertKind::fromKey)

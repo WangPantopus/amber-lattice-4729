@@ -12,16 +12,18 @@ import Foundation
 
 @MainActor
 enum DispatchRequestRows {
-    /// The requests for one of the hub's filters; none while the switch is off or the server has no such route.
-    static func load(filter: String, api: APIClient) async -> [DispatchDTO] {
+    /// The requests for one of the hub's filters: none while the switch is off or the server has no such route, nil when
+    /// they couldn't be read.
+    static func load(filter: String, api: APIClient) async -> [DispatchDTO]? {
         guard DispatchFlags.shared.isOn, filter != "receipts" else { return [] }
         let status = filter == "past" ? "closed" : "active"
         do {
             let page: DispatchPage = try await api.request(DispatchEndpoints.mine(status: status))
             return page.dispatches.filter { matches($0, filter: filter) }
         } catch {
-            if DispatchFailure.isOff(error) { DispatchFlags.shared.noteOff() }
-            return []
+            let isOff = DispatchFailure.isOff(error)
+            if isOff { DispatchFlags.shared.noteOff() }
+            return isOff || ActiveNowStore.isRefusal(error) ? [] : nil
         }
     }
 

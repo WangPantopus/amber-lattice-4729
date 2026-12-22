@@ -68,6 +68,8 @@ fun ChatConversationHost(
     onOpenInvoice: (String) -> Unit = {},
     /** "Set up payouts" before a person's first request: Settings → Payments & Payouts. */
     onOpenPersonalPayouts: () -> Unit = {},
+    /** Moments are on for the person, so a Moment the assistant drafted has a composer to open in. */
+    momentsOn: Boolean = true,
     authViewModel: ChatConversationHostViewModel = hiltViewModel(),
 ) {
     val state by authViewModel.authState.collectAsStateWithLifecycle()
@@ -109,5 +111,6 @@ fun ChatConversationHost(
         onOpenBusinessPayouts = onOpenBusinessPayouts,
         onOpenInvoice = onOpenInvoice,
         onOpenPersonalPayouts = onOpenPersonalPayouts,
+        momentsOn = momentsOn,
     )
 }

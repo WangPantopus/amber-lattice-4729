@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
 import type { NextRequest } from 'next/server';
 import { businessPlaceLabel, fetchPublicBusiness, formatCategoryLabel } from '@/lib/site/business';
+import { cardFonts } from '../_font';
 import { markDataUri } from '../_mark';
 
 const notFound = () => new Response('Not found', { status: 404 });
@@ -68,6 +69,6 @@ export async function GET(request: NextRequest) {
         </div>
       </div>
     ),
-    { width: 1200, height: 630, headers: { 'Cache-Control': 'public, max-age=3600, s-maxage=86400' } },
+    { width: 1200, height: 630, fonts: await cardFonts(), headers: { 'Cache-Control': 'public, max-age=3600, s-maxage=86400' } },
   );
 }

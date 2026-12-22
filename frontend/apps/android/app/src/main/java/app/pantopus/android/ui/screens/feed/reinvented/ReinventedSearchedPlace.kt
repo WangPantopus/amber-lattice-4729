@@ -44,6 +44,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.pulse.ReinventedBox
+import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.feed.living.LivingFoundPlace
 import app.pantopus.android.ui.screens.feed.living.LivingPlacesViewModel
 import app.pantopus.android.ui.screens.feed.living.findPlaces
@@ -83,7 +84,9 @@ private interface ReinventedGeoEntryPoint {
 }
 
 /** Whether a place is inside this box. */
-internal fun ReinventedBox.holds(place: ReinventedSearchedPlace): Boolean = place.latitude in south..north && place.longitude in west..east
+internal fun ReinventedBox.holds(place: ReinventedSearchedPlace): Boolean = holds(ReinventedPoint(place.latitude, place.longitude))
+
+internal fun ReinventedBox.holds(point: ReinventedPoint): Boolean = point.latitude in south..north && point.longitude in west..east
 
 /** Under the open lens, once it holds words: the places found, each with a small Follow. */
 @Composable

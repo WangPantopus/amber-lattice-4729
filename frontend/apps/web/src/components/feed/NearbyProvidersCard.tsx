@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import type { DiscoverySearchResult } from '@pantopus/api';
 import useViewerHome from '@/hooks/useViewerHome';
-import { CATEGORY_MAP } from '@/components/discover/constants';
+import { categoryLabel } from '@/components/discover/constants';
 
 // ─── Provider Mini-Card ──────────────────────────────────────
 
@@ -25,10 +25,7 @@ function ProviderMiniCard({
       ? `★ ${biz.average_rating.toFixed(1)}`
       : null;
 
-  const categoryLabel =
-    biz.categories.length > 0
-      ? CATEGORY_MAP[biz.categories[0]] || biz.categories[0]
-      : null;
+  const kind = biz.categories.length > 0 ? categoryLabel(biz.categories[0]) : null;
 
   return (
     <div className="flex-shrink-0 w-44 bg-surface rounded-xl border border-app shadow-sm overflow-hidden hover:shadow-md transition-shadow">
@@ -57,8 +54,8 @@ function ProviderMiniCard({
             <p className="text-xs font-semibold text-app truncate leading-tight">
               {biz.name}
             </p>
-            {categoryLabel && (
-              <p className="text-[10px] text-app-muted truncate">{categoryLabel}</p>
+            {kind && (
+              <p className="text-[10px] text-app-muted truncate">{kind}</p>
             )}
           </div>
         </div>

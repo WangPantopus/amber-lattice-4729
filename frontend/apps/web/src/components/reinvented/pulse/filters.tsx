@@ -32,7 +32,7 @@ export const NO_FILTERS: Filters = { kinds: [], from: 'everyone', shared: 'every
 
 /** The sheet's When: the map's time row, the same six in the same order ("When" and the time row are one setting). */
 const WHENS: { time: MapTime; label: string }[] = MAP_TIMES.map((time) => ({ time, label: MAP_TIME_WORDS[time] }));
-const STATE_WORDS: Record<FilterState, string> = { unanswered: 'Unanswered Asks', room: 'Plans with room' };
+const STATE_WORDS: Record<FilterState, string> = { unanswered: 'Unanswered questions', room: 'Plans with room' };
 
 const isKind = (v: unknown): v is Kind => typeof v === 'string' && (KINDS as readonly string[]).includes(v);
 

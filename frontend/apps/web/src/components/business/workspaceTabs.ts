@@ -228,18 +228,38 @@ export function businessSectionHref(businessId: string, row: VisibleSection): st
 /** Food, bakery and cafe businesses call their catalog "Menu & Hours"; everyone else "Catalog & Services" (R7). */
 export function catalogTitle(profile: { business_type?: string | null; categories?: string[] | null } | null | undefined): string {
   const words = [profile?.business_type ?? '', ...(profile?.categories ?? [])].join(' ');
-  return /food|bakery|baker|cafe|café|coffee|restaurant|catering|deli|pizza|bistro|kitchen/i.test(words) ? 'Menu & Hours' : 'Catalog & Services';
+  return /food|bakery|baker|cafe|café|coffee|restaurant|catering|pizza|bistro|(?:^|[^a-z])delis?(?![a-z])/i.test(words) ? 'Menu & Hours' : 'Catalog & Services';
+}
+
+const SCHEDULING_PATH = /^\/app\/scheduling(?:\/|$)/;
+
+/**
+ * The business a page under /app/scheduling is for: its bookings and its booking setup live there and name it in the
+ * address (?ot=business&oid=…), so they open inside its workspace. Null on every other page, and on the person's own.
+ */
+export function schedulingBusinessId(pathname: string, params: { get(name: string): string | null }): string | null {
+  if (!SCHEDULING_PATH.test(pathname) || params.get('ot') !== 'business') return null;
+  const id = params.get('oid') ?? '';
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
 }
 
 /** The pillar or setup row a business page belongs to: the dashboard by its tab, the business's other pages by what they are. */
 export function businessSectionForPath(pathname: string, businessId: string, tab: string | null): BusinessSectionKey | null {
   if (isBusinessDashboard(pathname, businessId)) return businessSectionOf(isBusinessTabKey(tab) ? tab : 'overview').key;
+  // Its bookings are Orders & Work → Bookings; the rest is its booking setup (Catalog & Hours → Hours & booking).
+  if (SCHEDULING_PATH.test(pathname)) {
+    if (/^\/app\/scheduling\/(bookings|waitlist)(\/|$)/.test(pathname)) return 'work';
+    return /^\/app\/scheduling\/(invoices|payments)(\/|$)/.test(pathname) ? 'money' : 'catalog';
+  }
   const base = [`/app/businesses/${businessId}`, `/app/business/${businessId}`].find((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
   if (!base) return null;
   const rest = pathname.slice(base.length);
-  if (/^\/(chat|dispatch|orders|crew-days)(\/|$)/.test(rest)) return 'work';
-  if (/^\/catalog(\/|$)/.test(rest)) return 'catalog';
-  if (/^\/(pages|page-editor)(\/|$)/.test(rest)) return 'page';
+  if (/^\/(chat|inbox|dispatch|orders|crew-days)(\/|$)/.test(rest)) return 'work';
+  if (/^\/(catalog|locations)(\/|$)/.test(rest)) return 'catalog';
+  if (/^\/(insights|reviews)(\/|$)/.test(rest)) return 'customers';
+  if (/^\/(pages|page-editor|settings\/profile)(\/|$)/.test(rest)) return 'page';
+  if (/^\/team(\/|$)/.test(rest)) return 'team';
+  if (/^\/(activity|settings\/legal)(\/|$)/.test(rest)) return 'records';
   if (/^\/settings(\/|$)/.test(rest)) return 'settings';
   return null;
 }

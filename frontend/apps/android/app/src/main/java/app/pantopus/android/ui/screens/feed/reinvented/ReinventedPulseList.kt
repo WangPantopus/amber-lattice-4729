@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.moments.MomentDto
-import app.pantopus.android.data.api.models.reinvented.PulseTravelDto
 import app.pantopus.android.data.api.models.reinvented.shownConvergence
 import app.pantopus.android.data.api.models.reinvented.shownPinboard
 import app.pantopus.android.data.api.models.reinvented.shownRetake
@@ -58,7 +57,6 @@ import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.screens.feed.living.LivingFollowedPlaces
 import app.pantopus.android.ui.screens.feed.living.LivingWindowsRow
-import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCard
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.reinvented.after.EyesOnNearSection
@@ -74,7 +72,6 @@ import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentImages
 import app.pantopus.android.ui.screens.moments.components.momentCardGradient
 import app.pantopus.android.ui.screens.moments.components.rememberMomentImage
-import app.pantopus.android.ui.screens.profile.ProfilePostCardActions
 import app.pantopus.android.ui.screens.profile.profilePostHasOptions
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -86,12 +83,14 @@ import coil.compose.AsyncImage
 /**
  * The new Pulse's list (PHASE-1 §2 pieces 3 and 4): two looks for two lifetimes. A Moment that fades is a borderless
  * tile, two to a row, with its time left (`ReinventedMomentTiles.kt`); a post that stays is today's Pulse card
- * ([PulsePostCard], its reactions, Save, Repost and the post menu as everywhere) under a status line ("Question, 3
- * answers", "Solved", "Spot", "Plan, 4 going"), in a border. The band's label where the distance band changes ("Your
+ * ([PulsePostCard], its reactions, Save, Repost and the post menu as everywhere) under a line that says what it is and
+ * how it stands ("Question · 3 answers", "Lost · claimed", "Plan · 4 going"), in a border. The band's label where the distance band changes ("Your
  * street", "Camas", "2 mi"), and the server's end line ("Caught up around you. Keep exploring?"). [top] is what the
- * strip draws over the rows.
+ * strip draws over the rows. [below] is how much of the list lies under the screen where it is drawn (Pulse's sheet at
+ * half): its end scrolls clear of that.
  */
 @Composable
+@Suppress("LongParameterList") // What the rows show and do, the list's own scroll state, and where it is drawn.
 internal fun ReinventedPulseList(
     state: ReinventedPulseState,
     cards: List<PulsePostCardContent>,
@@ -100,9 +99,12 @@ internal fun ReinventedPulseList(
     actions: ReinventedListActions,
     modifier: Modifier = Modifier,
     top: (@Composable () -> Unit)? = null,
+    below: Dp = 0.dp,
 ) {
+    KeepListPlace(state, cards, listState)
+    val still = modifier.padding(bottom = below)
     when (val load = state.load) {
-        ReinventedPulseState.Load.Loading -> LoadingRows(modifier)
+        ReinventedPulseState.Load.Loading -> LoadingRows(still)
         is ReinventedPulseState.Load.Failed ->
             EmptyState(
                 icon = PantopusIcon.AlertTriangle,
@@ -110,7 +112,7 @@ internal fun ReinventedPulseList(
                 subcopy = load.message,
                 ctaTitle = "Try again",
                 onCta = actions.onRefresh,
-                modifier = modifier.padding(top = Spacing.s5),
+                modifier = still.padding(top = Spacing.s5),
             )
         ReinventedPulseState.Load.NeedsPlace ->
             EmptyState(
@@ -119,9 +121,9 @@ internal fun ReinventedPulseList(
                 subcopy = "Turn on location for Pantopus in Settings, or add your home in Place, to see what's around you.",
                 ctaTitle = "Show my circle instead",
                 onCta = actions.onShowCircle,
-                modifier = modifier.padding(top = Spacing.s5),
+                modifier = still.padding(top = Spacing.s5),
             )
-        ReinventedPulseState.Load.Loaded -> LoadedRows(state, cards, nowMs, listState, actions, modifier, top)
+        ReinventedPulseState.Load.Loaded -> LoadedRows(state, cards, nowMs, listState, actions, modifier, top, below)
     }
 }
 
@@ -140,61 +142,47 @@ private fun LoadedRows(
     actions: ReinventedListActions,
     modifier: Modifier,
     top: (@Composable () -> Unit)?,
+    below: Dp,
 ) {
     val rows = remember(state.items, state.bands, state.reach, state.pickedCount, cards) { state.rows(cards) }
     // Fading Moments two to a row, the odd one of a run with a row to itself. More pages come by themselves except where
     // Explore pauses; at the largest text sizes every Moment has a row to itself.
     val growing = state.growing
-    val single = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+    val single = reinventedSingleRows()
     val lines = remember(rows, growing, single) { reinventedLines(rows, growing, single) }
     val hooks =
-        remember(nowMs, state.here, actions) {
-            ReinventedTileHooks(nowMs, state.here, actions.onShowOnMap, actions.onOpenMoment, actions.onOpenAuthor)
+        remember(nowMs, state.here, actions, state.standsOut) {
+            ReinventedTileHooks(
+                nowMs,
+                state.here,
+                actions.onShowOnMap,
+                actions.onOpenMoment,
+                actions.onOpenAuthor,
+                standsOut = state.standsOut,
+            )
         }
     RestoreWindowListPosition(lines, listState, state.noPlaceRowAtEnd)
     // More is read as the end of what shows nears, never while a read is out.
-    val nearEnd by remember {
+    val nearEnd by remember(listState) {
         derivedStateOf {
             val info = listState.layoutInfo
             (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - ROWS_BEFORE_END
         }
     }
     LaunchedEffect(nearEnd, state.cursor) { if (nearEnd && state.cursor != null) actions.onLoadMore() }
+    // Drawn at half, even the last row can come up to the list's top (a pin's); a finger that raises the sheet still stops
+    // where an open sheet's list ends.
+    val more = if (below > 0.dp) below + LAST_ROW_UP else 0.dp
+    val morePx = with(LocalDensity.current) { more.toPx() }
+    val raise = LocalReinventedSheetRaise.current
+    SideEffect { raise?.room = { if (morePx > 0f) listState.roomLeft(morePx) else Float.POSITIVE_INFINITY } }
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().testTag("reinventedPulse.list"),
-        contentPadding = PaddingValues(bottom = 120.dp),
+        modifier = modifier.fillMaxSize().testTag("reinventedPulse.list").raisesReinventedSheet(),
+        contentPadding = PaddingValues(bottom = LIST_END + more),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        // Always the first slot, empty until the strip comes: the strip then grows in place at the top instead of
-        // landing above the row the list keeps in view.
-        item(key = "top") { top?.invoke() }
-        nearMeItem(state.reach, actions.onNearMe)
-        // Eyes on near you (CONTRACT 8f): only once Ask is selected, never beside what opens the tab.
-        if (state.hasKindFilter(ASK_CHIP)) item(key = "eyesOn") { EyesOnNearSection(actions.viewer) }
-        // Relics near you (8g): only once Spots is selected.
-        if (state.hasKindFilter(SPOTS_CHIP)) item(key = "relics") { RelicsNearSection() }
-        // Tonight in <town> (8k): in the evening, on Around me's whole list, read once the list has come.
-        if (state.reach == ReinventedPulseViewModel.AROUND && state.chip == ReinventedPulseViewModel.ALL) {
-            // "Your day" (8k) above it: from 8 pm, the person's own picked photos, private until shared.
-            item(key = "yourDay") { MomentYourDayCard(actions.viewer) }
-            item(key = "townFilm") { ReinventedTownFilmCard(actions.onOpenRun) }
-        }
-        // Places you follow (phase 4, `feed/living/LivingPlaces.kt`), at the top of Explore only.
-        if (state.reach == ReinventedPulseViewModel.EXPLORE) {
-            item(key = "followed") { LivingFollowedPlaces(state.followed, actions.onRefresh, actions.onOpenMoment) }
-        }
-        // Windows (phase 4, `feed/living/LivingWindows.kt`), at the top of Close circle only.
-        if (state.reach == ReinventedPulseViewModel.CLOSE) item(key = "windows") { LivingWindowsRow() }
-        // Nothing of the reader's own area: no item, or only Explore's "Alive elsewhere" shelf after it (2026-11-30).
-        if (state.items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }) {
-            item(key = "empty") {
-                Column {
-                    EmptyNote(state.reach, state.following, state.plansHere, actions)
-                    ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s5).padding(top = Spacing.s3))
-                }
-            }
-        }
+        state.sections().forEach { section -> item(key = section.key) { SectionRow(section, state, actions, top) } }
         items(lines, key = { it.key }) { line ->
             when (line) {
                 is ReinventedLine.Whole -> WholeRow(line.row, hooks, actions)
@@ -218,6 +206,95 @@ private fun LoadedRows(
         item(key = "end") { EndLine(state, actions) }
     }
 }
+
+/** What the list draws over its rows, in this order, an item each: a row's place in the list counts them. */
+internal enum class ReinventedSection(
+    val key: String,
+) {
+    /**
+     * Alive right now. Always the first slot, empty until the strip comes: the strip then grows in place at the top
+     * instead of landing above the row the list keeps in view.
+     */
+    Top("top"),
+    NearMe("nearMe"),
+
+    /** Eyes on near you (CONTRACT 8f): only once Questions is selected, never beside what opens the tab. */
+    EyesOn("eyesOn"),
+
+    /** Relics near you (8g): only once Spots is selected. */
+    Relics("relics"),
+
+    /** "Your day" (8k): from 8 pm, the person's own picked photos, private until shared. */
+    YourDay("yourDay"),
+
+    /** Tonight in <town> (8k): in the evening, on Around me's whole list, read once the list has come. */
+    TownFilm("townFilm"),
+
+    /** Places you follow (phase 4, `feed/living/LivingPlaces.kt`), at the top of Explore only. */
+    Followed("followed"),
+
+    /** Windows (phase 4, `feed/living/LivingWindows.kt`), at the top of Close circle only. */
+    Windows("windows"),
+
+    /** Nothing of the reader's own area: no item, or only Explore's "Alive elsewhere" shelf after it (2026-11-30). */
+    Empty("empty"),
+}
+
+internal fun ReinventedPulseState.sections(): List<ReinventedSection> {
+    val around = reach == ReinventedPulseViewModel.AROUND
+    return ReinventedSection.entries.filter { section ->
+        when (section) {
+            ReinventedSection.Top -> true
+            ReinventedSection.NearMe -> around
+            ReinventedSection.EyesOn -> hasKindFilter(ASK_CHIP)
+            ReinventedSection.Relics -> hasKindFilter(SPOTS_CHIP)
+            ReinventedSection.YourDay, ReinventedSection.TownFilm -> around && chip == ReinventedPulseViewModel.ALL
+            ReinventedSection.Followed -> reach == ReinventedPulseViewModel.EXPLORE
+            ReinventedSection.Windows -> reach == ReinventedPulseViewModel.CLOSE
+            ReinventedSection.Empty -> items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }
+        }
+    }
+}
+
+@Composable
+private fun SectionRow(
+    section: ReinventedSection,
+    state: ReinventedPulseState,
+    actions: ReinventedListActions,
+    top: (@Composable () -> Unit)?,
+) {
+    when (section) {
+        ReinventedSection.Top -> top?.invoke()
+        // "See what's near me" (2026-11-30), on Around me only: no Home and no location shared yet; asked on a tap.
+        ReinventedSection.NearMe -> ReinventedNearMeChip(actions.onNearMe)
+        ReinventedSection.EyesOn -> EyesOnNearSection(actions.viewer)
+        ReinventedSection.Relics -> RelicsNearSection()
+        ReinventedSection.YourDay -> MomentYourDayCard(actions.viewer)
+        ReinventedSection.TownFilm -> ReinventedTownFilmCard(actions.onOpenRun)
+        ReinventedSection.Followed -> LivingFollowedPlaces(state.followed, actions.onRefresh, actions.onOpenMoment)
+        ReinventedSection.Windows -> LivingWindowsRow()
+        ReinventedSection.Empty ->
+            Column {
+                EmptyNote(state.reach, state.following, state.plansHere, actions)
+                ReinventedNoPlaceRow(state, actions.onOpenNoPlace, Modifier.padding(horizontal = Spacing.s5).padding(top = Spacing.s3))
+            }
+    }
+}
+
+/** How far the list may still go up before it ends as an open sheet's list does, [morePx] sooner than it could here. */
+private fun LazyListState.roomLeft(morePx: Float): Float {
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull() ?: return 0f
+    if (last.index < info.totalItemsCount - 1) return Float.POSITIVE_INFINITY
+    val end = last.offset + last.size + info.afterContentPadding - morePx
+    return (end - info.viewportEndOffset).coerceAtLeast(0f)
+}
+
+/** Under the last row: clear of + and today's tab bar. */
+private val LIST_END = 120.dp
+
+/** Drawn at half, how much further than its last row the list can go: that row can then stand at the list's top. */
+private val LAST_ROW_UP = 240.dp
 
 /** Account for the optional sections above the rows, and the No place row and end line below them. */
 @Composable
@@ -268,7 +345,7 @@ private fun WholeRow(
             val cell = ReinventedCell(row.moment)
             if (row.kept) KeptCard(cell, hooks) else ReinventedMomentLead(cell, hooks, Modifier.padding(horizontal = Spacing.s3))
         }
-        is ReinventedRow.Post -> PostThatStays(row.card, actions.cards, row.travel, actions.viewer, actions.onOpenAuthor)
+        is ReinventedRow.Post -> PostThatStays(row, actions, standsOut = hooks.standsOut == row.key)
         is ReinventedRow.Heading -> Heading(row.words)
         is ReinventedRow.Why -> WhyLine(row.words)
     }
@@ -482,14 +559,15 @@ private fun BandLine(row: ReinventedRow.Band) {
 /** A post that stays: its status line over today's Pulse card, in a border. */
 @Composable
 private fun PostThatStays(
-    card: PulsePostCardContent,
-    actions: ProfilePostCardActions,
-    travel: PulseTravelDto? = null,
-    viewer: String? = null,
-    onOpenAuthor: ((PulseAuthorLink) -> Unit)? = null,
+    row: ReinventedRow.Post,
+    list: ReinventedListActions,
+    standsOut: Boolean,
 ) {
+    val card = row.card
+    val actions = list.cards
+    val travel = row.travel
     val origin = LocalWindowOrigin.current
-    val rowKey = "post-${card.id}"
+    val rowKey = row.key
     val shape = RoundedCornerShape(Radii.lg)
     Column(
         modifier =
@@ -499,17 +577,16 @@ private fun PostThatStays(
                 .clip(shape)
                 .background(PantopusColors.appSurface)
                 .border(1.dp, PantopusColors.appBorder, shape)
+                .standsOut(standsOut, shape)
                 .testTag("reinventedPulse.post.${card.id}"),
     ) {
-        reinventedStatus(card)?.let { status ->
-            Text(
-                text = status,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.primary600,
-                modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("reinventedPulse.status.${card.id}"),
-            )
-        }
+        Text(
+            text = reinventedStatus(card),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = PantopusColors.primary600,
+            modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("reinventedPulse.status.${card.id}"),
+        )
         // Who carried it here, who passed it on, or an Eyes-on Ask's window (CONTRACT 8f).
         PulseTravelLine(travel, Modifier.padding(horizontal = Spacing.s4).padding(top = 2.dp))
         val going = { actions.onReact(card.id) }
@@ -524,10 +601,12 @@ private fun PostThatStays(
             onToggleSave = { actions.onToggleSave(card.id) },
             onToggleRepost = { actions.onToggleRepost(card.id) },
             // The author's photo and name open their profile, as in today's Pulse.
-            onOpenAuthor = card.authorLink?.let { link -> onOpenAuthor?.let { open -> { open(link) } } },
+            onOpenAuthor = card.authorLink?.let { link -> list.onOpenAuthor?.let { open -> { open(link) } } },
             onOpenQuoted = { id -> origin.openFrom(rowKey) { actions.onOpenQuoted(id) } },
+            // The line above has said the kind.
+            showsKind = false,
         )
-        PulsePassItOn(card.id, travel, viewer)
+        PulsePassItOn(card.id, travel, list.viewer)
     }
 }
 
@@ -609,17 +688,6 @@ internal fun momentPoint(moment: MomentDto): ReinventedPoint? {
 
 private const val ROWS_BEFORE_END = 4
 
-/** From this text size up, every Moment has a row to itself. */
-private const val LARGE_TEXT_SCALE = 1.3f
-
 /** The chip whose list draws "Eyes on near you" over it. */
 private const val ASK_CHIP = "ask"
 private const val SPOTS_CHIP = "spots"
-
-/** "See what's near me" (2026-11-30), on Around me only: no Home and no location shared yet; asked on a tap. */
-private fun LazyListScope.nearMeItem(
-    reach: String,
-    onFound: (ReinventedPoint) -> Unit,
-) {
-    if (reach == ReinventedPulseViewModel.AROUND) item(key = "nearMe") { ReinventedNearMeChip(onFound) }
-}

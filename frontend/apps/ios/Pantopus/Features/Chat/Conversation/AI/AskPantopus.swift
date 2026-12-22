@@ -131,9 +131,25 @@ extension EnvironmentValues {
 extension View {
     /// Presents the assistant thread about `topic` while it is set.
     func askPantopus(_ topic: Binding<AIAskTopic?>) -> some View {
-        sheet(item: topic, onDismiss: AskPantopusThreads.forget) { topic in
+        modifier(AskPantopusSheet(topic: topic))
+    }
+}
+
+private struct AskPantopusSheet: ViewModifier {
+    @Binding var topic: AIAskTopic?
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $topic, onDismiss: closed) { topic in
             AskPantopusThread(topic: topic)
         }
+    }
+
+    /// The sheet has gone: the composer a draft's button asked for opens in its own tab.
+    private func closed() {
+        let draft = AskPantopusThreads.opening
+        AskPantopusThreads.forget()
+        if let draft { rootTabs?.assistantDraft = draft }
     }
 }
 
@@ -151,6 +167,8 @@ private enum AskPantopusThreads {
     }
 
     private static var kept: Kept?
+    /// The draft whose button was tapped: its composer opens once the sheet has closed.
+    static var opening: AIComposerDraft?
 
     static func model(for topic: AIAskTopic, userId: String) -> ChatConversationViewModel {
         if let kept, kept.topic == topic.id, kept.userId == userId { return kept.model }
@@ -166,6 +184,7 @@ private enum AskPantopusThreads {
 
     static func forget() {
         kept = nil
+        opening = nil
     }
 }
 
@@ -187,7 +206,12 @@ private struct AskPantopusThread: View {
                 viewModel: AskPantopusThreads.model(for: topic, userId: currentUserId),
                 mode: .aiAssistant,
                 onUseAIDraft: { draft in
-                    if let route = Self.route(for: draft) { path.append(route) }
+                    if let composer = draft.opens {
+                        AskPantopusThreads.opening = composer
+                        dismiss()
+                    } else if let route = Self.route(for: draft) {
+                        path.append(route)
+                    }
                 },
                 onBack: { dismiss() }
             )

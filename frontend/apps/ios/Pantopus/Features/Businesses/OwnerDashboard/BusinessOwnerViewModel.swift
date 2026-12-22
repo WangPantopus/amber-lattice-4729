@@ -267,6 +267,9 @@ public final class BusinessOwnerViewModel {
             return
         }
         guard generation == readGeneration, !Task.isCancelled else { return }
+        if let waiting = dashboard.pendingOrders {
+            ActiveNowStore.shared.keep(newOrders: waiting, businessId: businessId, name: publicProfile.header.displayName)
+        }
         var content = makeContent(
             publicProfile: publicProfile,
             dashboard: dashboard,

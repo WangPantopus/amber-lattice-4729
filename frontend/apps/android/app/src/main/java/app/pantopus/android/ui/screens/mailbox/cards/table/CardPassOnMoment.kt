@@ -69,22 +69,20 @@ private fun PassOnSealing(
         }
     val calls = remember(onTable.id) { CardTableSendingCalls(toFirst = firstOf(to), several = 1) { model.seal() } }
     val sent = state.sent
+    // By link nobody has it until its link is sent, so that is the last screen's button.
+    val link = sent?.takeIf { it.byLink }?.link
+    val sendLink: ((() -> Unit) -> Unit)? =
+        remember(link, onTable.id) { link?.let { { onSent -> shareLink(context, it, onTable.fromFirst, onSent = onSent) } } }
     val answer =
         when {
-            sent != null -> goneWords(to, sent)
+            sent != null -> goneWords(to, sent, sendLink)
             state.refusals > 0 -> SealAnswer.Refused(state.refusal, state.refusals)
             else -> null
         }
     val actions =
         when {
             sent == null -> emptyList()
-            sent.byLink && sent.link != null -> {
-                val link = sent.link
-                listOf(
-                    CardTableSendBack("Copy link") { copyLink(context, link) },
-                    CardTableSendBack("Share") { shareLink(context, link, onTable.fromFirst) },
-                )
-            }
+            link != null -> listOf(CardTableSendBack("Copy link") { copyLink(context, link) })
             sent.canTakeBack -> listOf(CardTableSendBack("Take it back", onClick = model::takeBack))
             else -> emptyList()
         }
@@ -112,12 +110,13 @@ private fun firstOf(to: CardRecipient): String? =
 private fun goneWords(
     to: CardRecipient,
     sent: SentHolidayCard,
+    sendLink: ((() -> Unit) -> Unit)?,
 ): SealAnswer.Took {
     val zone = HolidayCardTimes.zone(null)
     val lines = listOfNotNull(arrivalLine(sent, zone), takeBackLine(sent, zone)).joinToString("\n")
     return when (to) {
         is CardRecipient.Person -> SealAnswer.Took("On its way to ${to.firstName}.", lines)
         is CardRecipient.Email -> SealAnswer.Took("On its way to ${to.email}.", lines)
-        else -> SealAnswer.Took("Your card is ready.", lines)
+        else -> SealAnswer.Took("Your card is ready.", if (sendLink != null) LINK_WAITS else lines, sendLink)
     }
 }

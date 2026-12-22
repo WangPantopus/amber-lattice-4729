@@ -61,6 +61,21 @@
   color: var(--rp-ink);
   box-shadow: var(--bm-card-shadow);
 }
+.bm-list {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: var(--bm-card-shadow);
+}
 .bm-search {
   display: flex;
   flex: none;
@@ -420,8 +435,15 @@
 }
 .bm-empty-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
   margin-top: 8px;
+}
+.bm-empty-actions > .bm-action {
+  flex: none;
+  padding: 0 14px;
 }
 .bm-sources,
 .bm-sources-inline {
@@ -537,7 +559,7 @@
   place-items: center;
   min-width: 0;
   height: 44px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid #cbd5dd;
   border-radius: 10px;
   background: var(--rp-paper);
@@ -547,10 +569,14 @@
   text-decoration: none;
   white-space: nowrap;
 }
+/* The filled one gives way first: its words go on two lines rather than run out of a button beside it. */
 .bm-action[data-first] {
   border-color: var(--bm-brand);
   background: var(--bm-brand);
   color: #fff;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
 }
 .bm-action:disabled {
   opacity: 0.5;
@@ -925,9 +951,14 @@
   max-width: 100%;
 }
 .bm-top[data-phone] .bm-search-wrap {
+  position: static;
   flex: 1;
   width: auto;
   min-width: 0;
+}
+/* The suggestions take the whole top line's width: beside the menu and List buttons the box alone is too narrow for them. */
+.bm-top[data-phone] .bm-top-row {
+  position: relative;
 }
 .bm-search-wrap .bm-search {
   width: 100%;

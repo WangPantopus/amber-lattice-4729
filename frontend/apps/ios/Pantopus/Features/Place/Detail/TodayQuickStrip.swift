@@ -4,7 +4,9 @@
 //
 //  The four pills under the house on Today's At home (Navigation & UX Simplification, founder 2026-12-20, spec 2.1):
 //  ✨ Ask Pantopus · 🛍 Order & Book · 💳 Pay · ➕ Post, so asking, buying, paying and posting are above the fold. It
-//  adds a line; no card moves or goes (Ask Pantopus about today stays at the end of the page).
+//  adds a line; no card moves or goes (Ask Pantopus about today stays at the end of the page). All four show at once
+//  from a 390 pt wide phone: the pills sit closer until they fit, and scroll sideways only where they can't (larger
+//  text, the narrowest phones).
 //
 
 import SwiftUI
@@ -12,51 +14,113 @@ import SwiftUI
 struct TodayQuickStrip: View {
     let onAsk: () -> Void
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// How close the pills sit.
+    private struct Fit {
+        let text: CGFloat
+        let icon: CGFloat
+        /// Between a pill's icon and its words.
+        let inner: CGFloat
+        /// Before the icon and after the words.
+        let side: CGFloat
+        /// Between two pills.
+        let gap: CGFloat
+
+        /// A wide window, and the row that scrolls.
+        static let roomy = Fit(text: 13.5, icon: 15, inner: 6, side: Spacing.s3, gap: Spacing.s2)
+        /// A large phone (430 pt).
+        static let snug = Fit(text: 13.5, icon: 15, inner: 5, side: 8.5, gap: 6)
+        /// A phone from 390 pt.
+        static let close = Fit(text: 12.5, icon: 13, inner: Spacing.s1, side: 7, gap: 5)
+    }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                pill(title: "Ask Pantopus", magic: true, identifier: "today.quick.ask", action: onAsk) {
-                    AskPantopusGlyph(size: 15)
-                }
-                pill(title: "Order & Book", identifier: "today.quick.order") { rootTabs?.openOrderBookShop() } icon: {
-                    Icon(.shoppingBag, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                }
-                pill(title: "Pay", identifier: "today.quick.pay") { rootTabs?.openPayAndWallet() } icon: {
-                    Icon(.creditCard, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                }
-                pill(title: "Post", identifier: "today.quick.post") { rootTabs?.showsCreateSheet = true } icon: {
-                    Icon(.plusCircle, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                }
-            }
-            .padding(.vertical, 2)
+        ViewThatFits(in: .horizontal) {
+            row
+            spread(.snug)
+            spread(.close)
+            ScrollView(.horizontal, showsIndicators: false) { row }
+                .scrollClipDisabled()
         }
-        .scrollClipDisabled()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, Spacing.s3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.quickStrip")
     }
 
+    /// The four pills as wide as they like.
+    private var row: some View {
+        HStack(spacing: Fit.roomy.gap) {
+            ask(.roomy)
+            order(.roomy)
+            pay(.roomy)
+            post(.roomy)
+        }
+    }
+
+    /// The four pills from edge to edge, what is left over shared between them.
+    private func spread(_ fit: Fit) -> some View {
+        HStack(spacing: Spacing.s0) {
+            ask(fit)
+            Spacer(minLength: fit.gap)
+            order(fit)
+            Spacer(minLength: fit.gap)
+            pay(fit)
+            Spacer(minLength: fit.gap)
+            post(fit)
+        }
+    }
+
+    private func ask(_ fit: Fit) -> some View {
+        pill(title: "Ask Pantopus", fit: fit, magic: true, identifier: "today.quick.ask", action: onAsk) {
+            AskPantopusGlyph(size: fit.icon)
+        }
+    }
+
+    private func order(_ fit: Fit) -> some View {
+        pill(title: "Order & Book", fit: fit, identifier: "today.quick.order") { rootTabs?.openOrderBookShop() } icon: {
+            Icon(.shoppingBag, size: fit.icon, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+        }
+    }
+
+    private func pay(_ fit: Fit) -> some View {
+        pill(title: "Pay", fit: fit, identifier: "today.quick.pay") { rootTabs?.openPayAndWallet() } icon: {
+            Icon(.creditCard, size: fit.icon, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+        }
+    }
+
+    private func post(_ fit: Fit) -> some View {
+        pill(title: "Post", fit: fit, identifier: "today.quick.post") { rootTabs?.showsCreateSheet = true } icon: {
+            Icon(.plusCircle, size: fit.icon, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+        }
+    }
+
     private func pill(
         title: String,
+        fit: Fit,
         magic: Bool = false,
         identifier: String,
         action: @escaping () -> Void,
         @ViewBuilder icon: () -> some View
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: fit.inner) {
                 icon()
                 Text(title)
-                    .scaledFont(13.5, weight: .semibold)
-                    .foregroundStyle(magic ? Theme.Color.magic : Theme.Color.appText)
+                    .scaledFont(fit.text, weight: .semibold)
+                    // On its dark tint the violet is too dim to read: the words are the page's own there.
+                    .foregroundStyle(magic && colorScheme == .light ? Theme.Color.magic : Theme.Color.appText)
                     .lineLimit(1)
+                    .fixedSize()
             }
-            .padding(.horizontal, Spacing.s3)
+            .padding(.horizontal, fit.side)
             .frame(minHeight: 38)
             .background(magic ? Theme.Color.magicBg : Theme.Color.appSurface, in: Capsule())
             .overlay(Capsule().stroke(magic ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
-            .contentShape(Capsule())
+            // 44 pt to tap, 38 pt to see.
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

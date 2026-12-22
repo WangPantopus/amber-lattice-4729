@@ -252,8 +252,22 @@ private struct TopBarActionBadge: View {
 struct TabStrip: View {
     let tabs: [ListOfRowsTab]
     @Binding var selected: String
+    /// The picked tab's words and its line: Business Mode's are violet.
+    var ink = Theme.Color.primaryInk
+    var line = Theme.Color.primary600
 
     var body: some View {
+        ScrollViewReader { scroller in
+            strip
+                // One a link opened, or past the edge at a large text size, comes into view.
+                .onAppear { scroller.scrollTo(selected) }
+                .onChange(of: selected) { _, now in
+                    withAnimation(.easeInOut(duration: 0.2)) { scroller.scrollTo(now) }
+                }
+        }
+    }
+
+    private var strip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s4) {
                 ForEach(tabs) { tab in
@@ -262,30 +276,23 @@ struct TabStrip: View {
                             HStack(spacing: Spacing.s1) {
                                 Text(tab.label)
                                     .pantopusTextStyle(.small)
-                                    .foregroundStyle(
-                                        selected == tab.id
-                                            ? Theme.Color.primaryInk
-                                            : Theme.Color.appTextSecondary
-                                    )
+                                    .foregroundStyle(selected == tab.id ? ink : Theme.Color.appTextSecondary)
                                 if let count = tab.count {
                                     Text("\(count)")
                                         .pantopusTextStyle(.caption)
-                                        .foregroundStyle(
-                                            selected == tab.id
-                                                ? Theme.Color.primaryInk
-                                                : Theme.Color.appTextMuted
-                                        )
+                                        .foregroundStyle(selected == tab.id ? ink : Theme.Color.appTextMuted)
                                 }
                             }
                             Rectangle()
-                                .fill(selected == tab.id ? Theme.Color.primary600 : .clear)
+                                .fill(selected == tab.id ? line : .clear)
                                 .frame(height: 2)
                         }
                         .frame(minHeight: 44)
                         .hitArea(horizontal: 8)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(tab.label)
+                    .id(tab.id)
+                    .accessibilityLabel(tab.count.map { "\(tab.label), \($0)" } ?? tab.label)
                     .accessibilityIdentifier("tab.\(tab.id)")
                     .accessibilityAddTraits(selected == tab.id ? [.isButton, .isSelected] : .isButton)
                 }

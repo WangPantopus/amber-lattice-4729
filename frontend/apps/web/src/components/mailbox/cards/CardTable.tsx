@@ -109,6 +109,8 @@ export type SendMoment = {
   count?: number;
   /** The seal is pressed home: send it now. Answers whether it went, or the words saying why it didn't. */
   onSeal: () => Promise<{ ok: true } | { ok: false; message: string | null }>;
+  /** By link nobody has it until its link is sent: until then the addressed envelope stays on the table. */
+  stays?: boolean;
   /** Step 5, once the envelope has gone: the words at the top, and the line and buttons under the table. */
   goneWords: string;
   gone: ReactNode;
@@ -402,6 +404,7 @@ export default function CardTable({
             engineRef.current?.sealResult(answer.ok);
           }, () => engineRef.current?.sealResult(false));
         },
+        stays: () => Boolean(momentRef.current?.stays),
       },
     });
     engineRef.current = engine;
@@ -450,6 +453,10 @@ export default function CardTable({
     // The engine is made once per screen; a different card gets a new table (the host keys it by card).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mounted]);
+
+  // The link of a card that waited on the table has been sent: its envelope goes.
+  const stays = Boolean(sendMoment?.stays);
+  useEffect(() => { if (mounted && ui.send === 'gone' && !stays) engineRef.current?.leave(); }, [mounted, ui.send, stays]);
 
   // The engine knows when the note runs onto a second leaf (Part 9): then "Read on" and a tap lift its first leaf.
   const twoLeaves = Boolean(leaves);
