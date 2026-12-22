@@ -105,6 +105,7 @@ public struct MediaBody: View {
                 .foregroundStyle(isSelected ? Theme.Color.appText : Theme.Color.appTextSecondary)
                 .frame(maxWidth: .infinity, minHeight: 32)
                 .background(segmentPill(isSelected: isSelected))
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(segment.label)

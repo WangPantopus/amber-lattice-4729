@@ -653,6 +653,9 @@ struct PrivacyCover: View {
                     .multilineTextAlignment(.center)
             }
             .padding(Spacing.s6)
+            // As the lock's words below: a reading width on a big screen, and off the half-folded Duo's crease.
+            .readableWidth()
+            .centeredClearOfFold()
         }
     }
 }

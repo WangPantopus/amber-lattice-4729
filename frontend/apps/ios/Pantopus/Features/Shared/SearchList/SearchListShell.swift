@@ -282,6 +282,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                             .padding(.horizontal, Spacing.s4)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
+                            .pointerRowHover()
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Search for \(entry)")

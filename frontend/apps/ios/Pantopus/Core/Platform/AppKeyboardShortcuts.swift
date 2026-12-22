@@ -129,6 +129,8 @@ private enum AppKeys {
         if let presented = scene?.keyWindow?.rootViewController?.presentedViewController, !presented.isBeingDismissed {
             return
         }
+        // Nor under a guidance card, which is a window of its own.
+        guard !GuidanceCenter.shared.coversWindow(scene?.session.persistentIdentifier) else { return }
         action.perform()
     }
 }
@@ -198,7 +200,8 @@ extension View {
 
     /// A key that does `action` with no button to show: an unseen button, so it does not show or speak (the visible
     /// controls do the same for touch and VoiceOver). It shows in the list held ⌘ shows under `title`. It rests while
-    /// the app is locked, while its screen isn't showing, and while a sheet, a cover or the side menu is over it.
+    /// the app is locked, while its screen isn't showing, and while a sheet, a cover or the side menu is over it. Under
+    /// a guidance card it is off, so the card's own Esc and ↩ are the only ones (`GuidanceKeys`).
     func unseenShortcut(
         _ title: String,
         _ shortcut: KeyboardShortcut,
@@ -216,6 +219,7 @@ private struct UnseenShortcut: ViewModifier {
     let action: @MainActor (KeyPlace) -> Void
     @State private var place = KeyPlace()
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
         content.background {
@@ -228,12 +232,16 @@ private struct UnseenShortcut: ViewModifier {
                     action(place)
                 }
                 .buttonStyle(.plain)
-                .keyboardShortcut(enabled && !AppLockManager.shared.isLocked ? shortcut : nil)
+                .keyboardShortcut(isOn ? shortcut : nil)
                 .opacity(0)
             }
             .frame(width: 1, height: 1)
             .accessibilityHidden(true)
         }
+    }
+
+    private var isOn: Bool {
+        enabled && !AppLockManager.shared.isLocked && !GuidanceCenter.shared.coversWindow(sceneID)
     }
 }
 

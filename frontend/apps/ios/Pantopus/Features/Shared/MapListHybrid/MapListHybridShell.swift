@@ -257,6 +257,7 @@ public struct MapListHybridShell<
                             isActive: pin.id == selectedPinId,
                             reduceMotion: reduceMotion
                         )
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(pinIdentifier(pin.id))
@@ -268,7 +269,7 @@ public struct MapListHybridShell<
                     Button {
                         onClusterTap(cluster.id)
                     } label: {
-                        MapListHybridClusterDot(count: cluster.count)
+                        MapListHybridClusterDot(count: cluster.count).pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(clusterIdentifier(index))
