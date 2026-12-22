@@ -43,6 +43,26 @@ enum CustomerHubOpening {
     case quote(roomId: String)
     /// A quote without a conversation: its business's page.
     case business(username: String)
+
+    /// The button that opens it from the note beside the list.
+    var openWords: String {
+        switch self {
+        case .order: "Follow this order"
+        case .request: "Open request"
+        case .invoice: "Open invoice"
+        case .booking: "Open booking"
+        case .quote: "Open quote"
+        case .business: "Open business"
+        }
+    }
+
+    /// Its amount is what is asked for: a booking's row has the whole price, of which only a part may be due.
+    var isBill: Bool {
+        switch self {
+        case .invoice, .quote, .business: true
+        case .order, .request, .booking: false
+        }
+    }
 }
 
 /// What each row opened. A bill just paid leaves the rows, and its page stays open.
@@ -58,13 +78,23 @@ final class CustomerHubOpenings {
 }
 
 extension CustomerHubViewModel {
-    /// Beside a list with nothing opened yet. Active says how many it lists, as its tab does.
-    var besideWords: String {
-        switch activeCount {
-        case 0: "Pick one to see it here."
-        case 1: "1 active. Pick it to see it here."
-        default: "\(activeCount) active. Pick one to see it here."
-        }
+    /// Beside Active while nothing is open: what waits first, in its row's words, with a button that does what a tap on the
+    /// row does. Nil in Receipts, where nothing waits.
+    func besideNote(open: @escaping @MainActor (RowModel) -> Void) -> BesideListNote? {
+        guard let (row, hasTime) = nextUp, case let .typeIcon(icon, _, _) = row.leading,
+              case let .amountWithChip(amount, status, _, _) = row.trailing
+        else { return nil }
+        let opening = opening(ofRow: row.id)
+        let lines = [row.title, row.subtitle, row.body, opening?.isBill == true ? amount : nil]
+        // A row that opens nothing beside the list is a package's, a plan's or what is owed for one.
+        let elsewhere = row.id.hasPrefix("customerHub.row.package:") ? "Open packages" : "Open plan"
+        return BesideListNote(
+            icon: icon,
+            title: hasTime ? "Up next" : status.isEmpty ? nil : status,
+            line: lines.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"),
+            action: BesideListNote.Action(title: opening?.openWords ?? elsewhere, identifier: "customerHub.openNext") { open(row) },
+            identifier: "customerHub.besideNote"
+        )
     }
 
     /// Nil for a row that opens elsewhere, or nothing.
@@ -94,7 +124,7 @@ extension ListOfRowsView where DataSource == CustomerHubViewModel {
         keeping openings: CustomerHubOpenings
     ) -> Self {
         guard let openBeside else { return self }
-        return opensBeside(placeholder: viewModel.besideWords, icon: .receiptText) { row in
+        return opensBeside(icon: .receiptText) { row in
             guard let opening = openings.opening(ofRow: row.id, in: viewModel) else { return nil }
             let screen: AnyView? = switch opening {
             case let .order(id): openBeside(HubRoute.order(id: id))
@@ -112,6 +142,7 @@ extension ListOfRowsView where DataSource == CustomerHubViewModel {
             }
             return screen.map { AnyView($0.modifier(MovesItsRow(viewModel: viewModel, isMadeAnew: isMadeAnew))) }
         }
+        .besideNote { open in viewModel.besideNote(open: open) }
     }
 }
 
