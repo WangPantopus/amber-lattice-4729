@@ -140,6 +140,7 @@ struct DueSnoozeCard: View {
             .padding(.vertical, Spacing.s2)
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailTask_snooze_\(option.id)")

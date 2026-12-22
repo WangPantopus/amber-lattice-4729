@@ -448,6 +448,7 @@ private struct CommunityBodyPollCard: View {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Vote for \(option.label)")
@@ -748,6 +749,7 @@ private struct CommunityBodyActions: View {
                             .stroke(Theme.Color.successLight, lineWidth: 1.5)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Change RSVP")
@@ -791,6 +793,7 @@ private struct CommunityBodyActions: View {
                     .stroke(primary ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

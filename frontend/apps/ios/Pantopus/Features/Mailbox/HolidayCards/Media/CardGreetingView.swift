@@ -218,6 +218,7 @@ struct CardGreetingButton: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(player.playing

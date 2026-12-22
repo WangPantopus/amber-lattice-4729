@@ -110,6 +110,9 @@ struct CardTableReplySheet: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        .mailClosesOnEscape(sent == nil ? "Back to the card" : "Done", dropsWords: sent == nil && !text.isEmpty) {
+            onClose(sent != nil)
+        }
         .task { await readSignature() }
         .onAppear { sounds.preload() }
         .accessibilityElement(children: .contain)
@@ -262,6 +265,7 @@ struct CardTableReplySheet: View {
             HolidayCardWaxButton(title: "Send with the morning mail", isLoading: sending, isEnabled: !empty) {
                 Task { await send() }
             }
+            .sendsOnCommandReturn(enabled: !empty && !sending) { Task { await send() } }
             .accessibilityIdentifier("cardReplySend")
             .padding(.top, Spacing.s1)
         }
@@ -296,6 +300,7 @@ struct CardTableReplySheet: View {
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .disabled(takingBack)

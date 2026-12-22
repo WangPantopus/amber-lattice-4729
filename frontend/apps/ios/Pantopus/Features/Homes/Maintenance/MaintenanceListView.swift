@@ -12,6 +12,7 @@ import SwiftUI
 
 struct MaintenanceListView: View {
     @State private var viewModel: MaintenanceListViewModel
+    @Environment(\.openBeside) private var openBeside
 
     init(viewModel: MaintenanceListViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -19,6 +20,12 @@ struct MaintenanceListView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensBeside(openBeside, placeholder: "Pick an entry to see it here.") { row in
+                [
+                    HubRoute.maintenanceDetail(homeId: viewModel.homeId, taskId: row.id),
+                    YouRoute.maintenanceDetail(homeId: viewModel.homeId, taskId: row.id)
+                ]
+            }
             .accessibilityIdentifier("maintenanceList")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .onAppear { Analytics.track(.screenHomeMaintenanceViewed) }

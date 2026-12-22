@@ -74,6 +74,7 @@ struct VaultFolderColumn: View {
                 in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
             )
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(count > 0 ? "\(label), \(count) saved" : label)

@@ -126,6 +126,8 @@ final class MomentsComposerModel {
     var businessPreview: BusinessMomentPlacePreviewDTO?
     /// The business the composer was opened for (its owner page); nil once the person picks their own name.
     var initialBusinessId: String?
+    /// The Moment the assistant wrote that the composer opened on (`+Several`).
+    @ObservationIgnored var assistantDraft: AIMomentDraft?
     /// Why that business can't post a Moment now.
     var businessError: String?
     /// "How long" for the person's own Moments, kept while a business is picked (it takes only 6 and 24 hours).

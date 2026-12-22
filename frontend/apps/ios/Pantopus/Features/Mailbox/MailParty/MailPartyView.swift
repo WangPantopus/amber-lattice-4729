@@ -65,6 +65,7 @@ struct MailPartyView: View {
             Button(action: { Task { await tapBack() } }, label: {
                 Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerHighlight(cornerRadius: Radii.pill)
             })
             .buttonStyle(.plain)
             .accessibilityLabel(viewModel.live == nil ? "Back to Mailbox" : "Leave this party")
@@ -401,6 +402,7 @@ struct MailPartyView: View {
                         .background(Theme.Color.appSurface)
                         .clipShape(Circle())
                         .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                 })
                 .buttonStyle(.plain)
                 .disabled(viewModel.sendingReaction != nil)
@@ -460,6 +462,7 @@ struct MailPartyView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover()
         })
         .buttonStyle(.plain)
         .disabled(viewModel.assigningMemberId != nil)

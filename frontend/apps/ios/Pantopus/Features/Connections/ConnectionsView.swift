@@ -11,6 +11,7 @@ import SwiftUI
 
 public struct ConnectionsView: View {
     @State private var viewModel: ConnectionsViewModel
+    @Environment(\.openBeside) private var openBeside
 
     public init(viewModel: ConnectionsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -18,6 +19,14 @@ public struct ConnectionsView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            // On a big screen a person's profile opens beside the list. A blocked row has none to open.
+            .opensBeside(
+                openBeside,
+                placeholder: viewModel.selectedTab == ConnectionsTab.blocked ? "" : "Pick someone to see their profile here."
+            ) { row in
+                guard let userId = row.momentsUserId else { return [] }
+                return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
+            }
             .accessibilityIdentifier("connections")
             .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.connections) }, perform: { await viewModel.load() })
             .confirmationDialog(

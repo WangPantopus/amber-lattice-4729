@@ -77,7 +77,7 @@ struct MailCampaignComposerSheet: View {
     /// The words step in a sheet wide enough for two columns (the shared rule): the ticket goes beside the fields.
     private var showsTicketBeside: Bool {
         viewModel.step == .offer && viewModel.prefill == .ready
-            && WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+            && WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize)
     }
 
     /// Everything typed that has a limit.
@@ -238,6 +238,7 @@ struct MailCampaignComposerSheet: View {
                 await viewModel.advance()
             }
             .accessibilityIdentifier(viewModel.step == .budget ? "mailOffers.composer.fund" : "mailOffers.composer.next")
+            .padBottomActionWidth()
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
@@ -276,6 +277,7 @@ private struct MailComposerOutcomeView: View {
             Spacer(minLength: Spacing.s6)
             PrimaryButton(title: "Done") { onDone() }
                 .accessibilityIdentifier("mailOffers.composer.done")
+                .padBottomActionWidth()
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

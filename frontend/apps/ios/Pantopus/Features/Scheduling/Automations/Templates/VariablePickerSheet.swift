@@ -123,7 +123,7 @@ struct VariablePickerSheet: View {
                 .frame(maxWidth: 230)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
     }
 }

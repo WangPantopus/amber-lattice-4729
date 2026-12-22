@@ -239,6 +239,8 @@ public struct PulseComposeFlowView: View {
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("pulseComposeFlow")
+        // Its steps keep their Back when a page open beside a list ("Share to the feed" on a task) shows it over itself.
+        .environment(\.isOpenedBesideList, false)
     }
 
     /// "Moment" on the bar: the composer closes and the Studio opens with the first picture and the words.

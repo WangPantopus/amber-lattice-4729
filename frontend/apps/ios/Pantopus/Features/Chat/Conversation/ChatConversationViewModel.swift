@@ -57,9 +57,12 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// then sends the question again.
     /// `dispatch`: "What do you need?" cards (Track A, addendum `ta-ai` B), offered by the server only while it is on
     /// for the person; their taps are the draft and route requests in `AIActionAllowlist`.
-    public static let supportedCards = [
-        "pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch"
-    ]
+    /// Then the drafts this build opens in the app's own composers (`AIComposerDraft.cardNames`).
+    public static var supportedCards: [String] {
+        ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch"]
+            + AIComposerDraft.cardNames
+    }
+
     /// Added to `cards` when this phone's identity check for Mail and the
     /// Wallet (Face ID or the passcode) would pass right now. The server reads
     /// Mail and the Wallet for the assistant only with it; without it the
@@ -291,6 +294,10 @@ final class AIChatStreamClient: AIChatStreaming, @unchecked Sendable {
         let draft = object["draft"] as? [String: Any] ?? [:]
         if type == "action" {
             return actionCard(from: draft)
+        }
+        // A Moment, a letter or a Christmas card: the app's own composer opens it (AI everywhere contract, section 4).
+        if AIComposerDraft.types.contains(type) {
+            return AIComposerDraft.read(type: type, draft: draft).map { ChatAIDraftCard(type: type, valid: valid, opens: $0) }
         }
         let story = (draft["story"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let content = (draft["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -918,6 +925,9 @@ public final class ChatConversationViewModel {
     /// In-flight AI reply stream, held so the composer's stop button can
     /// cancel it mid-generation.
     private var aiStreamTask: Task<Void, Never>?
+    /// Whether the assistant is answering in any thread. Every thread continues the same conversation, and the server
+    /// saves all of it as it was when a turn began: of two turns at once, the one that ends last loses the other.
+    private static var isAITurnRunning = false
     private var aiConversationId: String?
     private var aiDraftsByMessageId: [String: [ChatAIDraftCard]] = [:]
     private var aiLinksByMessageId: [String: [ChatAILink]] = [:]
@@ -2186,6 +2196,12 @@ public final class ChatConversationViewModel {
         )
     }
 
+    /// Nothing asked yet, in any thread: a question that waits for another thread's joins the conversation that one starts.
+    private var isFirstQuestionEver: Bool {
+        aiConversationId == nil && aiConversationStore.conversationId(forUserId: currentUserId) == nil
+            && !aiConversationStore.didStartFresh(forUserId: currentUserId)
+    }
+
     /// `sentAgain`: the question a reply couldn't answer before the identity
     /// check, sent once the check passed. It is already in the thread, so it
     /// isn't shown a second time, and it carries no files.
@@ -2204,18 +2220,12 @@ public final class ChatConversationViewModel {
         queuedAttachments.removeAll { sent in files.contains { $0.id == sent.id } }
         rebuild()
 
-        let request = AIChatStreamRequest(
-            message: text.isEmpty
-                ? (outgoing?.documentsOnly == true ? "What can you tell me about this document?" : "What can you tell me about this image?")
-                : text,
-            conversationId: aiConversationId,
-            // PDF references go with the photos' (phase 2 contract §7.1).
-            images: references.isEmpty ? nil : references,
-            // Every message of a thread opened from a screen (or a link or Siri naming one) says which.
-            context: aiTopic?.context ?? aiLaunchContext,
-            // Mail and the Wallet are read for the assistant only while their own screens would open.
-            identityChecked: AppLockManager.shared.passesSensitiveCheckNow
-        )
+        let message = text.isEmpty
+            ? (outgoing?.documentsOnly == true ? "What can you tell me about this document?" : "What can you tell me about this image?")
+            : text
+        // Every message of a thread opened from a screen (or a link or Siri naming one) says which.
+        let context = aiTopic?.context ?? aiLaunchContext
+        let isFirstEver = isFirstQuestionEver
         // The stream is consumed in a stored Task so the composer's stop
         // button (A15.3) can cancel it mid-generation via
         // `cancelAIStream()`; partial text already rendered is kept.
@@ -2223,12 +2233,21 @@ public final class ChatConversationViewModel {
         // Uploads succeeded: save the remaining composer, including words
         // typed during upload or the reply, instead of reviving sent inputs.
         scheduleDraftSave(immediate: true)
+        if Self.isAITurnRunning { aiStatus = "Finishing your other question…" }
         let task = Task { [weak self] in
+            guard await Self.takesAITurn() else {
+                self?.finalizeCancelledAIStream(assistantId: assistantId, partialText: "")
+                return
+            }
+            defer { Self.isAITurnRunning = false }
+            self?.aiStatus = nil
             var streamedText = ""
             // A turn ends with `done` or an `error`; a stream that just stops was cut off
             // (the server went away mid-turn).
             var ended = false
-            guard let client = self?.aiClient else { return }
+            guard let client = self?.aiClient,
+                  let request = self?.aiRequest(message, references: references, context: context, isFirstEver: isFirstEver)
+            else { return }
             do {
                 for try await event in client.streamChat(request) {
                     guard let self else { return }
@@ -2267,12 +2286,7 @@ public final class ChatConversationViewModel {
             } catch {
                 if !Task.isCancelled {
                     self?.giveBackIfUnanswered(assistantId: assistantId, text: text, files: files)
-                    self?.replaceLocalMessage(
-                        id: assistantId,
-                        text: "I lost the connection. Please try again.",
-                        type: "ai_reply",
-                        userId: "ai"
-                    )
+                    self?.replaceLocalMessage(id: assistantId, text: Self.lostConnection, type: "ai_reply", userId: "ai")
                 }
             }
             if Task.isCancelled {
@@ -2284,6 +2298,28 @@ public final class ChatConversationViewModel {
         aiStreamTask = nil
         aiStatus = nil
         isAIStreaming = false
+    }
+
+    /// Made as it is sent, never before the wait for another thread's answer: the identity check can run out meanwhile,
+    /// and the conversation can start.
+    private func aiRequest(
+        _ message: String,
+        references: [String],
+        context: AIChatContext?,
+        isFirstEver: Bool
+    ) -> AIChatStreamRequest {
+        if isFirstEver, aiConversationId == nil {
+            aiConversationId = aiConversationStore.conversationId(forUserId: currentUserId)
+        }
+        return AIChatStreamRequest(
+            message: message,
+            conversationId: aiConversationId,
+            // PDF references go with the photos' (phase 2 contract §7.1).
+            images: references.isEmpty ? nil : references,
+            context: context,
+            // Mail and the Wallet are read for the assistant only while their own screens would open.
+            identityChecked: AppLockManager.shared.passesSensitiveCheckNow
+        )
     }
 
     /// "Verify it's me" under a reply that couldn't look into Mail or the
@@ -2366,6 +2402,18 @@ public final class ChatConversationViewModel {
         if composerText.isEmpty { setComposerTextSilently(text) }
         let picked = queuedAttachments.filter { queued in !files.contains { $0.id == queued.id } }
         queuedAttachments = Array((files + picked).prefix(5))
+    }
+
+    private static let lostConnection = "I lost the connection. Please try again."
+
+    /// Waits until no other thread is being answered (Ask beside another screen keeps its reply coming), then takes the
+    /// turn. False when the question is stopped while it waits.
+    private static func takesAITurn() async -> Bool {
+        while isAITurnRunning {
+            guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return false }
+        }
+        isAITurnRunning = true
+        return true
     }
 
     private func finalizeCancelledAIStream(assistantId: String, partialText: String) {
@@ -2655,6 +2703,11 @@ public final class ChatConversationViewModel {
                 if boundaries.allSatisfy({ lastReadBoundaries[$0.key] == $0.value }) { scheduleMarkRead() }
             }
         }
+    }
+
+    /// Whether a screen shows this thread now, not one covered by another page or tab.
+    var isOnScreen: Bool {
+        presentationCount > 0
     }
 
     /// A fold or a turn swaps the open thread's screen for a new one on the

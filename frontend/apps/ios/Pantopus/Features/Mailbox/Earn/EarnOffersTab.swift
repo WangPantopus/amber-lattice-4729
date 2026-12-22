@@ -180,6 +180,7 @@ struct EarnOffersTab: View {
                 Spacer(minLength: Spacing.s2)
                 Button { viewModel.dismissCapNotice() } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
+                        .mailWordHighlight(vertical: 6, cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss daily cap notice")

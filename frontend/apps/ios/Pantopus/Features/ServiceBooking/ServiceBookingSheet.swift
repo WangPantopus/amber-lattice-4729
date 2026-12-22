@@ -276,7 +276,7 @@ struct ServiceBookingSheet: View {
             .padding(.vertical, Spacing.s4)
             .wideColumnsMargins()
             // Two columns only with booking on; off (or blocked), the switch alone keeps the 640 pt column.
-            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) && model.isOn ? .infinity : 640)
+            .frame(maxWidth: WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize) && model.isOn ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)

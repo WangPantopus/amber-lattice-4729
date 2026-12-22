@@ -39,10 +39,13 @@ public extension View {
     func besideFold() -> some View {
         modifier(BesideFold(keepsSize: false))
     }
+}
 
-    /// The same for a view that keeps its own size (a toast's banner, centred by what holds it): where the half-folded
+extension View {
+    /// `besideFold()` for a view that keeps its own size (a toast's banner, centred by what holds it): where the half-folded
     /// Duo's fold runs down through it, it takes the width offered and keeps to the larger side; everywhere else it
-    /// lays out exactly as it would without this.
+    /// lays out exactly as it would without this. Only for a view that fills what holds it up to a phone's width or so,
+    /// as a toast does: a small one near the fold's edge would go back and forth between its two layouts.
     func besideFoldKeepingSize() -> some View {
         modifier(BesideFold(keepsSize: true))
     }

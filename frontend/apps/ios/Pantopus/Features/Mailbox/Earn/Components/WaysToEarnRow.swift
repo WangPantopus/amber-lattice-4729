@@ -70,6 +70,7 @@ private struct WaysToEarnRow: View {
                         .frame(height: 1)
                 }
             }
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("earnWayToEarn-\(item.kind.rawValue)")
