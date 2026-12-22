@@ -567,9 +567,38 @@ struct OwnerEditFrame: View {
     var onDismissFounding: @MainActor () -> Void = {}
     /// Business Mode's Home: the command center over the dashboard's cards (spec 3.2 tab 1).
     var home: BusinessHomeActions?
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var profile: BusinessProfileContent {
         content.publicProfile
+    }
+
+    /// In two columns the cover heads the page's own column, so the numbers start right under what waits; across the
+    /// window it was a strip over both.
+    private var coverIsInColumn: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
+
+    /// Not before a big screen's width is known: it would show at the top for a moment and then move.
+    private var coverIsOnTop: Bool {
+        !coverIsInColumn && (width > 0 || !WideLayout.isBigScreen)
+    }
+
+    private var cover: some View {
+        OwnerHeaderBanner(
+            name: profile.header.displayName,
+            handle: profile.header.handle.map { "@\($0)" } ?? "",
+            locality: profile.header.locality ?? "",
+            logoIcon: profile.header.logoIcon,
+            status: bannerStatus,
+            isVerified: content.isVerified,
+            logoImageURL: profile.header.logoImageURL,
+            bannerImageURL: profile.header.bannerImageURL,
+            isCard: coverIsInColumn,
+            onEdit: onEditPage
+        )
+        .disabled(!content.allows("profile.edit"))
     }
 
     var body: some View {
@@ -585,7 +614,7 @@ struct OwnerEditFrame: View {
             OwnerLiveBar(
                 isLive: content.isLive,
                 editedMeta: content.editedMeta,
-                onPreview: onPreview
+                onPreview: WideLayout.isBigScreen ? nil : onPreview
             )
             ScrollViewReader { scroller in
                 ScrollView {
@@ -599,20 +628,10 @@ struct OwnerEditFrame: View {
                                 onPostMoment: onShareMoment
                             )
                             .wideColumnsMargins(Spacing.s4)
-                            .padding(.bottom, 14)
+                            // With the 14 over the columns' first cards: 20 between.
+                            .padding(.bottom, coverIsInColumn ? 6 : 14)
                         }
-                        OwnerHeaderBanner(
-                            name: profile.header.displayName,
-                            handle: profile.header.handle.map { "@\($0)" } ?? "",
-                            locality: profile.header.locality ?? "",
-                            logoIcon: profile.header.logoIcon,
-                            status: bannerStatus,
-                            isVerified: content.isVerified,
-                            logoImageURL: profile.header.logoImageURL,
-                            bannerImageURL: profile.header.bannerImageURL,
-                            onEdit: onEditPage
-                        )
-                        .disabled(!content.allows("profile.edit"))
+                        if coverIsOnTop { cover }
                         scrollBody(in: profile) {
                             withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(Self.reviewsAnchor, anchor: .top) }
                         }
@@ -628,6 +647,7 @@ struct OwnerEditFrame: View {
             }
         }
         .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // On a window that holds two columns the dashboard takes the window's whole width (`WideColumns`).
         .wideColumnsScreen()
         .overlay(alignment: .bottom) {
@@ -660,9 +680,9 @@ struct OwnerEditFrame: View {
             .placeColumn(column, order: order, trimsTop: trimsTop)
     }
 
-    /// On a wide window: running the business (what to do now, the numbers, orders, team, inbox, bookings, mail, money)
-    /// in the leading column, the page people see (categories, about, hours, area, services, pages, Moments) and its
-    /// reviews beside it. Elsewhere one column, in this order, as on a phone.
+    /// On a wide window: running the business (what to do now, the numbers, orders, team, a Moment, inbox, bookings,
+    /// mail, money) in the leading column, the page people see (its cover, categories, about, hours, area, services,
+    /// pages) and its reviews beside it. Elsewhere one column, in this order, as on a phone.
     private func scrollBody(in profile: BusinessProfileContent, onOpenReviews: @escaping @MainActor () -> Void) -> some View {
         WideColumns {
             part(.leading, 0) {
@@ -675,8 +695,9 @@ struct OwnerEditFrame: View {
                     .padding(.top, Spacing.s3)
             }
 
-            // The page's first header starts level with the first card beside it (18 pt over its 14).
-            part(.trailing, 1, trimsTop: 4) {
+            // Its cover starts level with the first card beside it.
+            part(.trailing, 1) {
+                if coverIsInColumn { cover.padding(.top, 14) }
                 profileSections(profile)
             }
 
@@ -704,11 +725,11 @@ struct OwnerEditFrame: View {
                     .disabled(!content.allows("pages.edit"))
                 PagesSummaryRow(onOpen: onOpenPages)
                     .disabled(!content.allows("pages.edit"))
-
-                shareMomentSection
             }
 
-            part(.leading, 4) {
+            part(.leading, 4) { shareMomentSection }
+
+            part(.leading, 5) {
                 if content.allows("inbox.reply") {
                     OwnerSectionHeader(title: "Inbox", actionLabel: "Open", actionIcon: .inbox, onAction: onOpenInbox)
                     OwnerNavRow(
@@ -729,7 +750,7 @@ struct OwnerEditFrame: View {
                 moneyAndLegalSection
             }
 
-            part(.trailing, 5) {
+            part(.trailing, 6) {
                 OwnerSectionHeader(
                     title: "Reviews",
                     actionLabel: content.reviewsToReplyLabel,
@@ -904,7 +925,8 @@ private extension OwnerEditFrame {
     /// Wave D: the counter's screen, for whoever runs orders.
     @ViewBuilder var ordersSection: some View {
         if let onOpenOrders {
-            let waiting = content.pendingOrders ?? 0
+            // On a big screen Business Mode's banner, which says how many wait, is in view with this row.
+            let waiting = WideLayout.isBigScreen && home?.openOrders != nil ? 0 : content.pendingOrders ?? 0
             OwnerSectionHeader(title: "Orders")
             OwnerNavRow(
                 icon: .shoppingBag,
@@ -1462,6 +1484,13 @@ struct OwnerDock: View {
 @MainActor
 private struct OwnerLoadingLayout: View {
     let onBack: @MainActor () -> Void
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// As the dashboard's cover.
+    private var coverIsInColumn: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -1469,20 +1498,22 @@ private struct OwnerLoadingLayout: View {
             OwnerTopBar(onBack: onBack, onOpenSettings: {})
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    LinearGradient(
-                        colors: [Theme.Color.businessDark, Theme.Color.business],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    .frame(height: 116)
-                    .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Shimmer(width: 68, height: 68, cornerRadius: 18)
-                        Shimmer(width: 200, height: 22, cornerRadius: Radii.sm)
-                        Shimmer(width: 130, height: 14, cornerRadius: Radii.sm)
+                    if !coverIsInColumn {
+                        LinearGradient(
+                            colors: [Theme.Color.businessDark, Theme.Color.business],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .frame(height: 116)
+                        .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            Shimmer(width: 68, height: 68, cornerRadius: 18)
+                            Shimmer(width: 200, height: 22, cornerRadius: Radii.sm)
+                            Shimmer(width: 130, height: 14, cornerRadius: Radii.sm)
+                        }
+                        .padding(.horizontal, Spacing.s4)
+                        .offset(y: -34)
                     }
-                    .padding(.horizontal, Spacing.s4)
-                    .offset(y: -34)
                     // In the dashboard's two columns where they fit; elsewhere one, as on a phone.
                     WideColumns {
                         Shimmer(height: 64, cornerRadius: Radii.lg)
@@ -1490,16 +1521,22 @@ private struct OwnerLoadingLayout: View {
                         Shimmer(height: 104, cornerRadius: Radii.lg)
                             .padding(.top, Spacing.s4)
                             .placeColumn(.leading, order: 1, trimsTop: Spacing.s4)
+                        if coverIsInColumn {
+                            Shimmer(height: 230, cornerRadius: Radii.xl)
+                                .placeColumn(.trailing, order: 2)
+                        }
                         Shimmer(height: 120, cornerRadius: Radii.lg)
                             .padding(.top, Spacing.s4)
-                            .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4)
+                            .placeColumn(.trailing, order: 3, trimsTop: coverIsInColumn ? Spacing.s0 : Spacing.s4)
                     }
                     .wideColumnsMargins()
+                    .padding(.top, coverIsInColumn ? 14 : Spacing.s0)
                 }
                 .padding(.bottom, Spacing.s4)
             }
         }
         .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .wideColumnsScreen()
         .accessibilityIdentifier("businessOwner.loading")
     }
