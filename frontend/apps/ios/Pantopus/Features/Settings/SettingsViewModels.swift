@@ -209,7 +209,15 @@ public final class SettingsIndexViewModel: GroupedListDataSource {
                     control: .chevron,
                     accessibilityIdentifier: "settings.rules"
                 )
-            ] + pantopusAIRows
+            ] + pantopusAIRows + [
+                // Said by its name, one tap from here: the Privacy screen at its Delete part (its own way in stays).
+                GroupedListRow(
+                    id: "deleteAccount",
+                    label: "Delete account",
+                    control: .chevron,
+                    accessibilityIdentifier: "settings.deleteAccount"
+                )
+            ]
         )
     }
 
@@ -314,6 +322,7 @@ public final class SettingsIndexViewModel: GroupedListDataSource {
         case "export": onNavigate(.dataExport)
         case "memory": onNavigate(.assistantMemory)
         case "rules": onNavigate(.assistantRules)
+        case "deleteAccount": onNavigate(.deleteAccount)
         case "paymentsPayouts": onNavigate(.paymentsPayouts)
         case "help": onNavigate(.help)
         case "legal": onNavigate(.legal)
@@ -368,6 +377,8 @@ public enum SettingsRoute: Sendable, Hashable {
     case assistantMemory
     /// Privacy → What Pantopus does for you (AI phase 3 contract §18.5).
     case assistantRules
+    /// Privacy → Delete account: the Privacy screen at its Delete part.
+    case deleteAccount
     /// This iPhone → Storage & data (Instant Screens contract section 7).
     case storageData
     case paymentsPayouts

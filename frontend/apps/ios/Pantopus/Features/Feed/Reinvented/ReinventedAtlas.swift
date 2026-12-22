@@ -157,7 +157,7 @@ struct ReinventedAtlasView: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 160)
             case .loaded:
-                ScrollView { loaded }
+                ScrollView { loaded.modifier(ReinventedRaisesSheet()) }
                     .refreshable {
                         await model.load()
                         await strands.load()

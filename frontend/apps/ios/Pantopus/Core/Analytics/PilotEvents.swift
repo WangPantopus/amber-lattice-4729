@@ -35,11 +35,19 @@ final class PilotEvents {
         case sessionOpen = "session_open"
         case reminderAction = "reminder_action"
         case suggestionDecision = "suggestion_decision"
+        /// The new Pulse (`ReinventedMaking`).
+        case pulseListOpened = "pulse_list_opened"
+        case pulsePostStarted = "pulse_post_started"
+        case pulsePostRefused = "pulse_post_refused"
+        case pulsePostLeft = "pulse_post_left"
+        case pulsePostSent = "pulse_post_sent"
     }
 
     static let shared = PilotEvents()
     private let api: APIClient
     private var window = PilotSessionWindow()
+    /// Counts the visits: one ends after 30 minutes away.
+    private(set) var visit = 0
     private var pendingOpen = false
     private var pendingActor: String?
     private var pushType: String?
@@ -52,6 +60,7 @@ final class PilotEvents {
 
     func enterForeground(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         if window.enterForeground(now: now) {
+            visit += 1
             pendingOpen = true
             pendingActor = actor
         } else if !pendingOpen {
@@ -123,18 +132,26 @@ final class PilotEvents {
         ) { try scope.requireCurrent() })
     }
 
+    private static let triggers: Set = [
+        "push", "organic", "chooser", "hold", "switch", "several", "swipe", "header", "remembered"
+    ]
+    private static let actions: Set = ["bins_out", "done", "not_now", "where", "what_for", "form", "studio"]
+    private static let decisions: Set = [
+        "already_tested", "reminder_added", "not_now", "kind", "place", "title", "words", "details", "server"
+    ]
+
     static func payload(_ event: Event, meta: [String: String]) -> PilotEventBody {
         var safe = meta.filter { key, value in
             guard value.utf16.count <= 40 else { return false }
             switch key {
             case "platform": return ["ios", "android"].contains(value)
-            case "trigger": return ["push", "organic"].contains(value)
+            case "trigger": return triggers.contains(value)
             case "push_type": return identifier(value) != nil
-            case "kind": return ["pickup", "task"].contains(value)
-            case "action": return ["bins_out", "done", "not_now"].contains(value)
+            case "kind": return ["pickup", "task", "post", "moment"].contains(value)
+            case "action": return actions.contains(value)
             case "date": return value.range(of: "^\\d{4}-\\d{2}-\\d{2}$", options: .regularExpression) != nil
             case "suggestion": return value == "radon_test"
-            case "decision": return ["already_tested", "reminder_added", "not_now"].contains(value)
+            case "decision": return decisions.contains(value)
             default: return false
             }
         }

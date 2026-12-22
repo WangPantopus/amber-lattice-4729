@@ -11,13 +11,14 @@
 // and turn the reminder on; the web cannot set one, so it asks only whether that is the day.
 // ============================================================
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
   AlarmClock, CalendarCheck, Check, ChevronRight, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, Receipt, ShoppingBag, Sparkles, Store, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import type { PlaceCalendarEvent, PickupCollection } from '@pantopus/types';
 import { useHydrated } from '@/hooks/useHydrated';
+import { useKeptHeight } from '@/hooks/useKeptHeight';
 
 type Weekday = PickupCollection['weekdays'][number];
 const DAYS: Weekday[] = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -164,17 +165,6 @@ const HEIGHT_KEY = 'pantopus_today_needs_height';
 const PLACE_ID = 'today-needs-you';
 /** The quiet line's own height. */
 const QUIET_HEIGHT = 57;
-/** A read that hangs holds the place no longer than this. */
-const LONGEST_WAIT_MS = 8000;
-
-function lastHeight(): number | null {
-  try {
-    const [width, height] = (localStorage.getItem(HEIGHT_KEY) ?? '').split(':').map(Number);
-    return width === window.innerWidth && Number.isFinite(height) ? height : null;
-  } catch {
-    return null;
-  }
-}
 
 // The server draws the page without knowing this device: its HTML takes the height from here before the first paint.
 const HOLD_SCRIPT = `(function(){try{var v=(localStorage.getItem('${HEIGHT_KEY}')||'').split(':'),e=document.getElementById('${PLACE_ID}');if(e&&+v[0]===innerWidth&&+v[1]>0){e.hidden=false;e.style.minHeight=+v[1]+'px'}}catch(_){}})()`;
@@ -185,28 +175,8 @@ const HOLD_SCRIPT = `(function(){try{var v=(localStorage.getItem('${HEIGHT_KEY}'
  * [home]: a person with a home has at least the quiet line here.
  */
 export function NeedsYouPlace({ reading, failed, home, children }: { reading: boolean; failed: boolean; home: boolean; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const kept = useRef('');
   const hydrated = useHydrated();
-  const last = useMemo(() => (hydrated ? lastHeight() : null), [hydrated]);
-  const [waited, setWaited] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setWaited(true), LONGEST_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  useEffect(() => {
-    // What stands there after a read that failed says nothing about the next visit.
-    if (reading || failed || !box.current) return;
-    const now = `${window.innerWidth}:${box.current.offsetHeight}`;
-    if (now === kept.current) return;
-    kept.current = now;
-    try {
-      localStorage.setItem(HEIGHT_KEY, now);
-    } catch {
-      // Not kept: next time the place starts at the quiet line's height.
-    }
-  });
-  const height = reading && !waited ? last ?? (home ? QUIET_HEIGHT : 0) : 0;
+  const { box, height } = useKeptHeight(HEIGHT_KEY, { reading, failed, first: home ? QUIET_HEIGHT : 0 });
   return (
     <>
       <div ref={box} id={PLACE_ID} hidden={!children && !height} suppressHydrationWarning style={height ? { minHeight: height } : undefined}

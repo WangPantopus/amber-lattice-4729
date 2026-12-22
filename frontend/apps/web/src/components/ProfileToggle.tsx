@@ -271,7 +271,8 @@ export default function ProfileToggle({
           onClick={toggleOpen}
           onPointerEnter={preloadMenu}
           onFocus={preloadMenu}
-          className={`mx-auto w-10 h-10 flex items-center justify-center rounded-lg transition hover-bg-app ${compactBgColor}`}
+          aria-busy={open && !Menu}
+          className={`aria-busy:animate-pulse mx-auto w-10 h-10 flex items-center justify-center rounded-lg transition hover-bg-app ${compactBgColor}`}
           title={currentLabel}
         >
           {/* The photo, or the icon in a <span>, as in the open button: a press opens the menu, and what it landed on must
@@ -286,10 +287,11 @@ export default function ProfileToggle({
           onPointerEnter={preloadMenu}
           onFocus={preloadMenu}
           aria-expanded={open}
+          aria-busy={open && !Menu}
           aria-haspopup="menu"
           aria-label={`${currentLabel}${currentSub ? `, ${currentSub}` : ''}. Switch`}
           data-testid="context-switcher"
-          className={`flex w-full items-center rounded-xl border text-left transition ${low ? 'h-10 gap-2 px-1.5' : 'gap-2.5 px-2.5 py-2'} ${currentColor}`}
+          className={`flex w-full items-center rounded-xl border text-left transition aria-busy:animate-pulse ${low ? 'h-10 gap-2 px-1.5' : 'gap-2.5 px-2.5 py-2'} ${currentColor}`}
         >
           {picture(low ? 28 : 32) ?? (
             <span className={`flex flex-shrink-0 items-center justify-center rounded-full ${low ? 'h-7 w-7' : 'h-8 w-8'} ${compactBgColor}`}>

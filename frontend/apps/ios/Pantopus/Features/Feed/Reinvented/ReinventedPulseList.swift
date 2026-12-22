@@ -47,7 +47,7 @@ struct ReinventedPulseList: View {
     var body: some View {
         switch model.load {
         case .loading:
-            ScrollView { ReinventedTilesSkeleton() }
+            ScrollView { ReinventedTilesSkeleton().modifier(ReinventedRaisesSheet()) }
                 .accessibilityLabel("Loading Pulse")
         case let .failed(message):
             EmptyState(
@@ -103,14 +103,20 @@ struct ReinventedPulseList: View {
                 // A pin tapped on the map (PHASE-6 B): the list goes to the line that shows its row.
                 .onChange(of: model.scrollTarget) { _, target in
                     guard let target else { return }
+                    model.place.leavesOff(gliding: model.landings)
                     let line = lines.first { $0.shows(target) }?.id ?? target
                     withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(line, anchor: .top) }
                     model.scrollTarget = nil
                 }
-                // A new area's first page (PHASE-6 B, H): back to the top, unless a pin's row is about to be shown.
-                .onChange(of: model.areasShown) { _, _ in
-                    guard model.scrollTarget == nil else { return }
-                    proxy.scrollTo(Self.top, anchor: .top)
+                // Another list's rows (PHASE-6 B, H): the row first on the screen stays where it is (founder, 2026-12-21),
+                // or the list starts at its top.
+                .onChange(of: model.landings) { _, _ in
+                    // Asked for in the same moment, the glide to a pin's row has the last word.
+                    guard model.place.glided != model.landings else { return }
+                    guard let spot = model.place.landing, let row = spot.rows.first,
+                          let line = lines.first(where: { $0.shows(row) }) else { return proxy.scrollTo(Self.top, anchor: .top) }
+                    proxy.scrollTo(line.id, anchor: model.place.anchor(keeping: spot))
+                    model.place.check(spot)
                 }
         }
     }
@@ -158,7 +164,11 @@ struct ReinventedPulseList: View {
                     emptyNote
                 }
                 ForEach(lines) { line in
-                    lineView(line).id(line.id)
+                    lineView(line)
+                        .modifier(ReinventedOwnLight(rows: line.things))
+                        // A heading is no row to keep a place by.
+                        .background { if !line.things.isEmpty { ReinventedLineMark(rows: line.things, place: model.place) } }
+                        .id(line.id)
                 }
                 // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
                 if !model.isLocallyEmpty, !model.hasMore { ReinventedNoPlaceRow(model: model).padding(.horizontal, Spacing.s3) }
@@ -168,9 +178,10 @@ struct ReinventedPulseList: View {
             .opacity(model.stale ? 0.6 : 1)
             .animation(.easeOut(duration: 0.2), value: model.stale)
             .padding(.bottom, 120)
+            .modifier(ReinventedRaisesSheet { model.place.found($0) })
         }
         .refreshable {
-            await model.refresh()
+            await model.pulled()
             await onRefreshStrip()
         }
         // Tonight in <town> (8k): only in the evening, only once the list's first page is here (this view is the loaded list).
@@ -220,7 +231,7 @@ struct ReinventedPulseList: View {
                 // Once per page: a row that stays on screen after a page came (or after the area's first page came back)
                 // reads the next one, instead of spinning. And again when a read ends without a page (one of an area the
                 // list had left was dropped): the row is still here and nothing else asked.
-                .task(id: "\(model.nextPage ?? "")|\(model.loadingMore)") { await model.loadMore() }
+                .task(id: "\(model.nextPage ?? "")|\(model.loadingMore)|\(model.counting)") { await model.loadMore() }
         } else if let end = model.end, !model.isEmpty {
             Text(end)
                 .pulseFont(14, weight: .semibold)

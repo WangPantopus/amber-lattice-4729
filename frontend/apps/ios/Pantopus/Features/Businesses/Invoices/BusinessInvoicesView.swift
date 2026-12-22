@@ -23,86 +23,102 @@ public struct BusinessInvoicesView: View {
     @State private var paymentTarget: MoneyPaymentTarget?
     @State private var shareItem: MoneyShareItem?
     private let onOpenPayouts: (@MainActor () -> Void)?
+    /// Drawn as Business Mode's Money · Invoices: the tab's header replaces the bar, "New invoice" stays as a row.
+    private let embedded: Bool
 
-    public init(businessId: String, onOpenPayouts: (@MainActor () -> Void)? = nil) {
+    public init(businessId: String, embedded: Bool = false, onOpenPayouts: (@MainActor () -> Void)? = nil) {
         _viewModel = State(initialValue: BusinessInvoicesViewModel(businessId: businessId))
+        self.embedded = embedded
         self.onOpenPayouts = onOpenPayouts
     }
 
     /// Preview / test seam.
     init(viewModel: BusinessInvoicesViewModel) {
         _viewModel = State(initialValue: viewModel)
+        embedded = false
         onOpenPayouts = nil
     }
 
+    /// The bar's + under Business Mode's header.
+    private var embeddedAction: ContentDetailTopBarAction? {
+        guard embedded, viewModel.canManage else { return nil }
+        return ContentDetailTopBarAction(icon: .plus, accessibilityLabel: "New invoice") {
+            Task { @MainActor in openSend() }
+        }
+    }
+
     public var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Theme.Color.appBg)
-            .navigationTitle(viewModel.showsPayLinks ? "Invoices & links" : "Invoices")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if viewModel.canManage {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { openSend() } label: {
-                            Icon(.plus, size: 18, strokeWidth: 2.4, color: Theme.Color.business)
-                        }
-                        .accessibilityLabel("New invoice")
-                        .accessibilityIdentifier("businessInvoices.new")
+        VStack(spacing: Spacing.s0) {
+            EmbeddedTopAction(action: embeddedAction)
+                .accessibilityIdentifier("businessInvoices.new")
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.Color.appBg)
+        .navigationTitle(viewModel.showsPayLinks ? "Invoices & links" : "Invoices")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if viewModel.canManage {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { openSend() } label: {
+                        Icon(.plus, size: 18, strokeWidth: 2.4, color: Theme.Color.business)
                     }
+                    .accessibilityLabel("New invoice")
+                    .accessibilityIdentifier("businessInvoices.new")
                 }
             }
-            .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            .accessibilityIdentifier("businessInvoices.screen")
-            .task { await viewModel.load() }
-            // Its own task: the iOS 18 SDK cancels a refresh task when the list redraws (PR 4536).
-            .refreshable { await Task { await viewModel.refresh() }.value }
-            .sheet(item: $sendModel) { model in
-                CreateBusinessInvoiceSheet(
-                    viewModel: model,
-                    onSent: { message in
+        }
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .accessibilityIdentifier("businessInvoices.screen")
+        .task { await viewModel.load() }
+        // Its own task: the iOS 18 SDK cancels a refresh task when the list redraws (PR 4536).
+        .refreshable { await Task { await viewModel.refresh() }.value }
+        .sheet(item: $sendModel) { model in
+            CreateBusinessInvoiceSheet(
+                viewModel: model,
+                onSent: { message in
+                    sendModel = nil
+                    Task { await viewModel.didSend(message) }
+                },
+                onDismiss: {
+                    sendModel = nil
+                    Task { await viewModel.refresh() }
+                },
+                onOpenPayouts: onOpenPayouts.map { open in
+                    {
                         sendModel = nil
-                        Task { await viewModel.didSend(message) }
-                    },
-                    onDismiss: {
-                        sendModel = nil
-                        Task { await viewModel.refresh() }
-                    },
-                    onOpenPayouts: onOpenPayouts.map { open in
-                        {
-                            sendModel = nil
-                            open()
-                        }
+                        open()
                     }
-                )
-            }
-            .sheet(item: $paymentTarget) { target in
-                BusinessPaymentDetailSheet(
-                    businessId: viewModel.businessId,
-                    paymentId: target.id,
-                    canRefund: viewModel.canRefund
-                ) { Task { await viewModel.refresh() } }
-            }
-            .sheet(item: $shareItem) { item in
-                SystemShareSheet(items: item.items)
-            }
-            .confirmationDialog(
-                voidTarget?.voidWords.title ?? "Void invoice?",
-                isPresented: voidBinding,
-                titleVisibility: .visible,
-                presenting: voidTarget
-            ) { row in
-                Button(row.voidWords.confirm, role: .destructive) {
-                    let id = row.id
-                    voidTarget = nil
-                    Task { await viewModel.voidInvoice(id: id) }
                 }
-                .accessibilityIdentifier("businessInvoices_voidConfirm")
-                Button(row.voidWords.keep, role: .cancel) { voidTarget = nil }
-            } message: { row in
-                Text(row.voidWords.message)
+            )
+        }
+        .sheet(item: $paymentTarget) { target in
+            BusinessPaymentDetailSheet(
+                businessId: viewModel.businessId,
+                paymentId: target.id,
+                canRefund: viewModel.canRefund
+            ) { Task { await viewModel.refresh() } }
+        }
+        .sheet(item: $shareItem) { item in
+            SystemShareSheet(items: item.items)
+        }
+        .confirmationDialog(
+            voidTarget?.voidWords.title ?? "Void invoice?",
+            isPresented: voidBinding,
+            titleVisibility: .visible,
+            presenting: voidTarget
+        ) { row in
+            Button(row.voidWords.confirm, role: .destructive) {
+                let id = row.id
+                voidTarget = nil
+                Task { await viewModel.voidInvoice(id: id) }
             }
-            .overlay(alignment: .bottom) { actionToast }
+            .accessibilityIdentifier("businessInvoices_voidConfirm")
+            Button(row.voidWords.keep, role: .cancel) { voidTarget = nil }
+        } message: { row in
+            Text(row.voidWords.message)
+        }
+        .overlay(alignment: .bottom) { actionToast }
     }
 
     private var voidBinding: Binding<Bool> {

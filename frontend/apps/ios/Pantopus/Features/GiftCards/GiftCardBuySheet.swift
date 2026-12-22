@@ -126,7 +126,7 @@ struct GiftCardBuySheet: View {
                 )
                 .onChange(of: model.note) { _, new in if new.count > 300 { model.note = String(new.prefix(300)) } }
             } else {
-                Text("We email you the code. Add it under Rewards, or type it in your bag.")
+                Text("We email you the code. Add it in Orders, bookings & rewards, under Rewards, or type it in your bag.")
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -164,7 +164,8 @@ struct GiftCardBuySheet: View {
             words = "We emailed the code to \(email), and a receipt to you."
         case let .sent(amount, nil):
             headline = "Your \(amount) gift card is ready"
-            words = "We emailed you the code. Add it under Rewards in the menu, or type it in your bag at \(model.businessName)."
+            words = "We emailed you the code. Add it in Orders, bookings & rewards, under Rewards, "
+                + "or type it in your bag at \(model.businessName)."
         case let .checking(amount):
             headline = "Checking your payment"
             words = "As soon as your \(amount) goes through, the code is emailed. You don't have to pay again."

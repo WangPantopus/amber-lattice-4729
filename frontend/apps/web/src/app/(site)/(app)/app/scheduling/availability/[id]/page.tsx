@@ -515,7 +515,7 @@ export default function AvailabilityEditorPage() {
 
       {/* Sticky save bar, as the hub's, with room for the round + at its right end — hours tab (not in isUnset state) */}
       {tab === "hours" && !isUnset && (
-        <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] z-10 -mx-4 mt-6 border-t border-app-border bg-app-surface/95 py-3 pl-4 pr-20 backdrop-blur xl:pr-4">
+        <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] z-10 -mx-4 mt-6 border-t border-app-border bg-app-surface/95 py-3 pl-4 pr-20 backdrop-blur min-[1360px]:pr-4">
           <button
             type="button"
             onClick={saveHours}

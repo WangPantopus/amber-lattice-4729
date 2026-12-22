@@ -14,11 +14,31 @@
 import SwiftUI
 
 extension DeepLinkRouter.Destination {
-    /// A business's own link (its owner screens, orders, quotes, inbox, `?tab=` sections): it opens in Business Mode
-    /// for a person with a seat there (`RootTabView.opensInBusinessMode`).
-    var isBusinessLink: Bool {
+    /// The business whose own link this is (its owner screens, orders, bookings, quotes, inbox, page editor, `?tab=`
+    /// sections): it opens in Business Mode for a person with a seat there (`RootTabView.opensInBusinessMode`).
+    var businessLinkId: String? {
         switch self {
-        case .businessOwner, .businessOrders, .businessDispatch, .businessConversation, .businessOwnerSection: true
+        case let .businessOwner(id), let .businessOrders(id, _), let .businessDispatch(id, _),
+             let .businessConversation(id, _), let .businessOwnerSection(id, _), let .editBusinessPage(id):
+            id
+        case let .bookingDetail(_, .business(id)):
+            id
+        default:
+            nil
+        }
+    }
+
+    var isBusinessLink: Bool {
+        businessLinkId != nil
+    }
+
+    /// Opens above the tabs (an invitation, the monthly receipt, the persona inboxes, a page to pay or book on) or
+    /// nowhere: the tab under it stays the person's.
+    var opensOverTabs: Bool {
+        switch self {
+        case .invite, .joinInvite, .monthlyReceipt, .creatorInbox, .fanInbox, .creatorAudienceMembers,
+             .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking, .claimReceipt,
+             .resetPassword, .verifyEmail, .unknown: true
         default: false
         }
     }
@@ -30,8 +50,21 @@ public struct BusinessModeState: Equatable {
     var name: String
     /// What the person may open here; nil until read (the bar then shows Home only).
     var access: NavigationDrawerAccess?
+    /// The last read of it failed: a tab offers to try again.
+    var accessFailed = false
     /// A food business (its categories): Catalog is titled "Menu & Hours", else "Catalog & Services" (R7).
     var sellsFood = false
+    /// Its page is published, so "View public page" has one to show; nil when that isn't known.
+    var isPublished: Bool?
+    var username: String?
+
+    /// "Share your page link" on an empty Insights, as the dashboard says it: the public page once it is live, else the
+    /// app's own address.
+    var shareText: String {
+        var link = InviteLinks.siteURLString
+        if isPublished == true, let username, !username.isEmpty { link = InviteLinks.businessURLString(username: username) }
+        return "Check out \(name) on Pantopus \u{2014} \(link)"
+    }
 
     /// Home, then each tab the person may open at least one section of (R5).
     @MainActor
@@ -45,12 +78,16 @@ public struct BusinessModeState: Equatable {
 /// A sub-tab or screens asked for in a Business Mode tab: a link, a side-menu row, Needs you, Home's buttons.
 struct BusinessTabRequest: Equatable {
     let id = UUID()
+    /// The business it was asked for; another one's is not followed.
+    let businessId: String?
     let tab: RootTab
     var subTab: BusinessSubTab?
     /// Screens pushed on the tab's stack, the last on top.
     var routes: [HubRoute] = []
     /// An order a link named: Orders · Orders opens on it.
     var orderId: String?
+    /// Opens on what waits for an answer: Orders' New, Bookings' requests, Quotes' Pending.
+    var waiting = false
 }
 
 /// A sub-tab inside a Business Mode tab (R7's labels).
@@ -136,7 +173,9 @@ extension NavigationDrawerAccess {
     /// May open this sub-tab's screen here (the business rows' rules, R5); `nil` access opens nothing beyond Home.
     @MainActor
     func allows(_ subTab: BusinessSubTab) -> Bool {
-        (Self.rows[subTab] ?? []).contains { destination in
+        // The server lists the registers for whoever may edit the catalog only.
+        if subTab == .registers, !business("catalog.edit") { return false }
+        return (Self.rows[subTab] ?? []).contains { destination in
             destination.isAvailableAtLaunch && destination.isSwitchedOn && destination.isAllowed(by: self)
         }
     }
@@ -145,6 +184,23 @@ extension NavigationDrawerAccess {
     @MainActor
     func subTabs(of tab: RootTab) -> [BusinessSubTab] {
         tab.businessSubTabs.filter(allows)
+    }
+}
+
+// MARK: - A tab's stack
+
+/// A Business Mode tab's stack, started afresh for another business: a screen left open in one business is never found
+/// in the next one's tab.
+struct BusinessTabStack: View {
+    let tab: RootTab
+    let onOpenProfile: @MainActor () -> Void
+    let onOpenProfileScreen: @MainActor (YouRoute) -> Void
+    @Environment(RootTabModel.self) private var rootTabs
+
+    var body: some View {
+        let id = rootTabs.businessMode?.id
+        HubTabRoot(mode: .business(tab), businessId: id, onOpenProfile: onOpenProfile, onOpenProfileScreen: onOpenProfileScreen)
+            .id(id)
     }
 }
 

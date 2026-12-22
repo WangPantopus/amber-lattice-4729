@@ -32,6 +32,9 @@ struct CreateOrAskSheet: View {
     let business: NavigationDrawerSwitchTarget?
     let onPick: (CreateOrAskTile) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet is as tall as what it says, and scrolls where a phone is shorter than that.
+    @State private var height: CGFloat = 420
 
     private struct Tile: Identifiable {
         let tile: CreateOrAskTile
@@ -83,46 +86,61 @@ struct CreateOrAskSheet: View {
         return tiles
     }
 
-    private static let columns = [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)]
+    /// Two tiles a row; one at the largest text sizes, where half a phone breaks words apart.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Spacing.s2, alignment: .top), count: typeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     var body: some View {
+        ScrollView {
+            tilesAndBusiness
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Theme.Color.appBg)
+        .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
+        .accessibilityIdentifier("createOrAsk")
+    }
+
+    private var tilesAndBusiness: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Text("Create or ask")
                 .scaledFont(17, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, Spacing.s5)
-            LazyVGrid(columns: Self.columns, spacing: Spacing.s2) {
+            LazyVGrid(columns: columns, spacing: Spacing.s2) {
                 ForEach(tiles) { tile in tileView(tile) }
             }
             if let business {
+                let largest = typeSize.isAccessibilitySize
+                let line = largest ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+                    : AnyLayout(HStackLayout(spacing: Spacing.s2))
                 Button { pick(.business(id: business.id, name: business.title)) } label: {
-                    HStack(spacing: Spacing.s2) {
+                    line {
                         Icon(.store, size: 16, strokeWidth: 2.2, color: Theme.Color.business)
                         Text("Posting for \(business.title)?")
                             .scaledFont(14, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
-                        Spacer(minLength: Spacing.s2)
+                            .lineLimit(largest ? nil : 1)
+                        if !largest { Spacer(minLength: Spacing.s2) }
                         Text("Switch to Business \u{2192}")
                             .scaledFont(13.5, weight: .bold)
                             .foregroundStyle(Theme.Color.business)
                     }
                     .padding(.horizontal, Spacing.s3)
-                    .frame(minHeight: 46)
+                    .padding(.vertical, largest ? Spacing.s3 : 0)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                     .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("createOrAsk.business")
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("createOrAsk")
     }
 
     private func tileView(_ tile: Tile) -> some View {
@@ -214,7 +232,7 @@ struct TopActionButtons: View {
                 }
             }
             .frame(width: floating ? 40 : 38, height: 44)
-            .contentShape(Rectangle())
+            .hitArea(horizontal: floating ? 2 : 3)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

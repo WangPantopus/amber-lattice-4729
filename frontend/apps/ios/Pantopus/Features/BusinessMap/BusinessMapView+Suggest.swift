@@ -8,7 +8,41 @@
 import MapKit
 import SwiftUI
 
+private extension UserCoordinate {
+    var point: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+}
+
 extension BusinessMapView {
+    /// The map starts, on what the door that opened it asked for.
+    func openAsAsked() async {
+        guard let opening, !openedAsAsked else {
+            await map.start()
+            return
+        }
+        openedAsAsked = true
+        switch opening {
+        case let .place(found, around):
+            let pin = BusinessMapListing(found).map(BusinessMapItem.listing)
+            if let pin {
+                map.chosen = pin
+                map.openAt(pin.coordinate)
+            }
+            card = .listing(BusinessMapListingRef(found))
+            await map.start()
+            if pin == nil { _ = map.fly(around: around?.point, wide: false) }
+        case let .nearby(words, around):
+            await map.start()
+            let words = words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let target = map.fly(around: around?.point, wide: !words.isEmpty)
+            guard !words.isEmpty else { return }
+            list.text = words
+            // With no place known there is nowhere to go: the words wait in the box until the map is on a town.
+            if let target { list.search(onArrivalAt: target) } else { list.searchOnATown(in: map.box) }
+        }
+    }
+
     @ViewBuilder
     var suggestOverlay: some View {
         if suggest.isOpen, !list.findsItems {

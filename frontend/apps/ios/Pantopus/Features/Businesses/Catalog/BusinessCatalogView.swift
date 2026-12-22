@@ -42,19 +42,26 @@ public struct BusinessCatalogView: View {
 
     /// Drawn as Business Mode's Catalog · Items & stock (2026-12-20): the tab's header replaces the bar; its action stays.
     private let embedded: Bool
+    private let rights: BusinessCatalogRights
+    /// Counts what changed the catalog from beside this screen (the tab's registers): it is read again.
+    private let changes: Int
 
-    public init(
+    init(
         businessId: String,
         onBack: @escaping @MainActor () -> Void,
         onOpenLocations: (@MainActor () -> Void)? = nil,
         onOpenPayments: (@MainActor () -> Void)? = nil,
-        embedded: Bool = false
+        embedded: Bool = false,
+        rights: BusinessCatalogRights = BusinessCatalogRights(),
+        changes: Int = 0
     ) {
         _viewModel = State(initialValue: BusinessCatalogViewModel(businessId: businessId))
         self.onBack = onBack
         self.onOpenLocations = onOpenLocations
         self.onOpenPayments = onOpenPayments
         self.embedded = embedded
+        self.rights = rights
+        self.changes = changes
     }
 
     /// Test / preview seam — inject a view-model that skips the network.
@@ -64,25 +71,33 @@ public struct BusinessCatalogView: View {
         onOpenLocations = nil
         onOpenPayments = nil
         embedded = false
+        rights = BusinessCatalogRights()
+        changes = 0
+    }
+
+    /// The categories, for someone who may change them.
+    private var categoriesAction: ContentDetailTopBarAction? {
+        guard rights.manages else { return nil }
+        return ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
+            Task { @MainActor in showsCategories = true }
+        }
     }
 
     public var body: some View {
         VStack(spacing: Spacing.s0) {
-            let categories = ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
-                Task { @MainActor in showsCategories = true }
-            }
             if embedded {
-                EmbeddedTopAction(action: categories)
+                EmbeddedTopAction(action: categoriesAction)
             } else {
-                ContentDetailTopBar(title: "Catalog", onBack: onBack, action: categories)
+                ContentDetailTopBar(title: "Catalog", onBack: onBack, action: categoriesAction)
             }
             stateBody(for: viewModel.state)
         }
         .background(Theme.Color.appBg)
-        .overlay(alignment: .bottom) { dock }
+        .overlay(alignment: .bottom) { if rights.edits { dock } }
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("businessCatalog")
         .task { await viewModel.load() }
+        .onChange(of: changes) { _, _ in Task { await viewModel.refresh() } }
         .sheet(item: $editorTarget) { target in
             BusinessCatalogItemEditorView(
                 target: target,
@@ -118,6 +133,7 @@ public struct BusinessCatalogView: View {
             CatalogImportSheet(
                 businessId: viewModel.businessId,
                 templates: viewModel.importTemplates,
+                canManageTills: rights.manages,
                 onOpenLocations: onOpenLocations,
                 onOpenPayments: onOpenPayments
             ) { changed in
@@ -161,10 +177,12 @@ public struct BusinessCatalogView: View {
                 EmptyState(
                     icon: .tag,
                     headline: "No catalog items yet",
-                    subcopy: "Add the services or products you sell so people can see what you offer and what it costs.",
-                    cta: EmptyState.CTA(title: "Add item") {
-                        await MainActor.run { editorTarget = .create }
-                    },
+                    subcopy: rights.edits
+                        ? "Add the services or products you sell so people can see what you offer and what it costs."
+                        : "What this business sells shows up here once it is added.",
+                    cta: rights.edits
+                        ? EmptyState.CTA(title: "Add item") { await MainActor.run { editorTarget = .create } }
+                        : nil,
                     tint: Theme.Color.businessBg,
                     accent: Theme.Color.business
                 )
@@ -209,6 +227,7 @@ public struct BusinessCatalogView: View {
                 ForEach(Array(content.items.enumerated()), id: \.element.id) { index, row in
                     BusinessCatalogItemCard(
                         row: row,
+                        rights: rights,
                         isChangingStock: viewModel.changingStock.contains(row.id),
                         onStock: { inStock in Task { await viewModel.setInStock(inStock, itemId: row.id) } },
                         canMoveUp: index > 0 && !viewModel.isMutating,
@@ -230,7 +249,7 @@ public struct BusinessCatalogView: View {
 
     /// Wave D: only from a server that imports catalogs.
     @ViewBuilder private var importCard: some View {
-        if viewModel.importTemplates != nil {
+        if viewModel.importTemplates != nil, rights.edits {
             CatalogImportCard { isImporting = true }
         }
     }
@@ -285,6 +304,7 @@ public struct BusinessCatalogView: View {
 @MainActor
 struct BusinessCatalogItemCard: View {
     let row: BusinessCatalogItemRow
+    var rights = BusinessCatalogRights()
     var isChangingStock = false
     /// Sold out or back in stock, on an item people can order (Wave D).
     var onStock: @MainActor (Bool) -> Void = { _ in }
@@ -297,25 +317,28 @@ struct BusinessCatalogItemCard: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s2) {
-            reorderColumn
-            if row.isOrderable {
-                VStack(alignment: .leading, spacing: Spacing.s1) {
+            if rights.edits { reorderColumn }
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                if rights.edits {
                     Button(action: onEdit) { detail }
                         .buttonStyle(.plain)
-                    stock
+                } else {
+                    detail
                 }
-            } else {
-                Button(action: onEdit) { detail }
-                    .buttonStyle(.plain)
+                if row.isOrderable {
+                    if rights.changesStock { stock } else { stockWords }
+                }
             }
-            Button(action: onDelete) {
-                Icon(.trash2, size: 18, strokeWidth: 2, color: Theme.Color.error)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+            if rights.manages {
+                Button(action: onDelete) {
+                    Icon(.trash2, size: 18, strokeWidth: 2, color: Theme.Color.error)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Archive \(row.name)")
+                .accessibilityIdentifier("businessCatalog.delete.\(row.id)")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Archive \(row.name)")
-            .accessibilityIdentifier("businessCatalog.delete.\(row.id)")
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
@@ -331,25 +354,28 @@ struct BusinessCatalogItemCard: View {
     /// One switch, and where the item comes from when a till keeps it.
     private var stock: some View {
         HStack(spacing: Spacing.s2) {
-            Toggle(isOn: Binding(get: { row.inStock }, set: { onStock($0) })) {
-                Text([
-                    row.inStock ? "In stock" : "Sold out",
-                    row.stockQuantity.map { "\($0) left" },
-                    CatalogSource.words(row.externalProvider)
-                ]
-                .compactMap { $0 }
-                .joined(separator: " \u{00B7} "))
-                    .scaledFont(12, weight: .semibold)
-                    .foregroundStyle(row.inStock ? Theme.Color.success : Theme.Color.error)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .tint(Theme.Color.successSolid)
-            .disabled(isChangingStock)
-            .accessibilityLabel("\(row.name) in stock")
-            .accessibilityIdentifier("businessCatalog.stock.\(row.id)")
+            Toggle(isOn: Binding(get: { row.inStock }, set: { onStock($0) })) { stockWords }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(Theme.Color.successSolid)
+                .disabled(isChangingStock)
+                .accessibilityLabel("\(row.name) in stock")
+                .accessibilityIdentifier("businessCatalog.stock.\(row.id)")
         }
+    }
+
+    /// "In stock · 12 left · from Square".
+    private var stockWords: some View {
+        Text([
+            row.inStock ? "In stock" : "Sold out",
+            row.stockQuantity.map { "\($0) left" },
+            CatalogSource.words(row.externalProvider)
+        ]
+        .compactMap { $0 }
+        .joined(separator: " \u{00B7} "))
+            .scaledFont(12, weight: .semibold)
+            .foregroundStyle(row.inStock ? Theme.Color.success : Theme.Color.error)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var reorderColumn: some View {

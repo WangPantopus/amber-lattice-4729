@@ -197,6 +197,12 @@ public extension MyHomesResponse {
             ?? sharedHomes.first?.id
             ?? homes.first { $0.hasValidListContext && $0.accessKind == "private_setup" }?.id
     }
+
+    /// The default Home when the person shares it (not a setup only they see).
+    var defaultSharedHome: MyHome? {
+        let id = defaultHomeId
+        return sharedHomes.first { $0.id == id }
+    }
 }
 
 /// `PUT /api/homes/default` body.

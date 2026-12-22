@@ -140,7 +140,8 @@ function readFields(fd) {
       const flags = section[p + 1];
       nullable = (flags & 1) !== 0;
       p += 2;
-      if (flags & 4) p += 1 + section[p];
+      // The default value's length follows, on a required column (a shape's length and area) too: a zero there can't start the next name.
+      if (flags & 4 || section[p] === 0) p += 1 + section[p];
     }
     fields.push({ name, type, nullable, grid });
   }

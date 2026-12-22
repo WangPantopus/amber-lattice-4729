@@ -10,6 +10,43 @@
 import Foundation
 
 extension ReinventedPulseModel {
+    /// One row of the list: a band's line, a heading (Explore's "Today, elsewhere"), a Moment, or a post; in Explore
+    /// each item carries why it is there.
+    enum Row: Identifiable {
+        case band(ReinventedBandDTO)
+        case heading(String)
+        case moment(MomentDTO, why: String?, kept: Bool)
+        case post(PulsePostCardContent, why: String?)
+
+        var id: String {
+            switch self {
+            case let .band(band): "band-\(band.band)"
+            case let .heading(words): "heading-\(words)"
+            case let .moment(moment, _, _): "moment-\(moment.id)"
+            case let .post(card, _): "post-\(card.id)"
+            }
+        }
+    }
+
+    var isEmpty: Bool {
+        items.isEmpty
+    }
+
+    /// The person watching (for "Pass it on", never on their own post).
+    var viewer: String? {
+        viewerId
+    }
+
+    /// A post's travel (CONTRACT 8f): who passed it on or carried it here, an Eyes-on Ask's window.
+    func travel(of postId: String) -> ReinventedTravelDTO? {
+        items.first { $0.id == postId }?.travel
+    }
+
+    /// The Moment's author is the person watching.
+    func isMine(_ moment: MomentDTO) -> Bool {
+        moment.author.id == viewerId
+    }
+
     /// The list as drawn: each band's line where the band changes, then its items.
     var rows: [Row] {
         let cardsById = Dictionary(cards.cards.map { ($0.id, $0) }) { first, _ in first }
@@ -126,6 +163,16 @@ enum ReinventedPulseLine: Identifiable {
         case let .row(row): row.id == rowId
         case let .pair(first, second): first.shows(rowId) || second.shows(rowId)
         case let .lead(cell), let .waiting(cell): cell.shows(rowId)
+        }
+    }
+
+    /// The posts' and Moments' rows it shows; none for a band's label or a heading.
+    var things: [String] {
+        switch self {
+        case .row(.band), .row(.heading): []
+        case let .row(row): [row.id]
+        case let .pair(first, second): first.rowIds + second.rowIds
+        case let .lead(cell), let .waiting(cell): cell.rowIds
         }
     }
 

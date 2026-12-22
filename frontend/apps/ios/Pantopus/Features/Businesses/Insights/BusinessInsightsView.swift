@@ -81,7 +81,7 @@ public struct BusinessInsightsView: View {
             // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
             .refreshable { await Task { await viewModel.refresh() }.value }
         }
-        // No `.offlineBanner` here: this frame always renders inside `BusinessOwnerView`, which carries it.
+        // No `.offlineBanner` here: `BusinessOwnerView` and `BusinessInsightsTab`, which draw this frame, carry it.
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("insights.screen")
         .task { await viewModel.load() }
@@ -233,7 +233,7 @@ public struct BusinessInsightsView: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Icon(.sparkles, size: 22, color: Theme.Color.business)
                 .accessibilityHidden(true)
-            Text("Your Insights will fill in as neighbors find your page")
+            Text("Your Insights will fill in as people find your page")
                 .scaledFont(17, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
