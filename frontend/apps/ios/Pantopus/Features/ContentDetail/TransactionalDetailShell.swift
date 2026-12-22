@@ -61,6 +61,9 @@ public struct TransactionalDetailShell: View {
     /// Glass chips drawn in their "on" state (a saved bookmark).
     private let activeGlassActions: Set<PantopusIcon>
     private let scrollFooter: AnyView?
+    /// The dialogs or share list a glass chip, or the dock's second button, opens (`buttonDialogs`).
+    private var glassDialogs: (@MainActor (PantopusIcon) -> AnyView?)?
+    private var secondaryDialogs: (@MainActor () -> AnyView)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @Environment(\.appSceneID) private var sceneID
@@ -95,6 +98,18 @@ public struct TransactionalDetailShell: View {
         self.onGlassAction = onGlassAction
         self.activeGlassActions = activeGlassActions
         self.scrollFooter = AnyView(scrollFooter())
+    }
+
+    /// What a glass chip and the dock's second button open, each on a clear view drawn behind its button: a share list
+    /// (`systemShareSheet`) or a dialog points at the view it is attached to on a big screen.
+    func buttonDialogs(
+        glass: (@MainActor (PantopusIcon) -> AnyView?)? = nil,
+        secondary: (@MainActor () -> AnyView)? = nil
+    ) -> Self {
+        var copy = self
+        copy.glassDialogs = glass
+        copy.secondaryDialogs = secondary
+        return copy
     }
 
     public var body: some View {
@@ -378,6 +393,7 @@ public struct TransactionalDetailShell: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.glassActionLabel(icon, active: active))
                 .accessibilityIdentifier("contentDetailGlassAction.\(icon.rawValue)")
+                .background { glassDialogs?(icon) }
         } else {
             chip
         }
@@ -1423,6 +1439,7 @@ public struct TransactionalDetailShell: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("contentDetailDockSecondary")
+                .background { secondaryDialogs?() }
             }
             Button(action: { if dock.primary.enabled { onPrimaryAction() } }) {
                 HStack(spacing: 6) {
