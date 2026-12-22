@@ -86,7 +86,7 @@ struct HolidayCardToStep: View {
                         .frame(maxWidth: desk != nil && desk?.fold == nil ? Self.deskFormWidth : .infinity)
                 }
                 // The card where Write on the back lays its front, so it stays put from step to step.
-                .padding(.leading, desk?.beforeFront ?? 0)
+                .padding(.leading, desk.map { $0.beforeFront(in: $0.content) } ?? 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 form

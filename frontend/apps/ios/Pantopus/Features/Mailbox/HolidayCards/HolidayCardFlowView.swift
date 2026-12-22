@@ -723,6 +723,8 @@ struct HolidayCardWriteDesk: Equatable {
     /// Look it over's label over the sides and its "Seal and send" pinned under the page.
     static let lookFooter: CGFloat = 150
 
+    /// The desk's own width: the window less its margins.
+    let content: CGFloat
     let cardWidth: CGFloat
     let controlsBeside: Bool
     /// The open Duo's fold where it runs down between the sides, in the desk's coordinates; nil on one page.
@@ -733,13 +735,17 @@ struct HolidayCardWriteDesk: Equatable {
         fold.map { $0.maxX - $0.minX } ?? Self.gap
     }
 
-    /// The room before the front where it lies against the fold.
-    var beforeFront: CGFloat {
-        fold.map { $0.minX - cardWidth } ?? 0
+    /// The room before the front in a desk `width` wide, the same in every step so the card stays where it is: up to the
+    /// fold on the two halves of the Duo; elsewhere the sides, and the controls beside them, are centered.
+    func beforeFront(in width: CGFloat) -> CGFloat {
+        if let fold { return fold.minX - cardWidth }
+        let across = 2 * cardWidth + Self.gap + (controlsBeside ? Self.gap + Self.controlsWidth : 0)
+        return max(0, (width - across) / 2)
     }
 
     /// `reserve`: more of the height taken around the sides (Look it over's label and pinned footer).
     init(content: CGFloat, height: CGFloat, reserve: CGFloat = 0, fold: PlaceHinge? = nil) {
+        self.content = content
         if let fold, min(fold.minX, content - fold.maxX) >= PlaceColumnsSplit.minimumColumn {
             self.fold = fold
             controlsBeside = false

@@ -39,9 +39,8 @@ struct HolidayCardDeskLayout: Layout {
         let side = desk.cardWidth
         let gap = HolidayCardWriteDesk.gap
         let bothSides = 2 * side + gap
-        let across = bothSides + (desk.controlsBeside ? gap + HolidayCardWriteDesk.controlsWidth : 0)
         // On the two halves of the Duo the sides meet at the fold, as an open card does; elsewhere all of it is centered.
-        let front = desk.fold == nil ? max(0, (width - across) / 2) : desk.beforeFront
+        let front = desk.beforeFront(in: width)
         let back = desk.fold?.maxX ?? front + side + gap
 
         func frame(_ index: Int, x: CGFloat, y: CGFloat, width: CGFloat) -> CGRect {
