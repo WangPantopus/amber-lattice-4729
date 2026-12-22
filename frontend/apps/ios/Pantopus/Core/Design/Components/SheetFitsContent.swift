@@ -21,7 +21,7 @@ public extension View {
     /// In place of `presentationDetents(_:)` and `presentationDragIndicator(_:)` on a sheet: in a regular-width iPad
     /// window the sheet is sized to its content, with no drag handle; elsewhere it keeps `detents` and `dragIndicator`.
     /// A `NavigationStack`, `List` or `Form` has no height of its own, so a sheet of one collapses there: give it
-    /// `.frame(idealHeight:)`.
+    /// `.frame(idealHeight:)`. Heights or a size set on the content itself win over these: set them here.
     func presentationDetentsFittingContentOnIPad(
         _ detents: Set<PresentationDetent>,
         dragIndicator: Visibility = .automatic
