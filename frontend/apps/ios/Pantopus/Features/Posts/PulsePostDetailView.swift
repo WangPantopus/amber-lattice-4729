@@ -32,6 +32,8 @@ public struct PulsePostDetailView: View {
     /// The assistant, opened under the reactions about this post.
     @State private var askTopic: AIAskTopic?
     @Environment(\.scenePhase) private var scenePhase
+    /// The screen that opens the photos and links of the posts under it (Today's Around you); nil on a page of its own.
+    @Environment(\.postPresentationHost) private var postHost
     private let onBack: @MainActor () -> Void
     private let onOpenProfile: @MainActor (String) -> Void
     private let onEdit: @MainActor (String) -> Void
@@ -134,12 +136,14 @@ public struct PulsePostDetailView: View {
             .modifier(PulsePostDetailRepostSurfaces(viewModel: viewModel))
             // Opens out of its card in the feed; drag it down to close it back in.
             .itemZoomDestination(.post, id: viewModel.postId)
+            // What opens over the page (a chat, a profile, another post) opens its own photos: a screen under it can't.
+            .environment(\.postPresentationHost, nil)
     }
 
     private var baseContent: some View {
         ZStack(alignment: .bottom) {
             content
-                .modifier(PulsePostPagePresentations())
+                .modifier(PulsePostPagePresentations(outer: postHost))
             if let toast = viewModel.toastMessage {
                 let action = savedToastAction
                 ToastView(message: ToastMessage(text: toast, kind: viewModel.toastKind), action: action)

@@ -51,14 +51,15 @@ private struct RepliesWidthBeside: ViewModifier {
 /// the page as the window turns or the Duo folds, and what it had open would close with it. A screen that already does it
 /// for the page (Today's Around you) keeps doing it. Phones: the post opens them, as before.
 struct PulsePostPagePresentations: ViewModifier {
-    @Environment(\.postPresentationHost) private var outer
+    /// The screen that already does it, read by the page: what the page opens over itself must not see it.
+    let outer: PostPresentationHost?
     @State private var own = PostPresentationHost()
 
     func body(content: Content) -> some View {
         if WideLayout.mayBeBigScreen, outer == nil {
             content.presentsPosts(own)
         } else {
-            content
+            content.environment(\.postPresentationHost, outer)
         }
     }
 }
