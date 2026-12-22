@@ -5,7 +5,7 @@
 //  On an iPad and the open iPhone Duo held sideways a business opened from "Order, book & shop" stands beside the results,
 //  so shops are looked at one after the other without going back and forth. Until then the results have the whole page, two
 //  to four side by side; with one open they are its list. Back first gives them the page again, as it does where the
-//  business is a page of its own.
+//  business is a page of its own. And the note there when nothing was found.
 //
 
 import SwiftUI
@@ -68,6 +68,37 @@ extension OrderBookShopView {
             actions.openBusiness(business)
         }
     }
+
+    // MARK: Nothing found
+
+    /// Not one result, or none for the chip picked.
+    var hasNothing: Bool {
+        !model.loading && (model.isEmpty || (model.noneFit && model.shownListings.isEmpty))
+    }
+
+    /// The same words as on a phone, in the middle of a big page, with the way on under them.
+    var nothing: some View {
+        VStack(spacing: Spacing.s1) {
+            if model.noneFit, let intent = model.intent {
+                EmptyState(
+                    icon: .store,
+                    headline: "Nothing here yet",
+                    subcopy: "None of these businesses show \u{201C}\(intent.label)\u{201D} yet.",
+                    cta: EmptyState.CTA(title: "Show all") { model.intent = nil }
+                )
+            } else {
+                EmptyState(icon: .store, headline: "Nothing here yet", subcopy: model.emptyWords)
+            }
+            globalSearch
+        }
+        // The note keeps its own height, so the link stands right under it.
+        .fixedSize(horizontal: false, vertical: true)
+        .centeredClearOfFold(minHeight: noteHeight)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("orderBookShop.empty")
+    }
+
+    // MARK: In view
 
     /// The results lie anew once one opens or closes, in one column or side by side: that one stays in view.
     func keepInView(_ before: OrderBookShopOpened?, _ now: OrderBookShopOpened?, in page: ScrollViewProxy) {

@@ -108,9 +108,13 @@ struct OrderBookShopView: View {
 
     // MARK: Search box
 
-    /// On a big screen a note stands in the middle of what the search box, the chips and the link under it leave.
+    /// On a big screen a note stands in the middle of what the search box, the chips and the link under it leave, and the
+    /// shortcuts and "What do you need?" while they are there.
     var noteHeight: CGFloat {
-        WideLayout.isBigScreen ? max(0, room.height - 216) : 0
+        guard WideLayout.isBigScreen else { return 0 }
+        let shortcuts: CGFloat = model.orderAgain.isEmpty && model.punchCards.isEmpty ? 0 : 52
+        let card: CGFloat = model.intent == .quote && DispatchFlags.shared.isOn ? 76 : 0
+        return max(0, room.height - 216 - shortcuts - card)
     }
 
     /// Chips run on past the page's margin, but not over the fold beside them.
@@ -308,6 +312,8 @@ struct OrderBookShopView: View {
                 cta: EmptyState.CTA(title: "Try again") { await model.search() }
             )
             .centeredClearOfFold(minHeight: noteHeight)
+        } else if WideLayout.isBigScreen, hasNothing {
+            nothing
         } else {
             if !model.shownItems.isEmpty {
                 heading("Items")
@@ -332,7 +338,7 @@ struct OrderBookShopView: View {
         }
     }
 
-    private var globalSearch: some View {
+    var globalSearch: some View {
         link(icon: .search, "Search people, homes and more", identifier: "orderBookShop.globalSearch") {
             actions.openSearch(model.query.trimmingCharacters(in: .whitespacesAndNewlines))
         }
