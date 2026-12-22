@@ -101,6 +101,8 @@ public struct AddHomeWizardView: View {
                 stepContent
             }
         }
+        // Its steps have two sides (the address and its map, the role and the codes), so a 13-inch iPad's room goes to both.
+        .stepMaxWidth(viewModel.showsCreationRecovery ? WizardWideLayout.stepReadingWidth : 1120)
         .toolbar(.hidden, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -491,7 +493,11 @@ private struct RoleStep: View {
             .placeColumn(.leading, order: 0)
             VStack(spacing: Spacing.s2) {
                 ForEach(AddHomeRole.allCases, id: \.self) { role in
-                    RoleRow(role: role, isSelected: viewModel.form.role == role) {
+                    RoleRow(
+                        role: role,
+                        isSelected: viewModel.form.role == role,
+                        joinsExisting: viewModel.isClaimingExistingHome
+                    ) {
                         viewModel.selectRole(role)
                     }
                 }
@@ -756,7 +762,16 @@ private struct AddressVerdictRow: View {
 private struct RoleRow: View {
     let role: AddHomeRole
     let isSelected: Bool
+    /// The address has a Home already, so an owner proves it next, not later.
+    let joinsExisting: Bool
     let onTap: () -> Void
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    /// What the role means, where the roles have a side of their own.
+    private var detail: String {
+        if role == .owner, joinsExisting { return "You confirm ownership with a document next." }
+        return AddHomeShortRoleStep.detail(role)
+    }
 
     var body: some View {
         Button(action: onTap) {
@@ -772,9 +787,17 @@ private struct RoleRow: View {
                         Circle().fill(Theme.Color.primary600).frame(width: 12, height: 12)
                     }
                 }
-                Text(role.label)
-                    .pantopusTextStyle(.body)
-                    .foregroundStyle(Theme.Color.appText)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(role.label)
+                        .pantopusTextStyle(.body)
+                        .foregroundStyle(Theme.Color.appText)
+                    if isBeside {
+                        Text(detail)
+                            .pantopusTextStyle(.caption)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Spacer()
             }
             .padding(Spacing.s3)

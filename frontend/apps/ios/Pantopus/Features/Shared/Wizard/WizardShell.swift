@@ -30,6 +30,7 @@ public struct WizardShell<Content: View>: View {
     private var previewContentWidth = WizardWideLayout.previewContentWidth
     /// What the wizard's main button shares (`mainButtonShares(item:items:)`), nil for none.
     private var share: WizardShare?
+    private var stepMaxWidth = WizardWideLayout.stepReadingWidth
     /// The middle area's width and the Duo's fold across it, for the wide layout.
     @State private var areaWidth: CGFloat = 0
     @State private var hinge: PlaceHinge?
@@ -67,6 +68,14 @@ public struct WizardShell<Content: View>: View {
         )
         var copy = self
         copy.share = WizardShare(isPresented: isPresented) { item.wrappedValue.map(items) ?? [] }
+        return copy
+    }
+
+    /// How wide a step may get beside the steps' list with no preview: more than a reading column for a step of two sides
+    /// (a form and its map). Counts from 1,000 points; elsewhere the step is as it was.
+    func stepMaxWidth(_ width: CGFloat) -> Self {
+        var copy = self
+        copy.stepMaxWidth = width
         return copy
     }
 
@@ -189,7 +198,7 @@ public struct WizardShell<Content: View>: View {
             stepScroll
                 .environment(\.livePreviewIsShown, showsPreview)
                 .frame(width: showsPreview ? layout.step : nil)
-                .frame(maxWidth: showsRail && !showsPreview ? WizardWideLayout.stepReadingWidth : nil)
+                .frame(maxWidth: showsRail && !showsPreview ? stepMaxWidth : nil)
                 .frame(maxWidth: .infinity)
             if showsPreview, let preview {
                 LivePreviewColumn(
