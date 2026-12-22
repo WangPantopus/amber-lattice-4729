@@ -4500,7 +4500,7 @@ private struct ChatBubbleRow: View {
                         .tracking(0.5)
                         .foregroundStyle(accent)
                     Spacer(minLength: Spacing.s0)
-                    if draft.valid {
+                    if draft.valid, !isClosed {
                         Text("Draft ready")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Theme.Color.success)
@@ -4541,8 +4541,7 @@ private struct ChatBubbleRow: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(accent)
                 }
-                if case .christmasCard = draft.opens, HolidayCardDoors.shared.christmasOver {
-                    // An old thread's card: Christmas sending is over, so it opens nothing.
+                if isClosed {
                     Text("Christmas cards are done for this year.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -4571,6 +4570,11 @@ private struct ChatBubbleRow: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("chatAIDraft_\(draft.type)")
+        }
+
+        /// An old thread's Christmas card: sending is over for the year, so it opens nothing.
+        private var isClosed: Bool {
+            if case .christmasCard = draft.opens { HolidayCardDoors.shared.christmasOver } else { false }
         }
 
         /// Launch cuts #4 (Open gigs) / #3 (Marketplace), and Moments off for the person: a task, a listing or a Moment
