@@ -98,6 +98,7 @@ public struct PlansTabRoot: View {
                     }
                 }
                 .allowsHitTesting(!stowed)
+                .keysRest(while: stowed)
                 .accessibilityHidden(stowed)
                 if stowed {
                     PlansListStowedControls(onShowList: showList)
