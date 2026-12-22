@@ -83,22 +83,13 @@ struct BusinessCatalogCategoriesView: View {
         } message: { category in
             Text("Rename “\(category.name)”. Use 1 to 100 characters.")
         }
-        .confirmationDialog(
-            "Delete category",
-            isPresented: deletePresented,
-            titleVisibility: .visible,
-            presenting: pendingDelete
-        ) { category in
-            Button("Delete", role: .destructive) {
-                let id = category.id
-                pendingDelete = nil
-                Task { await onDelete(id) }
-            }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
-        } message: { category in
-            Text("Delete “\(category.name)”? Items keep their prices but lose this grouping.")
-        }
+        .modifier(deleteQuestion(.screen))
         .presentationDetentsFittingContentOnIPad([.large])
+    }
+
+    /// Asked from the sheet on a phone, at the category's own button on a big screen.
+    private func deleteQuestion(_ place: DialogPlace) -> CategoryDeleteQuestion {
+        CategoryDeleteQuestion(target: $pendingDelete, place: place) { id in Task { await onDelete(id) } }
     }
 
     // MARK: - Pieces
@@ -146,6 +137,7 @@ struct BusinessCatalogCategoriesView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Delete \(category.name)")
             .accessibilityIdentifier("businessCatalog.deleteCategory.\(category.id)")
+            .dialogsOpenHere { $0.modifier(deleteQuestion(.button(category.id))) }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, Spacing.s2)
@@ -191,11 +183,29 @@ struct BusinessCatalogCategoriesView: View {
             set: { if !$0 { renameTarget = nil } }
         )
     }
+}
 
-    private var deletePresented: Binding<Bool> {
-        Binding(
-            get: { pendingDelete != nil },
-            set: { if !$0 { pendingDelete = nil } }
-        )
+/// What deleting a category asks first, by its name.
+private struct CategoryDeleteQuestion: ViewModifier {
+    /// The one being asked about; nil once answered.
+    @Binding var target: BusinessCatalogCategoryRow?
+    let place: DialogPlace
+    let onDelete: @MainActor (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Delete category",
+            isPresented: place.isPresented($target),
+            titleVisibility: .visible,
+            presenting: target
+        ) { category in
+            Button("Delete", role: .destructive) {
+                target = nil
+                onDelete(category.id)
+            }
+            Button("Cancel", role: .cancel) { target = nil }
+        } message: { category in
+            Text("Delete “\(category.name)”? Items keep their prices but lose this grouping.")
+        }
     }
 }
