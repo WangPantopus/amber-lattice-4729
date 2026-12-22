@@ -82,8 +82,8 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
         page_size: FIRST,
       }, { signal });
       const first = await search();
-      // The catalog's first look at an area can run out of time: the businesses are answered without it, and the next look has it.
-      if (first.listings?.length || !first.results?.length) return first.listings ?? [];
+      if (first.listings?.length) return first.listings;
+      // The catalog's first look at an area can run out of time and answer none; the next look has them.
       await new Promise((again) => setTimeout(again, 600));
       return (await search()).listings ?? [];
     },
