@@ -364,6 +364,8 @@ public struct PlansTabRoot: View {
     private var plansActions: PlansMapActions {
         var actions = PlansMapActions(
             openPlan: { card, id, intent in
+                // A second ↩ or tap before its page has come in: it is open already.
+                guard plansPath.last != .plan(id: id, intent: intent) else { return }
                 if let card { PlansStoreReads.seed(card) }
                 let column = plansPath + [.plan(id: id, intent: intent)]
                 leavingChanges(for: column, keeping: id) { plansPath = column }

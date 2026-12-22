@@ -111,7 +111,8 @@ struct PlanInviteSheet: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("planInviteClose")
-            .closesOnEscape { dismiss() }
+            // Not over people chosen, a name or an address typed, or an invitation on its way.
+            .closesOnEscape(enabled: viewModel.chosenCount == 0 && viewModel.query.isEmpty && !viewModel.isSending) { dismiss() }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s5)

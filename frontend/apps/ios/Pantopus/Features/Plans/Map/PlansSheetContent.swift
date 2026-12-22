@@ -235,23 +235,20 @@ struct PlansListSheet: View {
             ScrollViewReader { proxy in
                 list(yours: yours, days: days)
                     // ↑ ↓ go through the plans, ↩ opens the one they are on.
-                    .arrowKeysMove(selection: $highlighted, through: (yours + days.flatMap(\.cards)).map(\.id)) { id in
+                    .arrowKeysMove(
+                        selection: $highlighted,
+                        through: (yours + days.flatMap(\.cards)).map(\.id),
+                        scrollingWith: proxy
+                    ) { id in
                         actions.openPlan((yours + days.flatMap(\.cards)).first { $0.id == id }, id, .view)
                     }
                     .onChange(of: highlighted) { _, id in
-                        if let id { withAnimation(.easeOut(duration: 0.15)) { reveal(id, in: days, with: proxy) } }
+                        // The first of a day goes up with its heading: a day further down isn't drawn yet, and only its
+                        // heading can be scrolled to.
+                        guard let day = days.first(where: { $0.cards.first?.id == id }) else { return }
+                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(day.title, anchor: .top) }
                     }
             }
-        }
-    }
-
-    /// Brings the highlighted plan into view. The first of a day goes up with its heading: a day further down isn't
-    /// drawn yet, and only its heading can be scrolled to.
-    private func reveal(_ id: String, in days: [PlansDay], with proxy: ScrollViewProxy) {
-        if let day = days.first(where: { $0.cards.first?.id == id }) {
-            proxy.scrollTo(day.title, anchor: .top)
-        } else {
-            proxy.scrollTo(id)
         }
     }
 

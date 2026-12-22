@@ -62,7 +62,7 @@ struct PlanPlacePicker: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
-                .closesOnEscape(perform: onClose)
+                .closesOnEscape(enabled: query.isEmpty && (chosen == nil || chosen == model.place), perform: onClose)
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s1)
