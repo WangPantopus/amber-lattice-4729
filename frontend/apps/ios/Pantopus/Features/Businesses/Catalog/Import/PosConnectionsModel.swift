@@ -27,11 +27,15 @@ final class PosConnectionsModel {
         case failed(message: String)
     }
 
+    /// What a first read that failed says when the server gave no reason.
+    static let unread = "Couldn't load your connections."
     private(set) var state: State = .loading
     private(set) var providers: [PosConnectionDTO] = []
     private(set) var busy: PosProvider?
     /// The last thing that happened, and whether it went wrong.
     private(set) var note: (text: String, isProblem: Bool)?
+    /// The one that note is about.
+    private(set) var noteAbout: PosProvider?
     /// Something in the catalog may have changed.
     var changedCatalog: Bool {
         catalogChanges > 0
@@ -60,7 +64,7 @@ final class PosConnectionsModel {
             state = .loaded
         } catch let failure as StorefrontFailure {
             guard state != .loaded, !Task.isCancelled else { return }
-            state = .failed(message: failure.message(or: "Couldn't load your connections."))
+            state = .failed(message: failure.message(or: Self.unread))
         } catch {}
     }
 
@@ -144,6 +148,7 @@ final class PosConnectionsModel {
         guard busy == nil else { return }
         busy = provider
         note = nil
+        noteAbout = provider
         do {
             try await work()
             catalogChanges += 1
