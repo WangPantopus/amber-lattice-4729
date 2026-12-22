@@ -200,6 +200,8 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                                 // The tips keep today's own inset (20 pt); the page's cards sit 16 pt in.
                                 ownerTop()
                                     .padding(.horizontal, Spacing.s4 - Spacing.s5)
+                                    // In two columns they start level with the card beside them, without their room above.
+                                    .padding(.top, blocksSplit ? -Spacing.s4 : Spacing.s0)
                             }
                             tabContent
                         }
