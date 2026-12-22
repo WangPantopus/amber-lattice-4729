@@ -437,7 +437,7 @@ public extension ListOfRowsView {
 }
 
 private extension ListOfRowsView {
-    func emptyPage(_ content: EmptyContent) -> some View {
+    func emptyPage(_ content: ListOfRowsState.EmptyContent) -> some View {
         // Scrollable and at least the full height it had, so a pull
         // refreshes an empty list too (an emptied My posts tab never
         // reloaded) and a large text size scrolls instead of clipping.
