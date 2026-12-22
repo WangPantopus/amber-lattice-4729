@@ -180,6 +180,14 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
             footerView
         }
         .padding(.bottom, Spacing.s6)
+        // One group alone, on a big screen: no wider than a switch still reads as its words' own, centred.
+        .frame(maxWidth: WideLayout.isBigScreen && groups.count == 1 ? Self.oneGroupWidth : .infinity)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The widest one group alone gets on a big screen.
+    private static var oneGroupWidth: CGFloat {
+        560
     }
 
     /// iPad: the groups in two columns where the window holds them (`WideColumns`), the first groups in the leading
