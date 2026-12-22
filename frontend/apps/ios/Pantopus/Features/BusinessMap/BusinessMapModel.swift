@@ -73,6 +73,9 @@ final class BusinessMapModel {
     @ObservationIgnored private var glidingUntil: Date?
     /// Something the person tapped moved the map (a pin, a count, the rail): MapKit's `positionedByUser` is only for fingers.
     @ObservationIgnored private var flew = false
+    /// The map opened with its chosen pin in place (`openAt`): the glide that follows a choice isn't needed. It would go
+    /// there at the zoom the map was left at, and leave what is there unread.
+    @ObservationIgnored private var opensInPlace = false
     @ObservationIgnored private var started = false
     /// True once `start()` has said where a first visit opens; nothing is kept as "where the map was left" before.
     @ObservationIgnored private var opened = false
@@ -303,13 +306,15 @@ final class BusinessMapModel {
     /// Pantopus businesses gather when nearer than a pill's room; listings when their dots would touch. In a wide view
     /// the Pantopus businesses gather into one pill per area ("14 on Pantopus").
     private func regroup() {
+        let wide = searchPins == nil && (mode == .cells || mode == .zoomIn)
+        var all = items
+        // The place the map was opened on has its pin at once, before the map's own answer holds it.
+        if !wide, let chosen, !all.contains(where: { $0.id == chosen.id }) { all.append(chosen) }
         guard let region, mapSize.width > 0, mapSize.height > 0 else {
-            groups = items.map { BusinessPinGroup(lead: $0, members: [$0]) }
+            groups = all.map { BusinessPinGroup(lead: $0, members: [$0]) }
             return
         }
         let perPoint = (region.span.latitudeDelta / Double(mapSize.height), region.span.longitudeDelta / Double(mapSize.width))
-        let wide = searchPins == nil && (mode == .cells || mode == .zoomIn)
-        let all = items
         let businesses = all.filter(\.isOnPantopus)
         let listed = all.filter { !$0.isOnPantopus }
         let pills = wide ? (perPoint.0 * 60, perPoint.1 * 140) : (perPoint.0 * 44, perPoint.1 * 120)
@@ -374,6 +379,10 @@ final class BusinessMapModel {
     /// A swiped card or a row: the map glides (same zoom) so the pin lands in the middle of the part left open, from
     /// `openTop` to `openBottom` (fractions of the map's height).
     func glide(to coordinate: CLLocationCoordinate2D, openTop: CGFloat, openBottom: CGFloat) {
+        guard !opensInPlace else {
+            opensInPlace = false
+            return
+        }
         guard let region else { return }
         let middle = Double((openTop + openBottom) / 2)
         let latitude = coordinate.latitude - (0.5 - middle) * region.span.latitudeDelta
@@ -420,6 +429,7 @@ extension BusinessMapModel {
     /// Opens on one place, its pin in the part of the map above the sheet.
     func openAt(_ coordinate: CLLocationCoordinate2D) {
         flew = true
+        opensInPlace = true
         let span = Self.addressSpan
         let centre = CLLocationCoordinate2D(latitude: coordinate.latitude - span.latitudeDelta * 0.17, longitude: coordinate.longitude)
         position = .region(MKCoordinateRegion(center: centre, span: span))
