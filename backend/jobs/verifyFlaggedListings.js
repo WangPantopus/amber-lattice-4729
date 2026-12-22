@@ -71,6 +71,8 @@ const GIVE_UP_AFTER_GONE = 20;
 const MOST_ERRORS = 20;
 const NOT_OPENED = new Set(['fetch_failed', 'timeout']);
 const NO_ANSWER = new Set([...NOT_OPENED, 'robots_disallowed']);
+// The registry can't say: it has no release for the county now, or one past its date.
+const CANT_SAY = new Set(['no_release', 'withdrawn', 'release_past_date']);
 // The street addresses kept of one page's words.
 const MOST_STREETS = 3000;
 const REREAD_DAYS = 30;
@@ -294,7 +296,7 @@ async function problemWith(listing, place) {
   const box = detectCMRA_POBox({ address: street });
   if (box.is_po_box || box.is_cmra || BOX_IN_A_SUITE.test(street)) return { why: 'mail_drop' };
   const found = await onRecord({ line1: street, city, state: place.state, zip: zipcode });
-  if (!found) return { why: 'registry_unavailable' };
+  if (!found || CANT_SAY.has(found.reason)) return { why: 'registry_unavailable' };
   const [lng, lat] = Array.isArray(found.record?.point) ? found.record.point.map(Number) : [];
   if (!['exact', 'building_only'].includes(found.match) || !Number.isFinite(lat) || !Number.isFinite(lng)) return { why: 'not_on_record' };
   if (found.record.use === 'r') return { why: 'home' };
@@ -391,7 +393,10 @@ async function keepUp(pages, count, until) {
   await checkListings(catalog.listingsById(own.map((correction) => correction.pantopus_id)), pages, async (listing, result) => {
     const correction = overrides.get(listing.pantopus_id);
     const now = new Date().toISOString();
-    if (result.point && sameHouse(result.place.key, compactKey(correction.street, correction.zipcode, correction.state))) {
+    // It was on record when it was made: a registry that can't say just now is no reason to bring the old address back.
+    const given = (result.point || result.why === 'registry_unavailable')
+      && sameHouse(result.place.key, compactKey(correction.street, correction.zipcode, correction.state));
+    if (given) {
       await change(correction, { override_updated_at: now });
       count('still_right');
     } else if (result.place || ['agrees', 'page_agrees'].includes(result.why)) {
