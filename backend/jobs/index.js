@@ -35,6 +35,7 @@
 //   - catalogImportCleanup       → daily at 05:10 UTC (Wave D: a catalog import's items, seven days after it was made)
 //   - aroundYouFeeds             → hourly at :36 (Around you: wildfires, federal notices, road projects, calendars)
 //   - publicRecordsLoad          → daily at 10:40 UTC (fast business onboarding: state and federal registries; off until PUBLIC_RECORDS_LOAD)
+//   - verifyFlaggedListings      → daily at 09:20 UTC (business map: what a listing's own website gives as its address)
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
@@ -159,6 +160,8 @@ const catalogImportCleanup = require('./catalogImportCleanup');
 const aroundYouFeeds = require('./aroundYouFeeds');
 // Fast business onboarding: public registries into PublicBusinessRecord
 const publicRecordsLoad = require('./publicRecordsLoad');
+// The business map: flagged listings against their own websites
+const verifyFlaggedListings = require('./verifyFlaggedListings');
 // Fast business onboarding: the business file's expiry and status alerts (F2)
 const businessFileAlerts = require('./businessFileAlerts');
 const sweepOverdueInvoices = require('./sweepOverdueInvoices');
@@ -961,6 +964,15 @@ function startJobs(options = {}) {
   // PUBLIC_RECORDS_LOAD names, each when its cadence says it is due, into PublicBusinessRecord. Does nothing while
   // PUBLIC_RECORDS_LOAD is empty, the default; one server at a time.
   scheduleCron('40 10 * * *', wrapJob('publicRecordsLoad', publicRecordsLoad), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Listing addresses against their websites (business map) ───
+  // Daily at 09:20 UTC (1:20 AM Pacific): the next listings the monthly catalog flagged, at most 3 hours. A site that
+  // gives another address corrects the listing, and an admin decides where nothing shows that it isn't somebody's home.
+  // Nothing to do once a catalog's list is done, or with a catalog that has no flags; one server at a time.
+  scheduleCron('20 9 * * *', wrapJob('verifyFlaggedListings', verifyFlaggedListings), {
     scheduled: true,
     timezone: 'UTC',
   });
