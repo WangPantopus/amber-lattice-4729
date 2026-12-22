@@ -1194,14 +1194,31 @@ public struct FeedView: View {
             }
             .task { await returnToReadingPost(proxy) }
             .arrowKeysMove(
-                selection: $keyedPostId,
+                selection: Binding(get: { keyedPlace(in: rows) }, set: { moveKeys(to: $0, in: rows) }),
                 through: rows.filter { !$0.actions.isSeeded }.map(\.id),
                 scrollingWith: proxy
             ) { postId in
-                onOpenPost(postId)
+                // Only a post that is marked opens, not the place the keys would start from.
+                if postId == keyedPostId { onOpenPost(postId) }
             }
         }
         .accessibilityIdentifier("pulseFeedList")
+    }
+
+    /// Where the arrow keys go on from: the marked post or, before any is marked, the reader's place down the list, so
+    /// the first press never takes them back to the top.
+    private func keyedPlace(in rows: [PulsePostCardContent]) -> String? {
+        if let keyedPostId, rows.contains(where: { $0.id == keyedPostId }) { return keyedPostId }
+        guard !viewModel.readsFeedTop, let place = rows.firstIndex(where: { $0.id == viewModel.readingPostId }) else { return nil }
+        return rows[place...].first { !$0.actions.isSeeded }?.id
+    }
+
+    /// The marked post is where the reader is, for a turn or a fold that re-wraps the list, as if they had scrolled to it.
+    private func moveKeys(to postId: String?, in rows: [PulsePostCardContent]) {
+        keyedPostId = postId
+        guard let postId else { return }
+        viewModel.readingPostId = postId
+        viewModel.readsFeedTop = postId == rows.first?.id
     }
 
     /// Puts the reader's post back at the top of the list after a fold or a
