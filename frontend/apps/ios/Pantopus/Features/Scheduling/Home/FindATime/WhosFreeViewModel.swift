@@ -91,8 +91,6 @@ final class WhosFreeViewModel {
     var actionError: String?
 
     private var showsWholeWeek = false
-    /// The phone's grid was on Day before the whole week showed: it comes back to that.
-    private var comesBackToDay = false
     /// The last answer and the day it starts on, to draw the whole week from when a phone-wide Week becomes wide.
     private var loaded: Answer?
     /// Counts the loads, so an answer for a day or week no longer shown is dropped.
@@ -188,26 +186,23 @@ final class WhosFreeViewModel {
         Task { await load() }
     }
 
-    /// A big screen shows the whole week, day by day; anything narrower goes back to the phone's grid, as it was.
+    /// A big screen shows the whole week, day by day; anything narrower goes back to the phone's Week, without asking the
+    /// server again at every turn and fold.
     func showWholeWeek(_ shows: Bool) {
         guard shows != showsWholeWeek else { return }
         showsWholeWeek = shows
-        guard shows else {
-            if comesBackToDay { read(.day) }
-            return
-        }
-        comesBackToDay = viewMode == .day
-        if comesBackToDay {
-            read(.week)
+        guard shows else { return }
+        if viewMode == .day {
+            readWeek()
         } else if phase != .loading {
             // The Week it showed, unless that was read on an earlier day. One being read draws itself when it comes.
-            if let loaded, loaded.today == today { buildWeek(from: loaded) } else { read(.week) }
+            if let loaded, loaded.today == today { buildWeek(from: loaded) } else { readWeek() }
         }
     }
 
-    private func read(_ mode: ViewMode) {
-        viewMode = mode
-        // Before the first load there is nothing to load again: it asks for this itself.
+    private func readWeek() {
+        viewMode = .week
+        // Before the first load there is nothing to load again: it asks for the week itself.
         guard loadCount > 0 else { return }
         phase = .loading
         Task { await load() }
@@ -221,8 +216,8 @@ final class WhosFreeViewModel {
         // Each member's free slots by the day they start on.
         let slotsByDay = answer.free.freeByMember.mapValues { slots in
             Dictionary(grouping: slots) { slot -> Int? in
-                guard let start = SchedulingTime.parseUTC(slot.start) else { return nil }
-                return calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: start)).day
+                guard let start = SchedulingTime.parseUTC(slot.start), start >= today else { return nil }
+                return calendar.dateComponents([.day], from: today, to: start).day
             }
         }
         week = (0..<7).map { offset in
