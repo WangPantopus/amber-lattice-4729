@@ -193,6 +193,16 @@ struct ReinventedMomentPostingHost: ViewModifier {
         return first
     }
 
+    private func readList(leading own: ReinventedOwnFirst?, leavingExplore: Bool, miles: Int) async {
+        if let own {
+            await model.lead(with: own)
+        } else if leavingExplore {
+            await model.pick(reach: "around", miles: miles)
+        } else {
+            await model.refresh(forgettingKept: true)
+        }
+    }
+
     private func handleFinished() {
         let spot = uploads.liveSpot
         uploads.liveSpot = nil
@@ -214,13 +224,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
         let miles = model.miles
         Task {
             async let mapDone: Void = map.rereadAndAwait(in: destination)
-            async let listDone: Void = if let own {
-                model.lead(with: own)
-            } else if leaveExplore {
-                model.pick(reach: "around", miles: miles)
-            } else {
-                model.refresh(forgettingKept: true)
-            }
+            async let listDone: Void = readList(leading: own, leavingExplore: leaveExplore, miles: miles)
             async let stripDone: Void = strip.read()
             _ = await (mapDone, listDone, stripDone)
             // The flight's landing cancels the read above (`moved(to:)`) and the map reads again where it rests. Until
