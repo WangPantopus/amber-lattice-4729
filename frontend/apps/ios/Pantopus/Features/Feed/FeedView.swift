@@ -1236,10 +1236,8 @@ public struct FeedView: View {
                 Task { await scrollBack(to: postId, proxy: proxy) }
             }
             .task { await returnToReadingPost(proxy) }
-            .onChange(of: order) { before, now in
-                // The marked post went away (Hide, Mute, deleted): the mark goes to the one that took its place.
-                guard let gone = keyedPostId, !now.contains(gone), let at = before.firstIndex(of: gone) else { return }
-                moveKeys(to: before[at...].first(where: now.contains) ?? before[..<at].last(where: now.contains), in: rows)
+            .onChange(of: PulseKeyedOrder(list: viewModel.listReplacements, ids: order)) { before, now in
+                if let keyedPostId, !now.ids.contains(keyedPostId) { self.keyedPostId = now.place(of: keyedPostId, in: before) }
             }
             .arrowKeysMove(
                 selection: Binding(get: { keyedPlace(in: rows) }, set: { moveKeys(to: $0, in: rows) }),
