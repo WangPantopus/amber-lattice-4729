@@ -46,7 +46,9 @@ struct SchedulingWideTable<Table: View, Stack: View>: View {
                 stack()
             }
         }
-        .frame(maxWidth: .infinity)
+        // The room the page offers, not the rows', whose widths come from it: with no minimum of its own the table gets
+        // narrower again when an iPad turns upright.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
         // The open Duo's reading column is narrower than two columns: ask for the window's width, as `WideColumns` does.
