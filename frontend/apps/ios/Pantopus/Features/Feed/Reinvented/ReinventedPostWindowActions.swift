@@ -67,6 +67,7 @@ struct ReinventedPostWindowActions: View {
             .padding(.horizontal, Spacing.s2)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .pulseRepostChooser(

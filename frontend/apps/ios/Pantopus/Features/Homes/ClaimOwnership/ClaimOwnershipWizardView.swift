@@ -148,13 +148,23 @@ public struct ClaimOwnershipWizardView: View {
             .accessibilityIdentifier("claimOwnershipWizard")
     }
 
-    /// The upload step has the picked document beside it on a big screen; the other steps keep the room, and so does the
-    /// bill check, whose step draws the photo itself.
+    /// The home and the document stand beside every step on a big screen, so the page keeps its two sides from the first
+    /// step to the last. The bill check keeps the room: its step draws the photo itself.
     private var shell: WizardShell<some View> {
         let shell = WizardShell(model: viewModel, scrollResetID: viewModel.currentStep) { stepContent }
-        guard viewModel.currentStep == .upload, !viewModel.isBillCheck else { return shell }
-        return shell.livePreview {
-            ClaimFilesBeside(files: viewModel.pickedFiles) { openedSlot = $0 }
+        guard !viewModel.isBillCheck else { return shell }
+        // A page that is read: it takes the whole column.
+        return shell.livePreview(contentWidth: .infinity) {
+            ClaimBeside(
+                step: viewModel.currentStep,
+                homeLabel: viewModel.startContent.homeLabel,
+                // Asking a verified owner sends no document.
+                sendsDocument: viewModel.selectedStartMethod == .verifyOwnership || viewModel.currentStep != .start,
+                files: viewModel.pickedFiles
+            ) { slot in
+                // While the claim is sent it can ask a question, which can't show under an open document.
+                if !viewModel.isSubmitting { openedSlot = slot }
+            }
         }
     }
 

@@ -34,7 +34,7 @@ export default function BusinessTabBar({ businessId }: { businessId: string }) {
                   isActive ? 'text-violet-700 dark:text-violet-300' : 'text-app-text-secondary'
                 }`}>
                 <Icon className="h-6 w-6" strokeWidth={isActive ? 2.25 : 1.75} aria-hidden />
-                <span className="max-w-full truncate px-0.5">{row.section.barLabel ?? row.section.label}</span>
+                <span className="-mb-0.5 max-w-full truncate px-0.5 pb-0.5">{row.section.barLabel ?? row.section.label}</span>
                 {count > 0 && (
                   <span aria-hidden className="absolute left-1/2 top-0.5 ml-1 min-w-[18px] rounded-full border-2 border-app-surface bg-red-600 px-1 text-center text-[10px] font-bold leading-[14px] text-white">
                     {count > 99 ? '99+' : count}

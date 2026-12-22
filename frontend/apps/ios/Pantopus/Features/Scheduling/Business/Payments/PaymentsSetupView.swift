@@ -35,9 +35,10 @@ struct PaymentsSetupView: View {
             BizTopBar(title: "Payments") { dismiss() }
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .overlay(alignment: .top) { actionToast }
+        .overlay(alignment: .top) { actionToast.besideFold() }
         .accessibilityIdentifier("scheduling.paymentsSetup")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
@@ -87,7 +88,7 @@ extension PaymentsSetupView {
 
                 Color.clear.frame(height: Spacing.s8)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s2)
         }
     }

@@ -14,6 +14,8 @@ import SwiftUI
 
 struct GoodsItemSection: View {
     let dispatch: DispatchDTO
+    /// Where it is drawn: beside the panel that holds the item, its steps alone.
+    let room: DispatchRoom
     @State private var actions: GoodsItemActions
     @State private var offerText = ""
     @State private var window: DispatchWindowDTO?
@@ -22,9 +24,12 @@ struct GoodsItemSection: View {
     @State private var noteFor: GoodsOfferDTO?
     @State private var note = ""
     @State private var photos = DispatchPhotoTray()
+    /// An offer's narrowest card on a big screen; it grows with the text.
+    @ScaledMetric private var narrowestOffer: CGFloat = 260
 
-    init(dispatch: DispatchDTO, model: DispatchDetailModel) {
+    init(dispatch: DispatchDTO, model: DispatchDetailModel, room: DispatchRoom = .phone) {
         self.dispatch = dispatch
+        self.room = room
         _actions = State(initialValue: GoodsItemActions(
             dispatchId: dispatch.id,
             reload: { await model.load() },
@@ -42,7 +47,9 @@ struct GoodsItemSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            if let specs = goods?.item?.itemSpecs { itemPanel(specs) }
+            if !room.isBeside, let specs = goods?.item?.itemSpecs {
+                GoodsItemPanel(dispatch: dispatch, specs: specs, room: room.width)
+            }
             if goods?.item?.side == "want" { wantPanel }
             if dispatch.role == "requester", !(goods?.offers ?? []).isEmpty { offersPanel }
             if dispatch.role != "requester", goods?.item?.side != "want" { prospectPanel }
@@ -67,85 +74,78 @@ struct GoodsItemSection: View {
         }
     }
 
-    private func itemPanel(_ specs: GoodsItemSpecsDTO) -> some View {
-        DispatchPanel(identifier: "goods.item") {
-            if !specs.photos.isEmpty { DispatchPhotoStrip(photos: specs.photos, size: 110) }
-            Text(specs.title ?? "An item")
-                .scaledFont(17, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
-            if let terms = goods?.item?.terms { termsRows(terms) }
-            if let condition = specs.condition { QuoteAmountRow(
-                label: "Condition",
-                text: condition.replacingOccurrences(of: "_", with: " ").capitalized
-            ) }
-            if let words = specs.description, !words.isEmpty {
-                Text(words).scaledFont(14).foregroundStyle(Theme.Color.appText).fixedSize(horizontal: false, vertical: true)
+    /// The owner's offers: one tap to approve (their card is held first), a quiet decline. On a big screen they are
+    /// cards next to each other, to compare.
+    @ViewBuilder private var offersPanel: some View {
+        let offers = goods?.offers ?? []
+        if let width = room.width {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("Offers")
+                    .scaledFont(16, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                DispatchCardRows(items: offers, room: width, narrowest: narrowestOffer, most: 2) { offer in
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        offerFacts(offer)
+                        Spacer(minLength: 0)
+                        offerButtons(offer)
+                    }
+                    .padding(Spacing.s3)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                            .stroke(Theme.Color.appBorder, lineWidth: 1)
+                    )
+                    .accessibilityElement(children: .contain)
+                }
             }
-            ForEach(Array(specs.facts.enumerated()), id: \.offset) { _, fact in QuoteAmountRow(label: fact.label, text: fact.value) }
-            if dispatch.role == "requester", let floor = goods?.floorCents, !DispatchStatusLook.isClosed(dispatch.status ?? "") {
-                DispatchNote(
-                    text: "Offers under \(BusinessMoneyFormat.money(floor)) are turned away quietly. Only you see this.",
-                    icon: .shieldCheck
-                )
-            }
-            if let comps = specs.comps?.sentence, dispatch.role == "requester" { DispatchNote(text: comps, icon: .trendingUp) }
-            if let distance = goods?.distanceLabel, dispatch.role != "requester" {
-                QuoteAmountRow(label: "Where", text: [dispatch.areaLabel, distance].compactMap { $0 }.joined(separator: " \u{00B7} "))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("goods.offers")
+        } else {
+            DispatchPanel(identifier: "goods.offers") {
+                DispatchHeading(text: "Offers")
+                ForEach(offers) { offer in
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        offerFacts(offer)
+                        offerButtons(offer)
+                    }
+                    Divider()
+                }
             }
         }
     }
 
     @ViewBuilder
-    private func termsRows(_ terms: GoodsTermsDTO) -> some View {
-        switch dispatch.routeMode {
-        case "item_sale": if let ask = terms
-            .askCents { QuoteAmountRow(label: "Price", text: BusinessMoneyFormat.money(ask), isTotal: true) }
-        case "item_rent":
-            if let day = terms.rentDayCents { QuoteAmountRow(label: "Per day", text: BusinessMoneyFormat.money(day), isTotal: true) }
-            if let deposit = terms.depositCents, deposit > 0 { QuoteAmountRow(
-                label: "Refundable deposit",
-                text: BusinessMoneyFormat.money(deposit)
-            ) }
-        case "item_borrow": QuoteAmountRow(label: "To borrow", text: terms.maxDays.map { "up to \($0) days" } ?? "Free")
-        default: QuoteAmountRow(label: "Free", text: "$0")
+    private func offerFacts(_ offer: GoodsOfferDTO) -> some View {
+        HStack {
+            Text(offer.amountText ?? (dispatch.routeMode == "item_sale" ? "" : "Wants it"))
+                .scaledFont(17, weight: .bold)
+            Spacer()
+            Text([offer.fromName, offer.fromDistance].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                .scaledFont(12.5)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        if let when = offer.window?.shown { QuoteAmountRow(label: "Pickup", text: when) }
+        if offer.state == "approved_pay_now" {
+            DispatchNote(text: "Approved. Waiting for their card.", icon: .clock)
         }
     }
 
-    /// The owner's offers: one tap to approve (their card is held first), a quiet decline.
-    private var offersPanel: some View {
-        DispatchPanel(identifier: "goods.offers") {
-            DispatchHeading(text: "Offers")
-            ForEach(goods?.offers ?? []) { offer in
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    HStack {
-                        Text(offer.amountText ?? (dispatch.routeMode == "item_sale" ? "" : "Wants it"))
-                            .scaledFont(17, weight: .bold)
-                        Spacer()
-                        Text([offer.fromName, offer.fromDistance].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                            .scaledFont(12.5)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                    if let when = offer.window?.shown { QuoteAmountRow(label: "Pickup", text: when) }
-                    if offer.state == "approved_pay_now" {
-                        DispatchNote(text: "Approved. Waiting for their card.", icon: .clock)
-                    }
-                    HStack(spacing: Spacing.s2) {
-                        if offer.can?.approve == true {
-                            PrimaryButton(title: "Approve", isLoading: actions.working == "approve.\(offer.id)") {
-                                note = ""
-                                noteFor = offer
-                            }
-                            .accessibilityIdentifier("goods.offer.approve.\(offer.id)")
-                        }
-                        if offer.can?.decline == true {
-                            GhostButton(title: "Decline", isLoading: actions.working == "decline.\(offer.id)") {
-                                await actions.decline(offer)
-                            }
-                            .accessibilityIdentifier("goods.offer.decline.\(offer.id)")
-                        }
-                    }
+    private func offerButtons(_ offer: GoodsOfferDTO) -> some View {
+        HStack(spacing: Spacing.s2) {
+            if offer.can?.approve == true {
+                PrimaryButton(title: "Approve", isLoading: actions.working == "approve.\(offer.id)") {
+                    note = ""
+                    noteFor = offer
                 }
-                Divider()
+                .accessibilityIdentifier("goods.offer.approve.\(offer.id)")
+            }
+            if offer.can?.decline == true {
+                GhostButton(title: "Decline", isLoading: actions.working == "decline.\(offer.id)") {
+                    await actions.decline(offer)
+                }
+                .accessibilityIdentifier("goods.offer.decline.\(offer.id)")
             }
         }
     }
@@ -321,6 +321,19 @@ struct GoodsItemSection: View {
 }
 
 extension GoodsItemSection {
+    /// There is more than the item to show: offers, a next step or the record of how it went. The owner's own item that
+    /// nobody has asked for yet is a page of its own.
+    static func hasSteps(_ dispatch: DispatchDTO) -> Bool {
+        let goods = dispatch.goods
+        if goods?.item?.side == "want" { return goods?.item?.itemSpecs != nil }
+        if dispatch.role != "requester" { return true }
+        if !(goods?.offers ?? []).isEmpty || GoodsEndingsPanel.shows(dispatch) { return true }
+        if DispatchStatusLook.isClosed(dispatch.status ?? "") {
+            return goods?.otherPartyName != nil || !(dispatch.help?.payments ?? []).isEmpty
+        }
+        return ["scheduled", "in_motion", "reported_done"].contains(dispatch.status ?? "")
+    }
+
     /// The record once it is over: with whom, and the money as it ended (the owner reads what they get and when).
     @ViewBuilder private var recordPanel: some View {
         let payments = dispatch.help?.payments ?? []

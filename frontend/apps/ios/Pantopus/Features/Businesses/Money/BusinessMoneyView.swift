@@ -4,8 +4,8 @@
 //
 //  The business Money hub, reached from the owner screen's "Money & legal"
 //  section when `GET /api/businesses/:id/money` says `can_view`:
-//    · Overview — paid out this month, on its way and tips (from the
-//      statement, while it's on), with Send and the Counter QR.
+//    · Overview — Counter QR, Pay link and Send invoice, then paid out this
+//      month, on its way and tips (from the statement, while it's on).
 //    · Invoices & links — the latest few; "See all" opens the full list.
 //    · Latest payments — each opens its payment and refund sheet.
 //    · Statement, People you know and Payouts (the Stripe Connect screen).
@@ -75,21 +75,7 @@ public struct BusinessMoneyView: View {
                     canRefund: viewModel.canRefund
                 ) { Task { await viewModel.refresh() } }
             }
-            .confirmationDialog(
-                voidTarget?.voidWords.title ?? "Void invoice?",
-                isPresented: Binding(get: { voidTarget != nil }, set: { if !$0 { voidTarget = nil } }),
-                titleVisibility: .visible,
-                presenting: voidTarget
-            ) { row in
-                Button(row.voidWords.confirm, role: .destructive) {
-                    let id = row.id
-                    voidTarget = nil
-                    Task { await viewModel.voidInvoice(id: id) }
-                }
-                Button(row.voidWords.keep, role: .cancel) { voidTarget = nil }
-            } message: { row in
-                Text(row.voidWords.message)
-            }
+            .modifier(voidQuestion(.screen))
             .overlay(alignment: .bottom) {
                 if let toast = viewModel.toast {
                     ToastView(message: toast)
@@ -99,6 +85,13 @@ public struct BusinessMoneyView: View {
                         .dismissToast(after: toast, minimum: 2.5) { viewModel.toast = nil }
                 }
             }
+    }
+
+    /// What Void asks first, from the screen on a phone and at the card's button on a big screen.
+    private func voidQuestion(_ place: DialogPlace) -> BusinessInvoiceVoidQuestion {
+        BusinessInvoiceVoidQuestion(target: $voidTarget, place: place) { id in
+            Task { await viewModel.voidInvoice(id: id) }
+        }
     }
 
     /// Void follows the server's `finance.manage`.
@@ -158,12 +151,8 @@ public struct BusinessMoneyView: View {
         case .loaded:
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
-                    BusinessMoneyOverview(
-                        viewModel: viewModel,
-                        onSend: { openSend(.named) },
-                        onCounterQR: { openSend(.counterQR) }
-                    )
-                    .padding(.top, 14)
+                    BusinessMoneyOverview(viewModel: viewModel) { openSend($0) }
+                        .padding(.top, 14)
                     if viewModel.access?.payoutsReady == false {
                         payoutsBanner
                             .padding(.top, Spacing.s3)
@@ -242,6 +231,7 @@ public struct BusinessMoneyView: View {
                             showsPayLinks: viewModel.showsPayLinks,
                             showsExtras: true,
                             onVoid: voidAction,
+                            voidQuestion: voidQuestion,
                             onOpenPayment: openPaymentAction
                         ) { viewModel.toast = ToastMessage(text: "Link copied.", kind: .success) }
                     }

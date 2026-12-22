@@ -55,19 +55,26 @@ public struct BusinessCatalogView: View {
 
     /// Drawn as Business Mode's Catalog · Items & stock (2026-12-20): the tab's header replaces the bar; its action stays.
     private let embedded: Bool
+    private let rights: BusinessCatalogRights
+    /// Counts what changed the catalog from beside this screen (the tab's registers): it is read again.
+    private let changes: Int
 
-    public init(
+    init(
         businessId: String,
         onBack: @escaping @MainActor () -> Void,
         onOpenLocations: (@MainActor () -> Void)? = nil,
         onOpenPayments: (@MainActor () -> Void)? = nil,
-        embedded: Bool = false
+        embedded: Bool = false,
+        rights: BusinessCatalogRights = BusinessCatalogRights(),
+        changes: Int = 0
     ) {
         _viewModel = State(initialValue: BusinessCatalogViewModel(businessId: businessId))
         self.onBack = onBack
         self.onOpenLocations = onOpenLocations
         self.onOpenPayments = onOpenPayments
         self.embedded = embedded
+        self.rights = rights
+        self.changes = changes
     }
 
     /// Test / preview seam — inject a view-model that skips the network.
@@ -77,24 +84,48 @@ public struct BusinessCatalogView: View {
         onOpenLocations = nil
         onOpenPayments = nil
         embedded = false
+        rights = BusinessCatalogRights()
+        changes = 0
+    }
+
+    /// The categories, for someone who may change them.
+    private var categoriesAction: ContentDetailTopBarAction? {
+        guard rights.manages else { return nil }
+        return ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
+            Task { @MainActor in showsCategories = true }
+        }
     }
 
     public var body: some View {
-        ListBesideDetail(opened: $form.opened) { beside in
-            catalog(beside: beside)
-        } detail: { target in
-            editor(
-                target,
-                listed: viewModel.state.items.first { $0.id == target.id },
-                error: besideError
-            ) { form.close() } onSave: { await saveBeside($0, to: target) }
-                .readableColumn()
-        } placeholder: {
-            placeholder
+        Group {
+            if rights.edits {
+                ListBesideDetail(opened: $form.opened) { beside in
+                    catalog(beside: beside)
+                } detail: { target in
+                    editor(
+                        target,
+                        listed: viewModel.state.items.first { $0.id == target.id },
+                        error: besideError
+                    ) { form.close() } onSave: { await saveBeside($0, to: target) }
+                        .readableColumn()
+                } placeholder: {
+                    placeholder
+                }
+            } else {
+                // Nothing opens from it, so nothing is kept free beside it.
+                catalog(beside: false)
+            }
         }
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("businessCatalog")
         .task { await viewModel.load() }
+        .onChange(of: changes) { _, _ in Task { await viewModel.refresh() } }
+        // The role was changed while an item was open: nothing left here to save.
+        .onChange(of: rights.edits) { _, edits in
+            guard !edits else { return }
+            form.close()
+            editorTarget = nil
+        }
         .asksBeforeDiscarding($form, leave: onBack)
         .onChange(of: form.item) { _, _ in besideError = nil }
         .onChange(of: viewModel.state) { _, state in closeIfGone(state) }
@@ -122,6 +153,7 @@ public struct BusinessCatalogView: View {
             CatalogImportSheet(
                 businessId: viewModel.businessId,
                 templates: viewModel.importTemplates,
+                canManageTills: rights.manages,
                 onOpenLocations: onOpenLocations,
                 onOpenPayments: onOpenPayments
             ) { changed in
@@ -132,39 +164,24 @@ public struct BusinessCatalogView: View {
         }
         .onChange(of: editorTarget?.id) { _, _ in viewModel.clearMutationError() }
         .onChange(of: showsCategories) { _, _ in viewModel.clearMutationError() }
-        .confirmationDialog(
-            "Archive item",
-            isPresented: Binding(
-                get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingDelete
-        ) { row in
-            Button("Archive", role: .destructive) {
-                pendingDelete = nil
-                archive(row.id)
-            }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
-        } message: { row in
-            Text("Archive “\(row.name)”? It disappears from your page but stays in your records.")
-        }
+        .modifier(archiveQuestion(.screen))
+    }
+
+    private func archiveQuestion(_ place: DialogPlace) -> CatalogArchiveQuestion {
+        CatalogArchiveQuestion(target: $pendingDelete, place: place) { archive($0) }
     }
 
     private func catalog(beside: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
-            let categories = ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
-                Task { @MainActor in showsCategories = true }
-            }
             if embedded {
-                EmbeddedTopAction(action: categories)
+                EmbeddedTopAction(action: categoriesAction)
             } else {
-                ContentDetailTopBar(title: "Catalog", onBack: { if form.canLeave() { onBack() } }, action: categories)
+                ContentDetailTopBar(title: "Catalog", onBack: { if form.canLeave() { onBack() } }, action: categoriesAction)
             }
             stateBody(for: viewModel.state, beside: beside)
         }
         .background(Theme.Color.appBg)
-        .overlay(alignment: .bottom) { dock(beside: beside) }
+        .overlay(alignment: .bottom) { if rights.edits { dock(beside: beside) } }
         // The keyboard is the open form's: Add item stays where it was.
         .ignoresSafeArea(beside ? .keyboard : [], edges: .bottom)
     }
@@ -228,10 +245,12 @@ public struct BusinessCatalogView: View {
         EmptyState(
             icon: .tag,
             headline: "No catalog items yet",
-            subcopy: "Add the services or products you sell so people can see what you offer and what it costs.",
-            cta: EmptyState.CTA(title: "Add item") {
-                await MainActor.run { open(.create, beside: beside) }
-            },
+            subcopy: rights.edits
+                ? "Add the services or products you sell so people can see what you offer and what it costs."
+                : "What this business sells shows up here once it is added.",
+            cta: rights.edits
+                ? EmptyState.CTA(title: "Add item") { await MainActor.run { open(.create, beside: beside) } }
+                : nil,
             tint: Theme.Color.businessBg,
             accent: Theme.Color.business
         )
@@ -258,6 +277,7 @@ public struct BusinessCatalogView: View {
                 ForEach(Array(content.items.enumerated()), id: \.element.id) { index, row in
                     BusinessCatalogItemCard(
                         row: row,
+                        rights: rights,
                         isChangingStock: viewModel.changingStock.contains(row.id),
                         onStock: { inStock in Task { await viewModel.setInStock(inStock, itemId: row.id) } },
                         canMoveUp: index > 0 && !viewModel.isMutating,
@@ -266,7 +286,8 @@ public struct BusinessCatalogView: View {
                         onMoveUp: { Task { await viewModel.move(itemId: row.id, direction: .up) } },
                         onMoveDown: { Task { await viewModel.move(itemId: row.id, direction: .down) } },
                         onDelete: { pendingDelete = row },
-                        isOpen: beside && form.item?.id == row.id
+                        isOpen: beside && form.item?.id == row.id,
+                        archiveQuestion: archiveQuestion
                     )
                 }
             }
@@ -280,7 +301,7 @@ public struct BusinessCatalogView: View {
 
     /// Wave D: only from a server that imports catalogs.
     @ViewBuilder private var importCard: some View {
-        if viewModel.importTemplates != nil {
+        if viewModel.importTemplates != nil, rights.edits {
             CatalogImportCard { isImporting = true }
         }
     }

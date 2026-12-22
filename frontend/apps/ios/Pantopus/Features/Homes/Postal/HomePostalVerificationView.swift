@@ -22,10 +22,12 @@ struct HomePostalVerificationView: View {
         ScrollView {
             // Where the page holds two columns: what this is and where the card goes on the left, what to do now (the
             // code, the address, the steps) on the right. One column (phones, narrow windows) keeps this order.
+            // A short page: on a wide window the pair stands in the middle, each side no wider than its card needs.
             WideColumns { columns }
+                .frame(maxWidth: 2 * 480 + WideLayout.gap)
                 .wideColumnsMargins(Spacing.s5)
                 .padding(.vertical, Spacing.s5)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .wideColumnsScreen()
@@ -95,17 +97,18 @@ struct HomePostalVerificationView: View {
             section(oneTapSteps, .trailing, order: 3, gap: Spacing.s4)
         } else if let status = viewModel.status {
             section(VStack(alignment: .leading, spacing: Spacing.s5) { postcardStatus(status) }, .leading, order: 2)
-            // The card as it will be addressed, while its address is typed beside it.
-            if status.canRequest {
+            // Beside the code's box, where the code is on the card; beside the address's, the card as it will be addressed.
+            if status.canVerify {
+                BesideOnly { PostcardCodeSide(hasSquare: viewModel.fastOptions?.postcardScan == true).padding(.top, Spacing.s5) }
+                    .placeColumn(.leading, order: 3)
+            } else if status.canRequest {
                 BesideOnly { writtenPostcard.padding(.top, Spacing.s5) }
                     .placeColumn(.leading, order: 3)
             }
             section(VStack(alignment: .leading, spacing: Spacing.s5) { currentActions(status) }, .trailing, order: 4)
         } else {
             section(
-                Button("Try again") { Task { await viewModel.open() } }
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("homePostalRetry"),
+                wayOn("Try again", .primary, "homePostalRetry") { await viewModel.open() },
                 .trailing,
                 order: 2
             )
@@ -161,20 +164,18 @@ struct HomePostalVerificationView: View {
             Text(HomePostalMessages.explanation(kind: draft.kind, outcome: result)).scaledFont(16)
             if viewModel.isWorking { ProgressView("Checking…") }
             if viewModel.canAcknowledge {
-                Button(result?.state == "completed" || HomePostalMessages.sentForReview(result) ? "Done" : "Start over") {
-                    Task { await viewModel.acknowledge() }
-                }
-                .frame(minHeight: 44).accessibilityIdentifier("homePostalAcknowledge")
+                let isDone = result?.state == "completed" || HomePostalMessages.sentForReview(result)
+                wayOn(isDone ? "Done" : "Start over", .primary, "homePostalAcknowledge") { await viewModel.acknowledge() }
             } else if result?.isTerminal == true {
-                Button("Try again") { Task { await viewModel.recover(.check) } }
-                    .frame(minHeight: 44).disabled(viewModel.isWorking).accessibilityIdentifier("homePostalSaveProof")
+                wayOn("Try again", .primary, "homePostalSaveProof") { await viewModel.recover(.check) }
+                    .disabled(viewModel.isWorking)
             } else {
-                Button("Check again") { Task { await viewModel.recover(.check) } }
-                    .frame(minHeight: 44).disabled(viewModel.isWorking).accessibilityIdentifier("homePostalCheckOriginal")
-                Button("Try again") { Task { await viewModel.recover(.submit) } }
-                    .frame(minHeight: 44).disabled(viewModel.isWorking).accessibilityIdentifier("homePostalRetryOriginal")
-                Button("Discard attempt") { confirmsCancellation = true }
-                    .frame(minHeight: 44).disabled(viewModel.isWorking).accessibilityIdentifier("homePostalCancel")
+                wayOn("Check again", .primary, "homePostalCheckOriginal") { await viewModel.recover(.check) }
+                    .disabled(viewModel.isWorking)
+                wayOn("Try again", .secondary, "homePostalRetryOriginal") { await viewModel.recover(.submit) }
+                    .disabled(viewModel.isWorking)
+                wayOn("Discard attempt", .secondary, "homePostalCancel") { confirmsCancellation = true }
+                    .disabled(viewModel.isWorking)
             }
         }
         .padding(Spacing.s4)
@@ -203,8 +204,8 @@ struct HomePostalVerificationView: View {
         if status.canResume, let original = status.originalRequest, let address = original["address"] {
             Text("Your postcard isn't sent yet").scaledFont(20, weight: .semibold)
             Text(addressLabel(address)).scaledFont(16).accessibilityIdentifier("homePostalResumeAddress")
-            Button("Send the postcard") { Task { await viewModel.resumeMail() } }
-                .frame(minHeight: 44).disabled(!viewModel.canResumeMail).accessibilityIdentifier("homePostalResume")
+            wayOn("Send the postcard", .primary, "homePostalResume") { await viewModel.resumeMail() }
+                .disabled(!viewModel.canResumeMail)
         }
         mailNextSteps
         if status.canRequest { mailingForm }
@@ -217,9 +218,7 @@ struct HomePostalVerificationView: View {
             if viewModel.permits(.addHome) { navigation("Review address in Add Home", .addHome) }
             if viewModel.permits(.residency) { navigation("Check residency status", .residency) }
         }
-        Button("Refresh") { Task { await viewModel.refresh() } }
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("homePostalRefresh")
+        wayOn("Refresh", .secondary, "homePostalRefresh") { await viewModel.refresh() }
     }
 
     /// The ways on when mail can't prove the address. Each opens a screen that already exists.
@@ -268,8 +267,9 @@ struct HomePostalVerificationView: View {
                 contentType: .streetAddressLine2,
                 identifier: "homePostalLine2"
             )
-            // One row where they fit, as an address is written; under each other on a phone.
-            FittingColumns(minimum: 160, most: 3, spacing: Spacing.s3) {
+            // As an address is written: the city, then the state beside its ZIP, in one row where they fit; under each other
+            // on a phone.
+            FittingColumns(minimum: 332, spacing: Spacing.s3) {
                 PantopusTextField(
                     "City",
                     text: $viewModel.address.city,
@@ -277,20 +277,22 @@ struct HomePostalVerificationView: View {
                     contentType: .addressCity,
                     identifier: "homePostalCity"
                 )
-                PantopusTextField(
-                    "State",
-                    text: $viewModel.address.state,
-                    isRequired: true,
-                    contentType: .addressState,
-                    identifier: "homePostalState"
-                )
-                PantopusTextField(
-                    "ZIP or postal code",
-                    text: $viewModel.address.postalCode,
-                    isRequired: true,
-                    contentType: .postalCode,
-                    identifier: "homePostalZip"
-                )
+                FittingColumns(minimum: 160, spacing: Spacing.s3) {
+                    PantopusTextField(
+                        "State",
+                        text: $viewModel.address.state,
+                        isRequired: true,
+                        contentType: .addressState,
+                        identifier: "homePostalState"
+                    )
+                    PantopusTextField(
+                        "ZIP or postal code",
+                        text: $viewModel.address.postalCode,
+                        isRequired: true,
+                        contentType: .postalCode,
+                        identifier: "homePostalZip"
+                    )
+                }
             }
             PantopusTextField(
                 "Country",
@@ -331,13 +333,12 @@ extension HomePostalVerificationView {
     /// Addressed as the real one is, to whoever lives there.
     private var writtenPostcard: some View {
         let address = viewModel.address
-        return Postcard(
-            recipientName: "Current Resident",
-            street: [address.line1, address.line2].filter { !$0.isEmpty }.joined(separator: ", "),
-            cityZip: [address.city, [address.state, address.postalCode].filter { !$0.isEmpty }.joined(separator: " ")]
-                .filter { !$0.isEmpty }.joined(separator: ", ")
-        )
-        .frame(maxWidth: .infinity)
+        let street = [address.line1, address.line2].filter { !$0.isEmpty }.joined(separator: ", ")
+        let cityZip = [address.city, [address.state, address.postalCode].filter { !$0.isEmpty }.joined(separator: " ")]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+        return PostcardFitting { width in
+            Postcard(recipientName: "Current Resident", street: street, cityZip: cityZip, width: width)
+        }
         .accessibilityIdentifier("homePostalWrittenCard")
     }
 
@@ -347,8 +348,22 @@ extension HomePostalVerificationView {
 
     private func navigation(_ title: String, _ destination: HomePostalNavigation) -> some View {
         Button(title) { if viewModel.permits(destination) { onNavigate(destination) } }
+            .shortPageButton(destination == .home ? .primary : .secondary)
             .frame(minHeight: 44)
             .accessibilityIdentifier("homePostalCurrentAction")
+    }
+
+    /// One of the page's plain ways on: a line of tinted words on a phone, a button on a big screen.
+    private func wayOn(
+        _ title: String,
+        _ kind: ShortPageButtonKind,
+        _ identifier: String,
+        action: @escaping @MainActor () async -> Void
+    ) -> some View {
+        Button(title) { Task { await action() } }
+            .shortPageButton(kind)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier(identifier)
     }
 
     private func addressLabel(_ value: JSONValue) -> String {

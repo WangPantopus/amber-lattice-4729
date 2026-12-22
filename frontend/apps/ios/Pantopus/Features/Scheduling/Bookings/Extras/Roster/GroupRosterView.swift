@@ -25,6 +25,7 @@ struct GroupRosterView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Roster")
             .navigationBarTitleDisplayMode(.inline)
@@ -76,6 +77,8 @@ struct GroupRosterView: View {
                     pending: viewModel.pendingCount,
                     accent: theme.accent
                 )
+                // On a big screen a card over the note, not one across the window.
+                .frame(maxWidth: WideLayout.isBigScreen ? 560 : .infinity)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
 
@@ -152,7 +155,6 @@ struct GroupRosterView: View {
                     pending: viewModel.pendingCount,
                     accent: theme.accent
                 )
-                .padding(.horizontal, Spacing.s4)
                 .schedulingSection(.leading, order: 0, alignment: .center)
 
                 if !viewModel.seated.isEmpty {
@@ -196,10 +198,10 @@ struct GroupRosterView: View {
 
                 if let actionError = viewModel.actionError {
                     ExtrasInlineError(message: actionError)
-                        .padding(.horizontal, Spacing.s4)
                         .schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
                 }
             }
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
             .padding(.bottom, 96)
         }
@@ -251,7 +253,6 @@ struct GroupRosterView: View {
                 .controlRowStyle()
             }
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private func iconTile(_ icon: PantopusIcon, background: Color, foreground: Color) -> some View {
@@ -301,14 +302,17 @@ struct GroupRosterView: View {
 
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            // In the roster's columns: the capacity and who's seated on the left, the waitlist and controls on the right.
+            WideColumns {
                 Shimmer(height: 118, cornerRadius: Radii.xl)
-                    .padding(.top, Spacing.s3)
-                ForEach(0..<3, id: \.self) { _ in
+                    .schedulingSection(.leading, order: 0)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 60, cornerRadius: Radii.lg + 2)
+                        .schedulingSection(index < 2 ? .leading : .trailing, order: 1 + index, spacing: Spacing.s3)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.top, Spacing.s3)
         }
     }
 
@@ -361,9 +365,8 @@ private extension GroupRosterView {
     func section(_ overline: String, @ViewBuilder rows: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2 + 1) {
             ExtrasOverline(text: overline)
-                .padding(.horizontal, Spacing.s4 + 2)
+                .padding(.horizontal, 2)
             VStack(spacing: Spacing.s2 + 1) { rows() }
-                .padding(.horizontal, Spacing.s4)
         }
     }
 }

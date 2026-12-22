@@ -91,18 +91,32 @@ struct GoodsConditionPhotos: View {
 
     var body: some View {
         if !proof.before.isEmpty || !proof.after.isEmpty {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                if !proof.before.isEmpty {
-                    DispatchHeading(text: "At pickup")
-                    DispatchPhotoStrip(photos: proof.before, size: 80)
-                }
-                if !proof.after.isEmpty {
-                    DispatchHeading(text: "At return")
-                    DispatchPhotoStrip(photos: proof.after, size: 80)
+            Group {
+                if WideLayout.isBigScreen, !proof.before.isEmpty, !proof.after.isEmpty {
+                    // Next to each other, to compare.
+                    HStack(alignment: .top, spacing: Spacing.s4) {
+                        VStack(alignment: .leading, spacing: Spacing.s2) { atPickup }
+                        VStack(alignment: .leading, spacing: Spacing.s2) { atReturn }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        if !proof.before.isEmpty { atPickup }
+                        if !proof.after.isEmpty { atReturn }
+                    }
                 }
             }
             .accessibilityIdentifier("goods.conditionPhotos")
         }
+    }
+
+    @ViewBuilder private var atPickup: some View {
+        DispatchHeading(text: "At pickup")
+        DispatchPhotoStrip(photos: proof.before, size: 80)
+    }
+
+    @ViewBuilder private var atReturn: some View {
+        DispatchHeading(text: "At return")
+        DispatchPhotoStrip(photos: proof.after, size: 80)
     }
 }
 

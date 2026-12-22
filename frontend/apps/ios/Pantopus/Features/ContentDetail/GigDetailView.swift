@@ -163,7 +163,7 @@ public struct GigDetailView: View {
             GigRefundView(model: target)
                 // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
                 // doesn't pass its content's height to the card); the full sheet on phones, as before.
-                .frame(idealHeight: 520)
+                .cardIdealHeight(520)
                 .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(
@@ -177,7 +177,7 @@ public struct GigDetailView: View {
                 GigAssignedAuthorizationView(model: target)
                     // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
                     // doesn't pass its content's height to the card); the full sheet on phones, as before.
-                    .frame(idealHeight: 380)
+                    .cardIdealHeight(380)
                     .presentationDetentsFittingContentOnIPad([.large])
             }
         )
@@ -193,7 +193,7 @@ public struct GigDetailView: View {
                 GigStopView(model: target)
                     // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
                     // doesn't pass its content's height to the card); the full sheet on phones, as before.
-                    .frame(idealHeight: 540)
+                    .cardIdealHeight(540)
                     .presentationDetentsFittingContentOnIPad([.large])
             }
         )
@@ -462,10 +462,10 @@ public struct GigDetailView: View {
                     .padding(Spacing.s2)
                     .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary50))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Offer this to more neighbors?")
+                    Text("Offer this to more people nearby?")
                         .pulseFont(sized: 15, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
-                    Text("Create your free Pantopus business page in 60 seconds so local neighbors can find and hire you.")
+                    Text("Create your free Pantopus business page in 60 seconds so people nearby can find and hire you.")
                         .pulseFont(sized: 13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }

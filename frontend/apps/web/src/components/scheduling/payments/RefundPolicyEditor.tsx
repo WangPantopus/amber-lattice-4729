@@ -314,7 +314,7 @@ export default function RefundPolicyEditor({
   }
 
   return (
-    <div className="flex flex-col gap-2 pb-28">
+    <div className="flex flex-col gap-2 pb-4">
       {PRESETS.map((p) => (
         <PresetCard
           key={p.key}
@@ -350,18 +350,16 @@ export default function RefundPolicyEditor({
           : "Invitees see this wording before they pay."}
       </p>
 
-      {/* Sticky save bar. */}
-      <div className="fixed inset-x-0 bottom-[var(--fab-lift,0px)] z-30 border-t border-app-border-subtle bg-gradient-to-t from-app-bg via-app-bg to-transparent px-4 pb-6 pt-3 lg:left-60">
-        <div className="mx-auto max-w-6xl lg:pl-8">
-          <button
-            type="button"
-            onClick={save}
-            disabled={saving || !dirty}
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-app-business-solid text-sm font-bold text-white shadow-sm transition hover:opacity-95 disabled:opacity-45 sm:w-auto sm:px-8"
-          >
-            {saving ? "Saving…" : dirty ? "Save policy" : "Saved"}
-          </button>
-        </div>
+      {/* Sticky save bar, as the hub's: flush on the phone's tab bar, with room for the round + at its right end. */}
+      <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] z-30 -mx-4 mt-2 border-t border-app-border-subtle bg-gradient-to-t from-app-bg via-app-bg to-transparent pb-6 pl-4 pr-20 pt-3 sm:pr-4">
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving || !dirty}
+          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-app-business-solid text-sm font-bold text-white shadow-sm transition hover:opacity-95 disabled:opacity-45 sm:w-auto sm:px-8"
+        >
+          {saving ? "Saving…" : dirty ? "Save policy" : "Saved"}
+        </button>
       </div>
     </div>
   );

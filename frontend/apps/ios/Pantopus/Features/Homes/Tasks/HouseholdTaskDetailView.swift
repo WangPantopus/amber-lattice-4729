@@ -66,7 +66,7 @@ struct HouseholdTaskDetailView: View {
             HomeTaskRecurrenceView(model: presentation.model)
                 // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
                 // doesn't pass its content's height to the card); the full sheet on phones, as before.
-                .frame(idealHeight: 760)
+                .cardIdealHeight(760)
                 .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(item: $gigPresentation, onDismiss: { resumeCurrentScreen() }, content: { presentation in

@@ -77,7 +77,7 @@ struct MailCampaignComposerSheet: View {
     /// The words step in a sheet wide enough for two columns (the shared rule): the ticket goes beside the fields.
     private var showsTicketBeside: Bool {
         viewModel.step == .offer && viewModel.prefill == .ready
-            && WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize)
+            && WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
     /// Everything typed that has a limit.

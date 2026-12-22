@@ -225,6 +225,7 @@ final class InviteeReviewConfirmViewModel {
             eventType = context.eventType
             page = context.page
             draft = context.draft
+            host = context.host
             state = .ready
         } else {
             await fetchContext()

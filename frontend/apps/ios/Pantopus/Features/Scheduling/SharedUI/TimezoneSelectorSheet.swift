@@ -65,6 +65,7 @@ public struct TimezoneSelectorSheet: View {
             }
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Done", perform: onDone)
         .accessibilityIdentifier("scheduling.timezoneSheet")
     }
 

@@ -372,6 +372,24 @@ extension View {
     }
 }
 
+extension View {
+    /// For a screen with something for both sides of the Duo's fold (`PlaceColumns`, `WideColumns`), which half folded
+    /// like a book uses both. At the accessibility text sizes its sections are one column: there it keeps to the
+    /// larger page beside the fold, as a screen of one column does (`readableColumnBesideFold()`).
+    func placeKeepsBesideFoldInOneColumn() -> some View {
+        modifier(PlaceOneColumnBesideFold())
+    }
+}
+
+private struct PlaceOneColumnBesideFold: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        // Asked from behind the screen, so a new text size doesn't make the screen anew.
+        content.background { if typeSize.isAccessibilitySize { Color.clear.readableColumnBesideFold() } }
+    }
+}
+
 /// The gap above a section that differs between one column and two (the section above it changes).
 struct PlaceColumnGap: ViewModifier {
     let oneColumn: CGFloat

@@ -49,6 +49,8 @@ final class MomentsCameraModel {
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var running = false
+    /// Stopped with its window (`rest`).
+    @ObservationIgnored private var rests = false
     /// The composer closed: a recording that stops now isn't posted.
     @ObservationIgnored private var discardsVideo = false
     /// What was taken goes to the composer's model.
@@ -63,6 +65,7 @@ final class MomentsCameraModel {
     func start() async {
         guard !running else { return }
         running = true
+        rests = false
         discardsVideo = false
         let started = await controller.start()
         // It was stopped while it was starting (a quick switch to Text): leave it stopped.
@@ -180,5 +183,55 @@ extension MomentsCameraModel {
 
     private func shoot() {
         if tripodVideo { startVideo() } else { takePhoto() }
+    }
+}
+
+// MARK: - Its window put away
+
+extension MomentsCameraModel {
+    /// The Studio's window was put away. A video being taken ends there and is kept.
+    func rest() {
+        guard running else { return }
+        stop()
+        rests = true
+    }
+
+    /// The window is back.
+    func wake() async {
+        if rests { await start() }
+    }
+}
+
+extension View {
+    /// For what shows a camera. Its window put away while another of the app's stays on screen, the app goes on and so would
+    /// the camera, with nobody looking through it: `rests` stops it, `wakes` starts it once the window is back. With one
+    /// window the phone does both itself.
+    func restsWithItsWindow(_ rests: @escaping () -> Void, wakes: @escaping () -> Void) -> some View {
+        modifier(RestsWithItsWindow(rest: rests, wake: wakes))
+    }
+}
+
+private struct RestsWithItsWindow: ViewModifier {
+    let rest: () -> Void
+    let wake: () -> Void
+    @Environment(\.appSceneID) private var sceneID
+    @State private var isAway = false
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) { note in
+                guard isItsWindow(note), AppScenes.windowScenes.count > 1 else { return }
+                isAway = true
+                rest()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIScene.willEnterForegroundNotification)) { note in
+                guard isItsWindow(note), isAway else { return }
+                isAway = false
+                wake()
+            }
+    }
+
+    private func isItsWindow(_ note: Notification) -> Bool {
+        (note.object as? UIWindowScene)?.session.persistentIdentifier == sceneID
     }
 }

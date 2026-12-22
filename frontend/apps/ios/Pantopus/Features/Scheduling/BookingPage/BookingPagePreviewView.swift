@@ -25,9 +25,12 @@ public struct BookingPagePreviewView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             BookingPreviewBar { dismiss() }
+                .closesOnEscape { dismiss() }
             previewPill
             content
         }
+        // On the whole screen, loading too, so nothing changes place when the page arrives.
+        .wideColumnsScreen()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.Color.appBg.ignoresSafeArea())
         // The strip under the status bar matches the preview bar: dark in both appearances.
@@ -95,7 +98,6 @@ public struct BookingPagePreviewView: View {
             BookingMgmtStickyCTA()
                 .allowsHitTesting(false)
         }
-        .wideColumnsScreen()
         .accessibilityIdentifier("bookingPagePreview.rendered")
     }
 }
@@ -306,10 +308,8 @@ private struct BookingMgmtStickyCTA: View {
         .background(Theme.Color.primarySolid)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .pantopusShadow(.primary)
-        // On a big screen a button's width; half folded like a book, beside the Duo's fold.
-        .padBottomActionWidth()
-        .besideFold()
-        .padding(.horizontal, Spacing.s4)
+        // On a big screen a button's width, under what can be booked.
+        .dockedAction(margin: Spacing.s4, underTrailingColumn: true)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s4)
         .frame(maxWidth: .infinity)
@@ -385,8 +385,10 @@ private struct AllHiddenNotice: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Spacing.s4) {
+            // The page's columns: whose it is on the left, and on the right that nothing can be booked yet.
+            WideColumns {
                 BookingPublicHeader(page: page, accent: accent)
+                    .schedulingSection(.leading, order: 0)
                 VStack(spacing: Spacing.s2) {
                     // JSX FrameHidden tile glyph is `calendar-off`.
                     Icon(.calendarOff, size: 20, strokeWidth: 1.9, color: Theme.Color.appTextSecondary)
@@ -415,8 +417,9 @@ private struct AllHiddenNotice: View {
                             style: StrokeStyle(lineWidth: 1, dash: [4])
                         )
                 )
+                .schedulingSection(.trailing, order: 1)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
         .accessibilityIdentifier("bookingPagePreview.allHidden")
@@ -426,7 +429,8 @@ private struct AllHiddenNotice: View {
 private struct PreviewLoadingView: View {
     var body: some View {
         ScrollView {
-            VStack(spacing: Spacing.s4) {
+            // The page's columns: whose it is on the left, what can be booked on the right.
+            WideColumns {
                 // Centered header skeleton (avatar + two text bars).
                 VStack(spacing: Spacing.s2) {
                     Shimmer(width: 64, height: 64, cornerRadius: Radii.pill)
@@ -434,11 +438,14 @@ private struct PreviewLoadingView: View {
                     Shimmer(width: 110, height: 12)
                 }
                 .frame(maxWidth: .infinity)
-                ForEach(0..<3, id: \.self) { _ in
+                .schedulingSection(.leading, order: 0)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 64, cornerRadius: Radii.xl)
+                        .schedulingSection(.trailing, order: 1 + index)
                 }
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
         .accessibilityIdentifier("bookingPagePreview.loading")
     }

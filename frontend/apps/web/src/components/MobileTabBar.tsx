@@ -151,7 +151,7 @@ export default function MobileTabBar({ unreadMail = 0, accountId }: { unreadMail
                 }`}
               >
                 <Icon className="h-6 w-6" strokeWidth={isActive ? 2.25 : 1.75} aria-hidden />
-                <span className="max-w-full truncate px-0.5">{tab.label}</span>
+                <span className="-mb-0.5 max-w-full truncate px-0.5 pb-0.5">{tab.label}</span>
                 {tab.key === 'moments' && newMoments && <span aria-label="New Moments" className="absolute left-1/2 top-1 ml-2 h-2 w-2 rounded-full bg-teal-500 ring-2 ring-white"/>}
                 {count > 0 ? (
                   <span aria-hidden className={BADGE_CLASS}>

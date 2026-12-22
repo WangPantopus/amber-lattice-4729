@@ -503,8 +503,22 @@ private struct TopBarActionBadge: View {
 struct TabStrip: View {
     let tabs: [ListOfRowsTab]
     @Binding var selected: String
+    /// The picked tab's words and its line: Business Mode's are violet.
+    var ink = Theme.Color.primaryInk
+    var line = Theme.Color.primary600
 
     var body: some View {
+        ScrollViewReader { scroller in
+            strip
+                // One a link opened, or past the edge at a large text size, comes into view.
+                .onAppear { scroller.scrollTo(selected) }
+                .onChange(of: selected) { _, now in
+                    withAnimation(.easeInOut(duration: 0.2)) { scroller.scrollTo(now) }
+                }
+        }
+    }
+
+    private var strip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s4) {
                 ForEach(tabs) { tab in
@@ -513,23 +527,15 @@ struct TabStrip: View {
                             HStack(spacing: Spacing.s1) {
                                 Text(tab.label)
                                     .pantopusTextStyle(.small)
-                                    .foregroundStyle(
-                                        selected == tab.id
-                                            ? Theme.Color.primaryInk
-                                            : Theme.Color.appTextSecondary
-                                    )
+                                    .foregroundStyle(selected == tab.id ? ink : Theme.Color.appTextSecondary)
                                 if let count = tab.count {
                                     Text("\(count)")
                                         .pantopusTextStyle(.caption)
-                                        .foregroundStyle(
-                                            selected == tab.id
-                                                ? Theme.Color.primaryInk
-                                                : Theme.Color.appTextMuted
-                                        )
+                                        .foregroundStyle(selected == tab.id ? ink : Theme.Color.appTextMuted)
                                 }
                             }
                             Rectangle()
-                                .fill(selected == tab.id ? Theme.Color.primary600 : .clear)
+                                .fill(selected == tab.id ? line : .clear)
                                 .frame(height: 2)
                         }
                         .frame(minHeight: 44)
@@ -537,7 +543,8 @@ struct TabStrip: View {
                         .hitArea(horizontal: 8)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(tab.label)
+                    .id(tab.id)
+                    .accessibilityLabel(tab.count.map { "\(tab.label), \($0)" } ?? tab.label)
                     .accessibilityIdentifier("tab.\(tab.id)")
                     .accessibilityAddTraits(selected == tab.id ? [.isButton, .isSelected] : .isButton)
                 }
@@ -592,6 +599,12 @@ private struct SearchBarRow: View {
 
 private struct ChipStripRow: View {
     let config: ChipStripConfig
+    @Environment(\.mainButtonKind) private var mainButtonKind
+
+    /// The lit chip: violet on a business's own tabs.
+    private var lit: Color {
+        mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primary600
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -640,7 +653,7 @@ private struct ChipStripRow: View {
     }
 
     private func background(for id: String) -> Color {
-        isOn(id) ? Theme.Color.primary600 : Theme.Color.appSurface
+        isOn(id) ? lit : Theme.Color.appSurface
     }
 
     private func foreground(for id: String) -> Color {
@@ -648,7 +661,7 @@ private struct ChipStripRow: View {
     }
 
     private func borderColor(for id: String) -> Color {
-        isOn(id) ? Theme.Color.primary600 : Theme.Color.appBorder
+        isOn(id) ? lit : Theme.Color.appBorder
     }
 }
 
@@ -741,6 +754,9 @@ private struct LoadedList: View {
     /// 10 pt above and below the title, 16 pt either side), owned explicitly
     /// so the header can paint its own background edge to edge.
     static let headerInsets = EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
+
+    /// A free-standing card's margins in an `.inset` section.
+    private static let insetRow = EdgeInsets(top: Spacing.s1, leading: Spacing.s4, bottom: Spacing.s1, trailing: Spacing.s4)
 
     let sections: [RowSection]
     let hasMore: Bool
@@ -868,14 +884,14 @@ private struct LoadedList: View {
 
     @ViewBuilder private func sectionBody(_ section: RowSection) -> some View {
         switch section.style {
-        case .flat:
+        case .flat, .inset:
             ForEach(section.rows) { row in
                 let drawn = opening(row)
                 let custom = rowOverride?(drawn)
                 flatRow(drawn, custom: custom)
                     .listOfRowsKeyHighlight(row.id)
                     .closesKeyboardFirst(isTyping)
-                    .listRowInsets(EdgeInsets())
+                    .listRowInsets(section.style == .inset ? Self.insetRow : EdgeInsets())
                     .listRowSeparator(.hidden)
                     // The open row's own card is tinted (`RowView`); a screen's own view for a row gets the tint around it.
                     .listRowBackground(custom != nil && row.id == openedRowID ? Theme.Color.primary100 : Color.clear)

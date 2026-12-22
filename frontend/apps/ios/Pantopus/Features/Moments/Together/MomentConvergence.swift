@@ -263,9 +263,8 @@ struct MomentConvergenceView: View {
     }
 
     private func photos(_ moments: [MomentDTO]) -> some View {
-        // Two across on every iPhone (288–408 pt inside the sheet's margins); as many as fit in the page-sized sheet on
-        // an iPad and on the open Duo.
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone; as many as fit at 180 pt in the page-sized sheet on an iPad and on the open Duo.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 180, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(moments) { moment in
                 VStack(alignment: .leading, spacing: 4) {
                     Color.clear
@@ -280,6 +279,7 @@ struct MomentConvergenceView: View {
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md))
                         .contentShape(Rectangle())
+                        .pointerCardHover(cornerRadius: Radii.md)
                         .onTapGesture { shown = .scene(CrowdOpen(id: moment.id)) }
                         .accessibilityElement()
                         .accessibilityLabel(moment.caption ?? "\(moment.author.name)’s photo")
@@ -300,7 +300,10 @@ struct MomentConvergenceView: View {
             .lineLimit(1)
         if let open = MomentsViewerProfile(moment.author) {
             Button { shown = .profile(open) } label: {
-                name.frame(minHeight: 28, alignment: .leading).contentShape(Rectangle())
+                name
+                    .frame(minHeight: 28, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(moment.author.name)'s profile")
@@ -403,6 +406,7 @@ struct MomentConvergenceChip: View {
                 .background(Capsule().fill(Color.black.opacity(0.45)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens every photo of this sky")

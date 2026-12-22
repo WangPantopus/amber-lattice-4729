@@ -98,6 +98,8 @@ public struct MailItemDetailShell<
     @State private var actionsShelfHeight: CGFloat = 0
     /// The scroll view's size: a booklet sizes its pages to the part above the shelf.
     @State private var scrollSize: CGSize = .zero
+    /// The Duo's fold where it runs down the page.
+    @State private var hinge: PlaceHinge?
 
     public init(
         topBar: MailTopBarConfig,
@@ -132,10 +134,15 @@ public struct MailItemDetailShell<
                     oneColumn
                 }
             }
-            // Where the reading column is narrower than the piece beside its panel (the open Duo's), the page asks it
-            // for the screen's width from there. An iPad's column holds both already.
+            .readsPlaceHinge($hinge)
+            // On the open Duo, whose column has the fold in it, the page asks for the screen's width from the width that
+            // holds the piece beside its panel. An iPad's column holds both already.
             .readableColumnWidens(
-                from: hasSidePanel && columnWidth < Self.sidePanelMinimumWidth ? Self.sidePanelMinimumWidth : .infinity
+                from: hasSidePanel ? WideLayout.columnsWidenFrom(
+                    Self.sidePanelMinimumWidth,
+                    columnWidth: columnWidth,
+                    dynamicTypeSize: dynamicTypeSize
+                ) : .infinity
             )
         } else {
             oneColumn
@@ -197,14 +204,21 @@ public struct MailItemDetailShell<
 
     // MARK: - iPad side panel
 
-    /// The narrowest page that holds the piece's column beside the panel.
+    /// The narrowest page that holds the piece's column beside the panel: the width that holds two columns anywhere.
     private static var sidePanelMinimumWidth: CGFloat {
-        760
+        WideLayout.minimumScreenWidth
     }
 
-    /// The panel's width, its margins included: a phone's content width, a little more on a big page.
-    private static func panelWidth(in width: CGFloat) -> CGFloat {
-        width >= 1000 ? 380 : 340
+    /// The room between the piece and a panel past the Duo's fold: the fold itself, so no line of a letter crosses it.
+    private func foldGap(in width: CGFloat) -> CGFloat {
+        TransactionalDetailPanel.foldGap(in: width, hinge: hinge)
+    }
+
+    /// The panel's width, its margins included: a phone's content width, a little more on a big page; past the Duo's fold
+    /// where it runs down the page, as beside a task or a bill.
+    private func panelWidth(in width: CGFloat) -> CGFloat {
+        if foldGap(in: width) > 0 { return TransactionalDetailPanel.panel(in: width, hinge: hinge) }
+        return width >= 1000 ? 380 : 340
     }
 
     /// Whether the page lays the piece beside the panel: an iPad page wide enough, short of the largest text sizes,
@@ -244,6 +258,8 @@ public struct MailItemDetailShell<
                     scrollSize = size
                 }
                 .environment(\.mailItemReadingArea, MailItemReadingArea(size: scrollSize, coveredBottom: 0))
+                // Always there, with no width off the fold: the panel keeps its place when the Duo folds.
+                Color.clear.frame(width: foldGap(in: width), height: 0)
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s3) {
                         if wideLayout == .letterBeside {
@@ -271,7 +287,7 @@ public struct MailItemDetailShell<
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(width: Self.panelWidth(in: width))
+                .frame(width: panelWidth(in: width))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("mailItemDetail_sidePanel")
             }
