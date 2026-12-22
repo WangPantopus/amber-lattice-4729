@@ -252,11 +252,15 @@ struct PlansListSheet: View {
         }
     }
 
-    /// The plans as they lie on the page: each, then its place's later ones while those are unfolded.
+    /// The plans as they lie on the page: each, then its place's later ones while those are unfolded. A plan listed twice
+    /// (yours, and a later one at its place) counts where it comes first, or the keys would go round between the two.
     private func keyOrder(_ cards: [PlanCardDTO]) -> [String] {
-        cards.flatMap { card in
-            [card.id] + (openFolds.contains(card.id) ? viewModel.laterPlans(of: card)?.items.map(\.id) ?? [] : [])
-        }
+        var seen: Set<String> = []
+        return cards
+            .flatMap { card in
+                [card.id] + (openFolds.contains(card.id) ? viewModel.laterPlans(of: card)?.items.map(\.id) ?? [] : [])
+            }
+            .filter { seen.insert($0).inserted }
     }
 
     private func list(yours: [PlanCardDTO], days: [PlansDay]) -> some View {
