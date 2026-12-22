@@ -74,6 +74,8 @@ public struct WizardShell<Content: View>: View {
             stickyCTA(chrome: chrome)
         }
         .background(Theme.Color.appBg)
+        // Half folded like a book, a step with nothing beside it keeps to one page instead of running across the crease.
+        .readableColumnBesideFoldWhereAlone()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("wizardShell")
         .wizardCloseConfirm(
