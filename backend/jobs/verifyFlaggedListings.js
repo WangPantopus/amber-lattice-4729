@@ -121,8 +121,8 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
  * `said`: the street addresses in its words (streetsIn).
  */
 function openPages(file) {
-  // eslint-disable-next-line global-require
-  const { DatabaseSync } = require('node:sqlite');
+  // As the catalog's reader asks for it (services/businessCatalog).
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   const db = new DatabaseSync(file);
   // The wait first: staging's server and production's can open the file at the same moment.
   db.exec(`PRAGMA busy_timeout = 15000; PRAGMA journal_mode = WAL;
