@@ -551,8 +551,7 @@ private struct SlotPickerCalendar: View {
         Button {
             if enabled { onSelectDate(day) }
         } label: {
-            Text("\(calendar.component(.day, from: day))")
-                .pantopusTextStyle(isRoomy ? .body : .small)
+            Text("\(calendar.component(.day, from: day))", style: isRoomy ? .body : .small)
                 .fontWeight(isSelected || isToday ? .bold : (isAvailable ? .semibold : .regular))
                 .monospacedDigit()
                 .foregroundStyle(dayForeground(isSelected: isSelected, enabled: enabled))
