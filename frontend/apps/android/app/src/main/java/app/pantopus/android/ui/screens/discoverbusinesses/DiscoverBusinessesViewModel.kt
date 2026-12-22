@@ -136,6 +136,7 @@ class DiscoverBusinessesViewModel
         private var listings: List<BusinessSearchListing> = emptyList()
         private var loadedOnce: Boolean = false
         private var searchDebounceJob: Job? = null
+        private var reloadJob: Job? = null
 
         private val _state = MutableStateFlow<ListOfRowsUiState>(ListOfRowsUiState.Loading)
         val state: StateFlow<ListOfRowsUiState> = _state.asStateFlow()
@@ -247,45 +248,49 @@ class DiscoverBusinessesViewModel
 
         private fun reload() {
             if (!loadedOnce) _state.value = ListOfRowsUiState.Loading
-            viewModelScope.launch {
-                val q = _searchText.value.takeIf { it.isNotEmpty() }
-                val filters = _filters.value
-                val radiusParam =
-                    filters.radiusMiles.takeIf { it != DiscoverBusinessFilters.DEFAULT_RADIUS_MILES }
-                val includeListings = feature?.on?.value == true && !q.isNullOrBlank()
-                val result =
-                    repo.search(
-                        q = q,
-                        categories = combinedCategories(),
-                        pageSize = pageSize,
-                        radiusMiles = radiusParam,
-                        openNow = if (filters.openNow) true else null,
-                        ratingMin = filters.ratingFloor,
-                        listings = includeListings,
-                        at = places?.pointWithoutHome(),
-                    )
-                when (result) {
-                    is NetworkResult.Success -> {
-                        results = result.data.results
-                        listings = if (includeListings) result.data.listings else emptyList()
-                        _closest.value =
-                            closestWords(result.data.expandedSearch, result.data.expandedNear)
-                                ?.takeIf { results.isNotEmpty() || listings.isNotEmpty() }
+            // Only the newest is shown: an older search may answer after it.
+            reloadJob?.cancel()
+            reloadJob = viewModelScope.launch { read() }
+        }
+
+        private suspend fun read() {
+            val q = _searchText.value.takeIf { it.isNotEmpty() }
+            val filters = _filters.value
+            val radiusParam =
+                filters.radiusMiles.takeIf { it != DiscoverBusinessFilters.DEFAULT_RADIUS_MILES }
+            val includeListings = feature?.on?.value == true && !q.isNullOrBlank()
+            val result =
+                repo.search(
+                    q = q,
+                    categories = combinedCategories(),
+                    pageSize = pageSize,
+                    radiusMiles = radiusParam,
+                    openNow = if (filters.openNow) true else null,
+                    ratingMin = filters.ratingFloor,
+                    listings = includeListings,
+                    at = places?.pointWithoutHome(),
+                )
+            when (result) {
+                is NetworkResult.Success -> {
+                    results = result.data.results
+                    listings = if (includeListings) result.data.listings else emptyList()
+                    _closest.value =
+                        closestWords(result.data.expandedSearch, result.data.expandedNear)
+                            ?.takeIf { results.isNotEmpty() || listings.isNotEmpty() }
+                    loadedOnce = true
+                    applyState()
+                }
+                is NetworkResult.Failure -> {
+                    _closest.value = null
+                    val err = result.error
+                    if (err is NetworkError.ClientError && err.code == 400) {
+                        // "Location required" — viewer has no resolved
+                        // home and didn't pass explicit lat/lon.
                         loadedOnce = true
-                        applyState()
-                    }
-                    is NetworkResult.Failure -> {
-                        _closest.value = null
-                        val err = result.error
-                        if (err is NetworkError.ClientError && err.code == 400) {
-                            // "Location required" — viewer has no resolved
-                            // home and didn't pass explicit lat/lon.
-                            loadedOnce = true
-                            _state.value = noLocationEmpty()
-                        } else {
-                            _state.value =
-                                ListOfRowsUiState.Error("Couldn't load businesses. Try again.")
-                        }
+                        _state.value = noLocationEmpty()
+                    } else {
+                        _state.value =
+                            ListOfRowsUiState.Error("Couldn't load businesses. Try again.")
                     }
                 }
             }
@@ -301,7 +306,7 @@ class DiscoverBusinessesViewModel
                 listings.takeIf { it.isNotEmpty() }?.let { rows ->
                     RowSection(
                         id = "catalog_listings",
-                        header = "More nearby businesses",
+                        header = if (_closest.value == null) "More nearby businesses" else "Businesses farther away",
                         rows = rows.map { rowForListing(it) },
                         count = rows.size,
                         style = SectionStyle.Card,

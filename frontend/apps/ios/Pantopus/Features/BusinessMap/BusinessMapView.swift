@@ -238,8 +238,7 @@ struct BusinessMapView: View {
     @ViewBuilder private var accessory: some View {
         if card != nil {
             Button {
-                // What was picked is no longer what the list shows, unless a search is.
-                if map.picked != nil, !list.isSearching { list.text = "" }
+                list.forgetPicked()
                 withAnimation(.snappy(duration: 0.2)) {
                     card = nil
                     map.chosen = nil
@@ -300,6 +299,7 @@ struct BusinessMapView: View {
 
     /// A card of the deck, or a pin: its card in the sheet.
     func open(_ item: BusinessMapItem) {
+        if item.name != list.pickedName { list.forgetPicked() }
         withAnimation(.snappy(duration: 0.2)) { card = BusinessMapCardTarget(item) }
         raise()
     }
@@ -345,6 +345,7 @@ struct BusinessMapView: View {
     private func findItems(_ on: Bool) {
         card = nil
         map.chosen = nil
+        list.forgetPicked()
         list.setFindsItems(on, in: map.box)
         if on { raise() }
     }

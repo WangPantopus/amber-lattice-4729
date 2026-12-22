@@ -299,15 +299,12 @@ extension ReinventedPulseView {
         }
     }
 
-    /// A listing's card, on the business map (`/app/discover?listing=`, the web's own link for it).
+    /// A listing's card, on the business map: the one address it has on every app (`DeepLinkRouter`, `discover`).
     private static func openListing(_ id: String, lat: Double?, lng: Double?) {
         var link = URLComponents()
         link.path = "/app/discover"
-        link.queryItems = [URLQueryItem(name: "listing", value: id)]
-        if let lat, let lng {
-            link.queryItems?.append(URLQueryItem(name: "lat", value: String(lat)))
-            link.queryItems?.append(URLQueryItem(name: "lng", value: String(lng)))
-        }
+        link.queryItems = [URLQueryItem(name: "view", value: "map"), URLQueryItem(name: "place", value: id)]
+        if let lat, let lng { link.queryItems?.append(URLQueryItem(name: "at", value: "\(lat),\(lng)")) }
         if let path = link.string { DeepLinkRouter.shared.handle(path: path) }
     }
 

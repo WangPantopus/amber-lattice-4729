@@ -330,7 +330,7 @@ public enum HubRoute: Hashable {
     /// the side menu's "Discover businesses" while the server switch `business_map` is on (`BusinessMapView`).
     case businessMap
     /// The business map open on one listing, its card up: a listing found by a search elsewhere in the app, or a link to
-    /// one (`/app/discover?listing=`), which knows no name and maybe not where it is.
+    /// one (`/app/discover?view=map&place=`), which knows no name and maybe not where it is.
     case businessMapListing(id: String, name: String?, lat: Double?, lng: Double?)
     /// Create business at "Is this you?" with a listing of the business map already chosen (`cat:<pantopus_id>`).
     case claimListing(candidateId: String)

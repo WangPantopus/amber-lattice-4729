@@ -134,6 +134,7 @@ extension BusinessMapView {
     private func endSearch(for title: String) {
         list.clearSearch(in: map.box)
         list.text = title
+        list.pickedName = title
         suggest.recordRecent(label: title, kind: "query")
     }
 

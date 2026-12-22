@@ -41,6 +41,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.living.LivingAskAnswerCardDto
 import app.pantopus.android.data.living.LivingAskCitationDto
+import app.pantopus.android.data.living.LivingFollowedPlaceDto
 import app.pantopus.android.data.living.LivingRepository
 import app.pantopus.android.data.living.LivingSuggestBusinessDto
 import app.pantopus.android.data.living.LivingSuggestPersonDto
@@ -49,6 +50,7 @@ import app.pantopus.android.data.living.LivingSuggestPlanDto
 import app.pantopus.android.data.living.LivingSuggestPostDto
 import app.pantopus.android.data.living.LivingSuggestResponse
 import app.pantopus.android.data.pulse.ReinventedBox
+import app.pantopus.android.ui.screens.businessmap.metresBetween
 import app.pantopus.android.ui.screens.businessmap.milesWords
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -492,14 +494,25 @@ internal fun ReinventedPulseSuggestGroups(
 
 /** What a town's row needs for its Follow: the places followed already, and what a tap does. */
 internal class PulsePlaceFollow(
-    private val followed: Set<String>,
+    private val followed: List<LivingFollowedPlaceDto>,
     val saving: Boolean,
     /** What went wrong with the last one, for under the rows. */
     val error: String?,
     val onFollow: (String, Double, Double) -> Unit,
 ) {
-    fun follows(place: LivingSuggestPlaceDto): Boolean = place.title in followed || place.label in followed
+    /** Followed when one of that name is where this one is: there is a Vancouver on each side of the border. */
+    fun follows(place: LivingSuggestPlaceDto): Boolean {
+        val here = ReinventedPoint(place.lat ?: return false, place.lng ?: return false)
+        val names = setOf(place.title.take(MAX_PLACE_NAME), place.label.take(MAX_PLACE_NAME))
+        return followed.any { it.label in names && metresBetween(ReinventedPoint(it.latitude, it.longitude), here) < SAME_PLACE_M }
+    }
 }
+
+/** The longest name a followed place may have (CONTRACT 9c). */
+internal const val MAX_PLACE_NAME = 60
+
+/** A followed place's point is rounded to about a kilometre. */
+private const val SAME_PLACE_M = 5_000.0
 
 /** Towns, places and street addresses. A town or a place can be followed from its row; a street address never. */
 @Composable
@@ -573,14 +586,14 @@ private fun FollowChip(
     }
 }
 
-/** A listing's card, on the business map (`/app/discover?listing=`, the web's own link for it). */
+/** A listing's card, on the business map: the one address it has on every app (`DeepLinkRouter`, `discover`). */
 internal fun openPulseListing(
     id: String,
     lat: Double?,
     lng: Double?,
 ) {
-    val there = if (lat != null && lng != null) "&lat=$lat&lng=$lng" else ""
-    DeepLinkRouter.handle("/app/discover?listing=${Uri.encode(id)}$there")
+    val there = if (lat != null && lng != null) "&at=$lat,$lng" else ""
+    DeepLinkRouter.handle("/app/discover?view=map&place=${Uri.encode(id)}$there")
 }
 
 @Composable

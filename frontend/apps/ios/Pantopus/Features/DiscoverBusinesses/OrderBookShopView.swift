@@ -428,7 +428,7 @@ struct OrderBookShopView: View {
                 ForEach(model.shownBusinesses) { business in businessRow(business) }
             }
             if !model.shownListings.isEmpty {
-                heading("More nearby businesses")
+                heading(model.closestLine == nil ? "More nearby businesses" : "Businesses farther away")
                 ForEach(model.shownListings) { listing in listingRow(listing) }
             }
             if model.shownItems.isEmpty, model.shownBusinesses.isEmpty, model.shownListings.isEmpty, !model.loading {

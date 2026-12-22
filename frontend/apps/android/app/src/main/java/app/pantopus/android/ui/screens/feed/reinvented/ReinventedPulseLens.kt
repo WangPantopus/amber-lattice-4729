@@ -272,7 +272,7 @@ internal fun ReinventedLensSuggestions(
                 response,
                 wrappedPickers,
                 PulsePlaceFollow(
-                    followed = followed.places.mapTo(mutableSetOf()) { it.label },
+                    followed = followed.places,
                     saving = followed.saving,
                     error = followed.error?.takeIf { followTried },
                     onFollow = { name, lat, lng ->
@@ -327,9 +327,6 @@ private fun Suggestion(
         )
     }
 }
-
-/** The longest name a followed place may have (CONTRACT 9c). */
-private const val MAX_PLACE_NAME = 60
 
 /** Ask the map and Atlas search take two letters or more, as their own fields do. */
 private const val MIN_WORDS = 2

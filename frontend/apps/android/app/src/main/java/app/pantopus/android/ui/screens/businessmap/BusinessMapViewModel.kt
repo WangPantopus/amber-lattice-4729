@@ -690,7 +690,8 @@ class BusinessMapViewModel
 
         /** Wave D: "Items nearby": the same words, but the things themselves; a second tap goes back to the businesses. */
         fun toggleItems() {
-            _state.update { it.copy(showsItems = !it.showsItems, card = null) }
+            closeCard()
+            _state.update { it.copy(showsItems = !it.showsItems) }
             val state = _state.value
             if (state.showsItems && state.searched != null && !state.items.read) readItems(page = 1)
             // The businesses were looked for further out behind the items: now the map goes to the closest.

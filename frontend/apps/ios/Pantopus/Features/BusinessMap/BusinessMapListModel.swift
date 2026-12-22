@@ -16,6 +16,8 @@ import Observation
 final class BusinessMapListModel {
     /// What is typed in the search box.
     var text = ""
+    /// The name the box says of a suggestion picked, while its card is up.
+    var pickedName: String?
     /// The search the list and the map show (nil: everything the map holds).
     private(set) var searched: String?
     /// The area the list holds, as it was read.
@@ -126,6 +128,14 @@ final class BusinessMapListModel {
     var closestLine: String? {
         guard isSearching, !findsItems, expandedSearch else { return nil }
         return BusinessMapWords.closestNear(expandedNear)
+    }
+
+    /// The name of a picked suggestion was only its card's: with that card gone the box is empty again, unless something
+    /// else was typed or searched since.
+    func forgetPicked() {
+        guard let name = pickedName else { return }
+        pickedName = nil
+        if searched == nil, text == name { text = "" }
     }
 
     /// ✕ in the box: back to everything the map holds.

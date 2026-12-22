@@ -1168,7 +1168,8 @@ object DeepLinkRouter {
     /** A listing's card, from `?place=<id>&at=<lat>,<lng>`; null without an id. */
     private fun businessListing(query: String): Destination? {
         val id = Paths.queryParam(query, "place")?.takeIf { it.isNotBlank() && Paths.isSafeSegment(it) } ?: return null
-        val at = URLDecoder.decode(Paths.queryParam(query, "at").orEmpty(), "UTF-8").split(",")
+        // A link cut short can end inside a "%2C": then it only says which listing.
+        val at = URLDecoder.decode(Paths.queryParam(query, "at")?.takeIf(Paths::isSafeSegment).orEmpty(), "UTF-8").split(",")
         return Destination.BusinessListing(URLDecoder.decode(id, "UTF-8"), ReinventedPoint.from(at.first(), at.getOrNull(1)))
     }
 
