@@ -298,10 +298,14 @@ final class CardTablePassOnModel {
                 SensitivePasteboard.copy(link)
                 model?.showToast("Link copied.")
             }
-            let share = CardTableMenuItem(title: "Share", identifier: "cardPassOnShareLink") { [weak model] in
-                model?.linkShareText = "A Christmas card for you from \(from): \(link)"
-            }
-            return .sent(words: "Your card is ready.", primary: "Done", buttons: [copy, share])
+            return .sent(
+                words: HolidayCardWords.linkWaits,
+                primary: HolidayCardWords.sendTheLink,
+                buttons: [copy, model.quietDone],
+                sendsLink: { [weak model] in
+                    model?.linkShareText = "A Christmas card for you from \(from): \(link)"
+                }
+            )
         }
         let first = pick?.firstName ?? MailPieceModel.firstText(card.toName).map(HolidayCardWords.firstName) ?? "them"
         let lines = [HolidayCardWords.arrivalLine(card, improved: improved), HolidayCardWords.takeBackLine(card)].compactMap(\.self)
