@@ -31,14 +31,17 @@ async function addressesByParcel(file, layer, { columns, parcel, address, least,
   return parcels;
 }
 
-/** The list's addresses that have a ZIP, as placeRecords and addressesByPlace read them. `said`: { columns, line, unit, city, zip: (row) => each } */
-async function addressPoints(file, layer, { columns, line, unit = () => '', city = () => '', zip, options = {} }) {
+/**
+ * The list's addresses that have a ZIP, as placeRecords and addressesByPlace read them. `said`: { columns, line, unit, city, zip: (row) => each; use: (row) => what
+ * the list says stands there }
+ */
+async function addressPoints(file, layer, { columns, line, unit = () => '', city = () => '', zip, use = null, options = {} }) {
   const listed = [];
   for await (const row of cachedLayer(file, layer, columns, { points: true, ...options })) {
     const text = String(line(row) || '').trim();
     const address = parse(text, String(unit(row) || ''));
     const code = zipCode(zip(row));
-    if (address?.name && code && Number.isFinite(row._lng) && Number.isFinite(row._lat)) listed.push({ ...address, line: text, zip: code, city: word(city(row))?.toUpperCase(), x: row._lng, y: row._lat });
+    if (address?.name && code && Number.isFinite(row._lng) && Number.isFinite(row._lat)) listed.push({ ...address, line: text, zip: code, city: word(city(row))?.toUpperCase(), x: row._lng, y: row._lat, ...(use ? { use: use(row) } : {}) });
   }
   return listed;
 }

@@ -10,6 +10,7 @@ const { year, isoDate, zipCode, realUnit } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { addLocalRooms } = require('../lib/local-rooms.cjs');
 const { alsoAtOwnLine } = require('../lib/own-line.cjs');
 const { typed } = require('../lib/self-find.cjs');
 const { log } = require('../lib/log.cjs');
@@ -181,7 +182,7 @@ async function* build({ work }) {
       log(`${entry.name}: ${twins.length} homes also filed where their typed address leads`);
       entry.records.push(...twins);
     }
-    yield entry;
+    yield await addLocalRooms(entry, work);
   }
 }
 
