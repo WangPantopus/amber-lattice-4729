@@ -161,12 +161,12 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     }
 
     private var besidePlaceholderView: some View {
-        Text(besidePlaceholder)
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("searchListBesidePlaceholder")
+        BesideListNote(
+            icon: .search,
+            // With nothing found yet there is nothing to pick.
+            line: results.isEmpty ? "What you find opens here." : besidePlaceholder,
+            identifier: "searchListBesidePlaceholder"
+        )
     }
 
     // MARK: - Header (cancel + search field + clear)

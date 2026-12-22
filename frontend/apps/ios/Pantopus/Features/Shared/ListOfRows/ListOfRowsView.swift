@@ -85,6 +85,10 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     private var besideDetail: (@MainActor (RowModel) -> AnyView?)?
     /// What shows beside the list while nothing is open.
     private var besidePlaceholder = ""
+    /// The icon over it; nil for the rows' own.
+    private var besideIcon: PantopusIcon?
+    /// The rows' own icon, kept while another tab's rows are read.
+    @State private var rowsIcon: PantopusIcon?
     /// The row open beside the list.
     @State private var openedRow: OpenedRow?
     /// Where the open row was last seen in the rows.
@@ -113,12 +117,16 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     /// On a big screen wide enough, the list keeps a column and a tapped row opens beside it (`ListBesideDetail`)
     /// with the view `detail` gives for it; a row it gives none for pushes as before. Phones, the closed Duo and narrow
     /// windows keep the list alone and push. `placeholder` shows beside the list while nothing is open, unless the list
-    /// is empty or couldn't be read. The opened view is told `\.isOpenedBesideList`, so a screen there hides its own Back.
+    /// is empty or couldn't be read, with the list's title, its tabs' counts and its + action (`BesideListNote`); `icon`
+    /// stands over it, the first row's own if nil. The opened view is told `\.isOpenedBesideList`, so a screen there
+    /// hides its own Back.
     public func opensBeside(
         placeholder: String = "Pick one to see it here.",
+        icon: PantopusIcon? = nil,
         _ detail: @escaping @MainActor (RowModel) -> AnyView?
     ) -> Self {
         var copy = self
+        copy.besideIcon = icon
         copy.besideDetail = detail
         copy.besidePlaceholder = placeholder
         return copy
@@ -137,6 +145,9 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     },
                     placeholder: { besidePlaceholderView }
                 )
+                .onChange(of: BesideListNote.rowIcon(of: dataSource.state), initial: true) { _, icon in
+                    if let icon { rowsIcon = icon }
+                }
                 .onChange(of: loadedRowIDs) { _, ids in
                     if let ids { closeOpenedRowOnceGone(from: ids) }
                 }
@@ -311,12 +322,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     }
 
     private var besidePlaceholderView: some View {
-        Text(besidePlaceholder)
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("listOfRowsBesidePlaceholder")
+        BesideListNote(list: dataSource, line: besidePlaceholder, icon: besideIcon ?? rowsIcon)
     }
 
     @ViewBuilder private func stateBody(besideTap: (@MainActor (RowModel) -> Bool)?) -> some View {
