@@ -94,9 +94,12 @@ final class MomentsWatchSession: Identifiable {
         replyFocusDropped = nil
     }
 
-    /// The Duo was half folded onto a table, or lifted off it: a Moment its pause button held plays on.
+    /// The Duo was half folded onto a table, or lifted off it. Off the table, a Moment its pause button held plays on.
     func stands(onTable: Bool) {
-        if !onTable { paused = false }
+        guard onTable else { return paused = false }
+        // A pin with no spot yet: its Cancel isn't on a table. One with a spot has its card on the picture.
+        let pins = MomentPinsStore.shared
+        if let id = model.moment?.id, pins.dropping == id, pins.spot == nil { pins.closeCard() }
     }
 
     /// The real close: the viewer stops (a screen going away never stops it).

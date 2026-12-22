@@ -105,7 +105,7 @@ struct MomentsTableChips: View {
             if PulseReinventedFlags.shared.isOn, let moment = model.moment, let guess = moment.guess {
                 MomentGuessPill(guess: guess, mine: model.isMine) { model.over = .guess(moment) }
             }
-            MomentRepliesChip(model: model, leading: 0)
+            MomentRepliesChip(model: model, onTable: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, Spacing.s5)

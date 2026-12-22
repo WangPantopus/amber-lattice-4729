@@ -92,8 +92,9 @@ extension MomentsViewerModel {
 /// Under the header: "3 replies", or "Reply for everyone" before the first, opening the replies.
 struct MomentRepliesChip: View {
     let model: MomentsViewerModel
-    /// Where its row starts: under the header's name; on a table at the flat half's own margin.
-    var leading: CGFloat = 58
+    /// On a table (`MomentsTableChips`) the row starts at the flat half's own margin, not under the header's name, and no
+    /// pin is dropped: its card is too wide and too tall for the picture on the standing half.
+    var onTable = false
     @State private var prompt = MomentRepliesPrompt.shared
 
     var body: some View {
@@ -103,7 +104,7 @@ struct MomentRepliesChip: View {
                 HStack(spacing: Spacing.s2) {
                     if let replies = model.shownReplies {
                         chip(replies, moment: moment)
-                        MomentPinControls(moment: moment, canDrop: replies.canReply)
+                        MomentPinControls(moment: moment, canDrop: replies.canReply && !onTable)
                     }
                     MomentRetakeChip(model: model)
                     MomentConvergenceChip(model: model)
@@ -114,7 +115,7 @@ struct MomentRepliesChip: View {
                 .padding(.trailing, Spacing.s4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, leading)
+            .padding(.leading, onTable ? 0 : 58)
             .padding(.top, Spacing.s1)
         }
     }
