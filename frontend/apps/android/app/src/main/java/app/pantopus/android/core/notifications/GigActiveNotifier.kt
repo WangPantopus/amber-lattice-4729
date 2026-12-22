@@ -27,6 +27,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import timber.log.Timber
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,6 +42,8 @@ data class GigActiveNotification(
     val phaseLine: String,
     /** Backend category key — tints the small icon via [GigsCategory.color]. */
     val categoryKey: String? = null,
+    /** The helper is on the way or late: a line that is only true for a few hours. */
+    val moving: Boolean = false,
 )
 
 /**
@@ -85,6 +88,7 @@ class GigActiveNotifierImpl
                     .setContentText(notification.phaseLine)
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
+                    .setTimeoutAfter(if (notification.moving) MOVING_MS else FORGOTTEN_MS)
                     .setContentIntent(contentIntent(notification.gigId))
                     .setPriority(NotificationCompat.PRIORITY_LOW)
                     .setCategory(NotificationCompat.CATEGORY_PROGRESS)
@@ -137,12 +141,21 @@ class GigActiveNotifierImpl
                 at != null && at < showing.extras.getLong(TOLD_AT) -> Unit
                 card.over -> cancel(gigId)
                 line != null -> {
-                    val next = NotificationCompat.Builder(appContext, showing).setContentText(line)
+                    val next = NotificationCompat.Builder(appContext, showing).setContentText(line).setTimeoutAfter(untilStale(card))
                     if (at != null) next.extras.putLong(TOLD_AT, at)
                     runCatching { NotificationManagerCompat.from(appContext).notify(notificationId(gigId), next.build()) }
                         .onFailure { Timber.w(it, "Failed to update active-task notification") }
                 }
             }
+        }
+
+        /**
+         * With no word by the time its line would be old, the notification leaves, as an order's card does. There is
+         * always a time: up to Android 14, the time of an earlier line runs on unless another one replaces it.
+         */
+        private fun untilStale(card: LiveCardDto): Long {
+            val at = card.staleAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return FORGOTTEN_MS
+            return (at.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(MINUTE_MS)
         }
 
         /** The app is open again: tasks shown before are followed again, and catch up. */
@@ -193,6 +206,13 @@ class GigActiveNotifierImpl
             const val CHANNEL_ID = "active_task"
             const val GIG_ID = "pantopus.gig_id"
             const val TOLD_AT = "pantopus.told_at"
+            const val MINUTE_MS = 60_000L
+
+            /** How long the server's word is good for (`stale_at` of a task in `backend/services/liveCards.js`). */
+            const val MOVING_MS = 3 * 60 * MINUTE_MS
+
+            /** With no word for this long, the server has let go of the task too (`FORGOTTEN_MS` there). */
+            const val FORGOTTEN_MS = 14 * 24 * 60 * MINUTE_MS
         }
     }
 

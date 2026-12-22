@@ -341,6 +341,9 @@ class GigDetailViewModel
             /** True when this gig's owner surface should ask for ranked offers. */
             internal fun usesScoredOffers(gig: GigDto): Boolean = gig.engagementMode?.lowercase() in SCORED_OFFER_MODES
 
+            /** The helper said they are coming (`worker_ack_status`). */
+            private val ON_THE_WAY = listOf("starting_now", "running_late")
+
             /** Room events emitted by `emitGigUpdate` (`backend/routes/gigs.js:413`). */
             internal val GIG_ROOM_EVENTS =
                 listOf(
@@ -1289,6 +1292,7 @@ class GigDetailViewModel
                         title = gig.title,
                         phaseLine = line,
                         categoryKey = gig.category,
+                        moving = gig.status?.lowercase() == "assigned" && gig.workerAckStatus in ON_THE_WAY,
                     ),
                 )
             } else {
