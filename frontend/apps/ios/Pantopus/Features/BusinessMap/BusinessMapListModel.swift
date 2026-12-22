@@ -41,6 +41,9 @@ final class BusinessMapListModel {
     @ObservationIgnored private var waitsForArea = false
     /// Where the map is on its way to: the waiting search goes out once it rests there, not on the way.
     @ObservationIgnored private var arrival: CLLocationCoordinate2D?
+    /// The words a door opened the map with, while it shows half the country and has nowhere to go: they wait in the box
+    /// and are searched on the first town it comes to, as on web.
+    @ObservationIgnored private var waitsForTown: String?
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var filters = BusinessMapEndpoints.Filters()
     @ObservationIgnored private var readTask: Task<Void, Never>?
@@ -93,6 +96,7 @@ final class BusinessMapListModel {
     func search(in box: ReinventedMapBox?) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         searched = words.isEmpty ? nil : words
+        waitsForTown = nil
         // What was listed before isn't this search's answer, even while it is being asked.
         forget()
         guard let box = box ?? self.box else {
@@ -112,8 +116,17 @@ final class BusinessMapListModel {
         arrival = point
     }
 
+    /// What is typed, looked for now if the map is on a town, else on the first one it comes to.
+    func searchOnATown(in box: ReinventedMapBox?) {
+        if let box, box.showsATown { search(in: box) } else { waitsForTown = text }
+    }
+
     /// The map came to rest: a search that was waiting for its area goes out.
     func mapRested(on box: ReinventedMapBox) {
+        if let words = waitsForTown {
+            // Something else was typed or searched meanwhile: that stands.
+            if text != words || searched != nil { waitsForTown = nil } else if box.showsATown { search(in: box) }
+        }
         guard waitsForArea else { return }
         if let arrival, !(box.south...box.north ~= arrival.latitude && box.west...box.east ~= arrival.longitude) { return }
         read(box: box, page: 1)
@@ -266,6 +279,11 @@ final class BusinessMapListModel {
 }
 
 private extension ReinventedMapBox {
+    /// A town and what is around it, rather than a state or the country.
+    var showsATown: Bool {
+        north - south <= 1 && (0...1).contains(east - west)
+    }
+
     /// From the middle to a corner, in miles.
     var reachMiles: Double {
         let up = (north - south) / 2 * 69

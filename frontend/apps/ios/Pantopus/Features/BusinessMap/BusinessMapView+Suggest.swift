@@ -34,7 +34,8 @@ extension BusinessMapView {
             let target = map.flyHome(wide: !words.isEmpty || !filters.isEmpty)
             guard !words.isEmpty else { return }
             list.text = words
-            if let target { list.search(onArrivalAt: target) } else { search() }
+            // With no place known there is nowhere to go: the words wait in the box until the map is on a town.
+            if let target { list.search(onArrivalAt: target) } else { list.searchOnATown(in: map.box) }
         }
     }
 
