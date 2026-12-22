@@ -613,10 +613,12 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const cellsTotal = (answer?.cells ?? []).reduce((s, c) => s + c.count, 0);
   const viewTotal = answer?.listings_total ?? cellsTotal;
   const waiting = (listing && list.isFetching && !list.isFetchingNextPage) || mapRead.isFetching;
+  // The map's own read failed, and there are no words whose list could still answer.
+  const mapFailed = mapRead.isError && !answer && !listing;
   let line: string;
   let sub: string | null = null;
   if (!answer && !mapRead.isError) line = 'Finding businesses…';
-  else if (mapRead.isError && !answer) line = 'Couldn’t load businesses';
+  else if (mapFailed || (list.isError && !list.data)) line = 'Couldn’t load businesses';
   else if (!words && mode === 'zoom_in') line = 'Zoom in to see businesses';
   else if (!words && mode === 'cells') {
     line = `${viewTotal.toLocaleString('en-US')} businesses in view`;
@@ -659,10 +661,18 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
           )}
         </>
       );
-    if (list.isError && !list.data)
+    if (mapFailed || (list.isError && !list.data))
       return (
         <Empty title="Couldn’t load the list" body="Check your connection.">
-          <button type="button" className="bm-action" data-first onClick={() => void list.refetch()}>
+          <button
+            type="button"
+            className="bm-action"
+            data-first
+            onClick={() => {
+              if (mapRead.isError) void mapRead.refetch();
+              if (list.isError) void list.refetch();
+            }}
+          >
             Try again
           </button>
         </Empty>
