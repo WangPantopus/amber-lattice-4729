@@ -148,7 +148,18 @@ private struct FoldClearCentering: Layout {
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         guard let content = subviews.first else { return }
         let area = clearArea(in: bounds, for: content) ?? bounds
-        content.place(at: CGPoint(x: area.midX, y: area.midY), anchor: .center, proposal: ProposedViewSize(area.size))
+        content.place(at: CGPoint(x: area.midX, y: area.midY), anchor: .center, proposal: proposal(for: content, in: area))
+    }
+
+    /// The area's size for content that fills it or doesn't fit in it; its width alone for content that has a height of its
+    /// own. Given that height as a limit, a stack shares it out among its parts, and a text over a few lines came out
+    /// one line short, with "…" for its last words.
+    private func proposal(for content: LayoutSubview, in area: CGRect) -> ProposedViewSize {
+        let ownHeight = ProposedViewSize(width: area.width, height: nil)
+        let natural = content.sizeThatFits(ownHeight).height
+        guard natural <= area.height + 0.5 else { return ProposedViewSize(area.size) }
+        let filling = content.sizeThatFits(ProposedViewSize(area.size)).height
+        return filling > natural + 0.5 ? ProposedViewSize(area.size) : ownHeight
     }
 
     /// The larger part of `bounds` beside the fold (the top or leading one when they match), if the fold runs across
