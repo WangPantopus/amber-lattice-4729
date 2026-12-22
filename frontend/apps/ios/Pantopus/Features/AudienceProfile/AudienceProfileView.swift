@@ -1170,7 +1170,7 @@ public struct AudienceProfileView: View {
                         .kerning(0.6)
                         // Four tiles in one of two columns: "FOLLOWERS" stays one word, a touch smaller where it has to be.
                         .lineLimit(WideLayout.isBigScreen ? 1 : nil)
-                        .minimumScaleFactor(WideLayout.isBigScreen ? 0.9 : 1)
+                        .minimumScaleFactor(WideLayout.isBigScreen ? 0.7 : 1)
                     Text(cell.value)
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
