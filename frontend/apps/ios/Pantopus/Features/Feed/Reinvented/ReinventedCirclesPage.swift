@@ -14,12 +14,21 @@ struct ReinventedCirclesPage: View {
     /// What is open beside the circles. Another row, New circle and Back ask before they throw away a half-made circle, a new
     /// name or the people picked in it.
     @State private var form = BesideForm<ReinventedCircleRoute>()
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let model = ReinventedCirclesModel.shared
 
+    /// The circles and what is open from them fit beside each other, whether or not anything is open yet.
+    private var fits: Bool {
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize && width >= ListBesideDetailWidth.minimumScreenWidth
+    }
+
     var body: some View {
-        ListBesideDetail(opened: $form.opened, hasRows: !model.circles.isEmpty) { beside in
+        // Before the first circle there is nothing to open: the invites and "New circle" have the whole card. A tap on it
+        // brings the two sides, where a half-made circle is asked about before it goes.
+        ListBesideDetail(opened: $form.opened, hasRows: !model.circles.isEmpty, isNew: model.circles.isEmpty) { beside in
             ReinventedCirclesView(opened: beside ? form.item : nil) { route in
-                if beside { form.show(route) } else { path.append(route) }
+                if beside || fits { form.show(route) } else { path.append(route) }
             }
         } detail: { route in
             switch route {
@@ -42,6 +51,7 @@ struct ReinventedCirclesPage: View {
                 identifier: "reinventedCircles.besidePlaceholder"
             )
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .asksBeforeDiscarding($form) { if !path.isEmpty { path.removeLast() } }
         // Nor does a swipe down throw them away.
         .interactiveDismissDisabled(form.hasChanges)
