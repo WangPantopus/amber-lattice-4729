@@ -271,9 +271,10 @@ final class AppScenes {
     // MARK: What every window shares
 
     /// For a sheet, cover or alert that state shared by the whole app opens (`SomePrompt.shared.request`): the window in
-    /// use when it opened shows it, the others don't. Another item (another id) opened under the same name belongs to the
-    /// window in use when that one came, and the one before it closes where it was. Pass the shared state's binding, a
-    /// name for it, and the window (`\.appSceneID`). With one window this is the binding itself.
+    /// use when it opened shows it, the others don't. If the page that shows it isn't open there, the next window the
+    /// person uses that has it does. Another item (another id) opened under the same name belongs to the window in use
+    /// when that one came, and the one before it closes where it was. Pass the shared state's binding, a name for it, and
+    /// the window (`\.appSceneID`). With one window this is the binding itself.
     func oneWindow<Item: Identifiable>(_ item: Binding<Item?>, _ name: String, in sceneID: String?) -> Binding<Item?> {
         oneWindow(item, name, in: sceneID) { AnyHashable($0.id) }
     }
@@ -305,17 +306,27 @@ final class AppScenes {
         }
     }
 
+    /// The window that shows `item` under `name` (`oneWindow`): to bring it forward, or so that nothing opened in another
+    /// window takes the item's place. Nil while no window shows it: for a moment after it opened, and after its window
+    /// closed, until the person is where it can show.
+    func window(showing item: some Identifiable, _ name: String) -> UIWindowScene? {
+        guard let presenter = presenters[name], presenter.item == AnyHashable(item.id) else { return nil }
+        return Self.scene(withID: presenter.sceneID)
+    }
+
     /// A window, and the id of the item it shows.
     private struct Presenter {
         let sceneID: String
         let item: AnyHashable
     }
 
-    /// Whether the window `sceneID` is the one showing `item` under `name`: the window in use when it was first asked,
-    /// until it is put away or that window closes.
+    /// Whether the window `sceneID` is the one showing `item` under `name`: the first window in use that asked, until the
+    /// item is put away or that window closes.
     private func presents(_ name: String, _ item: AnyHashable, in sceneID: String?) -> Bool {
         // Asked again when that window closes.
         _ = linkTurn
+        // A window that is closing says that its sheet has closed too: what was open in it is the others' to show.
+        if UIApplication.shared.supportsMultipleScenes, let sceneID, Self.scene(withID: sceneID) == nil { return false }
         let severalWindows = Self.windowScenes.count > 1
         if severalWindows {
             linkWaits = true
@@ -324,10 +335,11 @@ final class AppScenes {
             }
         }
         let current = Self.current?.session.persistentIdentifier
-        presenters[name] = current.map { Presenter(sceneID: $0, item: item) }
         // The only window shows it, whether or not the view that asks knows its window yet. It is noted, so it stays there
-        // when a second window opens.
-        return !severalWindows || current == sceneID
+        // when a second window opens. Of several, the one in use is noted only once it asks: it may not have the page open.
+        guard !severalWindows || current == sceneID else { return false }
+        presenters[name] = current.map { Presenter(sceneID: $0, item: item) }
+        return true
     }
 
     /// Have the windows ask again for what none of them has taken.
