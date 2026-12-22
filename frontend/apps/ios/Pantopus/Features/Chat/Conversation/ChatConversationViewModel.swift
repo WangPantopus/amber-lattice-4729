@@ -2207,18 +2207,14 @@ public final class ChatConversationViewModel {
         queuedAttachments.removeAll { sent in files.contains { $0.id == sent.id } }
         rebuild()
 
-        let request = AIChatStreamRequest(
-            message: text.isEmpty
-                ? (outgoing?.documentsOnly == true ? "What can you tell me about this document?" : "What can you tell me about this image?")
-                : text,
-            conversationId: aiConversationId,
-            // PDF references go with the photos' (phase 2 contract §7.1).
-            images: references.isEmpty ? nil : references,
-            // Every message of a thread opened from a screen (or a link or Siri naming one) says which.
-            context: aiTopic?.context ?? aiLaunchContext,
-            // Mail and the Wallet are read for the assistant only while their own screens would open.
-            identityChecked: AppLockManager.shared.passesSensitiveCheckNow
-        )
+        let message = text.isEmpty
+            ? (outgoing?.documentsOnly == true ? "What can you tell me about this document?" : "What can you tell me about this image?")
+            : text
+        // Every message of a thread opened from a screen (or a link or Siri naming one) says which.
+        let context = aiTopic?.context ?? aiLaunchContext
+        // The person's first question ever: one that waits for another thread's joins the conversation that one starts.
+        let isFirstEver = aiConversationId == nil && aiConversationStore.conversationId(forUserId: currentUserId) == nil
+            && !aiConversationStore.didStartFresh(forUserId: currentUserId)
         // The stream is consumed in a stored Task so the composer's stop
         // button (A15.3) can cancel it mid-generation via
         // `cancelAIStream()`; partial text already rendered is kept.
@@ -2226,17 +2222,21 @@ public final class ChatConversationViewModel {
         // Uploads succeeded: save the remaining composer, including words
         // typed during upload or the reply, instead of reviving sent inputs.
         scheduleDraftSave(immediate: true)
+        if Self.isAITurnRunning { aiStatus = "Finishing your other question…" }
         let task = Task { [weak self] in
             guard await Self.takesAITurn() else {
                 self?.finalizeCancelledAIStream(assistantId: assistantId, partialText: "")
                 return
             }
             defer { Self.isAITurnRunning = false }
+            self?.aiStatus = nil
             var streamedText = ""
             // A turn ends with `done` or an `error`; a stream that just stops was cut off
             // (the server went away mid-turn).
             var ended = false
-            guard let client = self?.aiClient else { return }
+            guard let client = self?.aiClient,
+                  let request = self?.aiRequest(message, references: references, context: context, isFirstEver: isFirstEver)
+            else { return }
             do {
                 for try await event in client.streamChat(request) {
                     guard let self else { return }
@@ -2287,6 +2287,28 @@ public final class ChatConversationViewModel {
         aiStreamTask = nil
         aiStatus = nil
         isAIStreaming = false
+    }
+
+    /// Made as it is sent, never before the wait for another thread's answer: the identity check can run out meanwhile,
+    /// and the conversation can start.
+    private func aiRequest(
+        _ message: String,
+        references: [String],
+        context: AIChatContext?,
+        isFirstEver: Bool
+    ) -> AIChatStreamRequest {
+        if isFirstEver, aiConversationId == nil {
+            aiConversationId = aiConversationStore.conversationId(forUserId: currentUserId)
+        }
+        return AIChatStreamRequest(
+            message: message,
+            conversationId: aiConversationId,
+            // PDF references go with the photos' (phase 2 contract §7.1).
+            images: references.isEmpty ? nil : references,
+            context: context,
+            // Mail and the Wallet are read for the assistant only while their own screens would open.
+            identityChecked: AppLockManager.shared.passesSensitiveCheckNow
+        )
     }
 
     /// "Verify it's me" under a reply that couldn't look into Mail or the

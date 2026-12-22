@@ -271,6 +271,8 @@ private struct AskPantopusThread: View {
                         guard waiting != nil, await (try? Task.sleep(for: .seconds(1))) != nil else { return }
                         openWaiting()
                     }
+                    // A page or another tab covered the panel first: the composer doesn't open over it, nor on the way back.
+                    .onDisappear { waiting = nil }
                     // The identifier below names the panel, and what is in it keeps its own, as in the sheet's stack.
                     .accessibilityElement(children: .contain)
             } else {
