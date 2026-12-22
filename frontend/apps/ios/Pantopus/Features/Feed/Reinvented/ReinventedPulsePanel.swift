@@ -80,13 +80,13 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     @State private var stretching = false
     /// The header's last tap, for the double tap that sends the window home (counted by hand: no recogniser waits).
     @State private var lastTap: Date?
-    /// How the iPhone Duo is held, read as the Moments tab reads it (today's `MomentsDuoScreen`, unedited): the
-    /// window rests off the fold while it is open.
+    /// How the iPhone Duo is held (`MomentsDuoScreen`): the window rests off the fold while it is open.
     @State private var duo = MomentsDuoScreen()
     /// Put away at the right edge (else the left).
     @State private var awayRight = false
     /// Made with the panel, so it hears the keyboard's first show.
     private let keyboard = ReinventedPulseKeyboard.shared
+    @Environment(\.appSceneID) private var sceneID
 
     private var area: ReinventedPulseWindowArea {
         ReinventedPulseWindowArea(size: size, top: top, hinge: fold)
@@ -111,7 +111,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         .readsMomentsDuoScreen($duo)
         .onAppear { readKept(in: area) }
         // Turned, or the pills under the top line came or went: this way up's place, held in the new room.
-        .onChange(of: area) { _, now in readKept(in: now) }
+        .onChange(of: area) { was, now in readKept(in: now, shorterOnly: was.size.width == now.size.width) }
         .onChange(of: kept) { _, _ in report(in: self.area) }
         .onChange(of: folded) { _, _ in report(in: self.area) }
         .onDisappear { place.rested(nil) }
@@ -162,16 +162,16 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         return area.clamp(CGPoint(x: rest.x + moved.width, y: rest.y + moved.height))
     }
 
-    private func readKept(in area: ReinventedPulseWindowArea) {
+    private func readKept(in area: ReinventedPulseWindowArea, shorterOnly: Bool = false) {
         if keptWide != area.wide {
             keptWide = area.wide
             kept = place.kept(wide: area.wide)
         }
-        report(in: area)
+        report(in: area, shorterOnly: shorterOnly)
     }
 
     /// The window's frame at rest, for the list that follows the map and for a post's window to open beside it.
-    private func report(in area: ReinventedPulseWindowArea) {
+    private func report(in area: ReinventedPulseWindowArea, shorterOnly: Bool = false) {
         let origin = restOrigin(in: area)
         let height = restHeight(in: area)
         let frame = folded
@@ -184,8 +184,10 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
             : CGRect(origin: origin, size: CGSize(width: area.width, height: height))
         // A turn later, as the keyboard's shorter room can be laid out before it is announced: while it is up the window
         // rests where it was, so the list beside it keeps its place; when it goes, the room and the frame are as before.
-        Task { @MainActor [place, keyboard] in
-            if !keyboard.up { place.rested(frame) }
+        // While another of the app's windows is typed in, only a shorter room isn't noted: that keyboard can lie here too.
+        Task { @MainActor [place, keyboard, sceneID] in
+            let elsewhere = AppScenes.windowScenes.count > 1 && !TextEditingState.shared.isEditing(in: sceneID)
+            if !keyboard.up || (elsewhere && !shorterOnly) { place.rested(frame) }
         }
     }
 

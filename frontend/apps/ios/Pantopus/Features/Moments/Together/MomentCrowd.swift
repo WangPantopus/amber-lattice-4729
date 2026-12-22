@@ -104,7 +104,7 @@ struct MomentCrowdChip: View {
             .task(id: model.moment?.id) {
                 if let moment = model.moment { await MomentCrowdStore.shared.ask(moment) }
             }
-            .onDisappear { MomentCrowdPrompt.shared.inViewer = false }
+            .onDisappear { MomentCrowdPrompt.shared.closed(over: model) }
     }
 
     @ViewBuilder private var chip: some View {
@@ -131,7 +131,13 @@ struct MomentCrowdChip: View {
                     .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
             }
-            .onChange(of: open) { _, now in MomentCrowdPrompt.shared.inViewer = now != nil }
+            .onChange(of: open) { _, now in
+                if now == nil {
+                    MomentCrowdPrompt.shared.closed(over: model)
+                } else {
+                    MomentCrowdPrompt.shared.viewers.insert(ObjectIdentifier(model))
+                }
+            }
         }
     }
 }
@@ -140,12 +146,16 @@ struct CrowdOpen: Identifiable, Equatable {
     let id: String
 }
 
-/// Whether the scene is open over the viewer (the viewer holds still meanwhile).
+/// The viewers the scene is open over (each holds still meanwhile): more than one only with several windows.
 @Observable
 @MainActor
 final class MomentCrowdPrompt {
     static let shared = MomentCrowdPrompt()
-    var inViewer = false
+    var viewers: Set<ObjectIdentifier> = []
+
+    func closed(over model: MomentsViewerModel) {
+        viewers.remove(ObjectIdentifier(model))
+    }
 }
 
 /// The scene from every phone: one picture at a time, one slider around it.
@@ -280,6 +290,6 @@ extension MomentCrowdView {
 extension MomentsViewerModel {
     /// The viewer holds still while the scene is open over it.
     var crowdOpen: Bool {
-        MomentCrowdPrompt.shared.inViewer
+        MomentCrowdPrompt.shared.viewers.contains(ObjectIdentifier(self))
     }
 }
