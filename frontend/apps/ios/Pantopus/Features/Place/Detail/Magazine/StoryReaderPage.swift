@@ -9,7 +9,9 @@
 //  scrolls to its source. A page with room beside the column (a story opened
 //  from a link on an iPad, or on the open Duo, one page each side of its fold)
 //  has the sources and "Locals talking" there, in a scroll of their own, so a
-//  `[n]` shows its source and leaves the words where they are.
+//  `[n]` shows its source and leaves the words where they are. When a fold or a
+//  turn takes that room away, the page goes to the place that was read last, in
+//  the words or in the replies.
 //
 
 import SwiftUI
@@ -26,6 +28,10 @@ struct StoryReaderPage: View {
     let onAddToCalendar: @MainActor (AroundYouActionItemDTO, AroundYouStoryCardDTO) -> Void
     let onMuted: @MainActor () -> Void
     @State private var topPart: String?
+    /// The part at the top of the side column.
+    @State private var asidePart: String?
+    /// Whether the side column stood when nothing was open over the page. It comes and goes only then.
+    @State private var asideStood: Bool?
     /// Where the hero is on screen: a sideways drag that starts on it (the photos' own swipe, a map) doesn't turn the
     /// story. Kept out of the view's state, so scrolling doesn't redraw the page.
     @State private var heroFrame = StoryHeroFrame()
@@ -39,7 +45,8 @@ struct StoryReaderPage: View {
 
     var body: some View {
         let ink = style.ink
-        let aside = hasAside ? StoryAsideRoom(width: width, hinge: hinge, typeSize: typeSize) : nil
+        let room = hasAside ? StoryAsideRoom(width: width, hinge: hinge, typeSize: typeSize) : nil
+        let aside = aside(where: room)
         ScrollViewReader { proxy in
             HStack(spacing: aside?.gap ?? 0) {
                 ScrollView {
@@ -61,19 +68,26 @@ struct StoryReaderPage: View {
                 if let aside {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Spacing.s5) { talkAndSources }
+                            .scrollTargetLayout()
                             .padding(.horizontal, Spacing.s5)
                             .padding(.top, Spacing.s5)
                             .padding(.bottom, Spacing.s10)
                     }
+                    .scrollPosition(id: $asidePart, anchor: .top)
                     .refreshable { await reader.refresh() }
                     .frame(width: aside.width)
                     .overlay(alignment: .leading) { Rectangle().fill(ink.border).frame(width: 1) }
                 }
             }
-            .onAppear { if let place = reader.scrollPlace { topPart = place } }
-            .onChange(of: topPart) { _, part in
-                reader.scrollPlace = part
-                if let part, part != "hero", part != "headline" { magazine.readerEngaged() }
+            .onChange(of: aside != nil, initial: true) { _, isBeside in goToPlace(beside: isBeside) }
+            .onChange(of: topPart) { _, part in keepPlace(part, beside: aside != nil) }
+            .onChange(of: asidePart) { _, part in keepAsidePlace(part) }
+            .task(id: room != nil) {
+                while StoryAsideRoom.isCovered {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    guard !Task.isCancelled else { return }
+                }
+                asideStood = room != nil
             }
             .onChange(of: reader.citeCount) { _, _ in
                 guard let index = reader.citedSource else { return }
@@ -138,9 +152,13 @@ struct StoryReaderPage: View {
                 .id("sources")
         }
         if let talk = reader.talk {
-            StoryTalkSection(talk: talk, story: story, style: style) { userId in
-                DeepLinkRouter.shared.handle(path: "/u/\(userId)")
-            }
+            StoryTalkSection(
+                talk: talk,
+                story: story,
+                style: style,
+                onWriting: { magazine.readerEngaged() },
+                onOpenProfile: { userId in DeepLinkRouter.shared.handle(path: "/u/\(userId)") }
+            )
             .id("talk")
         }
     }
@@ -325,28 +343,45 @@ struct StoryReaderPage: View {
     }
 }
 
-/// The room beside a story's column for its sources and replies, where the page has it: on the Duo the page past the
-/// fold, on an iPad a third of the page or so. Nil in a narrower page and at the accessibility text sizes.
-private struct StoryAsideRoom {
-    let width: CGFloat
-    /// The fold itself, kept clear; none elsewhere.
-    let gap: CGFloat
+// MARK: - The side column
 
-    /// A phone's width for the replies, and a column for the story that is wider than a phone's.
-    private static let narrowest: CGFloat = 320
-    private static let story: CGFloat = 540
+private extension StoryReaderPage {
+    /// The side column now: where it has room, but as it was while something opened from the page is over it.
+    func aside(where room: StoryAsideRoom?) -> StoryAsideRoom? {
+        guard let asideStood, asideStood != (room != nil), StoryAsideRoom.isCovered else { return room }
+        return asideStood ? .squeezed(into: width) : nil
+    }
 
-    @MainActor
-    init?(width: CGFloat, hinge: PlaceHinge?, typeSize: DynamicTypeSize) {
-        guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize else { return nil }
-        if let hinge, hinge.minX >= Self.narrowest, width - hinge.maxX >= Self.narrowest {
-            self.width = width - hinge.maxX
-            gap = hinge.maxX - hinge.minX
-        } else if width >= Self.story + Self.narrowest {
-            self.width = min(420, max(Self.narrowest, (width * 0.32).rounded()))
-            gap = 0
-        } else {
-            return nil
+    /// The parts that stand in the side column where there is one.
+    static let asideParts: Set<String> = ["sources", "talk"]
+
+    /// Keeps where the page was read to.
+    func keepPlace(_ part: String?, beside: Bool) {
+        if let part, Self.asideParts.contains(part) {
+            reader.asidePlace = part
+            reader.readAsideLast = true
+        } else if !beside || part != reader.scrollPlace {
+            reader.scrollPlace = part
+            reader.readAsideLast = false
+        }
+        if let part, part != "hero", part != "headline" { magazine.readerEngaged() }
+    }
+
+    func keepAsidePlace(_ part: String?) {
+        guard let part, part != reader.asidePlace else { return }
+        reader.asidePlace = part
+        reader.readAsideLast = true
+        magazine.readerEngaged()
+    }
+
+    /// A page made anew, or its side column came or went: each column goes to its place, the one column to the place
+    /// that was read last.
+    func goToPlace(beside: Bool) {
+        if beside {
+            if let place = reader.scrollPlace { topPart = place }
+            if let place = reader.asidePlace { asidePart = place }
+        } else if let place = reader.readAsideLast ? reader.asidePlace : reader.scrollPlace {
+            topPart = place
         }
     }
 }

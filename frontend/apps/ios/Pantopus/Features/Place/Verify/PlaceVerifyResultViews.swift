@@ -146,7 +146,8 @@ struct PhoneCheckNoMatchView: View {
         VStack(spacing: 0) {
             ScrollView {
                 if rows.isEmpty {
-                    // Nothing else to offer: the note alone, as before.
+                    // Nothing else to offer: the note alone, as before. Half folded like a book, the iPhone Duo's
+                    // larger page, not across the fold.
                     VStack(alignment: .leading, spacing: Spacing.s4) {
                         explanation
                         nothingChanged
@@ -154,6 +155,7 @@ struct PhoneCheckNoMatchView: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s3)
                     .padding(.bottom, Spacing.s5)
+                    .readableColumnBesideFold()
                 } else {
                     // What happened on the left, the other ways and "Nothing changed" beside it on an iPad window that
                     // holds two columns; one column in this order everywhere else.
@@ -247,11 +249,13 @@ extension View {
 
     /// A screen's sections in `WideColumns` with its one-column side margins, the reading column leaving it the
     /// window's width where it holds two (an iPad), and one VoiceOver container, so the sections' reading order
-    /// (`placeColumn(_:order:)`) stays among themselves and the bar or dock around them keeps its place.
+    /// (`placeColumn(_:order:)`) stays among themselves and the bar or dock around them keeps its place. Half folded
+    /// like a book, the iPhone Duo has one column on each side of its fold.
     func placeWideSections() -> some View {
         wideColumnsMargins()
             .accessibilityElement(children: .contain)
             .wideColumnsScreen()
+            .placeKeepsBesideFoldInOneColumn()
     }
 }
 
