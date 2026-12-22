@@ -67,7 +67,13 @@ enum DispatchAccessKind: String, CaseIterable, Identifiable {
     }
 }
 
-/// The quotes that arrived, side by side when they fit, else in a row to scroll; on a big screen all of them at once.
+/// What a quote's card says over its note. On a big screen each part stands level in the cards next to each other.
+private enum QuoteCardPart {
+    case business, deposit, when, lines
+}
+
+/// The quotes that arrived, side by side when they fit, else in a row to scroll; on a big screen all of them at once,
+/// line by line next to each other.
 struct DispatchQuotesSection: View {
     let quotes: [DispatchQuoteDTO]
     /// How wide they may be on a big screen; nil on a phone.
@@ -78,11 +84,23 @@ struct DispatchQuotesSection: View {
     /// name beside its picture, so a third goes under the first two before that. They grow with the text.
     @ScaledMetric private var narrowestOfTwo: CGFloat = 164
     @ScaledMetric private var narrowestOfThree: CGFloat = 200
-    /// Each business's lines are this tall: on a big screen the prices under them stand level.
-    @State private var nameHeights: [String: CGFloat] = [:]
+    /// How tall each part of each card is by itself.
+    @State private var heights: [QuoteCardPart: [String: CGFloat]] = [:]
 
-    private var tallestName: CGFloat? {
-        room == nil ? nil : quotes.compactMap { nameHeights[$0.id] }.max()
+    /// Three in a row where each has the room for its name, else two as on a phone. Four are two and two until all of them
+    /// have it. Nil on a phone.
+    private var lines: DispatchCardLines? {
+        guard let room else { return nil }
+        let most = quotes.count == 4 ? 4 : 3
+        let named = DispatchCardLines(count: quotes.count, room: room, narrowest: narrowestOfThree, most: most)
+        return named.across == most ? named : DispatchCardLines(count: quotes.count, room: room, narrowest: narrowestOfTwo, most: 2)
+    }
+
+    /// The quotes in the same row as this one, with it: their parts stand level. None where it has a row of its own.
+    private func beside(_ quote: DispatchQuoteDTO) -> [DispatchQuoteDTO] {
+        guard let lines, let index = quotes.firstIndex(where: { $0.id == quote.id }) else { return [] }
+        let line = lines.line(of: index)
+        return line.count > 1 ? Array(quotes[line]) : []
     }
 
     var body: some View {
@@ -91,13 +109,8 @@ struct DispatchQuotesSection: View {
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            if let room {
-                DispatchCardRows(
-                    items: quotes,
-                    room: room,
-                    narrowest: quotes.count > 2 ? narrowestOfThree : narrowestOfTwo,
-                    most: 3
-                ) { card($0) }
+            if let lines {
+                DispatchCardRows(items: quotes, room: lines.room, narrowest: lines.narrowest, most: lines.most) { card($0) }
             } else if quotes.count <= 2 {
                 // Two fit side by side on a phone; their words wrap.
                 HStack(alignment: .top, spacing: Spacing.s2) {
@@ -121,40 +134,40 @@ struct DispatchQuotesSection: View {
     private func card(_ quote: DispatchQuoteDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if let business = quote.business {
-                DispatchBusinessLine(
-                    business: business,
-                    rating: quote.rating,
-                    reviewCount: quote.reviewCount,
-                    licensed: quote.licenseVerified
-                )
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    if room != nil { nameHeights[quote.id] = height }
+                level(.business, of: quote) {
+                    DispatchBusinessLine(
+                        business: business,
+                        rating: quote.rating,
+                        reviewCount: quote.reviewCount,
+                        licensed: quote.licenseVerified
+                    )
                 }
-                .frame(minHeight: tallestName, alignment: .top)
             }
             Text(quote.totalText ?? quote.quoteCard?.totalText ?? "")
                 .scaledFont(22, weight: .bold)
                 .monospacedDigit()
                 .foregroundStyle(Theme.Color.appText)
-            if quote.hasDeposit, let deposit = quote.depositText {
-                Text("\(deposit) deposit")
+            part(.deposit, of: quote) { deposit in
+                Text(deposit)
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            if let when = quote.proposedWindow?.shown ?? quote.quoteCard?.whenText {
+            part(.when, of: quote) { when in
                 Label {
                     Text(when).scaledFont(13)
                 } icon: {
                     Icon(.calendar, size: 13, color: Theme.Color.appTextMuted)
                 }
-                .foregroundStyle(Theme.Color.appText)
+                .foregroundStyle(quote.says(.when) == nil ? Theme.Color.appTextSecondary : Theme.Color.appText)
             }
-            if room != nil, let lines = quote.quoteCard?.linesText {
+            if room != nil {
                 // What it is for: compared here, without opening each.
-                Text(lines)
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
+                part(.lines, of: quote) { lines in
+                    Text(lines)
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if let notes = quote.scopeNotes, !notes.isEmpty {
                 Text(notes)
@@ -175,6 +188,68 @@ struct DispatchQuotesSection: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dispatch.quote.\(quote.inviteId)")
+    }
+
+    // MARK: - Line by line
+
+    /// A part of a card, in words. On a big screen, where another quote has it and this one doesn't, the card says so or
+    /// keeps the room, so the next part stands level in the cards of its row.
+    @ViewBuilder
+    private func part(
+        _ part: QuoteCardPart,
+        of quote: DispatchQuoteDTO,
+        @ViewBuilder _ content: (String) -> some View
+    ) -> some View {
+        if let words = quote.says(part) {
+            level(part, of: quote) { content(words) }
+        } else if room != nil, quotes.contains(where: { $0.says(part) != nil }) {
+            if let words = quote.saysItHasNo(part) {
+                level(part, of: quote) { content(words) }
+            } else if beside(quote).contains(where: { $0.says(part) != nil }) {
+                Color.clear.frame(height: tallest(part, beside: quote) ?? 0)
+            }
+        }
+    }
+
+    private func level(
+        _ part: QuoteCardPart,
+        of quote: DispatchQuoteDTO,
+        @ViewBuilder _ content: () -> some View
+    ) -> some View {
+        content()
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if room != nil { heights[part, default: [:]][quote.id] = height }
+            }
+            .frame(minHeight: tallest(part, beside: quote), alignment: .top)
+    }
+
+    /// The part's height in the card of its row that says the most there; nil where no other card stands beside it.
+    private func tallest(_ part: QuoteCardPart, beside quote: DispatchQuoteDTO) -> CGFloat? {
+        beside(quote)
+            .filter { part == .business || $0.says(part) != nil || $0.saysItHasNo(part) != nil }
+            .compactMap { heights[part]?[$0.id] }
+            .max()
+    }
+}
+
+private extension DispatchQuoteDTO {
+    /// The words of a part of its card; nil for one it doesn't have, and for the business, which is more than words.
+    func says(_ part: QuoteCardPart) -> String? {
+        switch part {
+        case .business: nil
+        case .deposit: hasDeposit ? depositText.map { "\($0) deposit" } : nil
+        case .when: proposedWindow?.shown ?? quoteCard?.whenText
+        case .lines: quoteCard?.linesText
+        }
+    }
+
+    /// What its card says where another quote has this part.
+    func saysItHasNo(_ part: QuoteCardPart) -> String? {
+        switch part {
+        case .deposit: hasDeposit ? nil : "No deposit"
+        case .when: "No time set yet"
+        case .business, .lines: nil
+        }
     }
 }
 
