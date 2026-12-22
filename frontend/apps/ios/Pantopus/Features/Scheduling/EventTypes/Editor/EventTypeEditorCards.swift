@@ -176,7 +176,7 @@ struct EventInfoCard: View {
                         .padding(.horizontal, Spacing.s3)
                         .padding(.vertical, Spacing.s2)
                         .overlay(Capsule().stroke(fg, lineWidth: 1))
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)

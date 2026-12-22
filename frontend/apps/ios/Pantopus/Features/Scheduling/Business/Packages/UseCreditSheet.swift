@@ -115,7 +115,7 @@ struct UseCreditSheet: View {
             Button { dismiss() } label: {
                 Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                     .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+                    .clickTakesAll()
                     .pointerHighlight()
             }
             .accessibilityLabel("Close")

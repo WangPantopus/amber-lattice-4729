@@ -185,7 +185,6 @@ struct ResourceEditorView: View {
                         color: Theme.Color.appTextMuted
                     )
                 }
-                .contentShape(Rectangle())
                 .marginRowPointer()
             }
             .buttonStyle(.plain)
@@ -255,7 +254,7 @@ struct ResourceEditorView: View {
                     .foregroundStyle(Theme.Color.error)
             }
             .frame(maxWidth: .infinity, minHeight: 38)
-            .contentShape(Rectangle())
+            .clickTakesAll()
             .pointerHighlight()
         }
         .buttonStyle(.plain)
@@ -355,7 +354,7 @@ struct SelectChip: View {
 }
 
 /// F10 "Add a photo" dashed-border row. View-only affordance — the image
-/// picker is deferred until a media-upload path exists for resources.
+/// picker is deferred until a media-upload path exists for resources, so it stays flat under the pointer.
 struct PhotoAddRow: View {
     var body: some View {
         Button {
@@ -384,8 +383,6 @@ struct PhotoAddRow: View {
                         style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])
                     )
             )
-            .contentShape(Rectangle())
-            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.resourceEditor.addPhoto")
@@ -412,7 +409,6 @@ struct MemberSelectRow: View {
                     SelectionCheck(isOn: isOn)
                 }
                 .padding(.vertical, Spacing.s2)
-                .contentShape(Rectangle())
                 .marginRowPointer()
             }
             .buttonStyle(.plain)
@@ -565,12 +561,14 @@ struct CounterRow: View {
             Spacer()
             HStack(spacing: 0) {
                 stepButton(icon: .minus) { value = max(range.lowerBound, value - step) }
+                    .hoverEffectDisabled(value <= range.lowerBound)
                 Text("\(value) \(unit)")
                     .font(.system(size: 13, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(Theme.Color.appText)
                     .frame(minWidth: 56)
                 stepButton(icon: .plus) { value = min(range.upperBound, value + step) }
+                    .hoverEffectDisabled(value >= range.upperBound)
             }
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
@@ -584,7 +582,7 @@ struct CounterRow: View {
         Button(action: action) {
             Icon(icon, size: 14, color: Theme.Color.appTextStrong)
                 .frame(width: 32, height: 34)
-                .contentShape(Rectangle())
+                .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)

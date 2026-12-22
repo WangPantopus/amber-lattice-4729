@@ -411,10 +411,11 @@ struct FindATimeSetupView: View {
             Button { viewModel.customMinutes = max(5, viewModel.customMinutes - 15) } label: {
                 Icon(.minus, size: 14, color: Theme.Color.appTextStrong)
                     .frame(width: 30, height: 32)
-                    .contentShape(Rectangle())
+                    .clickTakesAll()
                     .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
+            .hoverEffectDisabled(viewModel.customMinutes <= 5)
             Text("\(viewModel.customMinutes) min")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
@@ -422,10 +423,11 @@ struct FindATimeSetupView: View {
             Button { viewModel.customMinutes = min(480, viewModel.customMinutes + 15) } label: {
                 Icon(.plus, size: 14, color: Theme.Color.home)
                     .frame(width: 30, height: 32)
-                    .contentShape(Rectangle())
+                    .clickTakesAll()
                     .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
+            .hoverEffectDisabled(viewModel.customMinutes >= 480)
         }
         .overlay {
             RoundedRectangle(cornerRadius: Radii.md, style: .continuous)

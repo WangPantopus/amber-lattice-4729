@@ -193,7 +193,7 @@ private struct CreditCard: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 40)
                     .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-                    .contentShape(Rectangle())
+                    .clickTakesAll()
                     .pointerHighlight(cornerRadius: 11)
             }
             .buttonStyle(.plain)

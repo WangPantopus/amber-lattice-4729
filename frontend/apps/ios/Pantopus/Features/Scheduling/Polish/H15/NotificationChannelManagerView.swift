@@ -274,7 +274,7 @@ struct NotificationChannelManagerView: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-                .contentShape(Rectangle())
+                .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
@@ -339,7 +339,7 @@ struct NotificationChannelManagerView: View {
                         .strokeBorder(viewModel.theme.accent, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
-                .contentShape(Rectangle())
+                .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)

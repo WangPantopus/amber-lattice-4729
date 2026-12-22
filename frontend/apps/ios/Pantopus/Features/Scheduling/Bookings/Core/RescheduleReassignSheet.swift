@@ -408,7 +408,7 @@ struct RescheduleReassignSheet: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(isOn ? viewModel.accent : Theme.Color.appTextSecondary)
             }
-            .contentShape(Rectangle())
+            .clickTakesAll()
             .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)

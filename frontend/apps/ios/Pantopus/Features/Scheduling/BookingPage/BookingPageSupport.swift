@@ -351,7 +351,7 @@ struct BookingSegmented<Value: Hashable>: View {
                         .background(isSelected ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                         .bookingShadow(isSelected ? .sm : nil)
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerCardHover(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)

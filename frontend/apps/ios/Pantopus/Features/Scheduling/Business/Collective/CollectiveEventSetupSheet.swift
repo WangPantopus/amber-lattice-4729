@@ -189,7 +189,7 @@ struct CollectiveEventSetupSheet: View {
     }
 
     private func seatRow(_ pick: CollectiveEventSetupViewModel.Pick) -> some View {
-        // The whole row picks someone, not only the small box.
+        // On a big screen the whole row picks someone; on a phone the box does.
         Button { model.toggle(pick.id) } label: {
             HStack(spacing: 11) {
                 BizCheckbox(on: pick.checked)
@@ -203,6 +203,7 @@ struct CollectiveEventSetupSheet: View {
                 Spacer(minLength: Spacing.s0)
             }
             .padding(.vertical, Spacing.s3)
+            .contentShape(BizPickArea(whole: WideLayout.isBigScreen))
             .marginRowPointer()
         }
         .buttonStyle(.plain)
