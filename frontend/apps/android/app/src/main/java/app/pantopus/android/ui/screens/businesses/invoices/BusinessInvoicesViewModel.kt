@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessFinanceRepository
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
+import app.pantopus.android.data.businesses.withFirstPage
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.money.invoiceParty
@@ -201,11 +202,14 @@ class BusinessInvoicesViewModel
             when (result) {
                 is NetworkResult.Success -> {
                     val mapped = result.data.invoices.map(::rowFrom)
-                    // The first page read again: the ones after it stay as they were read.
-                    val again = requestedPage == 1
-                    val all = if (again) mapped + rows.drop(PAGE_SIZE) else rows + mapped
-                    rows = all.distinctBy { it.id }.toMutableList()
-                    page = maxOf(page, requestedPage)
+                    if (requestedPage == 1) {
+                        // Read again: the pages after it stay as they were read, and the next one starts where they end.
+                        rows = rows.withFirstPage(mapped, PAGE_SIZE) { it.id }.toMutableList()
+                        page = maxOf(1, rows.size / PAGE_SIZE)
+                    } else {
+                        rows = (rows + mapped).distinctBy { it.id }.toMutableList()
+                        page = requestedPage
+                    }
                     val total = result.data.pagination?.total ?: rows.size
                     _hasMore.value = rows.size < total && mapped.isNotEmpty()
                     _state.value =

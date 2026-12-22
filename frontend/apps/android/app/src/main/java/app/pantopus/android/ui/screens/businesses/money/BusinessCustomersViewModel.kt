@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.businesses.withFirstPage
 import app.pantopus.android.data.chats.ChatRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -213,13 +214,14 @@ class BusinessCustomersViewModel
                     val fresh = (result as? NetworkResult.Success)?.data
                     val list = _state.value as? BusinessCustomersUiState.Loaded
                     if (request != generation || fresh == null || list == null) return@launch
-                    val later = list.customers.drop(PAGE_SIZE)
-                    if (later.isEmpty()) nextCursor = fresh.nextCursor
+                    val all = list.customers.withFirstPage(fresh.customers, PAGE_SIZE) { it.userId }
+                    val onlyFirst = all.size == fresh.customers.size
+                    if (onlyFirst) nextCursor = fresh.nextCursor
                     _state.value =
                         list.copy(
-                            customers = (fresh.customers + later).distinctBy { it.userId },
+                            customers = all,
                             counts = fresh.counts,
-                            hasMore = if (later.isEmpty()) fresh.nextCursor != null else list.hasMore,
+                            hasMore = if (onlyFirst) fresh.nextCursor != null else list.hasMore,
                             tagsUsed = fresh.tagsUsed?.filter { it.isNotBlank() } ?: list.tagsUsed,
                         )
                 }

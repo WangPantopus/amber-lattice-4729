@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessOwnerReviewsResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessesRepository
+import app.pantopus.android.data.businesses.withFirstPage
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.BUSINESS_OWNER_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.BusinessOwnerViewModel
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.OwnerReviewItem
@@ -152,17 +153,19 @@ class BusinessReviewsViewModel
                 _state.value = BusinessReviewsUiState.Empty
                 return
             }
-            // Older pages stay as they were read.
-            val before = (_state.value as? BusinessReviewsUiState.Loaded)?.content?.takeIf { pages > 1 }
+            // Older pages stay as they were read, and the next one starts where they end.
+            val before = (_state.value as? BusinessReviewsUiState.Loaded)?.content
+            val all = before?.reviews.orEmpty().withFirstPage(newest, PAGE, OwnerReviewItem::id)
+            pages = maxOf(1, all.size / PAGE)
             val stars = STARS_DOWN.map { answer.distribution?.get(it.toString()) ?: 0 }
             _state.value =
                 BusinessReviewsUiState.Loaded(
                     BusinessReviewsContent(
-                        reviews = (newest + before?.reviews.orEmpty().drop(PAGE)).distinctBy(OwnerReviewItem::id),
+                        reviews = all,
                         average = answer.averageRating ?: 0.0,
                         total = answer.total ?: newest.size,
                         shares = stars.sum().takeIf { it > 0 }?.let { sum -> stars.map { it.toFloat() / sum } },
-                        hasMore = before?.hasMore ?: (newest.size == PAGE),
+                        hasMore = before?.hasMore?.takeIf { all.size > newest.size } ?: (newest.size == PAGE),
                     ),
                 )
         }
