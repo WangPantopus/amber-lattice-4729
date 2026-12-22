@@ -146,11 +146,21 @@ extension View {
     }
 
     /// For a page whose two columns stand one on each side of the iPhone Duo's fold: half folded like a book, it asks for
-    /// one page of the two (`readableColumnBesideFold()`) only while `oneColumn`, when its one column would run across
-    /// the crease.
+    /// one page of the two (`readableColumnBesideFold()`) only while its one column would run across the crease: while
+    /// `oneColumn`, and wherever it is too narrow for two (the open Duo's sheets). Put it inside the page's column.
     func keepsToOnePage(while oneColumn: Bool) -> some View {
-        background {
-            if oneColumn { Color.clear.readableColumnBesideFold() }
+        modifier(KeepsToOnePage(oneColumn: oneColumn))
+    }
+}
+
+private struct KeepsToOnePage: ViewModifier {
+    let oneColumn: Bool
+    /// The room the reading column is centred in; keeping to one page doesn't change it.
+    @Environment(\.readableColumnInsets) private var insets
+
+    func body(content: Content) -> some View {
+        content.background {
+            if oneColumn || insets.space.width < WideLayout.minimumScreenWidth { Color.clear.readableColumnBesideFold() }
         }
     }
 }

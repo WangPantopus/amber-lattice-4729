@@ -174,23 +174,30 @@ public struct DevicesView: View {
 
     /// One list on a phone, as before; on a big screen that holds two columns, two lists side by side: the devices, web
     /// sessions and sign-out, and beside them the security settings and recent events. On the open iPhone Duo they
-    /// meet at its fold.
+    /// meet at its fold. The first list stays the same one either way, so a turn or a fold keeps its place.
     private func list(content: DevicesViewModel.Content, isEmpty: Bool) -> some View {
         Group {
-            if WideLayout.splits(width: listWidth, dynamicTypeSize: typeSize) {
+            if WideLayout.mayBeBigScreen {
+                let split = WideLayout.splits(width: listWidth, dynamicTypeSize: typeSize)
                 HStack(alignment: .top, spacing: Spacing.s0) {
                     styledList {
                         deviceSections(content: content, isEmpty: isEmpty)
                         actionsSection(content: content)
+                        if !split {
+                            prefsSection(content: content)
+                            eventsSection(content: content)
+                        }
                     }
                     // Halves, or up to the middle of the fold: each list's own side margin keeps its rows clear of it.
-                    .frame(width: hinge.map { ($0.minX + $0.maxX) / 2 })
+                    .frame(width: split ? hinge.map { ($0.minX + $0.maxX) / 2 } : nil)
                     .accessibilityIdentifier(isEmpty ? "settings.devices.emptyList" : "settings.devices.list")
-                    styledList {
-                        prefsSection(content: content)
-                        eventsSection(content: content)
+                    if split {
+                        styledList {
+                            prefsSection(content: content)
+                            eventsSection(content: content)
+                        }
+                        .accessibilityIdentifier("settings.devices.settingsList")
                     }
-                    .accessibilityIdentifier("settings.devices.settingsList")
                 }
             } else {
                 styledList {
