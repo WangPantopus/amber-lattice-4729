@@ -27,6 +27,8 @@ final class PosConnectionsModel {
         case failed(message: String)
     }
 
+    /// What a first read that failed says when the server gave no reason.
+    static let unread = "Couldn't load your connections."
     private(set) var state: State = .loading
     private(set) var providers: [PosConnectionDTO] = []
     private(set) var busy: PosProvider?
@@ -41,8 +43,6 @@ final class PosConnectionsModel {
 
     /// How often that happened: the catalog beside it (Business Mode's Items & stock) reads again each time.
     private(set) var catalogChanges = 0
-    /// What a first read that failed says when the server gave no reason.
-    static let unread = "Couldn't load your connections."
     private let businessId: String
     private let api: APIClient
     private let browser = OAuthWebAuthenticationCoordinator()

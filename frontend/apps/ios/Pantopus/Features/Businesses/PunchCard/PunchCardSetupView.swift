@@ -17,7 +17,6 @@ struct PunchCardSetupView: View {
     /// The Duo's fold where it runs down the screen (held sideways): the card ends at it, its settings start past it.
     @State private var hinge: PlaceHinge?
     @State private var asksToDiscard = false
-    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
 
@@ -94,11 +93,9 @@ struct PunchCardSetupView: View {
         }
     }
 
-    /// The window holds the card beside its settings (the shared rule); beside a list, where they are the second and the
-    /// third column, they want more room.
+    /// The window holds the card beside its settings (the shared rule).
     private var isWide: Bool {
         WideLayout.splits(width: width, dynamicTypeSize: typeSize)
-            && (!isOpenedBesideList || width >= ListBesideDetailWidth.minimumDetailWithPanel)
     }
 
     /// The card's side: up to the Duo's fold, else two fifths of the window, and what the settings don't need in a very
@@ -159,7 +156,10 @@ struct PunchCardSetupView: View {
         Form {
             if showsPreview {
                 Section {
+                    // No wider than beside the settings; every phone is narrower.
                     PunchCardView(card: model.preview)
+                        .frame(maxWidth: 440)
+                        .frame(maxWidth: .infinity)
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 } header: {

@@ -30,9 +30,11 @@ public struct BusinessActivityLogView: View {
     /// resizing keeps its place.
     private var columns: some View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-        // Beside the rows of "Activity & legal" the filters would be a third column: they want more room there.
+        // Beside the rows of "Activity & legal" the filters would be a third column: they want more room there, and with
+        // less they are two menus over the log.
         let least = isOpenedBesideList ? ListBesideDetailWidth.minimumDetailWithPanel : ListBesideDetailWidth.minimumScreenWidth
         let beside = allowed && width >= least && !isAlone
+        let asMenus = allowed && isOpenedBesideList && !beside && !isAlone
         return HStack(spacing: Spacing.s0) {
             if beside {
                 BusinessActivityFilterColumn(viewModel: viewModel)
@@ -43,17 +45,20 @@ public struct BusinessActivityLogView: View {
                 Color.clear.frame(width: ListBesideDetailWidth.foldGap(in: width, hinge: hinge))
                 Divider().background(Theme.Color.appBorderSubtle)
             }
-            ListOfRowsView(dataSource: viewModel)
-                .id(viewModel.picks)
-                .readableColumn()
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("businessActivity")
+            VStack(spacing: Spacing.s0) {
+                if asMenus { BusinessActivityFilterMenus(viewModel: viewModel) }
+                ListOfRowsView(dataSource: viewModel)
+                    .id(viewModel.picks)
+                    .readableColumn()
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("businessActivity")
+            }
         }
         .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
         .readableColumnWidens(from: allowed ? least : .infinity)
-        .onChange(of: beside, initial: true) { _, beside in viewModel.showsFilters = beside }
+        .onChange(of: beside || asMenus, initial: true) { _, shown in viewModel.showsFilters = shown }
     }
 
     /// A log with nothing in it, or that couldn't be read, has the screen to itself.
