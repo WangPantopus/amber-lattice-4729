@@ -371,9 +371,10 @@ private extension StoryReaderPage {
     /// Four key facts in a row only where the story's own column holds them: beside its sources and replies it has a
     /// part of the reader's width.
     var style: StoryReaderStyle {
-        let column = width - (aside(where: room).map { $0.width + $0.gap } ?? 0)
+        let aside = aside(where: room)
+        let column = width - (aside.map { $0.width + $0.gap } ?? 0)
         let wide = readerStyle.wide && (width == 0 || column >= 560)
-        return StoryReaderStyle(paper: readerStyle.paper, bodySize: readerStyle.bodySize, wide: wide)
+        return StoryReaderStyle(paper: readerStyle.paper, bodySize: readerStyle.bodySize, wide: wide, sourcesBeside: aside != nil)
     }
 
     /// The parts that stand in the side column where there is one.
