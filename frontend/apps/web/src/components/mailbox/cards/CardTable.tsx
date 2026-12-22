@@ -1087,6 +1087,7 @@ export default function CardTable({
                   aria-hidden={!sendButton}
                   tabIndex={sendButton ? 0 : -1}
                   aria-label={primary === 'Read on' ? 'Read on, the note continues on a second leaf' : undefined}
+                  onPointerDown={sendMoment ? (event) => { if (!event.button) { setRefusal(null); engineRef.current?.pressButton(); } } : undefined}
                   onClick={() => { setRefusal(null); if (isLetter && step === 'out') { letter?.onOut(); return; } engineRef.current?.primary(); }}
                 >
                   {primary || 'Turn it over'}

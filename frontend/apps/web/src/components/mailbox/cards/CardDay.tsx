@@ -102,6 +102,14 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
     onOpen(new Promise((played) => { playing.current = window.setTimeout(() => { setMoment('done'); played(); }, calm ? 0 : MOMENT_MS[kind] ?? 0); }));
   };
 
+  // A phone gives a button that is held no click, and a kiss asks to be held: resting on the button counts too.
+  const resting = useRef(0);
+  const openNow = useRef(open);
+  openNow.current = open;
+  const rest = () => { window.clearTimeout(resting.current); resting.current = window.setTimeout(() => openNow.current(), 700); };
+  const lift = () => window.clearTimeout(resting.current);
+  useEffect(() => () => window.clearTimeout(resting.current), []);
+
   const sender = looseName(letter?.senderName);
   const first = looseName(firstNameOf(letter?.senderName));
   const to = card?.to_name?.trim() || null;
@@ -155,7 +163,8 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
           <>
             {!openedOnce && words?.open.hint ? <p className={styles.line} style={moment === 'still' ? undefined : { visibility: 'hidden' }}>{words.open.hint}</p> : null}
             {openedOnce && back ? <button type="button" className={styles.primary} onClick={onSend} data-testid="cardLinkSendBack">{back}</button> : null}
-            <button type="button" className={openedOnce && back ? styles.secondary : styles.primary} disabled={opening || moment === 'playing'} onClick={() => open()} data-testid="cardLinkGuestOpen">
+            <button type="button" className={openedOnce && back ? styles.secondary : styles.primary} disabled={opening || moment === 'playing'} onClick={() => open()} data-testid="cardLinkGuestOpen"
+              onPointerDown={rest} onPointerUp={lift} onPointerLeave={lift} onPointerCancel={lift}>
               {busy ? <Loader2 size={18} className="animate-spin" /> : null}
               {openedOnce ? 'Open it again' : words?.open.button ?? 'Open your card'}
             </button>
