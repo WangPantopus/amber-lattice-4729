@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  What is going on now for the person (Navigation & UX Simplification, founder 2026-12-20, spec 2.1 and 2.2): pickup
-//  orders on their way, bills to pay, quotes waiting, a booking today or tomorrow, requests with quotes, and for each
-//  business they run, its new orders. Today's Needs you lists them (only what is there), the side menu's "Active now"
+//  orders, bills to pay, quotes and requests waiting, a booking today or tomorrow or one with a new time to answer, and
+//  for each business they run, its new orders. Today's Needs you lists them (only what is there), the side menu's "Active now"
 //  sums them (`activeTotal`, hidden at 0), and its "Open <Business>" chip carries the new orders. Every read is one the
 //  app already makes elsewhere; each is optional and shows as soon as it answers. A failure keeps what its part last
 //  said; a refusal (a role, a switch that is off, an older server) leaves the part out.
@@ -37,6 +37,10 @@ final class ActiveNowStore {
     private(set) var bookingsSoon: [BookingDTO] = []
     /// "What do you need?" requests with quotes to compare.
     private(set) var requestsWithQuotes = 0
+    /// Requests that wait for the person for another reason (`DispatchDTO.waits`).
+    private(set) var requestsToAnswer = 0
+    /// Bookings the business asks to move: the person says yes or no to the new time.
+    private(set) var newTimes: Set<String> = []
     /// Every part has answered at least once: nothing here is then really nothing going on.
     private(set) var isKnown = false
     /// New orders by business: what every read and notice of a queue last said (`keep`).
@@ -65,10 +69,10 @@ final class ActiveNowStore {
         self.api = api
     }
 
-    /// Bookings that start today (spec 2.2's `upcomingBookingsTodayCount`).
+    /// Bookings that start today (spec 2.2's `upcomingBookingsTodayCount`); one with a new time to answer is counted there.
     var bookingsToday: Int {
         let calendar = Calendar.autoupdatingCurrent
-        return bookingsSoon.filter { Self.start($0).map(calendar.isDateInToday) ?? false }.count
+        return bookingsSoon.count { !newTimes.contains($0.id) && Self.start($0).map(calendar.isDateInToday) ?? false }
     }
 
     /// Ready to pick up now.
@@ -76,25 +80,36 @@ final class ActiveNowStore {
         pickups.filter { $0.status == .ready }
     }
 
-    /// Spec 2.2: unpaid bills + pickup orders on their way + bookings today + requests with quotes (and quotes waiting,
-    /// which the Active tab lists beside them).
+    /// Spec 2.2: every part of the line below, added up.
     var activeTotal: Int {
-        owed.count + pickups.count + bookingsToday + requestsWithQuotes + quotes.count
+        activeParts.reduce(0) { $0 + $1.number }
     }
 
-    /// "1 pickup order ready · 1 order on the way · 1 bill to pay · 1 quote waiting": the side menu's "Active now" line,
-    /// every part of it, as web and Android say it (ux-verify's walk, 2026-12-20).
+    /// "1 pickup order ready · 1 order in progress · 1 bill to pay · 1 quote waiting": the side menu's "Active now" line,
+    /// the same parts in the same words and order as on web and Android, each thing in one of them.
     var activeSummary: String {
+        activeParts.filter { $0.number > 0 }
+            .map { "\($0.number) \($0.number == 1 ? $0.one : $0.more)" }
+            .joined(separator: " \u{00B7} ")
+    }
+
+    private struct ActivePart {
+        let number: Int
+        let one: String
+        let more: String
+    }
+
+    private var activeParts: [ActivePart] {
         let ready = readyPickups.count
-        let onTheWay = pickups.count - ready
-        let quoted = quotes.count + requestsWithQuotes
-        var parts: [String] = []
-        if ready > 0 { parts.append(ready == 1 ? "1 pickup order ready" : "\(ready) pickup orders ready") }
-        if onTheWay > 0 { parts.append(onTheWay == 1 ? "1 order on the way" : "\(onTheWay) orders on the way") }
-        if !owed.isEmpty { parts.append(owed.count == 1 ? "1 bill to pay" : "\(owed.count) bills to pay") }
-        if bookingsToday > 0 { parts.append(bookingsToday == 1 ? "1 booking today" : "\(bookingsToday) bookings today") }
-        if quoted > 0 { parts.append(quoted == 1 ? "1 quote waiting" : "\(quoted) quotes waiting") }
-        return parts.joined(separator: " \u{00B7} ")
+        return [
+            ActivePart(number: ready, one: "pickup order ready", more: "pickup orders ready"),
+            ActivePart(number: pickups.count - ready, one: "order in progress", more: "orders in progress"),
+            ActivePart(number: owed.count, one: "bill to pay", more: "bills to pay"),
+            ActivePart(number: bookingsToday, one: "booking today", more: "bookings today"),
+            ActivePart(number: newTimes.count, one: "new booking time to answer", more: "new booking times to answer"),
+            ActivePart(number: quotes.count + requestsWithQuotes, one: "quote waiting", more: "quotes waiting"),
+            ActivePart(number: requestsToAnswer, one: "request to answer", more: "requests to answer")
+        ]
     }
 
     /// The account changed: the next one starts from nothing.
@@ -111,6 +126,8 @@ final class ActiveNowStore {
         requestQuotes = []
         bookingsSoon = []
         requestsWithQuotes = 0
+        requestsToAnswer = 0
+        newTimes = []
         newOrdersByBusiness = [:]
         businessNames = [:]
         askedByBusiness = [:]
@@ -274,11 +291,11 @@ extension ActiveNowStore {
         let read = readNumber
         async let pickupsRead = readPickups(read)
         async let owedRead = readOwed(read)
-        async let quotesRead = readQuotes(read)
+        async let answersRead = readAnswers(read)
         async let bookingsRead = readBookings(read)
         async let businessesRead = readBusinesses(read)
         async let rewardsRead: Void = readRewards(read)
-        let answers = await [pickupsRead, owedRead, quotesRead, bookingsRead, businessesRead]
+        let answers = await [pickupsRead, owedRead, answersRead, bookingsRead, businessesRead]
         if isCurrent(read), !answers.contains(false) { isKnown = true }
         await rewardsRead
     }
@@ -323,24 +340,29 @@ extension ActiveNowStore {
         return true
     }
 
-    /// Quotes waiting for an answer and requests with quotes to compare: a request's own quotes are not counted twice.
-    private func readQuotes(_ read: Int) async -> Bool {
+    /// Quotes and new booking times to answer (bookings while they are in this build), and the requests that wait: a
+    /// request's own quotes are not counted a second time.
+    private func readAnswers(_ read: Int) async -> Bool {
         let api = api
+        let kinds = LaunchFeatures.publicScheduling ? ["quote", "booking"] : ["quote"]
         async let requestsRead = DispatchRequestRows.load(filter: "action_needed", api: api)
         let waiting: [CustomerTransactionDTO]? = await Self.answer(refused: []) {
             let answer: CustomerTransactionsResponse = try await api.request(
-                CustomerTransactionsEndpoints.list(filter: "action_needed", kinds: ["quote"], cursor: nil)
+                CustomerTransactionsEndpoints.list(filter: "action_needed", kinds: kinds, cursor: nil)
             )
             return answer.items
         }
         let requests = await requestsRead
         guard isCurrent(read) else { return false }
         if let requests {
-            let comparing = requests.filter { $0.actions.approve && !$0.openQuotes.isEmpty }
-            requestsWithQuotes = comparing.count
-            requestQuotes = Set(comparing.flatMap(\.openQuotes).compactMap(\.quoteId))
+            requestsWithQuotes = requests.count { $0.waits == .quotes }
+            requestsToAnswer = requests.count { $0.waits == .answer }
+            requestQuotes = Set(requests.flatMap(\.openQuotes).compactMap(\.quoteId))
         }
-        if let waiting { waitingQuotes = waiting }
+        if let waiting {
+            waitingQuotes = waiting.filter { $0.kind == "quote" }
+            newTimes = Set(waiting.filter { $0.action?.key == "answer_new_time" }.map(\.itemId))
+        }
         quotes = waitingQuotes.filter { !requestQuotes.contains($0.itemId) }
         return requests != nil && waiting != nil
     }

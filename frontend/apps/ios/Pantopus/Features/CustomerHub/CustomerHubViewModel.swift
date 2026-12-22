@@ -153,11 +153,11 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         return false
     }
 
-    /// How many things the Active segment has for the person now (its tab's number); 0 while it reads. What is only coming
-    /// up is listed, not counted.
+    /// What waits for the person in the Active segment (its tab's number), not what is coming up or goes on by itself.
     var activeCount: Int {
         guard scope == .active, case let .loaded(sections, _) = state else { return 0 }
-        return sections.filter { $0.id != Self.comingUpId }.reduce(0) { $0 + $1.rows.count }
+        let listed = sections.filter { $0.id != Self.comingUpId }.reduce(0) { $0 + $1.rows.count }
+        return listed - requests.count { $0.waits == nil }
     }
 
     public func load() async {
