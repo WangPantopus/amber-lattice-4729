@@ -20,9 +20,14 @@ extension EnvironmentValues {
 }
 
 struct PlanListBesideProfile<People: View>: View {
+    let planId: String
     @Binding var path: [PlansRoute]
-    /// The list. It is told how to open a person's profile.
-    @ViewBuilder let people: (_ open: @escaping (String) -> Void) -> People
+    /// The list. It is told how to open a person's profile, and how to say that a person was answered or taken off: if
+    /// theirs is the one open, the next person's takes its place, or the list has the page back.
+    @ViewBuilder let people: (
+        _ open: @escaping (String) -> Void,
+        _ left: @escaping (_ person: String, _ next: String?) -> Void
+    ) -> People
 
     @State private var person: String?
     @State private var width: CGFloat = 0
@@ -35,16 +40,16 @@ struct PlanListBesideProfile<People: View>: View {
         if WideLayout.mayBeBigScreen {
             wide
         } else {
-            people { push($0) }
+            people({ push($0) }, { _, _ in })
         }
     }
 
     private var wide: some View {
         let list = ListBesideDetailWidth.list(in: width, hinge: nil)
-        return people { id in if hasRoom { person = id } else { push(id) } }
+        return people({ id in if hasRoom { person = id } else { push(id) } }, { leave($0, for: $1) })
             .environment(\.planPersonBeside, person)
             .frame(width: person != nil && hasRoom ? list : nil)
-            .disabled(isCovered)
+            .allowsHitTesting(!isCovered)
             .accessibilityHidden(isCovered)
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             // In one place, beside the list or over it, so a turn or a narrower window makes nothing in it anew.
@@ -52,6 +57,11 @@ struct PlanListBesideProfile<People: View>: View {
                 if let person {
                     PlanPersonProfile(userId: person, path: $path, closes: hasRoom) { close() }
                         .id(person)
+                        // Someone blocked here is off the list at once, with their Accept.
+                        .environment(\.besideList, BesideList(
+                            close: { close() },
+                            itemChanged: { PlansStoreReads.changed(planId: planId) }
+                        ))
                         .frame(width: hasRoom ? max(0, width - list) : width)
                         .background(Theme.Color.appBg)
                         .overlay(alignment: .leading) {
@@ -91,6 +101,11 @@ struct PlanListBesideProfile<People: View>: View {
             person = nil
             swipe = 0
         }
+    }
+
+    private func leave(_ id: String, for next: String?) {
+        guard person == id else { return }
+        if let next, hasRoom { person = next } else { close() }
     }
 
     private var leaving: Animation? {

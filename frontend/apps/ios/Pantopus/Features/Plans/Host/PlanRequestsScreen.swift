@@ -20,6 +20,9 @@ final class PlanRequestsViewModel {
     private(set) var loadFailed = false
     private(set) var loadError: String?
     private var isLoading = false
+    /// Set once a person's profile has been open beside the list: from then on the list stays in view while it is read
+    /// again, instead of going blank next to the profile.
+    @ObservationIgnored var keepsList = false
     private(set) var working: Set<String> = []
     var error: String?
     /// "Accepted. They're in." after an answer (as Android's toast).
@@ -35,14 +38,21 @@ final class PlanRequestsViewModel {
         plan?.card.placeKind == .home
     }
 
+    /// The list in view is being read again: nobody on it can be answered until it is in.
+    var isRechecking: Bool {
+        isLoading && requests != nil
+    }
+
     func load() async {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
         // Requests are sensitive and actionable: never leave an old roster
         // available while access and current availability are being rechecked.
-        plan = nil
-        requests = nil
+        if !keepsList {
+            plan = nil
+            requests = nil
+        }
         loadFailed = false
         loadError = nil
         do {
@@ -52,12 +62,14 @@ final class PlanRequestsViewModel {
             plan = loadedPlan
             requests = loadedRequests
         } catch {
+            plan = nil
+            requests = nil
             loadFailed = true
             loadError = PlanErrors.sentence(for: error)
         }
     }
 
-    func accept(_ request: PlanRequestViewDTO, confirmedSharing: Bool) async {
+    func accept(_ request: PlanRequestViewDTO, confirmedSharing: Bool) async -> Bool {
         let accepted = await act(request.id) {
             _ = try await api.request(
                 PlansEndpoints.accept(planId: planId, requestId: request.id, confirmSharesAddress: isAtHome ? confirmedSharing : nil),
@@ -65,13 +77,15 @@ final class PlanRequestsViewModel {
             )
         }
         if accepted { toast = "Accepted. They're in." }
+        return accepted
     }
 
-    func decline(_ request: PlanRequestViewDTO) async {
+    func decline(_ request: PlanRequestViewDTO) async -> Bool {
         let declined = await act(request.id) {
             _ = try await api.request(PlansEndpoints.decline(planId: planId, requestId: request.id), as: EmptyResponse.self)
         }
         if declined { toast = "Declined. They won't see who said no." }
+        return declined
     }
 
     /// "Let in people you've hosted".
@@ -114,13 +128,23 @@ struct PlanRequestsScreen: View {
     let onBack: () -> Void
     /// A requester's profile, from their card.
     let onOpenProfile: (String) -> Void
+    /// A person was answered: the next one's profile takes the place of theirs, if it is open beside the list.
+    let onPersonLeft: (_ person: String, _ next: String?) -> Void
+    /// The person whose profile is open beside the list.
+    @Environment(\.planPersonBeside) private var personBeside
     @State private var pendingAccept: PlanRequestViewDTO?
     /// How many cards fit across: two or three on a big screen, one on a phone.
     @State private var columns = 1
 
-    init(planId: String, onOpenProfile: @escaping (String) -> Void = { _ in }, onBack: @escaping () -> Void) {
+    init(
+        planId: String,
+        onOpenProfile: @escaping (String) -> Void,
+        onPersonLeft: @escaping (_ person: String, _ next: String?) -> Void,
+        onBack: @escaping () -> Void
+    ) {
         _viewModel = State(initialValue: PlanRequestsViewModel(planId: planId))
         self.onOpenProfile = onOpenProfile
+        self.onPersonLeft = onPersonLeft
         self.onBack = onBack
     }
 
@@ -180,6 +204,10 @@ struct PlanRequestsScreen: View {
             await viewModel.load()
         }
         .refreshesOnStoreChange(affects: { PlansStoreReads.affects($0) }, perform: { await viewModel.load() })
+        .onChange(of: personBeside) { _, person in
+            // Read again once their profile is closed, as on the way back from a pushed one.
+            if person == nil { Task { await viewModel.load() } } else { viewModel.keepsList = true }
+        }
         .alert(
             // The brief's words (section 6), as on Android.
             "Accepting shares your address with them",
@@ -188,7 +216,7 @@ struct PlanRequestsScreen: View {
         ) { request in
             Button("Accept and share") {
                 PlanHomeSharing.markConfirmed(viewModel.planId)
-                Task { await viewModel.accept(request, confirmedSharing: true) }
+                answer(request) { await viewModel.accept(request, confirmedSharing: true) }
             }
             Button("Not now", role: .cancel) {}
         } message: { request in
@@ -277,14 +305,28 @@ struct PlanRequestsScreen: View {
                     request: request,
                     kind: viewModel.plan?.card.kind ?? .watchParty,
                     isWorking: viewModel.working.contains(request.id),
-                    onDecline: { Task { await viewModel.decline(request) } },
+                    onDecline: { answer(request) { await viewModel.decline(request) } },
                     onAccept: { accept(request) },
                     // A business's team sees a guest's first name only: no profile, no derived facts.
                     onOpenProfile: viewModel.plan?.card.isBusiness == true ? nil : onOpenProfile,
                     isBusiness: viewModel.plan?.card.isBusiness == true
                 )
+                // Cards beside each other are read one person at a time.
+                .accessibilityElement(children: .contain)
                 .id(request.id)
             }
+        }
+        .allowsHitTesting(!viewModel.isRechecking)
+    }
+
+    /// Sends an answer. With the person's profile open beside the list, the next one waiting opens in its place.
+    private func answer(_ request: PlanRequestViewDTO, send: @escaping @MainActor () async -> Bool) {
+        guard !viewModel.isRechecking else { return }
+        let later = (viewModel.requests?.pending ?? []).drop { $0.id != request.id }.dropFirst().map(\.id)
+        Task {
+            guard await send(), let person = request.user.userId else { return }
+            let pending = viewModel.requests?.pending ?? []
+            onPersonLeft(person, (pending.first { later.contains($0.id) } ?? pending.first)?.user.userId)
         }
     }
 
@@ -297,7 +339,7 @@ struct PlanRequestsScreen: View {
         if viewModel.isAtHome, !PlanHomeSharing.isConfirmed(viewModel.planId) {
             pendingAccept = request
         } else {
-            Task { await viewModel.accept(request, confirmedSharing: true) }
+            answer(request) { await viewModel.accept(request, confirmedSharing: true) }
         }
     }
 }
