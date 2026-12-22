@@ -175,12 +175,6 @@ struct MailVaultShelf: View {
     /// The search box has the keyboard: a tap on the shelf below only closes it.
     @FocusState private var searchFocused: Bool
 
-    /// The folders two across on a phone; on a big screen as many across as fit at a phone folder's width, instead of
-    /// two stretched folders.
-    private static var folderColumns: [GridItem] {
-        WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s3)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             searchField
@@ -282,7 +276,9 @@ struct MailVaultShelf: View {
                 ForEach(viewModel.vaultCabinets) { cabinet in
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         if let title = cabinet.title { sectionTitle(title) }
-                        LazyVGrid(columns: Self.folderColumns, spacing: 14) {
+                        // Two across on a phone; on a big screen as many as fit at a phone folder's width, instead of
+                        // two stretched folders.
+                        MailCardGrid(phone: 2, minimum: 150, rowSpacing: 14, alignment: .center) {
                             ForEach(cabinet.folders) { folder in
                                 MailVaultFolder(folder: folder) { viewModel.openVaultFolder(folder) }
                             }

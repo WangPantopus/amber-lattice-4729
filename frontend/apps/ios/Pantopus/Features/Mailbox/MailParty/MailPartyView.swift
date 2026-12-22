@@ -176,11 +176,6 @@ struct MailPartyView: View {
         }
     }
 
-    /// One across on phones; on a big screen as many as fit at a phone card's width.
-    private static var cardColumns: [GridItem] {
-        WideLayout.gridColumns(phone: 1, minimum: 288, spacing: Spacing.s2, alignment: .top)
-    }
-
     private func phoneDiscoverBody(
         sessions: [MailPartySessionCard],
         startable: [MailPartyStartableItem]
@@ -189,7 +184,8 @@ struct MailPartyView: View {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 if !sessions.isEmpty {
                     sectionHeader("HAPPENING NOW")
-                    LazyVGrid(columns: Self.cardColumns, spacing: Spacing.s2) {
+                    // One across on phones; on a big screen as many as fit at a phone card's width.
+                    MailCardGrid(minimum: 288, spacing: Spacing.s2) {
                         ForEach(sessions) { session in
                             sessionCard(session)
                         }
@@ -197,7 +193,7 @@ struct MailPartyView: View {
                 }
                 if !startable.isEmpty {
                     sectionHeader("START A PARTY")
-                    LazyVGrid(columns: Self.cardColumns, spacing: Spacing.s2) {
+                    MailCardGrid(minimum: 288, spacing: Spacing.s2) {
                         ForEach(startable) { item in
                             startableRow(item)
                         }
@@ -209,6 +205,7 @@ struct MailPartyView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .refreshable { await viewModel.refresh() }
+        .mailWidensAtFold()
         .accessibilityIdentifier("mailParty_discoverList")
     }
 

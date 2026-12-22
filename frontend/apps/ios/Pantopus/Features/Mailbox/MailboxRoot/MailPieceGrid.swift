@@ -20,17 +20,17 @@ struct MailPieceGrid<Content: View>: View {
 
     var body: some View {
         if WideLayout.mayBeBigScreen {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: spacing, content: content)
+            MailCardGrid(
+                minimum: MailPadLayout.pieceWidth,
+                spacing: Spacing.s4,
+                rowSpacing: spacing,
+                alignment: .topLeading,
+                oneAcross: dynamicTypeSize.isAccessibilitySize,
+                content: content
+            )
         } else {
             LazyVStack(alignment: .leading, spacing: spacing, content: content)
         }
-    }
-
-    private var columns: [GridItem] {
-        if dynamicTypeSize.isAccessibilitySize { return [GridItem(.flexible(), alignment: .topLeading)] }
-        return WideLayout.gridColumns(
-            phone: 1, minimum: MailPadLayout.pieceWidth, spacing: Spacing.s4, alignment: .topLeading
-        )
     }
 }
 

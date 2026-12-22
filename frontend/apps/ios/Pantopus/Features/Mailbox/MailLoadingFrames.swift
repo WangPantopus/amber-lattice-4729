@@ -46,10 +46,7 @@ struct MailLoadingGrid<Card: View>: View {
 
     var body: some View {
         if WideLayout.mayBeBigScreen {
-            LazyVGrid(
-                columns: WideLayout.gridColumns(phone: 1, minimum: minimum, spacing: spacing, alignment: .top),
-                spacing: spacing
-            ) {
+            MailCardGrid(minimum: minimum, spacing: spacing) {
                 cards(WideLayout.isBigScreen ? 2 * count : count)
             }
         } else {

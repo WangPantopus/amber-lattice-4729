@@ -497,94 +497,91 @@ private struct ReadingFrame: View {
                 .ignoresSafeArea()
             VStack(spacing: Spacing.s0) {
                 readingTopBar
-                // On an iPad page wide enough the words have the paper, and who sent them and the letter's buttons sit
-                // in a panel beside them, as on a plain letter's page.
-                MailPadPanelPage { panelWidth in
-                    paneled(panelWidth: panelWidth)
-                } narrow: {
-                    oneColumn
+                // On a big-screen page wide enough the words have the paper, and who sent them and the letter's buttons
+                // sit in a panel beside them, as on a plain letter's page.
+                MailPadPanelPage { panel in
+                    page(panel)
                 }
             }
         }
         .foregroundColor(letter.ink.color)
     }
 
-    private var oneColumn: some View {
+    private func page(_ panel: MailPanelPlace?) -> some View {
         ZStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    CeremonialSenderRow(letter: letter)
-                    CeremonialLetterWords(letter: letter)
-                        .marksReadingPiece()
-                    if letter.voicePostscriptUri != nil {
-                        voicePostscript
-                            .padding(.top, 18)
+            if WideLayout.mayBeBigScreen {
+                HStack(alignment: .top, spacing: panel?.fold ?? 0) {
+                    words(besidePanel: panel != nil)
+                    if let panel {
+                        sidePanel
+                            .frame(width: panel.width + WideLayout.margin)
                     }
-                    endOrnament
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, Spacing.s4)
-                .padding(.bottom, 110)
-                // A letter's reading width on an iPad, centered on its paper.
-                .mailPadFormWidth()
-                .opacity(opacity)
-                .offset(y: slideOffset)
-                .accessibilityIdentifier("ceremonialMailOpenContent")
+            } else {
+                words(besidePanel: false)
             }
-            .scrollIndicators(.hidden)
-            .keepsReadingPlace()
-            VStack {
-                Spacer()
-                stickyBottomBar
+            if panel == nil {
+                VStack {
+                    Spacer()
+                    stickyBottomBar
+                }
             }
         }
     }
 
-    private func paneled(panelWidth: CGFloat) -> some View {
-        HStack(alignment: .top, spacing: Spacing.s0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    CeremonialLetterWords(letter: letter)
-                        .marksReadingPiece()
-                    endOrnament
+    /// The letter itself, with who sent it over it and the voice under it where no panel has them. The same scroll view
+    /// either way, so a turned iPad keeps the line being read.
+    private func words(besidePanel: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                if !besidePanel { CeremonialSenderRow(letter: letter) }
+                CeremonialLetterWords(letter: letter)
+                    .marksReadingPiece()
+                if !besidePanel, letter.voicePostscriptUri != nil {
+                    voicePostscript
+                        .padding(.top, 18)
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, Spacing.s10)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
-                .opacity(opacity)
-                .offset(y: slideOffset)
-                .accessibilityIdentifier("ceremonialMailOpenContent")
+                endOrnament
             }
-            .scrollIndicators(.hidden)
-            .keepsReadingPlace()
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    CeremonialSenderRow(letter: letter)
-                    if letter.voicePostscriptUri != nil { voicePostscript }
-                    VStack(spacing: Spacing.s2) {
-                        replyButton
-                        HStack(spacing: Spacing.s2) {
-                            saveButton(fillsWidth: true)
-                            archiveButton
-                        }
+            .padding(.horizontal, 22)
+            .padding(.top, besidePanel ? Spacing.s0 : Spacing.s4)
+            .padding(.bottom, besidePanel ? Spacing.s10 : 110)
+            // A letter's reading width on a big screen, centered on its paper.
+            .mailPadFormWidth(besidePanel ? 560 : MailPadLayout.formWidth)
+            .opacity(opacity)
+            .offset(y: slideOffset)
+            .accessibilityIdentifier("ceremonialMailOpenContent")
+        }
+        .scrollIndicators(.hidden)
+        .keepsReadingPlace()
+    }
+
+    private var sidePanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                CeremonialSenderRow(letter: letter)
+                if letter.voicePostscriptUri != nil { voicePostscript }
+                VStack(spacing: Spacing.s2) {
+                    replyButton
+                    HStack(spacing: Spacing.s2) {
+                        saveButton(fillsWidth: true)
+                        archiveButton
                     }
                 }
-                .padding(Spacing.s4)
-                .background(Color.white.opacity(0.35), in: RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
-                        .strokeBorder(letter.ink.color.opacity(0.10), lineWidth: 1)
-                )
-                .padding(.top, Spacing.s5)
-                .padding(.bottom, Spacing.s8)
-                .padding(.trailing, WideLayout.margin)
-                .opacity(opacity)
             }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(width: panelWidth + WideLayout.margin)
+            .padding(Spacing.s4)
+            .background(Color.white.opacity(0.35), in: RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
+                    .strokeBorder(letter.ink.color.opacity(0.10), lineWidth: 1)
+            )
+            .padding(.top, Spacing.s5)
+            .padding(.bottom, Spacing.s8)
+            .padding(.trailing, WideLayout.margin)
+            .opacity(opacity)
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var readingTopBar: some View {

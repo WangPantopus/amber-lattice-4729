@@ -44,6 +44,7 @@ extension MailPartyView {
         }
         .padding(.horizontal, Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .mailWidensAtFold()
     }
 
     /// The piece, and beside it on a big screen what to do with it.

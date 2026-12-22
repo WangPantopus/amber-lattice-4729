@@ -622,8 +622,7 @@ struct HolidayCardPickStep: View {
         guard widePage else {
             return Array(repeating: GridItem(.flexible(), spacing: Spacing.s3, alignment: .top), count: 2)
         }
-        let across = HolidayCardShelfSizes.padAcross(column: gridWidth)
-        return Array(repeating: GridItem(.flexible(), spacing: HolidayCardPad.gap, alignment: .top), count: across)
+        return HolidayCardPad.columns(HolidayCardShelfSizes.padAcross(column: gridWidth))
     }
 
     var body: some View {

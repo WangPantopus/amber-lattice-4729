@@ -157,10 +157,7 @@ public struct HomeRecordsView: View {
                 if WideLayout.mayBeBigScreen {
                     // On a big screen, as many assets across as fit at a phone card's width.
                     if !viewModel.filteredAssets.isEmpty {
-                        LazyVGrid(
-                            columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
-                            spacing: Spacing.s3
-                        ) {
+                        MailCardGrid {
                             assetCards
                         }
                     }
@@ -535,6 +532,8 @@ public struct HomeRecordsView: View {
                     .clipShape(Capsule())
                     // Dark under white words in dark mode too (appText is near white there).
                     .environment(\.colorScheme, .light)
+                    // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                    .besideFoldKeepingSize()
                     .accessibilityIdentifier("homeRecords_toast")
                     .task {
                         try? await Task.sleep(nanoseconds: 2_200_000_000)

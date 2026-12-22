@@ -91,8 +91,6 @@ public struct MailItemDetailShell<
     private let senderContent: Sender
     private let actionsContent: Actions
     private let wideLayout: MailItemWideLayout
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.readableColumnWidth) private var columnWidth
     /// Measured height of the sticky actions shelf; the scroll content leaves at least this much room below the last
     /// card so it can scroll clear of the shelf.
     @State private var actionsShelfHeight: CGFloat = 0
@@ -122,46 +120,35 @@ public struct MailItemDetailShell<
     }
 
     public var body: some View {
-        // The Duo keeps the GeometryReader folded too, so folding to a page without the panel keeps the same tree.
-        if WideLayout.mayBeBigScreen {
-            // Read in layout, so the first pass already picks one column or the panel.
-            GeometryReader { proxy in
-                page(panelWidth: showsSidePanel(width: proxy.size.width) ? Self.panelWidth(in: proxy.size.width) : nil)
-            }
-            // Where the reading column is narrower than the piece beside its panel (the open Duo's), the page asks it
-            // for the screen's width from there. An iPad's column holds both already.
-            .readableColumnWidens(
-                from: hasSidePanel && columnWidth < Self.sidePanelMinimumWidth ? Self.sidePanelMinimumWidth : .infinity
-            )
-        } else {
-            page(panelWidth: nil)
+        MailPadPanelPage(hasPanel: hasSidePanel) { panel in
+            page(panel: panel)
         }
     }
 
     /// One column with the actions pinned at the bottom, as on a phone, or the piece beside its panel, each scrolling
-    /// on its own. The piece is the same view in both, so a turned iPad keeps the place in a letter half read, and a
-    /// video in it.
-    private func page(panelWidth: CGFloat?) -> some View {
+    /// on its own, on the open iPhone Duo one each side of its fold. The piece is the same view in both, so a turned iPad
+    /// keeps the place in a letter half read, and a video in it.
+    private func page(panel: MailPanelPlace?) -> some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: Spacing.s0) {
                 MailItemDetailTopBar(config: topBar)
                 if WideLayout.mayBeBigScreen {
                     HStack(alignment: .top, spacing: Spacing.s0) {
-                        piece(besidePanel: panelWidth != nil)
-                        if let panelWidth {
-                            sidePanel
-                                .frame(width: panelWidth)
+                        piece(besidePanel: panel != nil)
+                        if let panel {
+                            sidePanel(after: panel.gap)
+                                .frame(width: panel.gap + panel.width + WideLayout.margin)
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("mailItemDetail_sidePanel")
                         }
                     }
-                    .environment(\.mailItemSidePanel, panelWidth != nil)
+                    .environment(\.mailItemSidePanel, panel != nil)
                 } else {
                     piece(besidePanel: false)
                 }
             }
             // A letter that gets the page draws its actions at its end instead (`MailItemWideLayout.letterBeside`).
-            if panelWidth == nil, wideLayout != .letterBeside {
+            if panel == nil, wideLayout != .letterBeside {
                 actionsShelf
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.height
@@ -218,34 +205,17 @@ public struct MailItemDetailShell<
         .keepsReadingPlace()
     }
 
-    // MARK: - iPad side panel
+    // MARK: - Side panel
 
-    /// The narrowest page that holds the piece's column beside the panel: the width that holds two columns anywhere.
-    private static var sidePanelMinimumWidth: CGFloat {
-        WideLayout.minimumScreenWidth
-    }
-
-    /// The panel's width, its margins included: a phone's content width, a little more on a big page.
-    private static func panelWidth(in width: CGFloat) -> CGFloat {
-        width >= 1000 ? 380 : 340
-    }
-
-    /// Whether the page lays the piece beside the panel: an iPad page wide enough, short of the largest text sizes,
-    /// with something for the panel.
-    private func showsSidePanel(width: CGFloat) -> Bool {
-        WideLayout.isBigScreen && hasSidePanel && width >= Self.sidePanelMinimumWidth
-    }
-
-    /// Whether the page lays the piece beside the panel where it is wide enough: short of the largest text sizes, with
-    /// something for the panel.
+    /// Whether the page has something for the panel (`MailPadPanelPage` says where there is room for it).
     private var hasSidePanel: Bool {
-        guard wideLayout != .oneColumn, !dynamicTypeSize.isAccessibilitySize else { return false }
+        guard wideLayout != .oneColumn else { return false }
         return wideLayout == .letterBeside || Actions.self != EmptyView.self || aiElf != nil || attachments != nil
             || KeyFacts.self != EmptyView.self || Sender.self != EmptyView.self
     }
 
-    /// The actions first, then what the page knows about the piece.
-    private var sidePanel: some View {
+    /// The actions first, then what the page knows about the piece; `gap`: what it keeps free before it, beside the piece.
+    private func sidePanel(after gap: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if wideLayout == .letterBeside {
@@ -267,7 +237,8 @@ public struct MailItemDetailShell<
                 }
                 senderSection
             }
-            .padding(.horizontal, WideLayout.margin)
+            .padding(.leading, gap)
+            .padding(.trailing, WideLayout.margin)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s10)
             .frame(maxWidth: .infinity, alignment: .leading)

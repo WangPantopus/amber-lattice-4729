@@ -583,6 +583,8 @@ public struct MailDayView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, Spacing.s10)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .accessibilityIdentifier("mailDaySettingsToast")
                 .task {
                     try? await Task.sleep(nanoseconds: 2_200_000_000)

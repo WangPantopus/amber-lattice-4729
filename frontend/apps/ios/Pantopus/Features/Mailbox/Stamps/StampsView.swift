@@ -39,8 +39,10 @@ public struct StampsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.Color.appBg)
-        // On an iPad window wide enough the wallet's cards sit in two columns and the stamps in a grid across it.
+        // On an iPad window wide enough the wallet's cards sit in two columns and the stamps in a grid across it; on the
+        // open Duo held sideways on both sides of its fold.
         .wideColumnsScreen()
+        .mailWidensAtFold()
         .accessibilityIdentifier("stamps")
         .overlay(alignment: .bottom) { toastOverlay }
         .task {
@@ -112,6 +114,8 @@ public struct StampsView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, Spacing.s10)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .accessibilityIdentifier("stamps_toast")
                 .task {
                     try? await Task.sleep(nanoseconds: 2_200_000_000)
@@ -880,14 +884,15 @@ private struct StampCollectionSection: View {
         .accessibilityIdentifier("stamps_collection_loaded")
     }
 
-    /// The stamps in a column; on an iPad, in a grid of as many across as fit at a phone row's width.
+    /// The stamps in a column; on a big screen, in a grid of as many across as fit at a phone row's width.
     @ViewBuilder
     private func stampRows(_ stamps: [CollectedStamp]) -> some View {
         if WideLayout.mayBeBigScreen {
-            LazyVGrid(
-                columns: WideLayout.gridColumns(phone: 1, minimum: 260, spacing: Spacing.s4, alignment: .topLeading),
-                alignment: .leading,
-                spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2
+            MailCardGrid(
+                minimum: 260,
+                spacing: Spacing.s4,
+                rowSpacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2,
+                alignment: .topLeading
             ) {
                 ForEach(stamps) { stamp in
                     CollectedStampRow(stamp: stamp)
@@ -1045,10 +1050,7 @@ private struct StampsThemesBody: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 if WideLayout.mayBeBigScreen {
                     // On a big screen, as many themes across as fit at a phone row's width.
-                    LazyVGrid(
-                        columns: WideLayout.gridColumns(phone: 1, minimum: 300, spacing: Spacing.s2, alignment: .top),
-                        spacing: Spacing.s2
-                    ) {
+                    MailCardGrid(minimum: 300, spacing: Spacing.s2) {
                         themeRows(content)
                     }
                 } else {

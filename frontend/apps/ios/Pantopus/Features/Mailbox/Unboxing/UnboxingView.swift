@@ -445,6 +445,8 @@ public struct UnboxingView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, 160)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .transition(.opacity)
                 .task {
                     try? await Task.sleep(nanoseconds: 1_800_000_000)

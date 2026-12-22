@@ -22,6 +22,10 @@ public struct MailboxRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The piece open beside the Mailbox on the open Duo.
     @Environment(\.openMailPieceId) private var openPieceId
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The open Duo's fold where it runs down the Mailbox: opened from another tab it has both halves, one piece of mail
+    /// on each. In the Mail tab it lies on one half, beside the open piece.
+    @State private var hinge: PlaceHinge?
     private static let heroAnchor = "mailboxHero"
 
     /// Split init (see GigsFeedView): avoids a Swift 6.1.2 / Xcode 16.4 SILGen
@@ -38,6 +42,11 @@ public struct MailboxRootView: View {
 
     public init() {
         self.init(viewModel: MailboxRootViewModel())
+    }
+
+    /// The mail lies on both sides of the open Duo's fold, one piece across at the largest text sizes.
+    private var besideFold: Bool {
+        hinge != nil && !dynamicTypeSize.isAccessibilitySize
     }
 
     public var body: some View {
@@ -70,7 +79,7 @@ public struct MailboxRootView: View {
                     }
                     // Where the Mailbox has a big screen to itself (the open Duo held upright, an iPad window too narrow for
                     // a piece beside it, the largest text sizes), it is as wide as two pieces of mail, centered.
-                    .mailPadFormWidth(MailPadLayout.mailboxWidth)
+                    .mailPadFormWidth(besideFold ? .infinity : MailPadLayout.mailboxWidth)
                 }
                 // Scrolling puts the Vault search's keyboard away.
                 .scrollDismissesKeyboard(.immediately)
@@ -105,6 +114,8 @@ public struct MailboxRootView: View {
             }
         }
         .background(Theme.Color.appBg)
+        .readsPlaceHinge($hinge)
+        .readableColumnWidens(from: besideFold ? WideLayout.minimumScreenWidth : .infinity)
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         // A container, so its buttons keep their own identifiers.

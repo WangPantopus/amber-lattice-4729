@@ -74,11 +74,7 @@ struct EarnOffersTab: View {
                 sectionOverline("Offers for you")
                 if WideLayout.mayBeBigScreen {
                     // On a big screen, as many offers across as fit at a phone card's width.
-                    LazyVGrid(
-                        columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
-                        alignment: .leading,
-                        spacing: Spacing.s3
-                    ) {
+                    MailCardGrid {
                         offerCards(offers)
                     }
                 } else {

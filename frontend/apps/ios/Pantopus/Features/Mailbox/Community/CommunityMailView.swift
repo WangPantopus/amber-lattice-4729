@@ -187,10 +187,7 @@ public struct CommunityMailView: View {
             Group {
                 if WideLayout.mayBeBigScreen {
                     // On a big screen (an iPad window, the open Duo), as many items across as fit at a phone card's width.
-                    LazyVGrid(
-                        columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
-                        spacing: Spacing.s3
-                    ) {
+                    MailCardGrid {
                         feedCards(items)
                     }
                 } else {
@@ -251,6 +248,8 @@ public struct CommunityMailView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, Spacing.s10)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .accessibilityIdentifier("communityMail_toast")
                 .task {
                     try? await Task.sleep(nanoseconds: 2_200_000_000)

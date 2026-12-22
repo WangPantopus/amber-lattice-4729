@@ -443,8 +443,13 @@ struct HolidayCardFlowView: View {
                 Shimmer(width: 220, height: 14)
                 if padRoom == .page {
                     // A row of cards and the next, as many across as the page's.
-                    MailLoadingGrid(count: 5, minimum: HolidayCardPad.shelfCard, spacing: HolidayCardPad.gap) {
-                        Shimmer(height: 220, cornerRadius: Radii.sm)
+                    let across = HolidayCardShelfSizes.padAcross(
+                        column: min(width - 2 * HolidayCardPad.margin, HolidayCardPad.pageWidth)
+                    )
+                    LazyVGrid(columns: HolidayCardPad.columns(across), spacing: HolidayCardPad.gap) {
+                        ForEach(0..<(2 * across), id: \.self) { _ in
+                            Shimmer(height: 220, cornerRadius: Radii.sm)
+                        }
                     }
                 } else {
                     Shimmer(height: 180, cornerRadius: Radii.lg)
@@ -777,6 +782,24 @@ enum HolidayCardPad {
     /// The page's margin at each side: twice the gap between cards, so the next card in a row peeks past the margin
     /// by a gap's width.
     static let margin = Spacing.s10
+
+    /// `across` cards side by side on the page, in the same frame each.
+    static func columns(_ across: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: across)
+    }
+
+    /// A collection's grid in a column `width` wide. On the open Duo held sideways two cards lie on each side of its fold
+    /// (`fold`, in the column's coordinates), all as wide as the narrower side lets them be, so the page starts `inset`
+    /// further in and lies even about the fold. Everywhere else as many across as a shelf shows.
+    static func grid(in width: CGFloat, fold: PlaceHinge?) -> (inset: CGFloat, columns: [GridItem]) {
+        guard let fold else { return (0, columns(HolidayCardShelfSizes.padAcross(column: width))) }
+        let side = min(fold.minX, width - fold.maxX)
+        let card = ((side - gap) / 2).rounded(.down)
+        guard card >= 150 else { return (0, columns(HolidayCardShelfSizes.padAcross(column: width))) }
+        return (fold.minX - 2 * card - gap, [gap, fold.maxX - fold.minX, gap, gap].map { after in
+            GridItem(.fixed(card), spacing: after, alignment: .top)
+        })
+    }
 
     /// Pick a card is a page across the window: an iPad window from `pageFrom` wide, at every text size (its rows stay
     /// rows; the phone's page there would leave the rows running off from a narrow column in the middle of the window).

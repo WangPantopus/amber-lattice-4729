@@ -11,6 +11,9 @@ import SwiftUI
 
 struct MailboxSearchView: View {
     @State private var viewModel: MailboxSearchViewModel
+    @State private var width: CGFloat = 0
+    /// The open Duo's fold where it runs down the search: a match on each side of it.
+    @State private var hinge: PlaceHinge?
 
     init(viewModel: MailboxSearchViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -38,8 +41,8 @@ struct MailboxSearchView: View {
             isLoading: viewModel.isLoading,
             emptyState: viewModel.emptyState,
             // Two pieces of mail across where a big screen has the room, as in the Mailbox.
-            resultColumns: WideLayout.gridColumns(
-                phone: 1, minimum: MailPadLayout.pieceWidth + 2 * Spacing.s4, spacing: 0, alignment: .top
+            resultColumns: MailPadLayout.cardColumns(
+                in: width, hinge: hinge, minimum: MailPadLayout.pieceWidth + 2 * Spacing.s4, spacing: 0
             ),
             resultsFooter: viewModel.hasMore ? AnyView(showMore) : nil,
             row: { mail in
@@ -66,6 +69,9 @@ struct MailboxSearchView: View {
             },
             onCancel: { viewModel.onCancel() }
         )
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+        .mailWidensAtFold()
         // The shell paints its own header (back chevron + field); hide the
         // system bar so there's no double chrome.
         .toolbar(.hidden, for: .navigationBar)
