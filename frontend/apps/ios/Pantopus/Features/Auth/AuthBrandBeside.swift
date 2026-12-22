@@ -18,12 +18,16 @@ private enum AuthBrandWidth {
     static let minimumWindow: CGFloat = 800
     /// The form's widest beside the panel.
     static let form: CGFloat = 480
+    /// The narrowest panel: the name and the two lines under it at a size that reads as the brand.
+    static let minimumPanel: CGFloat = 340
 
     /// The panel ends at the Duo's fold where it runs down the window and leaves the form a phone's room, else it takes
-    /// two fifths of the window.
+    /// two fifths of the window, or less where that leaves Create account the room for its two columns of fields.
     static func panel(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
         if let hinge, hinge.minX >= 320, width - hinge.maxX >= 360 { return hinge.minX }
-        return min(max(340, (width * 0.4).rounded()), 560)
+        let share = min(max(minimumPanel, (width * 0.4).rounded()), 560)
+        let besideTwoColumns = width - FormColumns.minimumWidth
+        return besideTwoColumns >= minimumPanel ? min(share, besideTwoColumns) : share
     }
 
     /// The fold itself, between a panel that ends at it and the form; none elsewhere.
@@ -40,9 +44,11 @@ private extension EnvironmentValues {
 
 extension View {
     /// Puts the brand panel beside this signed-out screen, or its whole navigation stack, where both fit. Each screen
-    /// in it keeps its own reading column, centred in the room beside the panel.
-    func besideAuthBrand() -> some View {
-        modifier(BesideAuthBrand())
+    /// in it keeps its own reading column, centred in the room beside the panel. `formNeeds`: the width the screen now
+    /// showing asks for (Create account's two columns of fields); where the panel would leave it less, the screen has
+    /// the window to itself.
+    func besideAuthBrand(formNeeds: CGFloat = 0) -> some View {
+        modifier(BesideAuthBrand(formNeeds: formNeeds))
     }
 
     /// The brand above a form: the panel has it where there is one.
@@ -59,6 +65,7 @@ extension View {
 }
 
 private struct BesideAuthBrand: ViewModifier {
+    let formNeeds: CGFloat
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var size: CGSize = .zero
     @State private var hinge: PlaceHinge?
@@ -73,12 +80,14 @@ private struct BesideAuthBrand: ViewModifier {
 
     /// One tree with the panel or without, so a turn, a resize or a fold keeps the screen open and what is typed.
     private func sides(_ content: Content) -> some View {
-        let beside = WideLayout.isBigScreen && !typeSize.isAccessibilitySize && size.width >= AuthBrandWidth.minimumWindow
+        let foldGap = AuthBrandWidth.foldGap(in: size.width, hinge: hinge)
+        let panel = AuthBrandWidth.panel(in: size.width, hinge: hinge) + foldGap
+        let beside = WideLayout.isBigScreen && !typeSize.isAccessibilitySize
+            && size.width >= AuthBrandWidth.minimumWindow && size.width - panel >= formNeeds
         return HStack(spacing: Spacing.s0) {
             if beside {
-                AuthBrandPanel()
-                    .frame(width: AuthBrandWidth.panel(in: size.width, hinge: hinge))
-                    .padding(.trailing, AuthBrandWidth.foldGap(in: size.width, hinge: hinge))
+                AuthBrandPanel(foldGap: foldGap)
+                    .frame(width: panel)
                     // A screen that slides in or out beside it passes under it.
                     .zIndex(1)
             }
@@ -119,6 +128,9 @@ private struct FillsRoomBesideAuthBrand: ViewModifier {
 
 /// The mark, "Your home, verified." and About's one line of what Pantopus is, on the brand's colour.
 private struct AuthBrandPanel: View {
+    /// The Duo's fold along the panel's trailing edge: the colour runs across it, the words end before it.
+    let foldGap: CGFloat
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s5) {
             PantopusLockup(size: 44, variant: .reverse)
@@ -132,6 +144,7 @@ private struct AuthBrandPanel: View {
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Spacing.s10)
+        .padding(.trailing, foldGap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Theme.Color.primarySolid.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)
