@@ -35,10 +35,13 @@ public final class AddHouseholdTaskFormViewModel {
     enum AssigneeReadState { case loading, loaded, unavailable }
     private(set) var assigneeReadState: AssigneeReadState = .loading
 
+    /// What the place beside the fields shows on a big screen; gone when the form is left or the account changes.
+    private(set) var around = HouseholdTaskSurroundings()
+
     public let homeId: String
     public let taskId: String?
     private let api: APIClient
-    private let access: HomeTaskAccess
+    let access: HomeTaskAccess
     private let creation: HomeTaskCreationCoordinator
     private var visible = false
     private var generation = 0
@@ -79,10 +82,6 @@ public final class AddHouseholdTaskFormViewModel {
 
     var activationRevision: Int {
         generation
-    }
-
-    public var isEditing: Bool {
-        taskId != nil
     }
 
     init(
@@ -130,6 +129,7 @@ public final class AddHouseholdTaskFormViewModel {
                 let collection = try await access.list()
                 guard revision == generation else { return }
                 guard collection.collectionCapabilities?.canCreate == true else { throw HomeTaskAccess.AccessError.denied }
+                around.openTasks = collection.tasks.filter { HouseholdTasksListViewModel.passes($0, tab: .active, now: Date()) }
                 if let draft = creation.pending { hydratePending(draft) }
             }
             try access.requireCurrent()
@@ -150,6 +150,7 @@ public final class AddHouseholdTaskFormViewModel {
         guard current.capabilities?.canEdit == true else { throw HomeTaskAccess.AccessError.denied }
         guard revision == generation else { throw CancellationError() }
         let edits = fields.filter(\.value.isDirty)
+        around.savedTask = current
         hydrate(from: current)
         for (field, saved) in edits {
             guard var current = fields[field] else { continue }
@@ -174,6 +175,7 @@ public final class AddHouseholdTaskFormViewModel {
         access.invalidatePending()
         canSave = false
         assignableMembers = []
+        around = HouseholdTaskSurroundings()
         assigneeReadState = .loading
         shouldDismiss = false
         toast = nil
@@ -190,6 +192,7 @@ public final class AddHouseholdTaskFormViewModel {
 
     private func clearPrivateDraft() {
         creation.hide()
+        around = HouseholdTaskSurroundings()
         pendingEdit = nil
         fields = [:]
         createdTaskId = nil
@@ -381,6 +384,7 @@ public final class AddHouseholdTaskFormViewModel {
             guard revision == generation else { return }
             let members = response.occupants.compactMap(HouseholdTaskAssignableMember.from)
             assignableMembers = HouseholdTaskAssignableMember.withViewer(members, viewerId: access.openingActorId)
+            around.memberNames = Dictionary(members.map { ($0.id, $0.displayName) }) { first, _ in first }
             assigneeReadState = .loaded
         } catch {
             guard revision == generation else { return }

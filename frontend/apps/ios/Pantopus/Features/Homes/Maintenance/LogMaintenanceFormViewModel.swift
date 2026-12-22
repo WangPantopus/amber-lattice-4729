@@ -52,6 +52,8 @@ final class LogMaintenanceFormViewModel {
     var receipt: MaintenanceDraftFile?
     private(set) var existingReceiptId: String?
     private(set) var receiptChanged = false
+    /// The entry being edited, as it was read; nil for a new one, and until it is read.
+    private var saved: MaintenanceTaskDTO?
     private(set) var isReadingReceipt = false
     var nextDueEnabled: Bool
     var nextDueDate: Date
@@ -180,6 +182,7 @@ final class LogMaintenanceFormViewModel {
         photos = snapshot.photos
         receipt = snapshot.receipt
         existingReceiptId = existing?.documentId
+        saved = existing
         nextDueEnabled = snapshot.nextDueEnabled
         nextDueDate = snapshot.nextDueDate
         recurrence = snapshot.recurrence
@@ -295,6 +298,7 @@ final class LogMaintenanceFormViewModel {
         photos = []
         receipt = nil
         existingReceiptId = dto.documentId
+        saved = dto
         receiptChanged = false
         recurrence = MaintenanceRecurrence(raw: dto.recurrence) ?? .none
         if let dueIso = dto.dueDate, let parsedDue = MaintenanceListViewModel.parseDate(dueIso) {
@@ -498,7 +502,38 @@ final class LogMaintenanceFormViewModel {
     }
 
     private func persistExtras(for taskId: String) {
-        let draft = MaintenanceDraft(
+        draftStore.upsert(extras, for: taskId)
+    }
+
+    /// The entry as it is typed, as its page will show it (`LogMaintenancePreview`); nil until the one being edited is
+    /// read. A new entry is work that is done. An edited one keeps its status, and the day it was done unless another is
+    /// picked: work that is only planned has none, though the form has a day in its field.
+    var entryAsTyped: MaintenanceTaskDTO? {
+        guard hasLoadedExisting else { return nil }
+        let hasReceipt = receiptChanged ? receipt != nil : existingReceiptId != nil
+        let contact = performerContact.trimmingCharacters(in: .whitespaces)
+        return MaintenanceTaskDTO(
+            id: "entry-as-typed",
+            homeId: homeId,
+            task: title.trimmingCharacters(in: .whitespaces),
+            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
+            category: category.rawValue,
+            performerContact: performedBy == .contractor ? contact : nil,
+            vendor: vendorEncoding(currentSnapshot()),
+            cost: Self.parseCost(costText),
+            recurrence: recurrence.rawValue,
+            dueDate: nextDueEnabled ? Self.isoDayString(from: nextDueDate) : nil,
+            performedAt: saved != nil && dateCompleted == initial.dateCompleted
+                ? saved?.performedAt
+                : Self.isoTimestampString(from: dateCompleted),
+            status: saved?.status ?? "completed",
+            documentId: hasReceipt ? "receipt" : nil
+        )
+    }
+
+    /// What the server doesn't keep of the entry: who did it, beyond the name.
+    var extras: MaintenanceDraft {
+        MaintenanceDraft(
             category: category,
             performedBy: performedBy,
             performerName: performerName.trimmingCharacters(in: .whitespaces),
@@ -507,7 +542,6 @@ final class LogMaintenanceFormViewModel {
             photos: [],
             receipt: nil
         )
-        draftStore.upsert(draft, for: taskId)
     }
 
     private func vendorEncoding(_ snapshot: Snapshot) -> String? {
