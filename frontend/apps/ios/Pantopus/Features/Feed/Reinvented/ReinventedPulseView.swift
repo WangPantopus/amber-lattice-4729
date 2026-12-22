@@ -54,6 +54,7 @@ struct ReinventedPulseView: View {
             let sideBySide = ReinventedPulseColumns.listWindowFits(width: geo.size.width)
             ZStack(alignment: .top) {
                 ReinventedPulseMap(model: map) { open($0, group: $1, half: openArea(in: geo, sideBySide: sideBySide, rest: .half)) }
+                    .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
                     .ignoresSafeArea()
                     .reinventedPostWindowTaps(postWindow)
                 ReinventedPostWindowDim(model: postWindow)
@@ -129,7 +130,6 @@ struct ReinventedPulseView: View {
         .sheet(isPresented: Binding(get: { showsFilters && !wide }, set: { showsFilters = $0 })) {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
         }
-        .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
                 // Page-wide on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns), and as
@@ -255,7 +255,7 @@ struct ReinventedPulseView: View {
         if model.box != nil, map.light(map.pin(ofMoment: moment.id), in: model.box) { model.flying(toRow: "moment-\(moment.id)") }
         if RetakePrompt.shared.opens(moment) { return }
         if ConvergencePrompt.shared.opens(moment) { return }
-        if PinboardPrompt.shared.opens(moment) { return }
+        if PinboardPrompt.shared.opens(moment, in: postWindow) { return }
         // Ended for everyone, it is here only because it was kept (LEAD-9 13:3x): the viewer would say "ended".
         if let end = moment.expiresAtDate, end <= Date() {
             if !postWindow.open(kept: moment) { keptItem = moment }

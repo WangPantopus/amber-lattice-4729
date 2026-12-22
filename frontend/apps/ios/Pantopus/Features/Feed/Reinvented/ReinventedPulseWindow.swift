@@ -284,7 +284,7 @@ struct ReinventedPulseFiltersCard: View {
             .shadow(color: .black.opacity(0.16), radius: 12, y: 3)
             .padding(.top, top)
             .padding(.trailing, ReinventedPulseWindowArea.margin)
-            .pulseShortcut("Close Filters", .cancelAction, action: onClose)
+            .closesOnEscape("Close Filters", perform: onClose)
         }
         .transition(.move(edge: .trailing).combined(with: .opacity))
         .accessibilityIdentifier("reinventedPulse.filtersCard")
@@ -320,19 +320,8 @@ extension View {
             }
         }
         .animation(.snappy(duration: 0.25), value: shown.wrappedValue)
-        .pulseShortcut("Show or close Filters", KeyboardShortcut("f")) {
+        .unseenShortcut("Show or close Filters", KeyboardShortcut("f")) {
             if enabled || shown.wrappedValue { shown.wrappedValue.toggle() }
-        }
-    }
-
-    /// A key on an iPad's keyboard (or Escape) that does `action`: an unseen button, so it does not show or speak (the
-    /// visible controls do the same for touch and VoiceOver).
-    func pulseShortcut(_ title: String, _ shortcut: KeyboardShortcut, action: @escaping () -> Void) -> some View {
-        background {
-            Button(title, action: action)
-                .keyboardShortcut(shortcut)
-                .opacity(0)
-                .accessibilityHidden(true)
         }
     }
 }

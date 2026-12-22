@@ -101,9 +101,10 @@ extension ReinventedMapModel {
         if !UserDefaults.standard.bool(forKey: globeSeenKey) { UserDefaults.standard.set(true, forKey: globeSeenKey) }
     }
 
-    /// A town-sized region around `coordinate`; on phones, shifted south so the point rests in the open top half above the sheet.
+    /// A town-sized region around `coordinate`; on phones, shifted south so the point rests in the open top half above the
+    /// sheet. On an iPad and the open iPhone Duo the list is a panel beside the town, and it keeps the middle.
     static func townRegion(around coordinate: CLLocationCoordinate2D) -> MKCoordinateRegion {
-        let shift = UIDevice.current.userInterfaceIdiom == .phone ? townSpan.latitudeDelta * 0.18 : 0
+        let shift = WideLayout.isBigScreen ? 0 : townSpan.latitudeDelta * 0.18
         let center = CLLocationCoordinate2D(
             latitude: min(max(coordinate.latitude - shift, -85), 85),
             longitude: coordinate.longitude
