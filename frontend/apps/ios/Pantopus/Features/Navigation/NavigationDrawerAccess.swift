@@ -20,6 +20,8 @@ struct NavigationDrawerAccess: Equatable {
     var isVerified = false
     /// Business: the Money hub is on for this member (the web's `moneyHubOn`).
     var moneyHubOn = false
+    /// Business: pay links and the counter QR are on for it.
+    var payLinksOn = false
     /// Business: the `business_file` server switch is on for the person.
     var businessFileOn = false
     /// Business: the `business_insights_v2` server switch is on for the person.
@@ -47,6 +49,7 @@ struct NavigationDrawerAccess: Equatable {
         permissions: Set<String> = [],
         isVerified: Bool = false,
         moneyHubOn: Bool = false,
+        payLinksOn: Bool = false,
         businessFileOn: Bool = false,
         insightsOn: Bool = false,
         punchCardOn: Bool = false
@@ -56,6 +59,7 @@ struct NavigationDrawerAccess: Equatable {
         self.permissions = permissions
         self.isVerified = isVerified
         self.moneyHubOn = moneyHubOn
+        self.payLinksOn = payLinksOn
         self.businessFileOn = businessFileOn
         self.insightsOn = insightsOn
         self.punchCardOn = punchCardOn
@@ -108,6 +112,7 @@ struct NavigationDrawerAccess: Equatable {
                 permissions: Set(dto.permissions),
                 // A failed Money read leaves Invoices and Payments, as the web does.
                 moneyHubOn: moneyRead.canView == true,
+                payLinksOn: moneyRead.payLinks,
                 businessFileOn: BusinessClaimFlags.shared.file,
                 insightsOn: insights?.enabled == true,
                 punchCardOn: punchCardRead != nil

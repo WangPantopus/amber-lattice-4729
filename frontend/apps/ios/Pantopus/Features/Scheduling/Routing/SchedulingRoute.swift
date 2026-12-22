@@ -37,7 +37,7 @@ public enum SchedulingRoute: Hashable, Sendable {
     case availabilityScheduleList // B4 Availability
     case weeklyHoursEditor(scheduleId: String) // B5 Weekly Hours
     case dateOverrides(scheduleId: String) // B6 Date Overrides
-    case bookingLimits(owner: SchedulingOwner, eventTypeId: String) // B7 Booking Limits
+    case bookingLimits(owner: SchedulingOwner, eventTypeId: String, fromWorkingHours: Bool = false) // B7 Booking Limits
     case blockOffTime // B9 Block Off Time
 
     // MARK: I4 — Booking Page & Sharing

@@ -9,7 +9,41 @@
 import MapKit
 import SwiftUI
 
+private extension UserCoordinate {
+    var point: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+}
+
 extension BusinessMapView {
+    /// The map starts, on what the door that opened it asked for.
+    func openAsAsked() async {
+        guard let opening, !openedAsAsked else {
+            await map.start()
+            return
+        }
+        openedAsAsked = true
+        switch opening {
+        case let .place(found, around):
+            await map.start()
+            // It is at the place's pin already. One that only serves an area has none: around where the list looked.
+            if found.point == nil { _ = map.fly(around: around?.point, wide: false) }
+        case .link:
+            // At its pin too; where the link doesn't say where that is, its card takes the map there once read.
+            await map.start()
+        case let .nearby(words, filters, around):
+            apply(filters)
+            await map.start()
+            let words = words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            // What was asked for may be farther than the streets around home.
+            let target = map.fly(around: around?.point, wide: !words.isEmpty || !filters.isEmpty)
+            guard !words.isEmpty else { return }
+            list.text = words
+            // With no place known there is nowhere to go: the words wait in the box until the map is on a town.
+            if let target { list.search(onArrivalAt: target) } else { list.searchOnATown(in: map.box) }
+        }
+    }
+
     @ViewBuilder
     var suggestOverlay: some View {
         if suggest.isOpen, !list.findsItems {

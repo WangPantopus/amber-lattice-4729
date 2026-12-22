@@ -42,6 +42,8 @@ final class MyBookingsViewModel {
     private(set) var pastGroups: [BookingGroup] = []
     var segment: Segment = .upcoming
     var toastMessage: String?
+    /// Sessions bought ahead and not used up, over every package; 0 until read, and where they can't be.
+    private(set) var sessionsLeft = 0
     /// The row being opened.
     private(set) var openingId: String?
     private var didLoad = false
@@ -73,6 +75,13 @@ final class MyBookingsViewModel {
 
     func refresh() async {
         await fetch()
+    }
+
+    /// `GET /api/scheduling/my-packages`, for the hub's "Session packages" row.
+    func loadPackages() async {
+        guard SchedulingFeatureFlags.paidEnabled,
+              let answer: MyPackagesResponse = try? await client.request(SchedulingEndpoints.getMyPackages()) else { return }
+        sessionsLeft = answer.credits.filter { $0.usable != false }.reduce(0) { $0 + max($1.remainingSessions ?? 0, 0) }
     }
 
     /// "Book again" opens the booking page. The row only carries its slug

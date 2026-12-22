@@ -174,6 +174,7 @@ struct RootTabBar: View {
                 }
             }
         }
+        .id(tabs.count)
         .padding(.horizontal, 2)
         .padding(.top, 6)
         .frame(maxWidth: .infinity)
@@ -267,6 +268,7 @@ private struct RootTabFloatingColumn: View {
                         .frame(height: rowHeight)
                     }
                 }
+                .id(tabs.count)
                 .padding(.vertical, inset)
             }
             .frame(height: height)
@@ -348,6 +350,9 @@ private struct RootTabFloatingRow: View {
                         .frame(width: span.upperBound - span.lowerBound)
                     }
                 }
+                // Another number of tabs is another row: VoiceOver kept the first tab's old place, so "Home" lay over
+                // the whole bar once a business's other tabs had come (2026-12-21).
+                .id(tabs.count)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
@@ -480,7 +485,11 @@ private struct RootTabBarItem: View {
     private var accessibilityLabel: String {
         guard badge > 0 else { return tab.label }
         if tab.badgeIsDot { return "\(tab.label), new" }
-        return tab == .mail ? "\(tab.label), \(badge) unopened" : "\(tab.label), \(badge) unread"
+        return switch tab {
+        case .mail: "\(tab.label), \(badge) unopened"
+        case .businessOrders: "\(tab.label), \(badge) new"
+        default: "\(tab.label), \(badge) unread"
+        }
     }
 }
 

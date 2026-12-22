@@ -16,9 +16,11 @@ public struct MatchedCatalogItemDTO: Decodable, Sendable, Hashable, Identifiable
     public let isOrderable: Bool
     public let inStock: Bool
     public let bookable: Bool
+    /// What it is (`menu_item`, `product`, `service`, …).
+    public let kind: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, bookable
+        case id, name, bookable, kind
         case priceText = "price_text"
         case isOrderable = "is_orderable"
         case inStock = "in_stock"
@@ -32,6 +34,7 @@ public struct MatchedCatalogItemDTO: Decodable, Sendable, Hashable, Identifiable
         isOrderable = c.lenient(Bool.self, forKey: .isOrderable) ?? false
         inStock = c.lenient(Bool.self, forKey: .inStock) ?? true
         bookable = c.lenient(Bool.self, forKey: .bookable) ?? false
+        kind = c.lenient(String.self, forKey: .kind)
     }
 }
 

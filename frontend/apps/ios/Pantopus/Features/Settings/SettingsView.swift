@@ -15,6 +15,8 @@ import SwiftUI
 public enum SettingsStackRoute: Hashable {
     case notifications
     case privacy
+    /// The Privacy screen at its Delete account part.
+    case deleteAccount
     case identityCenter
     case blockedUsers
     case password
@@ -131,7 +133,7 @@ public struct SettingsView: View {
 
     @ViewBuilder private func destination(for route: SettingsStackRoute) -> some View {
         switch route {
-        case .notifications, .privacy, .knownBusinesses, .waysICanHelp:
+        case .notifications, .privacy, .deleteAccount, .knownBusinesses, .waysICanHelp:
             groupedDestination(for: route)
         case .identityCenter:
             IdentityCenterView(
@@ -203,14 +205,14 @@ public struct SettingsView: View {
         switch route {
         case .notifications:
             NotificationSettingsView { popLast() }
-        case .privacy:
+        case .privacy, .deleteAccount:
             PrivacyView(viewModel: PrivacySettingsViewModel { link in
                 switch link {
                 case .dataExport: path.append(.dataExport)
                 case .privacyPolicy: path.append(.legalContent(.privacy))
                 case .knownBusinesses: path.append(.knownBusinesses)
                 }
-            }) { popLast() }
+            }, startsAtDelete: route == .deleteAccount) { popLast() }
         case .knownBusinesses:
             KnownBusinessesView { popLast() }
         case .waysICanHelp:
@@ -265,6 +267,7 @@ public struct SettingsView: View {
             .dataExport: .dataExport,
             .assistantMemory: .assistantMemory,
             .assistantRules: .assistantRules,
+            .deleteAccount: .deleteAccount,
             .storageData: .storageData,
             .waysICanHelp: .waysICanHelp,
             .paymentsPayouts: .payments,

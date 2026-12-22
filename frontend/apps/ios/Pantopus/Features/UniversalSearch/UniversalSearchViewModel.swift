@@ -86,9 +86,11 @@ public final class UniversalSearchViewModel {
     let api: APIClient
     private var searchTask: Task<Void, Never>?
 
-    init(api: APIClient = .shared, initialTab: UniversalSearchTab = .all) {
+    /// - Parameter words: what was typed on the screen that opened the search ("Order, book & shop").
+    init(api: APIClient = .shared, initialTab: UniversalSearchTab = .all, words: String = "") {
         self.api = api
         activeTab = initialTab
+        query = words
     }
 
     // MARK: - Derived view state
@@ -473,6 +475,7 @@ extension UniversalSearchViewModel {
                 destination: .business(businessId: business.id)
             )
         }
+        let around = here.map { UserCoordinate(latitude: $0.latitude, longitude: $0.longitude, accuracyMeters: 0) }
         let catalogRows = (response.listings ?? []).map { listing in
             UniversalSearchResult(
                 id: "listing:\(listing.id)",
@@ -481,12 +484,7 @@ extension UniversalSearchViewModel {
                 subtitle: listing.category.map(BusinessMapWords.kindLabel),
                 meta: BusinessMapWords.place(of: listing),
                 imageURL: nil,
-                destination: .businessListing(
-                    listingId: listing.id,
-                    name: listing.name,
-                    lat: listing.point?.lat,
-                    lng: listing.point?.lng
-                )
+                destination: .businessListing(listing, around: around)
             )
         }
         return Array((accounts + catalogRows).prefix(limit))

@@ -99,6 +99,11 @@ final class RewardsModel {
         self.api = api
     }
 
+    /// Neither a punch card nor a gift card yet.
+    var hasNothing: Bool {
+        cards.isEmpty && (giftCards ?? []).isEmpty && !giftCardsFailed
+    }
+
     func load() async {
         async let cardsRead = readCards()
         async let giftsRead = readGiftCards()

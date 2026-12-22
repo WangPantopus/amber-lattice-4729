@@ -73,6 +73,8 @@ struct BookingRowView: View {
     var onApprove: (() -> Void)?
     var onDecline: (() -> Void)?
     var actions: [BookingRowAction] = []
+    /// Approve is violet on a business's own tabs, as its other main buttons.
+    @Environment(\.mainButtonKind) private var mainButtonKind
 
     var body: some View {
         VStack(spacing: showQuickActions ? Spacing.s3 : Spacing.s0) {
@@ -187,7 +189,7 @@ struct BookingRowView: View {
                 }
                 .foregroundStyle(Theme.Color.appTextInverse)
                 .frame(maxWidth: .infinity, minHeight: 36)
-                .background(Theme.Color.primarySolid)
+                .background(mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)

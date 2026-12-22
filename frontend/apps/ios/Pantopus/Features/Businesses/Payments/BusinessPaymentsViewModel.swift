@@ -61,7 +61,8 @@ public struct BusinessPaymentsContent: Sendable, Equatable {
         case .notConnected: "Set one up before you send an invoice: customers' payments go only to this business's own payout account."
         case .setupIncomplete: "Stripe needs more information before it can pay this business."
         case .verifying: "Stripe is verifying the business. Usually 1–2 business days."
-        case .onboarded: "Invoice payments go to this account. Its balance and payouts are in Stripe."
+        case .onboarded:
+            "Payments reach this account 48 hours after the customer pays, at the earliest. Its balance and payouts are in Stripe."
         }
     }
 }

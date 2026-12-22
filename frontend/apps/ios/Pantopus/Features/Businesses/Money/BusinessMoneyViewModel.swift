@@ -202,16 +202,33 @@ public final class BusinessMoneyViewModel {
     /// For the owner screen's "Money" row: the web's `moneyHubOn` (can view,
     /// and a money switch is on), false on a refusal, nil when the read failed
     /// otherwise (keep what's shown).
-    /// Also the founding banner's words from the server's fee rule (`founding_text`).
-    nonisolated static func canView(businessId: String, client: APIClient) async -> (canView: Bool?, foundingText: String?) {
+    /// Also the founding banner's words from the server's fee rule (`founding_text`), and whether pay links are on.
+    nonisolated static func canView(
+        businessId: String,
+        client: APIClient
+    ) async -> BusinessMoneyHubFacts {
         do {
             let access: BusinessMoneyAccessDTO = try await client.request(BusinessMoneyEndpoints.money(businessId: businessId))
-            return (access.hubIsOn, access.feeRule?.foundingText)
+            return BusinessMoneyHubFacts(
+                canView: access.hubIsOn,
+                foundingText: access.feeRule?.foundingText,
+                payLinks: access.switches.payLinks
+            )
         } catch {
             switch error as? APIError {
-            case .forbidden, .notFound: return (false, nil)
-            default: return (nil, nil)
+            case .forbidden, .notFound: return BusinessMoneyHubFacts(canView: false)
+            default: return BusinessMoneyHubFacts()
             }
         }
     }
+}
+
+/// What the Money hub's read tells the screens around it.
+struct BusinessMoneyHubFacts {
+    /// The person may see the hub and it is on; nil when that couldn't be read.
+    var canView: Bool?
+    /// The founding banner's words.
+    var foundingText: String?
+    /// Pay links and the counter QR are on.
+    var payLinks = false
 }

@@ -144,8 +144,8 @@ public enum YouRoute: Hashable {
     /// Discover businesses — where My businesses' "Claim an existing page"
     /// looks for the page to claim, as in the Hub.
     case discoverBusinesses
-    /// The business map open on one listing, its card up: a listing found by a search in this stack.
-    case businessMapListing(id: String, name: String?, lat: Double?, lng: Double?)
+    /// The business map on one listing, its card up: found by a search in this stack.
+    case businessMapAt(BusinessMapOpening)
     /// Public business profile reached from My businesses.
     case businessProfile(businessId: String)
     /// P4.2 — A13.10 Edit Business Page (owner-only). Pushed from the
@@ -707,7 +707,7 @@ public struct YouTabRoot: View {
              .creatorAudienceMembers, .broadcastDetail, .creatorInbox,
              .creatorInboxConversation, .fanInbox, .cancelClaim, .editGig,
              .transferOwnership, .mailRoutingQueue, .mailDay, .propertyDetails, .propertyCorrection,
-             .christmasCards, .mailSentCard, .businessMapListing:
+             .christmasCards, .mailSentCard, .businessMapAt:
             true
         // Forms and wizards with their own Close.
         case .logMaintenance, .editMaintenance, .startPoll, .editAccessCode, .addCalendarEvent,
@@ -745,19 +745,19 @@ public struct YouTabRoot: View {
         case let .person(userId): .publicProfile(userId: userId)
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
-        case let .businessListing(listingId, name, lat, lng): .businessMapListing(id: listingId, name: name, lat: lat, lng: lng)
+        case let .businessListing(listing, around): .businessMapAt(.place(listing, around: around))
         case let .home(homeId): .homeDashboard(homeId: homeId)
         }
     }
 
-    /// The business map, open on a listing or where it was left: its cards open their screens on this stack.
-    private func businessMap(opening: BusinessMapListingRef? = nil) -> some View {
+    /// The business map, on a listing or where it was left: its cards open their screens on this stack.
+    private func businessMap(opening: BusinessMapOpening? = nil) -> some View {
         let actions = BusinessMapActions(
             openBusiness: { businessId in path.append(.businessProfile(businessId: businessId)) },
             openChat: { destination in path.append(.chatConversation(destination)) },
             claim: { _ in path.append(.createBusiness) }
         )
-        return BusinessMapView(actions: actions, opening: opening)
+        return BusinessMapView(actions: actions, opening: opening) { pop() }
             .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
     }
 
@@ -2755,8 +2755,8 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.pulsePost(postId: postId)) }
                 }
             )
-        case let .businessMapListing(id, name, lat, lng):
-            businessMap(opening: BusinessMapListingRef(id: id, name: name, lat: lat, lng: lng))
+        case let .businessMapAt(opening):
+            businessMap(opening: opening)
         case let .businessProfile(businessId):
             BusinessProfileView(
                 businessId: businessId,

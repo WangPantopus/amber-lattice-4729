@@ -17,10 +17,13 @@ struct MyBookingsView: View {
     @State private var bill: InvoiceSheetItem?
     /// Drawn as the Bookings segment of "Orders, bookings & rewards" (`ActivityHubView`): the title is the hub's.
     private let embedded: Bool
+    /// The hub's "Session packages" row, while there are sessions left; nil outside the hub.
+    private let onOpenPackages: (@MainActor () -> Void)?
 
-    init(viewModel: MyBookingsViewModel, embedded: Bool = false) {
+    init(viewModel: MyBookingsViewModel, embedded: Bool = false, onOpenPackages: (@MainActor () -> Void)? = nil) {
         _viewModel = State(wrappedValue: viewModel)
         self.embedded = embedded
+        self.onOpenPackages = onOpenPackages
     }
 
     var body: some View {
@@ -40,6 +43,7 @@ struct MyBookingsView: View {
         .navigationTitle(embedded ? ActivityHubView.title : "My bookings")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
+        .task { if onOpenPackages != nil { await viewModel.loadPackages() } }
         .onBookingsChanged { await viewModel.reread() }
         .invoiceSheet($bill)
         // Its own task: a redraw cancels the pull's, and with it the read.
@@ -78,6 +82,7 @@ struct MyBookingsView: View {
                         ForEach(viewModel.toPay) { bookingRow($0, isToPay: true) }
                     }
                 }
+                packagesRow
                 segmented
                 if showTagline {
                     Text("Everything you've booked, in one place.")
@@ -290,10 +295,12 @@ struct MyBookingsView: View {
     private func titleLabel(_ ownerType: String?) -> String {
         "\(EdgeOwnerTheme.owner(forOwnerType: ownerType).theme.title) booking"
     }
+}
 
-    // MARK: - States
+// MARK: - States
 
-    private var loading: some View {
+private extension MyBookingsView {
+    var loading: some View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 segmented
@@ -306,14 +313,14 @@ struct MyBookingsView: View {
         .accessibilityLabel("Loading your bookings")
     }
 
-    private func skeletonGroup(overlineWidth: CGFloat) -> some View {
+    func skeletonGroup(overlineWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Shimmer(width: overlineWidth, height: 9)
             ForEach(0..<2, id: \.self) { _ in skeletonRow }
         }
     }
 
-    private var skeletonRow: some View {
+    var skeletonRow: some View {
         HStack(spacing: 11) {
             Circle().fill(Theme.Color.appSurfaceSunken).frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 7) {
@@ -335,8 +342,23 @@ struct MyBookingsView: View {
         .edgeShadow(.sm)
     }
 
-    private var emptyState: some View {
-        // No discovery destination exists in SchedulingRoute, so no CTA (web parity).
+    /// No discovery destination exists in SchedulingRoute, so no CTA of its own (web parity); the hub has two.
+    @ViewBuilder var emptyState: some View {
+        if embedded {
+            ScrollView {
+                VStack(spacing: Spacing.s4) {
+                    packagesRow
+                    nothingBooked
+                    ActivityHubStartButtons()
+                }
+                .padding(.vertical, Spacing.s4)
+            }
+        } else {
+            nothingBooked
+        }
+    }
+
+    var nothingBooked: some View {
         EmptyState(
             icon: .calendar,
             headline: "You haven't booked anything yet",
@@ -344,7 +366,42 @@ struct MyBookingsView: View {
         )
     }
 
-    private var segmentEmpty: some View {
+    /// Sessions bought ahead and not used up (spec 2.4): how many are left, opening them.
+    @ViewBuilder var packagesRow: some View {
+        if let onOpenPackages, viewModel.sessionsLeft > 0 {
+            let left = viewModel.sessionsLeft
+            Button { onOpenPackages() } label: {
+                HStack(spacing: Spacing.s3) {
+                    Icon(.package, size: 18, strokeWidth: 2, color: Theme.Color.primary600)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Session packages")
+                            .scaledFont(15, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                        Text(left == 1 ? "1 session left" : "\(left) sessions left")
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                    Spacer(minLength: Spacing.s2)
+                    Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+                }
+                .padding(Spacing.s3)
+                .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, viewModel.state == .empty ? Spacing.s4 : Spacing.s0)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("activityHub.packages")
+        }
+    }
+
+    var segmentEmpty: some View {
         VStack(spacing: Spacing.s2) {
             Icon(.calendar, size: 26, color: Theme.Color.appTextMuted)
             Text(viewModel.segment == .upcoming ? "No upcoming bookings" : "No past bookings")

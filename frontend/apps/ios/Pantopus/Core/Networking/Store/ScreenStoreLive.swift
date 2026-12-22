@@ -89,6 +89,8 @@ enum ScreenStoreLive {
                 if MailBadgeStore.isMailNotice(notice.type) { MailBadgeStore.shared.refresh() }
                 // An invoice or a request: the side menu's "To pay" number reads again.
                 if ToPayCountStore.isMoneyNotice(notice.type) { ToPayCountStore.shared.moneyChanged() }
+                // A business's order: the Orders tab's badge, Home's banner and the menu read their count again.
+                if ActiveNowStore.isOrderNotice(notice.type) { ActiveNowStore.shared.ordersMoved() }
             }
         })
         tasks.append(Task {
@@ -125,6 +127,7 @@ enum ScreenStoreLive {
         if isConnectionNotice(type) { connectionNoticed() }
         if MailBadgeStore.isMailNotice(type) { MailBadgeStore.shared.refresh() }
         if ToPayCountStore.isMoneyNotice(type) { ToPayCountStore.shared.moneyChanged() }
+        if ActiveNowStore.isOrderNotice(type) { ActiveNowStore.shared.ordersMoved() }
     }
 
     /// A connection request, or the viewer's request accepted (types from

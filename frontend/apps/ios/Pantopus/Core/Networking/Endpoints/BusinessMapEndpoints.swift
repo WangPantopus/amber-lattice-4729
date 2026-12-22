@@ -11,7 +11,7 @@ import Foundation
 
 public enum BusinessMapEndpoints {
     /// The chips that are filters, not groups (contract §3).
-    public struct Filters: Equatable, Sendable {
+    public struct Filters: Hashable, Sendable {
         public var groups: [String] = []
         public var openNow = false
         public var onPantopus = false

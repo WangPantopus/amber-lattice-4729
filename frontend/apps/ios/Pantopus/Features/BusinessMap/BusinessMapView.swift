@@ -18,7 +18,13 @@ struct BusinessMapView: View {
     typealias Height = ReinventedPulseView.Height
 
     let actions: BusinessMapActions
+    /// What the door that opened the map asked for; nil opens where it was left.
+    var opening: BusinessMapOpening?
+    /// Back to the screen that opened the map (the map takes an edge swipe itself); nil when nothing is under it.
+    var onBack: (@MainActor () -> Void)?
 
+    /// `opening` was followed: coming back from a business's page doesn't follow it again.
+    @State var openedAsAsked = false
     @State var map: BusinessMapModel
     @State var list = BusinessMapListModel()
     @State var suggest = BusinessMapSuggestModel()
@@ -36,11 +42,14 @@ struct BusinessMapView: View {
     /// The top line and the chips, as drawn (taller with a larger text size).
     @State private var headerHeight: CGFloat = Spacing.s2 + Spacing.s12 + Spacing.s2 + 52 + Spacing.s2
 
-    /// `opening`: a listing picked in a search elsewhere in the app, or a link to one. The map opens on it, its card up.
-    init(actions: BusinessMapActions, opening: BusinessMapListingRef? = nil) {
+    init(actions: BusinessMapActions, opening: BusinessMapOpening? = nil, onBack: (@MainActor () -> Void)? = nil) {
         self.actions = actions
-        _map = State(initialValue: BusinessMapModel(opening: opening))
-        _card = State(initialValue: opening.map(BusinessMapCardTarget.listing))
+        self.opening = opening
+        self.onBack = onBack
+        // Opened on one place, the map is at its pin and its card is up from the first frame.
+        let place = opening?.listing
+        _map = State(initialValue: BusinessMapModel(opening: place))
+        _card = State(initialValue: place.map(BusinessMapCardTarget.listing))
     }
 
     var body: some View {
@@ -70,14 +79,14 @@ struct BusinessMapView: View {
                     overMap(in: geo)
                 }
             }
-            // Opened on a listing: its pin is above the sheet from the first frame.
+            // Opened on a place: its pin is above the sheet from the first frame.
             .onAppear { if map.region == nil { glide(in: geo, wide: wide) } }
             .onChange(of: map.chosen?.id) { _, _ in glide(in: geo, wide: wide) }
             .onChange(of: list.expandedNonce) { _, _ in flyToClosest(in: geo, wide: wide) }
         }
         // Typing in the search box at the top moves nothing: the sheet and the map stay where they are.
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .task { await map.start() }
+        .task { await openAsAsked() }
         .onChange(of: map.rests) { _, _ in
             followMap()
             restAtClosest()
@@ -147,7 +156,8 @@ struct BusinessMapView: View {
                 onSearch: search,
                 onClear: clearSearch,
                 onFocusChange: handleSuggestFocus,
-                onTextChange: handleSuggestText
+                onTextChange: handleSuggestText,
+                onBack: onBack
             )
             BusinessMapChips(filters: map.filters, findsItems: list.findsItems, onItems: findItems, onChange: apply)
             if let addr = map.searchedAddress, !suggest.isOpen {
@@ -220,6 +230,7 @@ struct BusinessMapView: View {
             let suffix = list.expandedSearch ? " farther away for \u{201C}\(searched)\u{201D}" : " for \u{201C}\(searched)\u{201D}"
             return "\(BusinessMapWords.count(found))\(suffix)"
         }
+        if let waiting = list.waitingWords { return "Zoom in to look for \u{201C}\(waiting)\u{201D}" }
         switch map.mode {
         case .loading:
             return "Finding businesses\u{2026}"
@@ -353,7 +364,7 @@ struct BusinessMapView: View {
     /// The map rested on another area: the list follows it (not zoomed out, where there is no list to read).
     private func followMap() {
         guard let box = map.restedBox else { return }
-        list.mapRested(on: box)
+        list.mapRested(on: box, byHand: map.position.positionedByUser)
         guard map.mode == .pins || map.mode == .pantopusOnly else { return }
         list.follow(box, filters: map.filters)
     }

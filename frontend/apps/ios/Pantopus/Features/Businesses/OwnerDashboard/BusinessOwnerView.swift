@@ -135,6 +135,7 @@ public struct BusinessOwnerView: View {
     public var body: some View {
         content
             .environment(\.ownerIsTabRoot, home != nil)
+            .environment(\.mainButtonKind, home == nil ? .primary : .business)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .overlay(alignment: .bottom) { toastOverlay }
             .accessibilityIdentifier("businessOwner")
@@ -588,6 +589,17 @@ struct OwnerEditFrame: View {
             ScrollViewReader { scroller in
                 ScrollView {
                     VStack(spacing: Spacing.s0) {
+                        // Business Mode's Home starts with what waits and what to do, above the cover.
+                        if let home {
+                            BusinessCommandCenter(
+                                businessId: content.businessId,
+                                pendingOrders: content.pendingOrders ?? 0,
+                                actions: home,
+                                onPostMoment: onShareMoment
+                            )
+                            .padding(.horizontal, Spacing.s4)
+                            .padding(.bottom, 14)
+                        }
                         OwnerHeaderBanner(
                             name: profile.header.displayName,
                             handle: profile.header.handle.map { "@\($0)" } ?? "",
@@ -641,16 +653,12 @@ struct OwnerEditFrame: View {
 
     private func scrollBody(in profile: BusinessProfileContent, onOpenReviews: @escaping @MainActor () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            if let home {
-                BusinessCommandCenter(
-                    pendingOrders: home.openOrders == nil ? 0 : content.pendingOrders ?? 0,
-                    actions: home,
-                    onPostMoment: onShareMoment
-                )
-            }
             topCards(onOpenReviews: onOpenReviews)
-            ProfileStrengthCard(strength: content.profileStrength) { _ in onEditPage() }
-                .disabled(!content.allows("profile.edit"))
+            ProfileStrengthCard(
+                strength: content.profileStrength,
+                businessId: content.businessId,
+                canEdit: content.allows("profile.edit")
+            ) { _ in onEditPage() }
                 .padding(.top, Spacing.s3)
 
             OwnerSectionHeader(title: "Categories", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
@@ -837,7 +845,8 @@ private extension OwnerEditFrame {
             )
             .padding(.top, 14)
         }
-        let waiting = onOpenOrders == nil ? 0 : content.pendingOrders ?? 0
+        // Business Mode's Home says it in its red banner, first on the page.
+        let waiting = onOpenOrders == nil || home?.openOrders != nil ? 0 : content.pendingOrders ?? 0
         if content.liveInsights?.actionQueue != nil || waiting > 0 {
             OwnerActionQueue(
                 queue: content.liveInsights?.actionQueue,
@@ -850,12 +859,15 @@ private extension OwnerEditFrame {
             )
             .padding(.top, 14)
         }
-        InsightTiles(
-            insights: content.insights,
-            onOpenInsights: openInsights,
-            title: content.hasInsightsV2 ? "Last 7 days" : "This week"
-        )
-        .padding(.top, 14)
+        // Someone who may not see the numbers gets no empty box in their place.
+        if !content.insights.isEmpty || openInsights != nil {
+            InsightTiles(
+                insights: content.insights,
+                onOpenInsights: openInsights,
+                title: content.hasInsightsV2 ? "Last 7 days" : "This week"
+            )
+            .padding(.top, 14)
+        }
     }
 
     /// Wave D: the counter's screen, for whoever runs orders.
@@ -1371,14 +1383,15 @@ struct OwnerDock: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessOwner.previewAction")
 
-            Button { onEditPage() } label: {
-                dockLabel(icon: .edit2, title: "Edit page", tint: Theme.Color.appTextInverse, bold: true)
-                    .background(Theme.Color.businessSolid)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            if canEdit {
+                Button { onEditPage() } label: {
+                    dockLabel(icon: .edit2, title: "Edit page", tint: Theme.Color.appTextInverse, bold: true)
+                        .background(Theme.Color.businessSolid)
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("businessOwner.editPage")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("businessOwner.editPage")
-            .disabled(!canEdit)
         }
         .padding(.horizontal, 14)
         .padding(.top, 10)

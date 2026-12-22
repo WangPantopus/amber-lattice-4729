@@ -18,13 +18,13 @@ extension NavigationDrawerView {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             switchRow(
                 .personal,
-                pillar: .personal,
                 title: "Personal",
-                subtitle: viewModel.personalName.isEmpty ? "You" : viewModel.personalName
+                subtitle: viewModel.personalName.isEmpty ? "You" : viewModel.personalName,
+                face: NavigationDrawerFace(pillar: .personal, name: viewModel.personalName, photo: personalPhoto)
             )
             switchLabel("Your homes")
             ForEach(viewModel.homes) { home in
-                switchRow(.home(home), pillar: .home, title: home.title, subtitle: home.subtitle)
+                switchRow(.home(home), title: home.title, subtitle: home.subtitle, face: NavigationDrawerFace(pillar: .home))
             }
             if viewModel.homesLoaded {
                 addRow(.addHome, title: "Add a home")
@@ -33,9 +33,9 @@ extension NavigationDrawerView {
             ForEach(viewModel.businesses) { business in
                 switchRow(
                     .business(business),
-                    pillar: .business,
                     title: business.title,
                     subtitle: business.subtitle,
+                    face: NavigationDrawerFace(pillar: .business, name: business.title, photo: business.logo),
                     badge: ActiveNowStore.shared.newOrders(businessId: business.id)
                 )
             }
@@ -61,9 +61,9 @@ extension NavigationDrawerView {
 
     private func switchRow(
         _ choice: NavigationDrawerSwitchChoice,
-        pillar: NavigationDrawerPillar,
         title: String,
         subtitle: String,
+        face: NavigationDrawerFace,
         badge: Int = 0
     ) -> some View {
         let picked = viewModel.isPicked(choice)
@@ -71,15 +71,13 @@ extension NavigationDrawerView {
             pick(choice)
         } label: {
             HStack(spacing: Spacing.s3) {
-                RoundedRectangle(cornerRadius: Radii.md)
-                    .fill(pillar.tintBackground)
-                    .frame(width: 38, height: 38)
-                    .overlay { Icon(pillar.icon, size: 19, strokeWidth: 2.2, color: pillar.tint) }
+                face
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                     Text(subtitle)
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)

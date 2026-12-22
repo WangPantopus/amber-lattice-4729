@@ -16,6 +16,27 @@ struct NavigationDrawerSwitchTarget: Identifiable, Equatable {
     let subtitle: String
     /// A business that sells food (its categories): Business Mode titles its Catalog "Menu & Hours" (R7).
     var sellsFood = false
+    /// A business's page is published; nil when the server doesn't say.
+    var isPublished: Bool?
+    /// A business's own name in its public page's address.
+    var username: String?
+    /// A business's logo.
+    var logo: URL?
+    /// Pantopus has verified the business.
+    var isVerified = false
+}
+
+/// The menu's line under a business's name: it takes orders now, or has paused them. No line for one that doesn't take
+/// orders, or can't yet (no way to pay for one), as its public page says it.
+enum BusinessOrdersNow: Equatable {
+    case open
+    case paused
+
+    init?(_ settings: CommerceSettingsDTO) {
+        let canPay = settings.payAtPickupEnabled || (settings.prepaidEnabled && settings.payoutReady)
+        guard settings.orderingEnabled, canPay else { return nil }
+        self = settings.pausedUntil() == nil ? .open : .paused
+    }
 }
 
 /// What a tap in the switcher asks the host for.
@@ -41,9 +62,29 @@ extension NavigationDrawerViewModel {
             let card = BusinessCardModel(membership: membership)
             // "Camas, WA", or "Business" while no place is set (Android's rows read the same).
             let subtitle = card.localityIsPlaceholder || card.locality.isEmpty ? "Business" : card.locality
-            let kinds = (membership.profile?.categories ?? []).map { $0.lowercased() }
-            let food = kinds.contains { kind in ["food", "bakery", "cafe", "coffee", "restaurant"].contains { kind.contains($0) } }
-            return NavigationDrawerSwitchTarget(id: card.id, title: card.name, subtitle: subtitle, sellsFood: food)
+            return NavigationDrawerSwitchTarget(
+                id: card.id,
+                title: card.name,
+                subtitle: subtitle,
+                sellsFood: sellsFood((membership.profile?.categories ?? []) + [membership.profile?.businessType ?? ""]),
+                isPublished: membership.profile?.isPublished,
+                username: membership.business.username,
+                logo: card.logoURL,
+                isVerified: card.verified
+            )
+        }
+    }
+
+    private static let foodWords = ["food", "baker", "cafe", "caf\u{00E9}", "coffee", "restaurant", "catering", "pizza", "bistro"]
+    private static let foodShops: Set<String> = ["deli", "delis", "delicatessen", "delicatessens"]
+
+    /// Its categories name food it sells, by the words of web and Android. "Deli" counts only as a whole word ("Delivery"
+    /// and "Remodeling" hold it too).
+    static func sellsFood(_ kinds: [String]) -> Bool {
+        kinds.contains { kind in
+            let text = kind.lowercased()
+            return foodWords.contains(where: text.contains)
+                || !foodShops.isDisjoint(with: text.split { !$0.isLetter }.map(String.init))
         }
     }
 }

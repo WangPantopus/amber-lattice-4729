@@ -23,6 +23,7 @@ struct DispatchNeedSheet: View {
     /// 2C: "Snap & Forget" selling, from the ask.
     @State private var selling = false
     @FocusState private var typing: Bool
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     let onClose: @MainActor () -> Void
 
     init(homeId: String?, prompt: String = "", onClose: @escaping @MainActor () -> Void) {
@@ -98,6 +99,13 @@ struct DispatchNeedSheet: View {
         if let problem = model.problem {
             DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
                 .accessibilityIdentifier("dispatch.need.problem")
+            if model.needsHome, let rootTabs {
+                GhostButton(title: rootTabs.hasHome ? "Verify your home" : "Add your home") {
+                    onClose()
+                    rootTabs.openHomeToVerify()
+                }
+                .accessibilityIdentifier("dispatch.need.addHome")
+            }
         }
     }
 

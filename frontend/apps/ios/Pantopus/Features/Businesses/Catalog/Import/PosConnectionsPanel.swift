@@ -11,6 +11,8 @@ import SwiftUI
 @MainActor
 struct PosConnectionsPanel: View {
     let model: PosConnectionsModel
+    /// Connecting, its settings and disconnecting take `catalog.manage`; without it the panel shows them and syncs.
+    var canManage = true
     let onOpenPayments: (@MainActor () -> Void)?
     @State private var shop = ""
     @State private var leaving: PosConnectionDTO?
@@ -77,8 +79,13 @@ struct PosConnectionsPanel: View {
             }
             if provider.connected, !provider.needsReconnect {
                 connected(provider)
-            } else if provider.configured {
+            } else if provider.configured, canManage {
                 offer(provider)
+            } else if provider.configured {
+                Text("An owner or an admin can connect it.")
+                    .scaledFont(12.5)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if provider.unavailableReason == "payouts_not_ready", let onOpenPayments {
                 GhostButton(title: "Set up payouts first") { onOpenPayments() }
             }
@@ -142,7 +149,7 @@ struct PosConnectionsPanel: View {
 
     @ViewBuilder
     private func connected(_ provider: PosConnectionDTO) -> some View {
-        if provider.locations.count > 1 {
+        if provider.locations.count > 1, canManage {
             Menu {
                 ForEach(provider.locations) { place in
                     Button(place.name) {
@@ -162,7 +169,7 @@ struct PosConnectionsPanel: View {
             }
             .accessibilityIdentifier("posSync.location")
         }
-        if provider.canPushOrders {
+        if provider.canPushOrders, canManage {
             Toggle(isOn: Binding(
                 get: { provider.pushesOrders },
                 set: { on in
@@ -183,9 +190,11 @@ struct PosConnectionsPanel: View {
             Button("Sync now") { Task { await model.sync(provider) } }
                 .foregroundStyle(Theme.Color.business)
                 .accessibilityIdentifier("posSync.sync")
-            Button("Disconnect") { leaving = provider }
-                .foregroundStyle(Theme.Color.error)
-                .accessibilityIdentifier("posSync.disconnect")
+            if canManage {
+                Button("Disconnect") { leaving = provider }
+                    .foregroundStyle(Theme.Color.error)
+                    .accessibilityIdentifier("posSync.disconnect")
+            }
         }
         .scaledFont(14, weight: .semibold)
         .frame(minHeight: 44)

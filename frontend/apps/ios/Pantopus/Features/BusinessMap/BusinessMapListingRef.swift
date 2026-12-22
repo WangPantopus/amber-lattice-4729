@@ -46,10 +46,10 @@ struct BusinessMapListingRef: Equatable {
         openNow = suggestion.openNow
     }
 
-    /// Opened from elsewhere in the app by its id: a link knows no name, and maybe not where it is; its card reads both.
-    init(id: String, name: String?, lat: Double?, lng: Double?) {
+    /// From a link, which knows no name, and maybe not where it is; its card reads both.
+    init(id: String, lat: Double?, lng: Double?) {
         self.id = id
-        self.name = name ?? ""
+        name = ""
         category = nil
         group = nil
         coordinate = zip(lat, lng).map { CLLocationCoordinate2D(latitude: $0, longitude: $1) }
@@ -88,6 +88,17 @@ struct BusinessMapListingRef: Equatable {
 private func zip<A, B>(_ one: A?, _ other: B?) -> (A, B)? {
     guard let one, let other else { return nil }
     return (one, other)
+}
+
+extension BusinessMapOpening {
+    /// The place it opens on: the map is at its pin, with its card up, from the first frame.
+    var listing: BusinessMapListingRef? {
+        switch self {
+        case let .place(found, _): BusinessMapListingRef(found)
+        case let .link(id, lat, lng): BusinessMapListingRef(id: id, lat: lat, lng: lng)
+        case .nearby: nil
+        }
+    }
 }
 
 /// Whose card the sheet shows.
