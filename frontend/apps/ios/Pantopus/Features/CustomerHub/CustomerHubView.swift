@@ -13,6 +13,8 @@ import SwiftUI
 public struct CustomerHubView: View {
     @State private var viewModel: CustomerHubViewModel
     @State private var openings = CustomerHubOpenings()
+    /// How wide the list stands on a big screen, told to the hub: the page, or its column beside what opens from it.
+    private let listWidth: Binding<CGFloat?>?
     @Environment(\.openBeside) private var openBeside
 
     public init(
@@ -25,20 +27,24 @@ public struct CustomerHubView: View {
             onOpenBooking: onOpenBooking,
             onOpenPackages: onOpenPackages
         ))
+        listWidth = nil
     }
 
     /// A segment of "Orders, bookings & rewards", whose model the hub keeps.
-    init(viewModel: CustomerHubViewModel) {
+    init(viewModel: CustomerHubViewModel, listWidth: Binding<CGFloat?>? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.listWidth = listWidth
     }
 
     public var body: some View {
-        ListOfRowsView(dataSource: viewModel).opensItsItems(of: viewModel, beside: openBeside, keeping: openings)
+        ListOfRowsView(dataSource: viewModel) { widthReader }
+            .opensItsItems(of: viewModel, beside: openBeside, keeping: openings)
             .accessibilityIdentifier("customerHub")
             // The list reads itself on every arrival: something may have been paid or answered since.
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             // The receipt, with the system's own Share and Save.
             .quickLookPreview($viewModel.paper)
+            .modifier(CustomerHubWindow(viewModel: viewModel))
             .sheet(item: $viewModel.writing) { model in
                 BusinessReviewSheet(
                     model: model,
@@ -54,6 +60,15 @@ public struct CustomerHubView: View {
                 }
             }
     }
+
+    /// A line of no height in the list's own column.
+    @ViewBuilder private var widthReader: some View {
+        if let listWidth, WideLayout.mayBeBigScreen {
+            Color.clear
+                .frame(height: 0)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth.wrappedValue = $0 }
+        }
+    }
 }
 
 extension CustomerHubFilter {
@@ -62,5 +77,15 @@ extension CustomerHubFilter {
         self == .receipts
             ? "Bills, bookings and quotes you pay leave their receipt here. For a pickup order, open it under Orders."
             : "What you book, buy or get quoted from a business shows up here."
+    }
+}
+
+/// Tells the list which of the app's windows it is in.
+private struct CustomerHubWindow: ViewModifier {
+    let viewModel: CustomerHubViewModel
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content.onChange(of: sceneID, initial: true) { _, now in viewModel.window = now }
     }
 }

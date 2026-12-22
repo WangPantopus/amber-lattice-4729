@@ -225,6 +225,7 @@ extension NavigationDrawerView {
                         }
                         .foregroundStyle(Theme.Color.business)
                         .hitArea(horizontal: 6, vertical: 14)
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens your page as people see it")

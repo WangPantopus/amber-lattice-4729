@@ -593,7 +593,6 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
 
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 40, color: Theme.Color.error)
             Text("Couldn't load")
                 .font(.system(size: 18, weight: .bold))
@@ -616,10 +615,10 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("groupedListRetry")
-            Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // In the middle, beside the fold while the Duo is half folded.
+        .centeredClearOfFold()
         .accessibilityIdentifier("groupedListError")
     }
 

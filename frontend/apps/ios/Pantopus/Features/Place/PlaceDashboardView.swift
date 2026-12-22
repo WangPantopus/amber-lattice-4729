@@ -407,6 +407,7 @@ struct PlaceDashboardView: View {
             Icon(.menu, size: 20, color: Theme.Color.appText)
                 .frame(width: Spacing.s12, height: Spacing.s12)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Menu")
@@ -504,6 +505,7 @@ struct PlaceDashboardView: View {
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(Capsule())
             .overlay(Capsule().strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -870,6 +872,7 @@ struct PlaceDashboardView: View {
                     PlaceSystemsTimeline(data: data)
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
+                        .pointerTextRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens Your home, with each system's full timeline.")
@@ -965,6 +968,7 @@ struct PlaceDashboardView: View {
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            .pointerCardHover(cornerRadius: 12)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("place.privacyMirror")
@@ -1077,6 +1081,7 @@ struct PlaceVerifyBanner: View {
                 RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                     .strokeBorder(Theme.Color.primary200, lineWidth: 1)
             )
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

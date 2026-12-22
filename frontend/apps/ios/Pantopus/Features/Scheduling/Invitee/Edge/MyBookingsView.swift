@@ -254,6 +254,8 @@ struct MyBookingsView: View {
                 .background(isSelected ? Theme.Color.appSurface : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                 .edgeShadow(isSelected ? .sm : nil)
+                .clickTakesAll()
+                .pointerCardHover(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.myBookings.segment.\(title)")
@@ -321,9 +323,7 @@ extension MyBookingsView {
                     .frame(height: 1)
                 HStack {
                     Spacer()
-                    Button {
-                        viewModel.bookAgain(booking)
-                    } label: {
+                    Button { viewModel.bookAgain(booking) } label: {
                         HStack(spacing: 5) {
                             Icon(.rotateCcw, size: 12, strokeWidth: 2.3, color: Theme.Color.primaryInk)
                             Text("Book again")
@@ -331,6 +331,7 @@ extension MyBookingsView {
                                 .foregroundStyle(Theme.Color.primaryInk)
                                 .tracking(-0.05)
                         }
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("scheduling.myBookings.bookAgain.\(booking.id)")

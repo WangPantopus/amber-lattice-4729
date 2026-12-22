@@ -1107,15 +1107,11 @@ public struct FeedView: View {
             .scrollDismissesKeyboard(.immediately)
             .accessibilityIdentifier("pulseFeedEmpty")
         } else {
-            VStack(spacing: Spacing.s3) {
-                Spacer()
-                emptyStack(content)
-                Spacer()
-            }
-            .padding(Spacing.s5)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .closesKeyboardFirst(searchFieldFocused)
-            .accessibilityIdentifier("pulseFeedEmpty")
+            VStack(spacing: Spacing.s3) { emptyStack(content) }
+                .padding(Spacing.s5)
+                .centeredClearOfFold()
+                .closesKeyboardFirst(searchFieldFocused)
+                .accessibilityIdentifier("pulseFeedEmpty")
         }
     }
 
@@ -1484,7 +1480,6 @@ public struct FeedView: View {
 
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 40, color: Theme.Color.error)
             Text("Couldn't load Pulse")
                 .font(.system(size: 18, weight: .bold))
@@ -1507,10 +1502,9 @@ public struct FeedView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulseFeedRetry")
-            Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("pulseFeedError")
     }
 

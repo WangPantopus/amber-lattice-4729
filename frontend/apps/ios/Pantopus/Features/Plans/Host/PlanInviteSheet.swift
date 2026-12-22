@@ -106,6 +106,7 @@ struct PlanInviteSheet: View {
                 Icon(.x, size: 16, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
@@ -144,6 +145,10 @@ struct PlanInviteSheet: View {
                 Button { viewModel.query = "" } label: {
                     Icon(.xCircle, size: 18, color: Theme.Color.appTextMuted)
                         .hitArea(horizontal: 8, vertical: 8)
+                        // Around the glyph, as wide as what is tapped.
+                        .padding(Spacing.s2)
+                        .pointerHighlight(cornerRadius: Radii.pill)
+                        .padding(-Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear")
@@ -175,6 +180,7 @@ struct PlanInviteSheet: View {
                 Icon(.plusCircle, size: 22, color: Theme.Color.primary600)
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -209,6 +215,7 @@ struct PlanInviteSheet: View {
             Button(action: onRemove) {
                 Icon(.x, size: 12, strokeWidth: 2.5, color: Theme.Color.primary700)
                     .frame(width: 24, height: 24)
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(text)")
@@ -304,6 +311,7 @@ extension PlanInviteSheet {
             }
             .padding(.vertical, 10)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .disabled(person.state != nil)
@@ -394,6 +402,7 @@ extension PlanInviteSheet {
                 } label: {
                     Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("More for \(row.title)")
                 .accessibilityIdentifier("planInviteRowMenu")

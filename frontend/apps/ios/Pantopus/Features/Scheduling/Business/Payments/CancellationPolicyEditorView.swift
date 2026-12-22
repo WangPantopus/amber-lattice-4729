@@ -172,6 +172,7 @@ struct CancellationPolicyEditorView: View {
                     .padding(.vertical, 11)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .marginRowPointer()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.cancellationPolicyEditor.noShowRow")
@@ -289,6 +290,7 @@ private struct PresetCard: View {
             // JSX: unselected cards carry `0 1px 2px rgba(0,0,0,0.03)`; selected
             // cards are flat (`boxShadow:'none'`).
             .pantopusShadow(selected ? PantopusShadow(color: .black, opacity: 0, radius: 0, x: 0, y: 0) : .sm)
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.cancellationPolicyEditor.preset.\(preset.rawValue)")
@@ -347,6 +349,7 @@ private struct UnitStepper: View {
             }
             .frame(width: 22, height: 22)
             .background(Theme.Color.appSurface, in: Circle())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

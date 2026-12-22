@@ -24,6 +24,8 @@ public struct MailDetailView: View {
 
     /// A laid-open booklet's Back puts the Mailbox back beside it instead of closing it.
     @Environment(\.mailPieceBack) private var backOverride
+    /// The list the piece is open beside (the Vault's); nil in the Mail tab and on a page of its own.
+    @Environment(\.besideList) private var besideList
     private let mailId: String
     private let onBack: () -> Void
     private let onOpenSenderProfile: (@MainActor (String) -> Void)?
@@ -113,9 +115,15 @@ public struct MailDetailView: View {
                     MailPaper.tableNight.ignoresSafeArea()
                 } else {
                     loaded(content)
+                        .mailReadingPlace(viewModel.readingPlace)
+                        // Taken out of the Vault, filed elsewhere or shredded here: the list beside it reads its rows again.
+                        .onReceive(NotificationCenter.default.publisher(for: .mailboxMailLeftList)) { note in
+                            if note.object as? String == mailId { besideList?.itemChanged() }
+                        }
                 }
             case let .error(message):
                 errorLayout(message)
+                    .readsWaysToVerify(homeId: viewModel.needsProof && onVerifyHome != nil ? viewModel.proofHomeId : nil)
             }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -608,33 +616,35 @@ private struct LoadingLayout: View {
                     onBack: showsBack ? { @Sendable in Task { @MainActor in onBack() } } : nil
                 )
             )
-            // On an iPad page wide enough the letter opens in its main column beside a side panel: the skeleton keeps
-            // that shape, so the page doesn't jump from one column to two when it loads.
-            MailPadPanelPage { panelWidth in
-                HStack(alignment: .top, spacing: WideLayout.gap) {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        Shimmer(height: 100, cornerRadius: Radii.lg)
-                        Shimmer(height: 260, cornerRadius: Radii.lg)
+            // On a big-screen page wide enough the letter opens in its main column beside a side panel: the skeleton
+            // keeps that shape, so the page doesn't jump from one column to two when it loads.
+            MailPadPanelPage { panel in
+                if let panel {
+                    HStack(alignment: .top, spacing: panel.gap) {
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            Shimmer(height: 100, cornerRadius: Radii.lg)
+                            Shimmer(height: 260, cornerRadius: Radii.lg)
+                        }
+                        .frame(maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            Shimmer(height: 80, cornerRadius: Radii.lg)
+                            Shimmer(height: 120, cornerRadius: Radii.lg)
+                        }
+                        .frame(width: panel.width)
                     }
-                    .frame(maxWidth: .infinity)
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        Shimmer(height: 80, cornerRadius: Radii.lg)
-                        Shimmer(height: 120, cornerRadius: Radii.lg)
+                    .padding(.horizontal, panel.margin)
+                    .padding(.vertical, Spacing.s4)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    VStack(spacing: Spacing.s0) {
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            Shimmer(height: 100, cornerRadius: Radii.lg)
+                            Shimmer(height: 80, cornerRadius: Radii.lg)
+                            Shimmer(height: 160, cornerRadius: Radii.lg)
+                        }
+                        .padding(Spacing.s4)
+                        Spacer()
                     }
-                    .frame(width: panelWidth)
-                }
-                .padding(.horizontal, WideLayout.margin)
-                .padding(.vertical, Spacing.s4)
-                .frame(maxHeight: .infinity, alignment: .top)
-            } narrow: {
-                VStack(spacing: Spacing.s0) {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        Shimmer(height: 100, cornerRadius: Radii.lg)
-                        Shimmer(height: 80, cornerRadius: Radii.lg)
-                        Shimmer(height: 160, cornerRadius: Radii.lg)
-                    }
-                    .padding(Spacing.s4)
-                    Spacer()
                 }
             }
         }
@@ -781,6 +791,8 @@ private struct ToastBanner: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
             // Dark under white words in dark mode too (appText is near white there).
             .environment(\.colorScheme, .light)
+            // Half folded like a book, the Duo shows it beside the fold rather than across it.
+            .besideFoldKeepingSize()
             .accessibilityLabel(message)
     }
 }

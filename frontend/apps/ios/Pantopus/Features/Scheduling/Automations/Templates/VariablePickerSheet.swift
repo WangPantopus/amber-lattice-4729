@@ -102,6 +102,7 @@ struct VariablePickerSheet: View {
             .padding(.vertical, 11)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("variableRow_\(variable.key)")

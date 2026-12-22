@@ -32,6 +32,8 @@ struct StorefrontSettingsRow: View {
         .sheet(isPresented: $showsSheet) {
             if let settings {
                 StorefrontSettingsSheet(settings: settings, onOpenPayments: onOpenPayments) { await save($0) }
+                    // A long editor: a page-sized sheet on an iPad, as from Orders' gear; phones keep their sheet.
+                    .presentationSizingPageOnIPad()
             }
         }
     }
@@ -56,6 +58,7 @@ struct StorefrontSettingsRow: View {
                 StorefrontEndpoints.updateSettings(businessId: businessId, patch: patch)
             )
             settings = answer.settings
+            NotificationCenter.default.post(name: .businessOrderingChanged, object: businessId)
             return nil
         } catch let failure as StorefrontFailure {
             return BusinessOrdersViewModel.words(for: failure, or: "Couldn't save that. Try again.")
@@ -91,6 +94,7 @@ struct BusinessHoursTabRow: View {
             .frame(minHeight: 44)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)

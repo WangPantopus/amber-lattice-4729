@@ -77,6 +77,7 @@ struct WifiQRScannerSheet: View {
             .background(Color.black)
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape(perform: onClose)
         .accessibilityIdentifier("addHomeWifiQrScanner")
         .task { await requestAccessIfNeeded() }
     }

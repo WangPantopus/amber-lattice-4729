@@ -37,6 +37,8 @@ struct StorefrontSection: View {
     @State private var showsAll = false
     @FocusState private var searching: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// How many rows show before "See all".
+    static let rowsFirst = 8
 
     /// A big screen shows tiles where the business has photos to show. A menu in words reads best as a list, and so does
     /// everything at the accessibility text sizes.
@@ -46,7 +48,7 @@ struct StorefrontSection: View {
 
     /// How many items show before "See all": tiles stand two, three or four to a row.
     private var shownFirst: Int {
-        drawsTiles ? 12 : 8
+        drawsTiles ? 12 : Self.rowsFirst
     }
 
     private var found: [StorefrontItem] {

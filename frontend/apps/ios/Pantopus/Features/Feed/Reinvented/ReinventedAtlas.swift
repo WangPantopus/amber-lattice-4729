@@ -20,6 +20,11 @@ final class ReinventedAtlasModel {
     private(set) var phase = Phase.loading
     private(set) var moments: [MomentDTO] = []
     private(set) var loadingMore = false
+    /// Moments (My Atlas as it was) or Posts (the posts that stay: published and saved). Here with the search, so a fold, which
+    /// moves the Atlas between the sheet and the list window, leaves both as they were.
+    var showsPosts = false
+    var searched = ""
+    let search = ReinventedAtlasSearchModel()
     @ObservationIgnored private var cursor: String?
     @ObservationIgnored private var hasMore = false
     /// Counts reads from the top.
@@ -33,6 +38,12 @@ final class ReinventedAtlasModel {
             if out.last?.day == day { out[out.count - 1].moments.append(moment) } else { out.append((day, [moment])) }
         }
         return out
+    }
+
+    /// My Atlas opens: on Moments, with nothing searched.
+    func opens() {
+        (showsPosts, searched) = (false, "")
+        search.clear()
     }
 
     func load() async {
@@ -105,12 +116,10 @@ private struct PhotoLine: Identifiable {
 
 /// My Atlas by date, in the list's place.
 struct ReinventedAtlasView: View {
-    let model: ReinventedAtlasModel
+    @Bindable var model: ReinventedAtlasModel
     let onOpen: (MomentDTO) -> Void
     /// One of the person's published or saved posts, opened from Posts.
     let onOpenPost: (String) -> Void
-    /// Moments (My Atlas as it was) or Posts (the posts that stay: published and saved). Moments each time Atlas opens.
-    @State private var showsPosts = false
     @State private var posts = ReinventedAtlasPostsModel()
     /// "Went because of you" (CONTRACT 8c), read beside the Atlas.
     @State private var strands = ReinventedStrandsModel()
@@ -147,10 +156,10 @@ struct ReinventedAtlasView: View {
         VStack(spacing: Spacing.s0) {
             HStack {
                 Spacer(minLength: 0)
-                ReinventedAtlasShelfPill(showsPosts: $showsPosts)
+                ReinventedAtlasShelfPill(showsPosts: $model.showsPosts)
             }
             .padding(.horizontal, Spacing.s4)
-            if showsPosts {
+            if model.showsPosts {
                 ReinventedAtlasPostsView(model: posts, onOpenPost: onOpenPost)
             } else {
                 moments
@@ -188,7 +197,7 @@ struct ReinventedAtlasView: View {
                 .frame(maxWidth: .infinity, minHeight: 160)
             case .loaded:
                 ScrollViewReader { proxy in
-                    ScrollView { loaded.modifier(ReinventedRaisesSheet()) }
+                    ScrollView { loaded(proxy).modifier(ReinventedRaisesSheet()) }
                         .refreshable {
                             await model.load()
                             await strands.load()
@@ -204,9 +213,9 @@ struct ReinventedAtlasView: View {
         .accessibilityIdentifier("reinventedAtlas")
     }
 
-    private var loaded: some View {
+    private func loaded(_ proxy: ScrollViewProxy) -> some View {
         LazyVStack(alignment: .leading, spacing: Spacing.s3) {
-            ReinventedAtlasSearch(onOpenOwn: onOpen) // phase 4: Atlas search (CONTRACT 9b)
+            ReinventedAtlasSearch(onOpenOwn: onOpen, model: model.search, text: $model.searched) // phase 4: Atlas search (CONTRACT 9b)
             Text("My Atlas: every Moment you take is kept here for you alone, after it fades for everyone else.")
                 .pulseFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -231,7 +240,9 @@ struct ReinventedAtlasView: View {
                     // which a photo in a day's own lazy grid is not.
                     ForEach(photoLines(of: day.moments)) { line in
                         lineOfPhotos(line)
-                            .padding(.top, line.id == day.moments.first?.id ? 0 : 6 - Spacing.s3)
+                            // 6 pt between two lines, half of it each one's: the keys' ring is whole at both edges.
+                            .padding(.top, line.id == day.moments.first?.id ? 0 : (6 - Spacing.s3) / 2)
+                            .padding(.bottom, line.photos.last?.id == day.moments.last?.id ? 0 : (6 - Spacing.s3) / 2)
                     }
                 } else {
                     LazyVGrid(columns: columns, spacing: 6) {
@@ -243,9 +254,20 @@ struct ReinventedAtlasView: View {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { gridWidth = $0 } }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { measured($0, proxy) } }
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s6)
+    }
+
+    /// With another number of photos in a line nearly every line is a new one: the list goes back to the photo that was first
+    /// on the screen. Near its top it keeps its head.
+    private func measured(_ width: CGFloat, _ proxy: ScrollViewProxy) {
+        let was = across
+        let first = gridWidth > 0 ? model.moments.first { keys.onScreen.contains($0.id) }?.id : nil
+        gridWidth = width
+        guard let first, first != model.moments.first?.id, across != was,
+              let line = keyLines.first(where: { $0.rows.contains(first) }) else { return }
+        Task { proxy.scrollTo(line.id, anchor: .top) }
     }
 
     /// As `columns` lays a line: the last one's photos are as wide as the others'.
@@ -282,7 +304,8 @@ struct ReinventedAtlasView: View {
                         .padding(5)
                 }
                 .contentShape(Rectangle())
-                .reinventedKeyRing(keys, row: moment.id, cornerRadius: 10)
+                .modifier(ReinventedOpenTrait())
+                .reinventedKeyRing(keys, row: moment.id, shows: "moment-\(moment.id)", cornerRadius: 10)
                 .pointerLift(cornerRadius: 10)
         }
         .buttonStyle(.plain)
@@ -335,6 +358,10 @@ struct ReinventedAtlasPicture: View {
 struct ReinventedAtlasItem: View {
     let moment: MomentDTO
     let model: ReinventedAtlasModel
+    /// In the window over the map, where anybody else's kept Moment opens too, laid out as theirs (`ReinventedKeptWindow`);
+    /// else in a sheet.
+    var inWindow = false
+    var laid: ReinventedPostWindowHost.Layout?
     let onClose: () -> Void
     @State private var asking = false
     @State private var busy = false
@@ -343,57 +370,73 @@ struct ReinventedAtlasItem: View {
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The picture's width beside the details: what a phone-wide column for them leaves of the sheet (the open Duo's, a page
-    /// sheet on an iPad). nil on phones, in a narrower sheet, and at accessibility text sizes: the picture is on top.
-    private var besideWidth: CGFloat? {
-        guard WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize else { return nil }
-        let room = width - 2 * Spacing.s4 - WideLayout.gap - WideLayout.minimumColumn
-        // A text card holds its words in so many lines: beside the details only where it is as wide as on a phone.
-        let narrowest = moment.kind == .text ? Self.narrowestCard : Self.narrowestPicture
-        return room >= narrowest ? min(room, (width - 2 * Spacing.s4 - WideLayout.gap) / 2) : nil
+    var body: some View {
+        Group {
+            if inWindow { ReinventedKeptWindow(moment: moment, laid: laid) { details } } else { card }
+        }
+        .background(Theme.Color.appBg)
+        .accessibilityIdentifier("reinventedAtlas.item")
     }
 
-    private static let narrowestPicture: CGFloat = 220
-    private static let narrowestCard: CGFloat = 340
-
-    var body: some View {
-        let beside = besideWidth
+    private var card: some View {
+        let beside = ReinventedKeptPicture.size(of: moment, inPage: width, textSize: dynamicTypeSize)
         // One tree either way, so a fold keeps "Delete for good" where it was.
         let layout = beside == nil
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s3))
             : AnyLayout(HStackLayout(alignment: .top, spacing: WideLayout.gap))
-        layout {
-            ReinventedAtlasPicture(moment: moment, large: true)
-                .frame(minWidth: beside, maxWidth: beside ?? .infinity)
-                .frame(height: beside == nil ? 300 : 420)
+        return layout {
+            picture(beside: beside)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .layoutPriority(1)
             details
         }
         .padding(Spacing.s4)
         .frame(maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
-        .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { width = $0 } }
-        .accessibilityIdentifier("reinventedAtlas.item")
+    }
+
+    /// Whole on a big screen, where it gives way to the details in a low window; on a phone as it was.
+    @ViewBuilder
+    private func picture(beside: CGSize?) -> some View {
+        if WideLayout.isBigScreen {
+            let height = beside?.height ?? ReinventedKeptPicture.height(across: width)
+            ReinventedKeptPicture(moment: moment)
+                .frame(minWidth: beside?.width, maxWidth: beside?.width ?? .infinity)
+                .frame(minHeight: 200, idealHeight: height, maxHeight: height)
+        } else {
+            ReinventedAtlasPicture(moment: moment, large: true)
+                .frame(maxWidth: .infinity)
+                .frame(height: 300)
+        }
     }
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
+        // On a phone the card doesn't scroll: a long caption is cut there, as it was, and leaves the buttons their room.
+        let whole = WideLayout.isBigScreen
+        return VStack(alignment: .leading, spacing: Spacing.s3) {
             Text(ReinventedAtlasModel.dayWords(moment.createdAtDate))
                 .pulseFont(17, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: whole)
             Text([ReinventedAtlasModel.timeWords(moment.createdAtDate), moment.placeLabel].filter { !$0.isEmpty }.joined(separator: " · "))
                 .pulseFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: whole)
             if let caption = moment.caption, !caption.isEmpty {
-                Text(caption).pulseFont(15).foregroundStyle(Theme.Color.appText)
+                Text(caption)
+                    .pulseFont(15)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: whole)
             }
             Text("Only you see your Atlas.")
                 .pulseFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: whole)
             if let error {
                 Text(error)
                     .pulseFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: whole)
                     .accessibilityIdentifier("reinventedAtlas.error")
             }
             Spacer(minLength: 0)

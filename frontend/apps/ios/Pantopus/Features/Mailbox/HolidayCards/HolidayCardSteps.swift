@@ -64,8 +64,9 @@ enum HolidayCardDesk {
 
 struct HolidayCardToStep: View {
     @Bindable var viewModel: HolidayCardFlowViewModel
-    /// An iPad's desk (cards on big screens, one shape across the steps): the chosen card large on the left where Write
-    /// lays its front, and the search, email and link left-aligned on the right. Nil keeps the column as before.
+    /// An iPad's desk, or the open Duo's (cards on big screens, one shape across the steps): the chosen card large on the
+    /// left where Write lays its front, and the search, email and link left-aligned on the right. Nil keeps the column as
+    /// before.
     var desk: HolidayCardWriteDesk?
     @Environment(\.colorScheme) private var scheme
     @FocusState private var focused: Bool
@@ -74,14 +75,18 @@ struct HolidayCardToStep: View {
 
     var body: some View {
         Group {
-            if let desk, let design = viewModel.design {
-                HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
-                    deskCard(design)
-                        .frame(maxWidth: desk.cardWidth)
+            if WideLayout.mayBeBigScreen {
+                // The form is the same view with and without the card beside it, so turning the screen keeps the keyboard.
+                HStack(alignment: .top, spacing: desk?.between) {
+                    if let desk, let design = viewModel.design {
+                        deskCard(design)
+                            .frame(maxWidth: desk.cardWidth)
+                    }
                     form
-                        .frame(maxWidth: Self.deskFormWidth)
+                        .frame(maxWidth: desk != nil && desk?.fold == nil ? Self.deskFormWidth : .infinity)
                 }
                 // The card where Write on the back lays its front, so it stays put from step to step.
+                .padding(.leading, desk.map { $0.beforeFront(in: $0.content) } ?? 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 form
@@ -605,21 +610,9 @@ struct HolidayCardPickStep: View {
     /// The collection picked in the row; until then the one holding the card
     /// already chosen (back from step 3), else the first.
     @State private var collectionId: String?
-    /// The grid's width, for how many go across on an iPad page.
-    @State private var gridWidth: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
     /// A page across an iPad window: the grid takes as many across as the shelves would, each in the same frame.
     @Environment(\.holidayCardWidePage) private var widePage
-
-    /// Two across (about 177 pt each on an iPhone 17), so every caption gets two full lines. On an iPad page, as many
-    /// as fit at a shelf card's width, with the page's gap.
-    private var columns: [GridItem] {
-        guard widePage else {
-            return Array(repeating: GridItem(.flexible(), spacing: Spacing.s3, alignment: .top), count: 2)
-        }
-        let across = HolidayCardShelfSizes.padAcross(column: gridWidth)
-        return Array(repeating: GridItem(.flexible(), spacing: HolidayCardPad.gap, alignment: .top), count: across)
-    }
 
     var body: some View {
         // "Make a photo card" (cards-next 4.2): one quiet pill over the catalog while the server offers it.
@@ -667,16 +660,15 @@ struct HolidayCardPickStep: View {
         }
     }
 
-    /// The pictures two across, a caption under each. VoiceOver names the
+    /// The pictures, a caption under each. VoiceOver names the
     /// grid after its collection.
     @ViewBuilder
     private func grid(_ designs: [HolidayCardDesign], label: String?) -> some View {
-        let grid = LazyVGrid(columns: columns, spacing: widePage ? Spacing.s6 : Spacing.s4) {
+        let grid = HolidayCardPickGrid {
             ForEach(designs) { design in
                 tile(design)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
         if let label {
             grid
                 .accessibilityElement(children: .contain)
@@ -706,6 +698,33 @@ struct HolidayCardPickStep: View {
         .accessibilityHint("Shows it large.")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("sendCardDesign.\(design.id)")
+    }
+}
+
+/// Pick a card's grid: two across (about 177 pt each on an iPhone 17), so every caption gets two full lines. On a page
+/// across a big screen as many as fit at a shelf card's width, and on the open Duo held sideways two on each side of its
+/// fold.
+struct HolidayCardPickGrid<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    /// The room the grid is offered, and the fold in it.
+    @State private var width: CGFloat = 0
+    @State private var fold: PlaceHinge?
+    @Environment(\.holidayCardWidePage) private var widePage
+
+    private static var phoneColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Spacing.s3, alignment: .top), count: 2)
+    }
+
+    var body: some View {
+        let (inset, columns) = widePage
+            ? HolidayCardPad.grid(in: width, fold: fold)
+            : (inset: 0, columns: Self.phoneColumns)
+        LazyVGrid(columns: columns, spacing: widePage ? Spacing.s6 : Spacing.s4, content: content)
+            .padding(.leading, inset)
+            // The room offered, not what its columns take of it.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .readsPlaceHinge($fold)
     }
 }
 
@@ -877,6 +896,7 @@ struct HolidayCardPickBar: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity)
+        .besideFold()
         // Out into the side margins too (the closed iPhone Duo's strip): the card shelves' rows run there, and would
         // show beside the bar. The same desk either way.
         .background(HolidayCardDesk.background(scheme).ignoresSafeArea(edges: [.bottom, .horizontal]))
@@ -917,12 +937,13 @@ struct HolidayCardWriteStep: View {
     @Bindable var viewModel: HolidayCardFlowViewModel
     let cards: HolidayCardsResponse
     let design: HolidayCardDesign
-    /// An iPad's desk (cards on big screens): the front and the back side by side; nil turns the card over as before.
+    /// An iPad's or the open Duo's desk (cards on big screens): the front and the back side by side; nil turns the card
+    /// over as before.
     var desk: HolidayCardWriteDesk?
     /// On the desk, where the caret is down the back as the note is written (0 top, 1 foot), to keep it in view.
     var onCaret: ((CGFloat) -> Void)?
 
-    /// The back on an iPad's desk, which the flow scrolls to.
+    /// The back on the desk, which the flow scrolls to.
     static let deskBackId = "sendCardDeskBack"
     @State private var showBack = true
     /// The pad for signing beside FROM is up (plan 8.2).
@@ -937,8 +958,8 @@ struct HolidayCardWriteStep: View {
         Group {
             if let desk {
                 deskSides(desk, count: count, empty: empty)
-            } else if WideLayout.isPad {
-                // On an iPad window wide enough the card is written in one column with everything done to it beside it
+            } else if WideLayout.mayBeBigScreen {
+                // On a big screen wide enough the card is written in one column with everything done to it beside it
                 // in the other; one column, in this order, in a narrower window and at the accessibility sizes. The same
                 // views either way, so turning the iPad keeps what's being written.
                 WideColumns {
@@ -958,7 +979,11 @@ struct HolidayCardWriteStep: View {
             }
         }
         // A photo dragged here from another app goes on the card as a picked one does.
-        .acceptsDroppedPhotos(limit: 1, enabled: takesMedia && cards.takesPhoto && !viewModel.isPhotoCard) { photos in
+        .acceptsDroppedPhotos(
+            limit: 1,
+            enabled: takesMedia && cards.takesPhoto && !viewModel.isPhotoCard,
+            isLoading: Binding { viewModel.attachments.isAddingDropped } set: { viewModel.attachments.isAddingDropped = $0 }
+        ) { photos in
             guard let photo = photos.first else { return }
             Keyboard.close()
             if needsStamp { viewModel.openStampsForMedia() } else { viewModel.attachments.add(photo.data) }
@@ -977,39 +1002,23 @@ struct HolidayCardWriteStep: View {
         }
     }
 
-    /// An iPad's desk: the front and the back side by side, the letters count under the back, and the controls beside
-    /// them (held sideways) or under them (upright). Nothing turns over: both sides show.
-    @ViewBuilder
+    /// The desk: the front and the back side by side, the letters count under the back, and the controls beside them (an
+    /// iPad held sideways) or under them (upright; under the front on the open Duo held sideways). Nothing turns over:
+    /// both sides show.
     private func deskSides(_ desk: HolidayCardWriteDesk, count: Int, empty: Bool) -> some View {
-        let width = desk.cardWidth
-        let sides = HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
+        HolidayCardDeskLayout(desk: desk, under: Spacing.s3) {
             front
-                .frame(maxWidth: width)
             VStack(alignment: .trailing, spacing: Spacing.s2) {
                 back(keyboardBar: HolidayCardNoteKeyboardBar(
                     canSeal: !empty && viewModel.attachments.wait == nil,
                     onSeal: { viewModel.toSeal() },
                     onCaret: onCaret
                 ))
-                .frame(maxWidth: width)
                 .id(Self.deskBackId)
                 countText(count)
             }
-        }
-        if desk.controlsBeside {
-            HStack(alignment: .top, spacing: HolidayCardWriteDesk.gap) {
-                sides
-                VStack(spacing: Spacing.s3) { controls(count: count, empty: empty, turns: false) }
-                    .frame(maxWidth: HolidayCardWriteDesk.controlsWidth)
-            }
-            .frame(maxWidth: .infinity)
-        } else {
-            VStack(spacing: Spacing.s3) {
-                sides
-                VStack(spacing: Spacing.s3) { controls(count: count, empty: empty, turns: false) }
-                    .frame(maxWidth: width * 2 + HolidayCardWriteDesk.gap)
-            }
-            .frame(maxWidth: .infinity)
+            VStack(spacing: Spacing.s3) { controls(count: count, empty: empty, turns: false) }
+                .frame(maxWidth: .infinity)
         }
     }
 

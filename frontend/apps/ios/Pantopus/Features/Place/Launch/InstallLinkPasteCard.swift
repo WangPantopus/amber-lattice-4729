@@ -147,6 +147,7 @@ struct InstallLinkPasteCard: View {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextMuted)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")

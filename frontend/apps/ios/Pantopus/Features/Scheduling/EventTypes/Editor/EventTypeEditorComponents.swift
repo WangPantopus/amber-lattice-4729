@@ -33,6 +33,7 @@ struct EventTypeColorPicker: View {
                         Circle().fill(swatch.color).frame(width: 24, height: 24)
                     }
                     .frame(width: 30, height: 30)
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(swatch.rawValue.capitalized) colour")
@@ -113,6 +114,8 @@ struct EventTypeSegmented<Option: Hashable>: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .background(selectedBackground(on))
+                .clickTakesAll()
+                .pointerCardHover(cornerRadius: 7)
         }
         .buttonStyle(.plain)
     }
@@ -150,6 +153,7 @@ struct DurationChip: View {
             .padding(.vertical, Spacing.s2)
             .background(isSelected ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
             .clipShape(Capsule())
+            .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(EventTypeFormat.duration(minutes))\(isDefault ? ", default" : "")")
@@ -268,6 +272,7 @@ struct PillarFieldGroup<Content: View>: View {
                     Icon(isExpanded ? .chevronUp : .chevronDown, size: 16, color: Theme.Color.appTextMuted)
                 }
                 .contentShape(Rectangle())
+                .marginRowPointer()
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
@@ -291,12 +296,14 @@ struct CompactDurationStepper: View {
     var body: some View {
         HStack(spacing: Spacing.s2) {
             button(.minus) { value = max(range.lowerBound, value - step) }
+                .hoverEffectDisabled(value <= range.lowerBound)
             Text("\(value) \(unit)")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
                 .monospacedDigit()
                 .frame(minWidth: 52)
             button(.plus) { value = min(range.upperBound, value + step) }
+                .hoverEffectDisabled(value >= range.upperBound)
         }
         .padding(.horizontal, Spacing.s2)
         .padding(.vertical, Spacing.s2)
@@ -320,6 +327,8 @@ struct CompactDurationStepper: View {
         Button(action: action) {
             Icon(icon, size: 14, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
                 .frame(width: 22, height: 22)
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
     }
@@ -343,6 +352,8 @@ struct QuickDurationChip: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+            .clickTakesAll()
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Set length to \(minutes) minutes")

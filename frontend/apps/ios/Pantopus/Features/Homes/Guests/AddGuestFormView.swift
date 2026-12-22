@@ -227,6 +227,7 @@ private struct GuestDateRangeSheet: View {
             .accessibilityIdentifier("customRange_done")
         }
         .background(Theme.Color.appSurface)
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
     }
 }

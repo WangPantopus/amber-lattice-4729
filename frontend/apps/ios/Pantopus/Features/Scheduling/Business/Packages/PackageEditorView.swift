@@ -102,8 +102,6 @@ struct PackageEditorView: View {
                 expiryCard.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
                 activeCard.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
             }
-            // The cards keep their own reading order inside, so the error under them is still read last.
-            .accessibilityElement(children: .contain)
             // Inline save failure keeps the form (and the user's edits)
             // mounted — a full-screen error here would discard them on Retry.
             if let saveError = model.saveError {
@@ -344,6 +342,7 @@ private struct EventTile: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(locked ? 0.6 : 1)
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(locked)

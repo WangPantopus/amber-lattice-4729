@@ -20,7 +20,7 @@ import SwiftUI
 final class ReinventedListKeys {
     /// The marked row, by its id in the model's rows; nil until an arrow is pressed.
     fileprivate(set) var row: String?
-    @ObservationIgnored fileprivate var onScreen: Set<String> = []
+    @ObservationIgnored fileprivate(set) var onScreen: Set<String> = []
     @ObservationIgnored private var steppedAt: TimeInterval = 0
 
     /// A row opened by hand: the keys, once in use, go on from it.
@@ -131,9 +131,10 @@ extension View {
         modifier(ReinventedKeyRing(keys: keys, row: row, rows: rows ?? [row], outset: outset))
     }
 
-    /// The same for a card of My Atlas, with corners of its own.
-    func reinventedKeyRing(_ keys: ReinventedListKeys, row: String, cornerRadius: CGFloat) -> some View {
-        modifier(ReinventedKeyRing(keys: keys, row: row, rows: [row], outset: 0, cornerRadius: cornerRadius))
+    /// The same for a card of My Atlas, with corners of its own. `shows`: what it opens, by its name in the window over the
+    /// map, if that isn't the row's.
+    func reinventedKeyRing(_ keys: ReinventedListKeys, row: String, shows: String? = nil, cornerRadius: CGFloat) -> some View {
+        modifier(ReinventedKeyRing(keys: keys, row: row, rows: [shows ?? row], outset: 0, cornerRadius: cornerRadius))
     }
 
     /// Tells the keys which lines are on the screen.

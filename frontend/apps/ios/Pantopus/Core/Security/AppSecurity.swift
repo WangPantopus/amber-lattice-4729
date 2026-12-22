@@ -738,6 +738,7 @@ public final class AppLockWindowPresenter {
         manager: AppLockManager,
         onSignOut: @escaping @MainActor () async -> Void
     ) -> UIWindow {
+        endTyping(in: scene)
         let host = UIHostingController(
             rootView: AppLockOverlay(manager: manager, onSignOut: onSignOut)
         )
@@ -756,6 +757,13 @@ public final class AppLockWindowPresenter {
 
     public func dismiss() {
         seals.hideAll()
+    }
+
+    /// Typing ends under a cover on an iPad and the Duo: a window over the page doesn't take the keyboard from the text box
+    /// under it. What was typed stays in the box.
+    static func endTyping(in scene: UIWindowScene?) {
+        guard WideLayout.mayBeBigScreen else { return }
+        scene?.windows.forEach { $0.endEditing(true) }
     }
 
     /// A sheet or a full-screen cover is up in the window in use, over whatever view asks.

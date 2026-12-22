@@ -293,6 +293,7 @@ private struct StoryChromeButtonShape: ViewModifier {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .strokeBorder(selected ? ink.primary : ink.border, lineWidth: 1)
             )
+            .pointerHighlight(cornerRadius: Radii.md)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
     }

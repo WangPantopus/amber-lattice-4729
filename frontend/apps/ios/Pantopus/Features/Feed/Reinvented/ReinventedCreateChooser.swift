@@ -181,6 +181,7 @@ struct ReinventedCreateChooser: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
         .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reinventedCreate.chooser")
     }
 

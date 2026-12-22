@@ -245,6 +245,7 @@ struct PlanDealForm: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -331,6 +332,7 @@ struct PlanDealForm: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

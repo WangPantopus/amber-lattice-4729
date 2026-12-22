@@ -181,6 +181,7 @@ struct InvoicesListView: View {
                                 }
                             }
                             .clipShape(Capsule())
+                            .pointerCardHover(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

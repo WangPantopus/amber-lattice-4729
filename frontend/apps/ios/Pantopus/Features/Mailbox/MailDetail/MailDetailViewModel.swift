@@ -130,10 +130,12 @@ public final class MailDetailViewModel {
     var cardTableClosed = false
     /// A reply to a Christmas card opens as the joined card (experience plan Part 3); nil until it's read.
     var replyPair: CardReplyPair?
-    /// Where the booklet's reader is, and how far the page is scrolled, for
+    /// Where the booklet's reader is, and where in the piece somebody is, for
     /// the page a fold's new layout draws (the Mail tab keeps this model
     /// across folds). Not drawn from here.
     @ObservationIgnored var bookletPlace = BookletPlace()
+    let readingPlace = MailReadingPlace()
+    /// How far a phone's page is scrolled.
     @ObservationIgnored var keptScrollOffset: CGFloat = 0
 
     let mailId: String

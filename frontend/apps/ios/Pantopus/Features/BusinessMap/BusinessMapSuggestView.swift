@@ -10,6 +10,8 @@ import SwiftUI
 struct BusinessMapSuggestOverlay: View {
     let model: BusinessMapSuggestModel
     let query: String
+    /// How far down the card may reach on a big screen, where it is as tall as its rows; nil keeps the phone's card.
+    var room: CGFloat?
     let onPickItem: (BusinessMapSuggestItem) -> Void
     let onPickRecent: (BusinessMapRecentSearch) -> Void
     let onSubmit: () -> Void
@@ -36,13 +38,14 @@ struct BusinessMapSuggestOverlay: View {
                 }
             }
             .scrollDismissesKeyboard(.never)
-            .frame(height: 310)
+            .frame(height: room == nil ? 310 : nil)
         }
         .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Theme.Color.appSurface))
         .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
         .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("businessMap.suggest")
+        .frame(height: room, alignment: .top)
     }
 
     private var recentsBody: some View {
@@ -52,10 +55,14 @@ struct BusinessMapSuggestOverlay: View {
                     .pulseFont(sized: 11, weight: .bold)
                     .foregroundStyle(Theme.Color.appTextMuted)
                 Spacer()
-                Button("Clear") { model.clearRecents() }
-                    .pulseFont(sized: 12, weight: .semibold)
-                    .foregroundStyle(Theme.Color.primaryTint)
-                    .buttonStyle(.plain)
+                Button { model.clearRecents() } label: {
+                    Text("Clear")
+                        .pulseFont(sized: 12, weight: .semibold)
+                        .foregroundStyle(Theme.Color.primaryTint)
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: 12, vertical: 14)
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
@@ -81,6 +88,7 @@ struct BusinessMapSuggestOverlay: View {
                     .padding(.horizontal, Spacing.s3)
                     .padding(.vertical, Spacing.s2)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 Divider().padding(.leading, 68)
@@ -116,6 +124,7 @@ struct BusinessMapSuggestOverlay: View {
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s3)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessMap.suggest.submit")
@@ -165,6 +174,7 @@ struct BusinessMapSuggestOverlay: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s2)
         .contentShape(Rectangle())
+        .pointerRowHover()
     }
 
     private struct RowMeta {
@@ -239,6 +249,8 @@ struct BusinessMapAddressPill: View {
                 Icon(.x, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(Theme.Color.primary50))
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(horizontal: 10, vertical: 10)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Clear \(address.label)")

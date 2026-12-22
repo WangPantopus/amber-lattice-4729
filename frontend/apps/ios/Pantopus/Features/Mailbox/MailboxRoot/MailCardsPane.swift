@@ -32,6 +32,10 @@ struct MailCardsPane: View {
     private var cards: some View {
         VStack(spacing: Spacing.s0) {
             let mantel = mailbox.mantelCards
+            // The card row by itself: what this side is for stands over it, as where no card lies here.
+            if mantel.isEmpty, mailbox.cardWelcome == nil {
+                MailNothingOpen(mailbox: mailbox, offersWriting: false)
+            }
             if !mantel.isEmpty {
                 HolidayCardMantel(cards: mantel) { mailbox.openMail($0) }
                     .frame(maxWidth: 820)

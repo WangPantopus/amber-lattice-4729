@@ -156,6 +156,8 @@ struct DocumentFactsSheet: View {
                 }
             }
         }
+        // Not over something chosen.
+        .closesOnEscape(enabled: choices.isEmpty && !saving) { dismiss() }
     }
 
     private var facts: some View {

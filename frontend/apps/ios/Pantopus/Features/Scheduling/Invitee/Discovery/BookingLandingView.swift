@@ -235,7 +235,11 @@ struct BookingLandingView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 240)
             Button { Task { await viewModel.refresh() } } label: {
-                Text("Try again").pantopusTextStyle(.small).fontWeight(.bold).foregroundStyle(Theme.Color.primaryInk)
+                Text("Try again")
+                    .pantopusTextStyle(.small)
+                    .fontWeight(.bold)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s2)
@@ -255,6 +259,7 @@ struct BookingLandingView: View {
                 .background(Theme.Color.appSurface)
                 .clipShape(Circle())
                 .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Back")
@@ -379,6 +384,7 @@ struct EventTypeCardRow: View {
                             .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

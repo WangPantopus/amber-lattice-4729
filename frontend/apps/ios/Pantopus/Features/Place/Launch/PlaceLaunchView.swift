@@ -220,6 +220,7 @@ struct PlaceLaunchView: View {
                         Icon(.menu, size: 20, color: Theme.Color.appText)
                             .frame(width: Spacing.s12, height: Spacing.s12)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Menu")
@@ -419,6 +420,7 @@ struct PlaceLaunchView: View {
                     }
                     .padding(.vertical, 11)
                     .padding(.horizontal, 14)
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("place.launch.suggestion.\(s.id)")
@@ -463,6 +465,10 @@ private extension PlaceLaunchView {
                 Button { viewModel.query = "" } label: {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextMuted)
                         .hitArea(horizontal: 8, vertical: 8)
+                        // Around the glyph, as wide as what is tapped.
+                        .padding(Spacing.s2)
+                        .pointerHighlight(cornerRadius: Radii.pill)
+                        .padding(-Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear address")

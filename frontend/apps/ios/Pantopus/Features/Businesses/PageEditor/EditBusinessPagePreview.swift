@@ -107,12 +107,11 @@ extension EditBusinessPageContent {
             page.outlined.insert(.hours)
         }
         if let items = rest.items {
-            let first = Array(items.prefix(ServicesList.shownFirst))
             // A shop by the page's own rule (`Storefront.init`): it takes orders, and something can be ordered.
             if rest.takesOrders, items.contains(where: \.canOrder) {
-                page.shop = first
+                page.shop = Array(items.prefix(StorefrontSection.rowsFirst))
             } else {
-                page.services = first.map(\.service)
+                page.services = items.prefix(ServicesList.shownFirst).map(\.service)
             }
             // Everything on the page of a business that takes orders; its first ones on another's.
             page.serviceCount = rest.takesOrders ? items.count : min(items.count, BusinessPageSoFar.mostServices)

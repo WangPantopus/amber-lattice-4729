@@ -16,6 +16,8 @@ public struct BusinessStatementView: View {
     @State private var shareItem: StatementFile?
     /// "See the N new customers": the month's new customers from Pantopus.
     @State private var newCustomers: NewCustomersList?
+    /// What shows of the page at once, for an error in its middle.
+    @State private var pageHeight: CGFloat = 0
 
     public init(businessId: String) {
         _viewModel = State(initialValue: BusinessStatementViewModel(businessId: businessId))
@@ -31,6 +33,7 @@ public struct BusinessStatementView: View {
             .padding(.bottom, Spacing.s10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .background(Theme.Color.appBg)
         // On a window that holds two columns the statement takes the window's whole width (`WideColumns`).
         .wideColumnsScreen()
@@ -48,6 +51,9 @@ public struct BusinessStatementView: View {
             StatementNewCustomersSheet(month: list.month, customers: list.customers)
         }
     }
+
+    /// The month's row over an error and the page's foot under it.
+    private static let aroundError: CGFloat = 112
 
     /// Makes the month's file, then shares it from here. Once shared, the file goes.
     private var downloadButton: some View {
@@ -107,8 +113,18 @@ public struct BusinessStatementView: View {
         case .loading:
             VStack(spacing: Spacing.s3) {
                 Shimmer(height: 120, cornerRadius: Radii.lg)
-                Shimmer(height: 200, cornerRadius: Radii.lg)
-                Shimmer(height: 220, cornerRadius: Radii.lg)
+                // The four tiles; on a phone the month's shape does without them.
+                if WideLayout.isBigScreen {
+                    Shimmer(height: 98, cornerRadius: Radii.lg)
+                }
+                // Beside each other where the loaded month's sections are.
+                WideColumns {
+                    Shimmer(height: 200, cornerRadius: Radii.lg)
+                        .placeColumn(.leading, order: 0)
+                    Shimmer(height: 220, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                }
             }
             .accessibilityIdentifier("statement.loading")
         case let .error(message):
@@ -120,6 +136,8 @@ public struct BusinessStatementView: View {
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             )
+            // On a big screen in the middle of what is left under the month and its arrows, off the fold.
+            .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? max(0, pageHeight - Self.aroundError) : 0)
             .accessibilityIdentifier("statement.error")
         case let .loaded(statement):
             loaded(statement)

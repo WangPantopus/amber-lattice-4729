@@ -162,6 +162,7 @@ struct GenericMailDetailLayout: View {
                     openingEnclosure: hooks.openingEnclosure,
                     onOpenEnclosure: hooks.onOpenEnclosure
                 )
+                .marksReadingPiece()
                 .padding(.top, letter.summary == nil ? Spacing.s2 : Spacing.s0)
             }
         }
@@ -196,7 +197,8 @@ struct GenericMailDetailLayout: View {
             trust: content.detailTrust,
             onBack: { @Sendable in Task { @MainActor in onBack() } },
             trailingAction: layOpen,
-            overflowItems: items
+            overflowItems: items,
+            title: letter.senderName
         )
     }
 
@@ -972,7 +974,7 @@ struct MailLetterPageHooks {
     /// Where a booklet's reader is, kept with the page's model so a fold's new layout opens it there.
     var bookletPlace = BookletPlace()
     var onBookletPlace: (BookletPlace) -> Void = { _ in }
-    /// How far the page is scrolled, kept the same way.
+    /// How far a phone's page is scrolled, kept the same way.
     var keptScrollOffset: CGFloat = 0
     var onScrollOffset: (CGFloat) -> Void = { _ in }
 }

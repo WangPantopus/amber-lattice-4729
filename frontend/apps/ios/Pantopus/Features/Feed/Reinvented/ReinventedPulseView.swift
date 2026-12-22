@@ -141,10 +141,9 @@ struct ReinventedPulseView: View {
         }
         .sheet(item: $atlasItem) { moment in
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
-                // Page-wide on an iPad, where its picture stands beside the details.
+                // As the kept Moment's: a narrower iPad window's, or the open Duo's held upright.
                 .presentationSizingPageFittedOnIPad([.large])
-                // A Moment deleted for good leaves the map too.
-                .onDisappear { if inAtlas { map.reread() } }
+                .onDisappear { if inAtlas { map.reread() } } // deleted for good, it leaves the map too
         }
         // A Moment's link or notice (PHASE-1 §3): with every Moment in Pulse, it plays here.
         .modifier(ReinventedLinkedMomentWaits(play: playLinked))
@@ -200,6 +199,7 @@ struct ReinventedPulseView: View {
     /// List, Map or Atlas: Atlas shows the person's kept Moments in the list's place and on the map.
     private func show(atlas: Bool, at next: Height) {
         if atlas { (folded, model.followsPlace) = (false, false) }
+        if atlas, !inAtlas { self.atlas.opens() }
         inAtlas = atlas
         map.show(atlas: atlas)
         setHeight(next)
@@ -299,7 +299,8 @@ extension ReinventedPulseView {
         switch item {
         case let .ring(ring): watch(ring)
         case let .mark(mark): if !postWindow.open(post: mark.post.id) { onOpenPost(mark.post.id) }
-        case let .kept(kept): if inAtlas { atlasItem = kept.moment } else { open(kept.moment) }
+        case let .kept(kept):
+            if inAtlas { postWindow.open(own: kept.moment, in: atlas, orIn: $atlasItem) } else { open(kept.moment) }
         case let .ticket(ticket): DeepLinkRouter.shared.handle(path: "/plans/\(ticket.id)")
         }
     }
@@ -348,8 +349,7 @@ extension ReinventedPulseView {
             .pulseFiltersCard($showsFilters, map: map, top: topHeight + 4, height: geo.size.height, enabled: filtering)
     }
 
-    /// In the sheet's header (PHASE-6 H): the last rows stay when a read fails or is slow; one small line offers to ask
-    /// again. Without a place is a row at the list's end now (2026-11-29, `ReinventedNoPlaceRow`).
+    /// In the sheet's header (PHASE-6 H): the last rows stay when a read fails or is slow; one small line asks again.
     @ViewBuilder private var retryButton: some View {
         if !inAtlas, model.couldNotRefresh {
             Button {
@@ -387,7 +387,8 @@ extension ReinventedPulseView {
                     },
                     onPlace: placePicker,
                     pickers: lensPickers,
-                    placesOnly: model.reach == "explore"
+                    placesOnly: model.reach == "explore",
+                    sideBySide: sideBySide
                 )
                 .padding(.horizontal, Spacing.s3)
                 .frame(minHeight: 44, alignment: .top)
@@ -437,7 +438,7 @@ extension ReinventedPulseView {
 
     @ViewBuilder private var listOrAtlas: some View {
         if inAtlas {
-            ReinventedAtlasView(model: atlas, onOpen: { atlasItem = $0 }, onOpenPost: { openPost($0) })
+            ReinventedAtlasView(model: atlas, onOpen: { postWindow.open(own: $0, in: atlas, orIn: $atlasItem) }, onOpenPost: openPost)
         } else {
             ReinventedPulseList(
                 model: model,
@@ -457,12 +458,12 @@ extension ReinventedPulseView {
                 onAskCitation: openAskCitation,
                 onSwitchAllTime: switchAskToAllTime
             )
-            .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
+            .onChange(of: map.ask.lit?.answer?.headline) { _, headline in
                 if headline != nil, height == .peek { setHeight(.half) }
             }
             // On a big screen every answer brings the list back, one under the last one's headline too: it is drawn at
             // the list's top.
-            .onChange(of: ReinventedMapAsk.shared.answers) { _, _ in
+            .onChange(of: map.ask.answers) { _, _ in
                 guard WideLayout.isBigScreen else { return }
                 if height == .peek { setHeight(.half) }
                 if folded { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded = false } }

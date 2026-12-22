@@ -16,7 +16,7 @@ struct ReinventedGroupPin: View {
 
     var body: some View {
         let lit = model.focused == group.id || group.lead.matches(spotlight: model.spotlightId)
-        let drawn = ReinventedMapPin(lead: group, focused: lit, pictures: model.picturing.contains(group.id))
+        let drawn = ReinventedMapPin(lead: group, asked: model.ask, focused: lit, pictures: model.picturing.contains(group.id))
         if group.count > 1 {
             drawn
                 .scaleEffect(group.clusterScale, anchor: .bottom)

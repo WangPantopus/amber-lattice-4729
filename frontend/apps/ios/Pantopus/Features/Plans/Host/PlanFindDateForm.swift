@@ -89,6 +89,7 @@ struct PlanOfferedTimesRows: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
+                    .planRowInCard()
                 }
                 .buttonStyle(.plain)
                 .disabled(options.count >= PlanDateOptionDraft.most)

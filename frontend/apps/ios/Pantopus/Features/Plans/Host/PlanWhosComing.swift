@@ -49,6 +49,7 @@ struct PlanWhosComingScreen: View {
         VStack(spacing: 0) {
             PlanNavBar(
                 title: "Who's coming",
+                plan: model.card?.title,
                 leading: .back,
                 onLeading: onBack,
                 trailingButton: model.card?.invites?.canInvite == true

@@ -76,6 +76,7 @@ public struct PackageGigView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .mailWordHighlight()
             })
             .buttonStyle(.plain)

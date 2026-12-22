@@ -13,6 +13,7 @@ import SwiftUI
 /// newly-created or -updated pet (or nil on dismiss without submit).
 public struct AddPetWizardView: View {
     @State private var viewModel: AddPetWizardViewModel
+    private let existing: PetDTO?
     private let onClose: (PetDTO?) -> Void
 
     public init(
@@ -24,6 +25,7 @@ public struct AddPetWizardView: View {
             homeId: homeId,
             existing: existing
         ))
+        self.existing = existing
         self.onClose = onClose
     }
 
@@ -34,6 +36,7 @@ public struct AddPetWizardView: View {
                 AddPetErrorBanner(message: error)
             }
         }
+        .livePreview { AddPetPreview(form: viewModel.form, existing: existing) }
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
         }

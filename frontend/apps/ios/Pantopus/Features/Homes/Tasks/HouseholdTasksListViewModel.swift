@@ -444,19 +444,35 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
             viewerId: access.openingActorId
         )
         let taskId = task.id
-        return RowModel(
-            id: task.id,
+        return Self.rowModel(
+            id: taskId,
+            projection: projection,
+            tab: tab,
+            trailing: trailing(for: task, tab: tab, projection: projection, taskId: taskId)
+        ) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.visible, self.isCurrent, !self.isActing else { return }
+                self.onOpenTask(taskId)
+            }
+        }
+    }
+
+    /// A task's row in the list. The form draws the task it is making with it too, beside its fields on a big screen.
+    static func rowModel(
+        id: String,
+        projection: HouseholdTaskRowProjection,
+        tab: HouseholdTasksTab,
+        trailing: RowTrailing,
+        onTap: @escaping @Sendable () -> Void
+    ) -> RowModel {
+        RowModel(
+            id: id,
             title: projection.title,
             subtitle: projection.subtitle,
             template: .statusChip,
-            leading: leading(for: task, projection: projection),
-            trailing: trailing(for: task, tab: tab, projection: projection, taskId: taskId),
-            onTap: { [weak self] in
-                Task { @MainActor in
-                    guard let self, self.visible, self.isCurrent, !self.isActing else { return }
-                    self.onOpenTask(taskId)
-                }
-            },
+            leading: leading(projection),
+            trailing: trailing,
+            onTap: onTap,
             inlineChip: tab == .recurring && projection.recurrenceChip != nil
                 ? RowChip(
                     text: projection.recurrenceChip ?? "",
@@ -472,10 +488,7 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         )
     }
 
-    private func leading(
-        for _: HomeTaskDTO,
-        projection: HouseholdTaskRowProjection
-    ) -> RowLeading {
+    private static func leading(_ projection: HouseholdTaskRowProjection) -> RowLeading {
         if projection.isAssigned, let label = projection.assigneeLabel {
             // The brief specifies `avatar of assignee with identity
             // ring` — render with the home identity pillar so the ring
@@ -545,7 +558,7 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         return .chevron
     }
 
-    private func chipsLine(
+    private static func chipsLine(
         for tab: HouseholdTasksTab,
         projection: HouseholdTaskRowProjection
     ) -> [RowChip]? {

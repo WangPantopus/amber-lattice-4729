@@ -284,6 +284,7 @@ struct PlaceFridgeCardSection: View {
                     // The glyph stays 13 pt; the tappable area grows from the glyph's own 11 pt.
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             // VoiceOver had no name for this icon-only button.

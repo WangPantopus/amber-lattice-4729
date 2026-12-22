@@ -393,6 +393,7 @@ private struct OnboardingPeopleError: View {
                 Text("Try again")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(model.accent)
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("onboardingPeopleRetry")
@@ -509,6 +510,7 @@ private struct OnboardingRoundRobinRule: View {
             .padding(.horizontal, 13)
             .padding(.vertical, 11)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("onboardingRule_\(rule.0)")
@@ -601,6 +603,7 @@ private struct OnboardingServicePicker: View {
                 .background(Theme.Color.appSurface)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .accessibilityIdentifier("onboardingDuration")
         }

@@ -243,6 +243,12 @@ struct HolidayCardMediaRow: View {
                     Task { await listen.toggle() }
                 }
                 .accessibilityIdentifier("sendCardListen")
+                if listen.state == .recordingElsewhere {
+                    Text(HolidayCardGreetingWords.recordingElsewhere)
+                        .font(.system(size: 13))
+                        .foregroundStyle(HolidayCardDesk.muted(scheme))
+                        .accessibilityIdentifier("sendCardListenWaits")
+                }
             }
             if takesVoice {
                 HolidayCardPaperButton(title: "Record again", isPressed: false) { startRecording() }

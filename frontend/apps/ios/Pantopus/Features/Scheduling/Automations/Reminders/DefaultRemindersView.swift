@@ -162,6 +162,7 @@ struct DefaultRemindersView: View {
             .padding(.vertical, 11)
             .padding(.horizontal, 2)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .disabled(capped)
@@ -190,6 +191,7 @@ struct DefaultRemindersView: View {
             .background(Theme.Color.appSurface)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(Theme.Color.appBorderStrong))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(model.atCap)

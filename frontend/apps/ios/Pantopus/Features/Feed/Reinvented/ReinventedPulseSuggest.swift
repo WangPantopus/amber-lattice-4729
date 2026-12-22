@@ -268,8 +268,7 @@ extension ReinventedPulseView {
     }
 
     func switchAskToAllTime() {
-        guard let prevQuery = ReinventedMapAsk.shared.lit?.q else { return }
-        map.pick(time: "all")
-        ReinventedMapAsk.shared.ask(prevQuery, on: map, timeOverride: "all")
+        guard let prevQuery = map.ask.lit?.q else { return }
+        map.ask.ask(prevQuery, on: map, at: "all")
     }
 }

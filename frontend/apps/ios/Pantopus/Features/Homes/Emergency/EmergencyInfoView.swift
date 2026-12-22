@@ -16,7 +16,6 @@ import SwiftUI
 
 struct EmergencyInfoView: View {
     @State private var viewModel: EmergencyInfoViewModel
-    @State private var cardPDF: CardPDFItem?
     @State private var isVisible = false
     @State private var needsForegroundRead = false
     @Environment(\.scenePhase) private var scenePhase
@@ -56,7 +55,6 @@ struct EmergencyInfoView: View {
             if phase == .background {
                 needsForegroundRead = true
                 viewModel.suspend()
-                cardPDF = nil
             } else if phase == .active, needsForegroundRead {
                 needsForegroundRead = false
                 Task { await viewModel.load() }
@@ -65,24 +63,25 @@ struct EmergencyInfoView: View {
         .onChange(of: viewModel.printRequested) { _, requested in
             guard requested else { return }
             viewModel.printRequested = false
-            if let card = viewModel.printableCard(), let url = EmergencyCardPDF.render(card) {
-                cardPDF = CardPDFItem(url: url)
-            }
+            viewModel.printedCard = viewModel.printableCard().flatMap(EmergencyCardPDF.render)
         }
         .onChange(of: viewModel.dialRequest) { _, number in
             guard let number else { return }
             viewModel.dialRequest = nil
             if let url = telURL(for: number) { openURL(url) }
         }
-        // An iPad's opens from the Share button itself (`EmergencyInfoViewModel.topBarAction`).
+        // An iPad's two open from their own buttons (`EmergencyInfoViewModel.shareList(of:close:)`).
         .sheet(isPresented: Binding(
             get: { !WideLayout.isPad && viewModel.shareText != nil },
             set: { if !$0 { viewModel.shareText = nil } }
         )) {
             SystemShareSheet(items: viewModel.shareText.map { [$0] } ?? [])
         }
-        .sheet(item: $cardPDF) { item in
-            SystemShareSheet(items: [item.url])
+        .sheet(isPresented: Binding(
+            get: { !WideLayout.isPad && viewModel.printedCard != nil },
+            set: { if !$0 { viewModel.printedCard = nil } }
+        )) {
+            SystemShareSheet(items: viewModel.printedCard.map { [$0] } ?? [])
         }
     }
 
@@ -120,11 +119,6 @@ struct EmergencyCall911Banner: View {
         .accessibilityLabel("Emergency. Call 911")
         .accessibilityIdentifier("emergencyCall911Banner")
     }
-}
-
-private struct CardPDFItem: Identifiable {
-    let id = UUID()
-    let url: URL
 }
 
 #Preview {

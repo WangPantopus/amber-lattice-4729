@@ -184,6 +184,7 @@ struct PlanDetailsForm: View {
                         }
                         .padding(.vertical, 10)
                     }
+                    .pointerCardHover(cornerRadius: Radii.xl)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("planChoosePlace")

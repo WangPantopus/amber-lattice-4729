@@ -220,8 +220,25 @@ struct PlaceTextButton: View {
             .foregroundStyle(Theme.Color.primaryInk)
             .frame(minHeight: minHeight)
             .contentShape(Rectangle())
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - The iPad's pointer
+
+extension View {
+    /// A card, or the same card drawn as a bare row in a group, that answers the pointer only while it opens something.
+    @ViewBuilder
+    func placeCardHover(opens: Bool, isCard: Bool, cornerRadius: CGFloat = Radii.xl) -> some View {
+        if !opens {
+            self
+        } else if isCard {
+            pointerCardHover(cornerRadius: cornerRadius)
+        } else {
+            pointerTextRowHover()
+        }
     }
 }
 
@@ -245,6 +262,7 @@ struct PlaceBellButton: View {
                 }
                 .frame(width: Spacing.s12, height: Spacing.s12)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Notifications")

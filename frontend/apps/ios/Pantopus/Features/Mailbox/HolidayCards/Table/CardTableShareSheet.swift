@@ -29,6 +29,8 @@ struct CardTableShareSheet: View {
     @State private var failed = false
     @State private var say: String?
     @State private var request: SystemSheetRequest?
+    /// The button that asked for it: the list opens there on an iPad.
+    @State private var asked = ""
     @State private var contentHeight: CGFloat = 0
     @State private var mode: CardShareMode = .picture
     /// "Public link" as changed here; until then the card's own (`content.publicLink`).
@@ -117,7 +119,7 @@ struct CardTableShareSheet: View {
         .presentationBackground(MailPaper.tableSheet)
         .preferredColorScheme(.dark)
         .closesOnEscape { dismiss() }
-        .sheet(item: $request) { $0.makeView() }
+        .cardShareSheet($request)
         .task(id: key) { draw() }
         // A thank-you card has no share video (Wave 5).
         .task { filmURL = content.thankYou == nil ? await CardShareVideoSection.find(content) : nil }
@@ -259,7 +261,10 @@ struct CardTableShareSheet: View {
     }
 
     private func action(_ title: String, identifier: String, glyph: AnyView, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
+        Button {
+            asked = identifier
+            perform()
+        } label: {
             VStack(spacing: 6) {
                 glyph
                     .frame(width: 44, height: 44)
@@ -276,6 +281,7 @@ struct CardTableShareSheet: View {
             .pointerHighlight()
         }
         .buttonStyle(.plain)
+        .cardShareAtButton($request, asked: asked == identifier)
         .accessibilityIdentifier("cardShareAction.\(identifier)")
     }
 
@@ -451,7 +457,7 @@ enum CardShareStories {
             }
             return "Saved to your photos."
         } catch {
-            let device = await DeviceWords.plainName
+            let device = DeviceWords.plainName
             return "We couldn’t save it to your photos. Check that there’s room on your \(device), then try again."
         }
     }

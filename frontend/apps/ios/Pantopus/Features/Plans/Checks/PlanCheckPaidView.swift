@@ -116,7 +116,7 @@ struct PlanCheckPaidView: View {
     @ViewBuilder private var receiptLine: some View {
         let words = "The receipt is in Mail, under Receipts. \(businessName) sees the payment on its guest list now."
         if let link = check.receipt?.link, !link.isEmpty {
-            Button { onAction(.receipt(link)) } label: { receiptRow(words) }
+            Button { onAction(.receipt(link)) } label: { receiptRow(words).planRowInCard() }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the receipt")
                 .accessibilityIdentifier("planCheckReceipt")

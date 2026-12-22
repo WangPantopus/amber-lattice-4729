@@ -136,6 +136,7 @@ struct PlanChangeScreen: View {
                     .padding(.vertical, Spacing.s2)
                     .frame(minHeight: 52)
                 }
+                .pointerCardHover(cornerRadius: Radii.xl)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Where: \(newPlace?.name ?? plan?.place?.name ?? card.area.label)")
@@ -157,6 +158,7 @@ struct PlanChangeScreen: View {
                     avatarUrl: card.business?.avatarUrl,
                     choosable: locations.count > 1
                 )
+                .placeCardHover(opens: locations.count > 1, isCard: true)
             }
             .buttonStyle(.plain)
             .accessibilityHint(locations.count > 1 ? "Choose another of your business's locations" : "")

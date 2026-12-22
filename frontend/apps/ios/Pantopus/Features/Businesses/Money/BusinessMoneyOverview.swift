@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  The top of the Money hub: the ways to be paid first, Counter QR and Pay link (while pay-links are on) and Send
-//  invoice (finance.manage), then this month's paid out / on its way / tips from the statement (while it's on). Every
-//  figure is the server's cents, formatted.
+//  invoice (finance.manage), then this month's paid out / on its way / tips from the statement (while it's on). On a
+//  wide window each stands over its own column of the hub. Every figure is the server's cents, formatted.
 //
 
 import SwiftUI
@@ -16,13 +16,19 @@ struct BusinessMoneyOverview: View {
     let onSend: @MainActor (BusinessSendTab) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// Two sections of the hub's `WideColumns`.
     var body: some View {
-        VStack(spacing: Spacing.s3) {
-            waysToBePaid
-            if viewModel.showsStatement { month }
+        if !ways.isEmpty {
+            waysToBePaid.placeColumn(.leading, order: 0)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("businessMoney.overview")
+        if viewModel.showsStatement {
+            let gap = ways.isEmpty ? Spacing.s0 : Spacing.s3
+            month
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("businessMoney.overview")
+                .padding(.top, gap)
+                .placeColumn(.trailing, order: 1, trimsTop: gap)
+        }
     }
 
     /// This month at a glance.
@@ -114,13 +120,11 @@ struct BusinessMoneyOverview: View {
     }
 
     /// Side by side, one under the other at the accessibility sizes.
-    @ViewBuilder private var waysToBePaid: some View {
+    private var waysToBePaid: some View {
         let layout = typeSize
             .isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Spacing.s2)) : AnyLayout(HStackLayout(spacing: Spacing.s2))
-        if !ways.isEmpty {
-            layout {
-                ForEach(ways) { way in button(for: way) }
-            }
+        return layout {
+            ForEach(ways) { way in button(for: way) }
         }
     }
 
@@ -138,6 +142,7 @@ struct BusinessMoneyOverview: View {
             .frame(maxWidth: .infinity, minHeight: 68)
             .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

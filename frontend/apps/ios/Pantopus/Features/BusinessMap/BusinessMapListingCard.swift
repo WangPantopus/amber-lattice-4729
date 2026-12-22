@@ -226,6 +226,7 @@ struct BusinessMapListingCard: View {
                             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.primarySolid, lineWidth: 2)
                         )
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("businessMap.card.claim")
@@ -236,6 +237,7 @@ struct BusinessMapListingCard: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessMap.card.report")
@@ -252,6 +254,8 @@ struct BusinessMapListingCard: View {
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessMap.card.retry")

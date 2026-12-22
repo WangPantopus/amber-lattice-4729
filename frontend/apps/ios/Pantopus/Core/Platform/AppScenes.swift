@@ -303,6 +303,8 @@ final class AppScenes {
         } set: { value in
             // A sheet that has just closed says so by this too. By then another window may have opened something new here.
             if let shown = item.wrappedValue, !self.presents(name, id(shown), in: sceneID) { return }
+            // An alert says it closed once more as it leaves. Its window must not stay noted: the next may be another's.
+            if value == nil { self.presenters[name] = nil }
             item.wrappedValue = value
         }
     }

@@ -80,9 +80,11 @@ struct HomeIssuePage: View {
     private func step(_ title: String, to status: String) -> some View {
         PrimaryButton(title: title, isLoading: isSaving) {
             isSaving = true
-            let isSaved = await viewModel.saveStatus(issueId: issueId, status: status)
-            // Before the rows are read again, so the page isn't closed with the row that leaves this tab.
-            if isSaved { besideList?.itemChanged() }
+            if let saved = await viewModel.saveStatus(issueId: issueId, status: status) {
+                viewModel.keep(saved)
+                // Before the rows are read again, so the page isn't closed with the row that leaves this tab.
+                besideList?.itemChanged()
+            }
             isSaving = false
         }
         .accessibilityIdentifier("homeIssuePage_step")
@@ -90,12 +92,14 @@ struct HomeIssuePage: View {
 }
 
 extension HomeIssuesListViewModel {
-    /// An issue's dates and how bad it is, in the order the page lists them.
+    /// How bad an issue is, what it may cost and its dates, in the order the page lists them. The dates say their year,
+    /// which a row leaves out.
     static func facts(_ issue: HomeIssueDTO) -> [KeyFactRow] {
         let facts: [(String, String?)] = [
             ("Severity", issue.severity?.capitalized),
-            ("Reported", formatDateShort(iso: issue.createdAt)),
-            ("Resolved", formatDateShort(iso: issue.resolvedAt))
+            ("Estimate", issue.estimatedCost?.formatted(.currency(code: "USD"))),
+            ("Reported", formatDateShort(iso: issue.createdAt, format: "MMM d, yyyy")),
+            ("Resolved", formatDateShort(iso: issue.resolvedAt, format: "MMM d, yyyy"))
         ]
         return facts.compactMap { label, value in value.map { KeyFactRow(id: label, label: label, value: $0) } }
     }

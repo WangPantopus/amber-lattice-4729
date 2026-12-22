@@ -402,12 +402,11 @@ private extension BusinessPagesView {
     /// Beside the list while no page is open.
     @ViewBuilder var placeholder: some View {
         if case .loaded = viewModel.state {
-            Text("Pick a page to see what's on it.")
-                .scaledFont(15)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(Spacing.s6)
-                .accessibilityIdentifier("businessPages.besidePlaceholder")
+            BesideListNote(
+                icon: .fileText,
+                line: "Pick a page to see what's on it.",
+                identifier: "businessPages.besidePlaceholder"
+            )
         }
     }
 

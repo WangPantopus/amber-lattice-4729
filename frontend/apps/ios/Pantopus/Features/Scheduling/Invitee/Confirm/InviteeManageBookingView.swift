@@ -237,6 +237,7 @@ struct InviteeManageBookingView: View {
                     .strokeBorder(border, lineWidth: 1.5)
             )
             .opacity(disabled ? 0.75 : 1)
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(false) // keep tappable when window-closed → routes to policy-blocked
@@ -280,6 +281,7 @@ struct InviteeManageBookingView: View {
                                 .foregroundStyle(viewModel.accent)
                                 .frame(minHeight: 32)
                                 .hitArea(vertical: 6)
+                                .pointerHighlightsWords()
                         }
                         .buttonStyle(.plain)
                         .disabled(viewModel.actionInFlight)
@@ -300,6 +302,7 @@ struct InviteeManageBookingView: View {
                                     .font(.system(size: 12, weight: .bold))
                                     .foregroundStyle(viewModel.accent)
                             }
+                            .pointerHighlightsWords()
                         }
                         .buttonStyle(.plain)
                         .padding(.top, Spacing.s1)
@@ -344,6 +347,7 @@ struct InviteeManageBookingView: View {
                                 .font(.system(size: 11.5, weight: .bold))
                                 .foregroundStyle(viewModel.accent)
                         }
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("scheduling.inviteeManageBooking.contactHost")
@@ -397,6 +401,8 @@ struct InviteeManageBookingView: View {
                         .foregroundStyle(Theme.Color.appTextStrong)
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
+                        .clickTakesAll()
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.inviteeManageBooking.expiredContactHost")

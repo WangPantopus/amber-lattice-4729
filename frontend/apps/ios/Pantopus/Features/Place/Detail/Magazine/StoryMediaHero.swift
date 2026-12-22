@@ -139,6 +139,7 @@ struct StoryMediaHero: View {
                         .multilineTextAlignment(.leading)
                         .lineLimit(2)
                         .hitArea(vertical: Spacing.s3)
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(words)

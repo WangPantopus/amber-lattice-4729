@@ -270,6 +270,7 @@ struct PlansTodayCards: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(Rectangle())
+                .planRowInCard()
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
