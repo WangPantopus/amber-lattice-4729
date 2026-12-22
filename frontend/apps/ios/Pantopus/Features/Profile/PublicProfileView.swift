@@ -50,6 +50,8 @@ public struct PublicProfileView: View {
     @State var showSignOutConfirm = false
     /// Text for the system share sheet (your month, your invite link).
     @State var shareText: String?
+    /// What a sheet asked to share, until it has gone (`openWaitingShare`).
+    @State var waitingShare: WaitingShare?
     /// A Christmas card can go to this person now (cards open, and the send
     /// flow's "Who it's for" finds them): "Send a card" shows.
     @State var canSendCard = false
@@ -176,22 +178,20 @@ public struct PublicProfileView: View {
             isPresented: Binding(
                 get: { usernameShare != nil },
                 set: { if !$0 { usernameShare = nil } }
-            )
+            ),
+            onDismiss: openWaitingShare
         ) {
             if let usernameShare {
                 UsernameShareSheet(
                     model: usernameShare,
                     onShareAsIs: {
-                        let url = viewModel.profileShareURL
+                        waitingShare = viewModel.profileShareURL.map { .link($0) }
                         self.usernameShare = nil
-                        shareAfterSheet(url)
                     },
                     onSaved: { username in
+                        waitingShare = URL(string: InviteLinks.profileURLString(username: username)).map { .link($0) }
                         self.usernameShare = nil
-                        Task {
-                            await viewModel.refresh()
-                            shareAfterSheet(URL(string: InviteLinks.profileURLString(username: username)))
-                        }
+                        Task { await viewModel.refresh() }
                     }
                 )
             }
@@ -316,7 +316,7 @@ public struct PublicProfileView: View {
             previewCover(audience)
                 .sheetLeavesScreenColumn()
         }
-        .sheet(isPresented: $showMonth) { monthSheet }
+        .sheet(isPresented: $showMonth, onDismiss: openWaitingShare) { monthSheet }
         .systemShareSheet(isPresented: Binding(get: { shareText != nil }, set: { if !$0 { shareText = nil } })) {
             shareText.map { [$0] } ?? []
         }
@@ -490,14 +490,15 @@ public struct PublicProfileView: View {
         }
     }
 
-    /// The share sheet can't present while the username sheet is still
-    /// going away, so it opens a moment later.
-    private func shareAfterSheet(_ url: URL?) {
-        guard let url else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(600))
-            shareURL = url
+    /// A share asked for in a sheet (the username's, your month's) can't present while that sheet is still going away:
+    /// it opens once it has gone.
+    private func openWaitingShare() {
+        switch waitingShare {
+        case let .link(url): shareURL = url
+        case let .words(text): shareText = text
+        case nil: break
         }
+        waitingShare = nil
     }
 
     // MARK: - Someone's profile (11-01 redesign)
@@ -973,6 +974,14 @@ public struct PublicProfileView: View {
             onOpenMessages(payload.profile)
         }
     }
+}
+
+/// What a sheet over the profile asked to share, for once it has gone.
+enum WaitingShare {
+    /// The profile's link.
+    case link(URL)
+    /// Your month's words.
+    case words(String)
 }
 
 /// The bar over a page that loads or can't: the preview's banner while you look as someone else, else the top bar.

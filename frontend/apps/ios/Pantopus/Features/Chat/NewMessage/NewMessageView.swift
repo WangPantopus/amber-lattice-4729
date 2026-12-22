@@ -292,12 +292,12 @@ public struct NewMessageView: View {
                             .padding(.leading, 14)
                     }
                 }
-                .cardLook(cards, cornerRadius: Radii.xl)
+                .cardLook(cards, cornerRadius: Radii.xl, hairline: true)
                 .padding(.bottom, cards ? 10 : Spacing.s0)
                 .padSectionColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
             }
         }
-        .cardLook(!cards, cornerRadius: Radii.xl)
+        .cardLook(!cards, cornerRadius: Radii.xl, hairline: true)
         // Its own container: the cards' order counts within their section, so VoiceOver reads one section after the
         // other.
         .accessibilityElement(children: .contain)
@@ -313,7 +313,7 @@ private extension NewMessageView {
                 WideColumns {
                     ForEach(0..<6, id: \.self) { index in
                         rowSkeleton.frame(minHeight: 68)
-                            .cardLook(true, cornerRadius: Radii.xl)
+                            .cardLook(true, cornerRadius: Radii.xl, hairline: true)
                             .padding(.bottom, 10)
                             .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
                     }

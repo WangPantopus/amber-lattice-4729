@@ -93,8 +93,9 @@ struct ProfilePieceSheet: View {
     }
 
     private var skeleton: some View {
-        halves(spacing: Spacing.s3) {
-            let height = sideBySide ? ProfilePieceGallery.besideHeight(sideWidth) : 290
+        let layout = halves(spacing: Spacing.s3)
+        let height = sideBySide ? ProfilePieceGallery.besideHeight(sideWidth) : 290
+        return layout {
             Shimmer(height: height, cornerRadius: sideBySide ? Radii.xl : 0)
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(width: 220, height: 24, cornerRadius: Radii.sm)
@@ -114,7 +115,8 @@ struct ProfilePieceSheet: View {
         let others = piece.attachments.filter { $0.kind != "photo" }
         // Side by side: the gallery at its side's width and the words beside it. The same two views either way, so the
         // chosen picture stays.
-        return halves(spacing: Spacing.s4) {
+        let layout = halves(spacing: Spacing.s4)
+        return layout {
             ProfilePieceGallery(summary: summary, items: shown, besideWidth: sideBySide ? sideWidth : nil) { index in
                 viewing = ProfilePieceViewing(items: shown.compactMap(Self.mediaItem), start: index)
             }
