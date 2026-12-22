@@ -73,7 +73,7 @@ function body(): string {
     '- Place: the public record of any U.S. address in plain words; every fact names its source.',
     '- Today: the sky over your house and the day under it; what is due at home, shared with everyone who lives there.',
     '- Mail: a mailbox for your home, on your phone; mail arrives once each morning at 7:00, stamped and sealed.',
-    '- Christmas cards: written, signed and sealed by hand on the website or in the app, and opened in any browser. No account is needed to make one by link or to open one.',
+    '- Cards for Christmas, the New Year and saying thank you: written, signed and sealed by hand on the website, and opened in any browser. A New Year card can stay sealed until midnight where its reader is. No account is needed to make one by link or to open one.',
     '- Pulse: questions, recommendations, events and good news from around you, as a list or on a map. No crime alerts.',
     '- Support Train: organize meals and help for a household after a new baby, a surgery or a loss.',
     '- Plans: make plans with friends, family and the people nearby; the exact spot shows once the host says yes.',

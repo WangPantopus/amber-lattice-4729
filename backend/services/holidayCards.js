@@ -14,6 +14,7 @@
 const crypto = require('crypto');
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
+const cardOccasions = require('./cardOccasions');
 const { cardImprovementsOn, cardEverydayOn } = require('../utils/featureFlags');
 
 const CARD_TAG = 'holiday_card';
@@ -587,19 +588,26 @@ function sendingOpen(timeZone, now = new Date()) {
 }
 /** What a thank-you card sent in this year prints under its picture. */
 const thankYouStrip = (year) => `THANK YOU, ${year}`;
-/** The kind a design is, with its words: THANK_YOU, EVERYDAY_PHOTO, or null for a Christmas card (which has no kind). */
+/**
+ * The kind a card is, with its words: its occasion's (services/cardOccasions), THANK_YOU, EVERYDAY_PHOTO, or null for a
+ * Christmas card (which has no kind). The occasion a card says it is for comes first: a New Year card may carry a
+ * painting the Christmas cards have too. A design id alone works for a picture only one kind has.
+ */
 const kindOf = (cardOrDesign) => {
   const id = cardOrDesign?.design || cardOrDesign;
+  const occasion = cardOccasions.occasionOf(cardOrDesign?.occasion || cardOccasions.ownDesign(id)?.occasion);
+  if (occasion) return occasion;
   return isThankYouDesign(id) ? THANK_YOU : isEverydayPhotoDesign(id) ? EVERYDAY_PHOTO : null;
 };
 // The strip: the short line a card prints under its picture, which the apps print as sent (front, back footer, link
 // page, share picture). A card of a kind has one by default, from the year it was sent: "THANK YOU, 2027" on a
-// thank-you card, the year alone ("2027") on the year-round photo card. A card may also carry one of its own
+// thank-you card, the year alone ("2027") on the year-round photo card, an occasion's own words and the year it is for
+// ("HAPPY NEW YEAR, 2027", cardOccasions). A card may also carry one of its own
 // (`mail_extracted.card.strip`, the server's alone), which then is what every read says: so a later change here can
 // give a card another strip (an occasion's) and no app changes. A Christmas card without one has no `strip` on its
 // reads and is drawn as ever.
 const STRIP_LIMIT = 40;
-const defaultStrip = (kind, year) => (kind === THANK_YOU ? thankYouStrip(year) : String(year));
+const defaultStrip = (kind, year) => (kind === THANK_YOU ? thankYouStrip(year) : kind.strip ? `${kind.strip}, ${year}` : String(year));
 function stripOf(card) {
   const own = typeof card?.strip === 'string' ? card.strip.replace(/\s+/g, ' ').trim() : '';
   if (own) return [...own].slice(0, STRIP_LIMIT).join('');
@@ -702,15 +710,36 @@ function pickableDesign(id) {
  */
 function designOf(id) {
   if (isEverydayPhotoDesign(id)) return EVERYDAY_PHOTO_CARD;
-  return isPhotoCardDesign(id) ? PHOTO_CARD : (THANK_YOU_BY_ID.get(String(id || '')) || designById(id));
+  return isPhotoCardDesign(id) ? PHOTO_CARD : pictureDesign(id);
 }
 /**
- * A design whose own picture may show before a card is opened (its email's picture, its link's page): a catalog card
- * or a thank-you card. Never the photo card, whose front is the sender's own photo.
+ * A design whose own picture may show before a card is opened (its email's picture, its link's page): a catalog card,
+ * a thank-you card or one of an occasion's own. Never the photo card, whose front is the sender's own photo.
  */
 function pictureDesign(id) {
-  return THANK_YOU_BY_ID.get(String(id || '')) || designById(id);
+  return THANK_YOU_BY_ID.get(String(id || '')) || cardOccasions.ownDesign(id) || designById(id);
 }
+
+// ---- Cards for other days than Christmas (services/cardOccasions: the rows, their days and their words) ----
+
+/** One of an occasion's pictures, with the line it prints there; null when this occasion doesn't have it. */
+function occasionDesign(occasion, id) {
+  const row = occasion?.designs.find((design) => design.id === String(id || ''));
+  const design = row && pictureDesign(row.id);
+  return design ? { ...design, caption: row.caption } : null;
+}
+/** The public list's `occasions` (GET /cards/designs): each with its pictures, and whether it can be sent by `timeZone`. */
+function occasionsPublic(timeZone, now = new Date()) {
+  return cardOccasions.occasions().map((occasion) => {
+    const { kind, slug, name, plural, entry, envelope, year, opens_on, closes_on, sealed_day } = occasion;
+    return { kind, slug, name, plural, entry, envelope, year, strip: defaultStrip(occasion, year), opens_on, closes_on, sealed_day,
+      open: cardOccasions.sendingWindow(occasion, timeZone, now) === 'open',
+      designs: occasion.designs.map((row) => occasionDesign(occasion, row.id))
+        .map((design) => ({ id: design.id, number: design.number, caption: design.caption, paper: design.paper, table: design.table, mood: design.mood, credit: listedCredit(design) })) };
+  });
+}
+/** A card that opens on the website alone, on its link's page: an occasion's. It can't be saved to a mailbox. */
+const isWebOnly = (mail) => Boolean(mail?.mail_extracted?.card?.occasion);
 
 function isCard(mail) {
   return Boolean(mail?.mail_extracted?.card?.design);
@@ -822,19 +851,29 @@ function isByLink(mail) {
 }
 
 /** What a send asked for, as one digest: the same request ID with other content asks for another card. */
-function requestDigest({ design, message, arrival, toUserId, toEmail, signature = null, media = null, travel = false, toName = null, front = null }) {
+function requestDigest({ design, message, arrival, toUserId, toEmail, signature = null, media = null, travel = false, toName = null, front = null, occasion = null, sealed = false }) {
   // A signed card's strokes count too, and a card's own photo and voice (their ids and the photo's description),
   // whether it travels (card_travel), and the name on a link's envelope; a card without them has the digest it always had.
   const parts = [design, message, arrival, toUserId || null, toEmail || null, ...(signature ? [signature] : []),
     ...(media ? [{ media }] : []), ...(travel ? [{ travel: true }] : []), ...(toName ? [{ to_name: toName }] : []),
-    // A photo card's frame and line; a card without them has the digest it always had.
-    ...(front ? [{ front }] : [])];
+    // A photo card's frame and line; a card without them has the digest it always had. An occasion's card, its
+    // occasion and whether it's sealed until the day.
+    ...(front ? [{ front }] : []), ...(occasion ? [{ occasion, sealed }] : [])];
   return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
-/** Whether this card is still sealed: its note stays on the server until `sealed_until`. */
-function isSealed(mail, now = new Date()) {
-  const until = mail?.mail_extracted?.card?.sealed_until;
+/**
+ * When this card's seal lifts (an ISO string), or null when it has none. One sealed until a day begins (`sealed_day`, an
+ * occasion's) opens at midnight where its reader is, so with their time zone it is that midnight; without one, its
+ * sender's (`sealed_until`), as for every other card.
+ */
+function sealLifts(card, timeZone = null) {
+  return (card?.sealed_day && timeZone && cardOccasions.dayBegins(card.sealed_day, timeZone)) || card?.sealed_until || null;
+}
+
+/** Whether this card is still sealed for a reader in this time zone: its note stays on the server until it lifts. */
+function isSealed(mail, now = new Date(), timeZone = null) {
+  const until = sealLifts(mail?.mail_extracted?.card, timeZone);
   return Boolean(until) && Date.parse(until) > now.getTime();
 }
 
@@ -1082,12 +1121,15 @@ function emailSendAt(mail) {
   return mail?.escrow_status === 'pending' && email?.state === 'scheduled' && email.send_at ? email.send_at : null;
 }
 
-/** The card as the apps read it on a piece (mailPiece.present), or null when the piece isn't a card. */
-function cardView(mail, now = new Date()) {
+/**
+ * The card as the apps read it on a piece (mailPiece.present), or null when the piece isn't a card. `timeZone`: its
+ * reader's, for a card that opens at midnight where they are (sealLifts).
+ */
+function cardView(mail, now = new Date(), timeZone = null) {
   if (!isCard(mail)) return null;
   const card = mail.mail_extracted.card;
   const design = designOf(card.design);
-  const sealed = isSealed(mail, now);
+  const sealed = isSealed(mail, now, timeZone);
   return {
     design: card.design,
     number: design?.number ?? null,
@@ -1110,7 +1152,7 @@ function cardView(mail, now = new Date()) {
     // A thank-you card: what it is, its name, the line under its picture and its envelope. A Christmas card has none.
     ...kindFields(card),
     arrival: card.arrival || null,
-    sealed_until: card.sealed_until || null,
+    sealed_until: sealLifts(card, timeZone),
     sealed,
     // The whole verse printed on a nativity picture ("Read the verse"); like the picture, not before a seal lifts.
     verse: (!sealed && design?.verse) || null,
@@ -1461,6 +1503,7 @@ module.exports = {
   PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, photoCardMood, frontOf, designOf, joinedFor,
   THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
   kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,
+  occasionDesign, occasionsPublic, isWebOnly, sealLifts,
   EVERYDAY_PHOTO_CARD, EVERYDAY_PHOTO, isEverydayPhotoDesign, everydayPhotoOpen, everydayPhotoControls, everydayPhotoPublic,
   kindOf, tagOf, stripOf,
   SIGNATURE_BOX, SIGNATURE_MAX_BYTES, cleanSignature, signatureOf, mediaOf, mediaView,

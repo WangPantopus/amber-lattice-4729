@@ -14,6 +14,10 @@ export type MadeCard = {
   at: number;
   /** Its link was shared from here, or only copied (which may never have been pasted). */
   handedOn?: 'shared' | 'copied';
+  /** A card for another day (cardOccasions): the server's name for it ("New Year card"), its kind, and when it opens (ISO). */
+  kind?: string;
+  name?: string;
+  opensAt?: string;
 };
 
 const KEY = 'pantopus:cards-made-here';

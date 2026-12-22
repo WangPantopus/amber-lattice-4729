@@ -120,9 +120,9 @@ function SampleCardTable({
   );
 }
 
-const withRef = (path: string, ref: string | null) => (ref ? `${path}?ref=${encodeURIComponent(ref)}` : path);
+export const withRef = (path: string, ref: string | null) => (ref ? `${path}?ref=${encodeURIComponent(ref)}` : path);
 
-function TablePage({ table, children }: { table?: string | null; children: ReactNode }) {
+export function TablePage({ table, children }: { table?: string | null; children: ReactNode }) {
   const edge = tableEdge(table ?? SLATE);
   return (
     <main className={styles.page} style={{ backgroundColor: edge }} data-testid="publicCards">
@@ -140,12 +140,12 @@ function TablePage({ table, children }: { table?: string | null; children: React
 }
 
 // Under it, the way on from a card to the rest of Pantopus: the guide to sending one, what it costs, the app and help.
-function Foot({ className = '' }: { className?: string }) {
+export function Foot({ className = '', guide = true }: { className?: string; /** The guide is to Christmas cards: another day's page leaves it out. */ guide?: boolean }) {
   return (
     <div className={`${styles.foot} ${className}`}>
       <p>Pantopus — your household, organized. <Link href="/start">What is Pantopus?</Link></p>
       <nav className={styles.footLinks} aria-label="More of Pantopus">
-        <Link href="/guides/how-to-send-a-christmas-card-online">How to send a Christmas card online</Link>
+        {guide ? <Link href="/guides/how-to-send-a-christmas-card-online">How to send a Christmas card online</Link> : null}
         <Link href="/mail">Mail</Link>
         <Link href="/pricing">Pricing</Link>
         <Link href="/download">Get the app</Link>
@@ -505,12 +505,15 @@ export function PublicCardsPage({
   improved = false,
   mediaFreeLimit = null,
   guestSend = false,
+  next = null,
 }: {
   designs: PublicDesign[];
   collections: PublicCollection[];
   inviteCode: string | null;
   store?: PublicCardsStore | null;
   freeCards?: number | null;
+  /** The next day's cards (OccasionBand), above the title; null while there are none. */
+  next?: ReactNode;
   /** All cards this Christmas (travelling card Part 8, D3): a small map and its line, drawn by the page; null while it's off. */
   goal?: ReactNode;
   year?: number;
@@ -531,6 +534,7 @@ export function PublicCardsPage({
   return (
     <TablePage>
       <div className={styles.all}>
+        {next}
         <header className={styles.allHead}>
           <h1>Christmas cards</h1>
           <AllCardsLine improved={improved} guestSend={guestSend} />
@@ -640,9 +644,12 @@ export function PublicShelvesPage({
   improved = false,
   mediaFreeLimit = null,
   guestSend = false,
+  next = null,
 }: {
   designs: PublicDesign[];
   collections: PublicCollection[];
+  /** The next day's cards (OccasionBand), above the title; null while there are none. */
+  next?: ReactNode;
   /** The opening row's order of collections (the server's `opening`, SPEC E2). */
   opening?: string[] | null;
   inviteCode: string | null;
@@ -693,6 +700,7 @@ export function PublicShelvesPage({
   return (
     <TablePage>
       <div className={`${styles.all} ${styles.shelves}`} data-testid="publicShelves">
+        {next}
         <header className={styles.shelvesHead}>
           <div>
             <h1>Christmas cards</h1>

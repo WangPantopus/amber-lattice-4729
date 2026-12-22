@@ -49,6 +49,12 @@ export interface EscrowedMailView {
       guest?: boolean;
       /** Someone signed out can send a card of their own from its public page (server switch CARD_GUEST_SEND). */
       guest_send?: boolean;
+      /**
+       * A card for another day (`kind: 'new_year'`): it opens on its link's page and is never saved to a mailbox. Sealed,
+       * its `sealed_until` is midnight where the reader is, as `opens_day` begins; `now` is the server's clock to count
+       * down by, and `send` is the page to make one of these cards on, while they can be sent.
+       */
+      web_only?: boolean; now?: string; send?: string; opens_day?: string;
       /** A card that travels (server key card_travel): its envelope's postmarks, the towns and the miles it came. */
       travel?: { postmarks: { town: string; state: string | null; on: string }[]; towns: number; miles: number } } | null;
   };
@@ -73,6 +79,8 @@ export interface GuestOpenCardResponse {
     year: number;
     sealed: boolean;
     sealed_until?: string | null;
+    /** The server's clock, on a card for another day that is still sealed. */
+    now?: string;
     verse?: string | null;
     /** A museum painting's artist, date and museum (HolidayCardDesign.credit); never printed on the card. */
     credit?: string | null;
@@ -254,10 +262,12 @@ export async function uploadVoicePostscript(
 export async function getEscrowedMailPublic(
   mailId: string,
   token: string,
+  /** The reader's time zone: a card for another day opens at midnight there. */
+  timeZone?: string,
 ): Promise<EscrowedMailView> {
   return get<EscrowedMailView>(
     `/api/mailbox/claim/${encodeURIComponent(mailId)}`,
-    { token },
+    { token, ...(timeZone ? { tz: timeZone } : {}) },
   );
 }
 
@@ -268,10 +278,11 @@ export async function getEscrowedMailPublic(
 export async function openEscrowedCardGuest(
   mailId: string,
   token: string,
+  timeZone?: string,
 ): Promise<GuestOpenCardResponse> {
   return post<GuestOpenCardResponse>(
     `/api/mailbox/claim/${encodeURIComponent(mailId)}/open`,
-    { token },
+    { token, ...(timeZone ? { time_zone: timeZone } : {}) },
   );
 }
 
@@ -285,11 +296,14 @@ export interface GuestCardDraft {
   to_name?: string | null;
   signature?: CardSignature | null;
   time_zone?: string | null;
+  /** A card for another day ("new_year"), sealed until it begins where the reader is unless `seal` is false. */
+  occasion?: string;
+  seal?: boolean;
   /** One per card: a repeat (a double tap, a lost answer) answers the card it made. */
   request_id: string;
 }
 /** Its short link to share, and `keep`, the sender's own key to take it back, kept only in their browser. */
-export interface GuestCardMade { card: { id: string; design: string | null; to_name: string | null; status: string }; link: string; keep: string }
+export interface GuestCardMade { card: { id: string; design: string | null; to_name: string | null; status: string; opens_at?: string | null }; link: string; keep: string }
 
 /** Make a card without an account and get its link. Nothing is emailed or texted to anyone. */
 export async function makeGuestCard(draft: GuestCardDraft): Promise<GuestCardMade> {

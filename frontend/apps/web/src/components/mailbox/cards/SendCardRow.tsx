@@ -6,14 +6,17 @@
 // arrives. Nothing shows while cards are off, closed or still loading; every
 // other way in to a card follows this row's rule (cardDoors useOpenCards). On
 // a day with no mail the top card invites you instead, and this row steps
-// aside (TABCARD 2b).
+// aside (TABCARD 2b). Under it, while another day's cards can be made (New
+// Year's), the way to their page.
 // ============================================================
 
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import type { HolidayCards } from '@pantopus/api';
 import { CARD_PAPER, CARD_PAPER_HOVER, CARD_PAPER_QUIET, CARD_PAPER_TEXT, cardPicture, shortDay, WAX } from './cardArt';
+import { launchFeatures } from '@/lib/featureFlags';
 import { cardEntry, useEmptyDayCard, useOpenCards } from './cardDoors';
+import { dayBeginsHere, occasionWords } from './cardOccasions';
 
 const FAN = ['christmas-2026-01', 'christmas-2026-08', 'christmas-2026-15'];
 
@@ -36,10 +39,41 @@ function stampsLine(stamps: HolidayCards['stamps']): string {
   return `Pick a picture and write a note. ${stamps.available} ${stamps.available === 1 ? 'stamp' : 'stamps'} left.`;
 }
 
+const ROW = `mx-3 mt-3 flex items-center gap-3 rounded-xl px-3.5 py-3 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d] ${CARD_PAPER} ${CARD_PAPER_HOVER}`;
+
 export default function SendCardRow() {
   const data = useOpenCards();
   const emptyDay = useEmptyDayCard();
-  if (!data || emptyDay) return null;
+  if (!data) return null;
+  return (
+    <>
+      {emptyDay ? null : <CardRow data={data} />}
+      {launchFeatures.cardTable ? data.occasions?.map((occasion) => <OccasionRow key={occasion.kind} {...occasion} />) : null}
+    </>
+  );
+}
+
+/** Another day's cards (cardOccasions), made on their own page and handed on by link. */
+function OccasionRow({ kind, slug, sealed_day: day }: { kind: string; slug: string; sealed_day: string | null }) {
+  const words = occasionWords(kind);
+  if (!words) return null;
+  const { band } = day && Date.now() < dayBeginsHere(day) ? words.before : words.after;
+  return (
+    <Link href={`/cards/${slug}`} className={ROW} data-testid={`mailOccasionCards.${slug}`}>
+      <span aria-hidden className="flex w-[62px] flex-shrink-0 justify-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={cardPicture(words.bandPicture, 'thumb')} alt="" className="w-[44px] rounded-[2px] shadow-[0_3px_8px_rgba(60,40,10,0.28)]" style={{ transform: 'rotate(-3deg)' }} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-semibold leading-5" style={{ color: WAX }}>{band.title}</span>
+        <span className={`block text-[13px] leading-[18px] ${CARD_PAPER_TEXT}`}>{band.line}. Free, by link.</span>
+      </span>
+      <ChevronRight className={`h-5 w-5 flex-shrink-0 ${CARD_PAPER_QUIET}`} aria-hidden />
+    </Link>
+  );
+}
+
+function CardRow({ data }: { data: HolidayCards }) {
   const today = data.today && data.today.status !== 'withdrawn' ? data.today : null;
 
   let line = data.postage_enabled ? stampsLine(data.stamps) : 'Pick a picture and write a note. One card a day.';
@@ -53,7 +87,7 @@ export default function SendCardRow() {
   return (
     <Link
       href="/app/mailbox/cards"
-      className={`mx-3 mt-3 flex items-center gap-3 rounded-xl px-3.5 py-3 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1d1d] ${CARD_PAPER} ${CARD_PAPER_HOVER}`}
+      className={ROW}
     >
       <span aria-hidden className="relative h-[54px] w-[62px] flex-shrink-0">
         {(today ? [today.design] : fanOf(data)).map((design, index, all) => (

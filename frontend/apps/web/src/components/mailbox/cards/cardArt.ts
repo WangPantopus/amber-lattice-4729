@@ -136,6 +136,13 @@ export function postmarkDay(when: string | null | undefined): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase();
 }
 
+/** The postmark's year: the year it was mailed, by the same clock as its day; `year` (the card's own) when there's no day.
+ *  They differ on a New Year card, mailed in December for the year it brings in. */
+export function postmarkYear(when: string | null | undefined, year: number): number {
+  const date = when ? new Date(when.length === 10 ? `${when}T12:00:00` : when) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.getFullYear() : year;
+}
+
 /** Days from now until `iso`, counted by calendar day in this browser. */
 export function daysUntil(iso: string, now = new Date()): number {
   const at = new Date(iso);

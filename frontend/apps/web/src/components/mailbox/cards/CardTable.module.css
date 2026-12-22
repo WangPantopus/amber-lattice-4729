@@ -128,8 +128,9 @@
 .sealedMark {
   position: absolute; left: 50%; top: 74%; transform: translate(-50%, -50%) rotate(-7deg); border: calc(var(--ew) * 0.007) double #ecd7a4;
   padding: calc(var(--ew) * 0.018) calc(var(--ew) * 0.03); font: 700 calc(var(--ew) * 0.04) / 1.18 var(--serif); letter-spacing: 0.11em;
-  color: #ecd7a4; text-align: center; text-transform: uppercase; border-radius: calc(var(--ew) * 0.012); white-space: nowrap;
+  color: #ecd7a4; text-align: center; text-transform: uppercase; border-radius: calc(var(--ew) * 0.012); white-space: pre;
 }
+.stage[data-envelope='cream'] .sealedMark { border-color: #a5352b; color: #a5352b; }
 
 /* The card */
 .card {

@@ -426,6 +426,12 @@ export interface FunnelCardCounts {
   loop: number | null;
 }
 
+/** One other day's cards ("New Year cards"), in the window's totals too. */
+export interface FunnelCardOccasion extends FunnelCardCounts {
+  kind: string;
+  name: string;
+}
+
 /** Around you for the last 7 or 30 days: distinct people who opened it, opens, and what its posts got. */
 export interface FunnelAroundYouCounts {
   people: number;
@@ -473,7 +479,7 @@ export interface FunnelSummary {
   plans: { events: Record<string, number>; rates: Record<string, number | null> };
   activation: { cohort_users: number; activated_users: number; matured_users: number; activated_matured_users: number;
     pending_users: number; matured_rate: number | null; truncated: boolean };
-  cards: FunnelCardCounts & { days: (FunnelCardCounts & { day: string })[] };
+  cards: FunnelCardCounts & { days: (FunnelCardCounts & { day: string })[]; occasions?: FunnelCardOccasion[] };
   /** Null when it couldn't be read; absent from older servers. */
   around_you?: { last_7_days: FunnelAroundYouCounts; last_30_days: FunnelAroundYouCounts } | null;
   /** Absent from older servers. */
