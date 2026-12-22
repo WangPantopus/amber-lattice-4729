@@ -70,13 +70,23 @@ extension View {
     ///
     /// Put it on the whole composer, around its text box: a drop right on a text box is the text box's own (it
     /// takes text and links). Nothing arrives if the screen closes or the account changes while photos load.
+    ///
+    /// `isLoading` is true from a drop until its photos have been handed over or couldn't be read, for a button that has
+    /// to wait for them (Send, "Seal it").
     func acceptsDroppedPhotos(
         limit: Int,
         enabled: Bool = true,
         cornerRadius: CGFloat = Radii.lg,
+        isLoading: Binding<Bool>? = nil,
         perform: @escaping @MainActor ([DroppedPhoto]) -> Void
     ) -> some View {
-        modifier(AcceptsDroppedPhotos(limit: limit, enabled: enabled, cornerRadius: cornerRadius, perform: perform))
+        modifier(AcceptsDroppedPhotos(
+            limit: limit,
+            enabled: enabled,
+            cornerRadius: cornerRadius,
+            isLoading: isLoading,
+            perform: perform
+        ))
     }
 }
 
@@ -84,6 +94,7 @@ private struct AcceptsDroppedPhotos: ViewModifier {
     let limit: Int
     let enabled: Bool
     let cornerRadius: CGFloat
+    let isLoading: Binding<Bool>?
     let perform: @MainActor ([DroppedPhoto]) -> Void
     @State private var targeted = false
     @State private var loading = false
@@ -125,12 +136,15 @@ private struct AcceptsDroppedPhotos: ViewModifier {
         let images = Array(providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }.prefix(limit))
         guard !images.isEmpty else { return false }
         loading = true
+        isLoading?.wrappedValue = true
         failed = 0
         let life = life
         let generation = AuthManager.shared.requestSessionGeneration
         let perform = perform
         let batch = DroppedPhotoBatch(count: images.count) { photos, missing in
             loading = false
+            // Last: by then the photos are the composer's, so a button that waited sends them too.
+            defer { isLoading?.wrappedValue = false }
             guard life.isShown, AuthManager.shared.requestSessionGeneration == generation else { return }
             if !photos.isEmpty { perform(photos) }
             failed = missing
