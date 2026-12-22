@@ -79,9 +79,18 @@ const coupons = () => require('../coupons/offerRedemptions');
 function isPersonWay(invoice) {
   return ['person_request', 'person_pay'].includes(wayOf(invoice));
 }
+/** A house's payment on a Crew Day's link (crewDayLinks): a row of its own, as at the counter. */
+function isCrewDay(invoice) {
+  return Boolean(invoice.crew_day_link_id);
+}
+/** How a payment came in, for what is kept and said about it: a Crew Day's house never paid at a counter. */
+function cameBy(invoice) {
+  return isCrewDay(invoice) ? 'crew_day' : wayOf(invoice);
+}
 function soldTypeOf(invoice) {
-  // A person's request is priced as a business's invoice to its own customer: 2% plus the card fee.
-  return wayOf(invoice) === 'invoice' || isPersonWay(invoice) ? 'invoice' : 'pay_link';
+  // A person's request is priced as a business's invoice to its own customer: 2% plus the card fee. A Crew Day's house
+  // is priced as the invoice the crew would have sent it.
+  return wayOf(invoice) === 'invoice' || isPersonWay(invoice) || isCrewDay(invoice) ? 'invoice' : 'pay_link';
 }
 
 // ── The server's quote ───────────────────────────────────────
@@ -180,12 +189,12 @@ function quote(invoice, businessName, { tipCents = 0, coupon = null } = {}) {
 /**
  * The payer's mail coupon on this invoice: what it takes off (services/coupons couponForSale; nothing is written), or
  * the refusal the payer is shown. A coupon comes off a business's invoice, pay-link or counter payment; never a person's
- * request, a plan's check or a quote's deposit or bill.
+ * request, a plan's check, a quote's deposit or bill, or the price a street was given for its Crew Day.
  * @returns {Promise<null | { redemption: object, discountCents: number, netSaleCents: number, taxCents: number, label: string }>}
  */
 async function couponFor(invoice, payerId, offerRedemptionId) {
   if (!offerRedemptionId) return null;
-  if (isPersonWay(invoice) || invoice.plan_post_id || invoice.quote_id) {
+  if (isPersonWay(invoice) || isCrewDay(invoice) || invoice.plan_post_id || invoice.quote_id) {
     throw fail(409, 'COUPON_NOT_APPLICABLE', "A coupon can't be used on this payment.");
   }
   return coupons().couponForSale({
@@ -309,6 +318,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   }
 
   const svc = stripeService();
+  // A Crew Day's house: who brought it depends on who pays, so a guest who corrects their email may be priced anew.
+  const crewDayBasis = isCrewDay(invoice) ? await require('./crewDayLinks').basisFor(invoice, viewer) : null;
   // One live payment per invoice.
   if (invoice.payment_id) {
     const existing = await readPayment(invoice.payment_id);
@@ -341,13 +352,13 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
       }
       if (intent && RESUMABLE_INTENT_STATUSES.has(intent.status)) {
         if (intent.amount === priced.total_cents && (existing.tip_cents || 0) === tip && intent.client_secret
-          && couponOf(existing) === (coupon?.redemption.id || null)) {
+          && couponOf(existing) === (coupon?.redemption.id || null) && (!crewDayBasis || existing.fee_basis === crewDayBasis)) {
           if (guest) await guestCheckout.correctPayment(existing.id, guest);
           // The same sheet again: its hold on the coupon starts over.
           await holdCoupon(coupon, { paymentId: existing.id, paymentIntentId: existing.stripe_payment_intent_id }, invoice, viewer, { letGo: false });
           return sheetFor(existing, intent.client_secret, priced, invoice);
         }
-        // Another total: this intent is let go at Stripe before another is made, or nothing is made.
+        // Another total or rate: this intent is let go at Stripe before another is made, or nothing is made.
         try {
           await svc.cancelAuthorization(existing.id);
         } catch (err) {
@@ -372,13 +383,14 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   // deposit, or the bill of a quote with no deposit) is charged at the basis it was made with (quotes.quoteFeeBasis, as
   // its preview showed): it never changes between the quote and the payment. Any other invoice sent at the business's own
   // rate keeps it too: its form showed that rate, and a customer marked since as one Pantopus brought (crewDayHouseholds)
-  // never makes it dearer.
+  // never makes it dearer. A house on a Crew Day's link is one Pantopus brought, unless it had bought from the crew before.
   const quoteBasis = invoice.quote_id
     ? (!isDeposit(invoice) && await quotes().feeBasisOf(invoice.quote_id)) || invoice.fee_basis || null
     : null;
-  const basis = quoteBasis || (way === 'invoice' && invoice.fee_basis !== 'own'
-    ? await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, lead: Boolean(invoice.gig_id) })
-    : 'own');
+  let basis = crewDayBasis || quoteBasis || 'own';
+  if (!crewDayBasis && !quoteBasis && way === 'invoice' && invoice.fee_basis !== 'own') {
+    basis = await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, lead: Boolean(invoice.gig_id) });
+  }
   // A person's name never goes on the payer's card statement.
   const suffix = person ? null : statementSuffix(businessName);
   const prior = invoice.stripe_payment_intent_id || 'first';
@@ -406,7 +418,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     amount: priced.total_cents,
     paymentMethodId: paymentMethodId || undefined,
     metadata: {
-      type: 'invoice_payment', invoice_id: invoice.id, business_user_id: invoice.business_user_id, way_in: way,
+      type: 'invoice_payment', invoice_id: invoice.id, business_user_id: invoice.business_user_id, way_in: cameBy(invoice),
+      ...(isCrewDay(invoice) ? { crew_day_link_id: invoice.crew_day_link_id } : {}),
       ...(priced.tax_cents ? { tax_cents: priced.tax_cents } : {}),
       ...(invoice.gig_id ? { lead_gig_id: invoice.gig_id } : {}),
       ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}),
@@ -803,7 +816,7 @@ async function afterPaid(invoice, payment, source) {
     const quoteWay = invoice.quote_id ? await quotes().wayInOf(invoice.quote_id).catch(() => null) : null;
     // A guest is no customer on record until they save the purchase to an account (guestCheckout.afterClaim).
     const customer = !payment.payer_id || await require('../businessCustomers').recordBusinessContact({
-      businessUserId: invoice.business_user_id, userId: payment.payer_id, feature: 'invoice', wayIn: quoteWay || wayOf(invoice),
+      businessUserId: invoice.business_user_id, userId: payment.payer_id, feature: 'invoice', wayIn: quoteWay || cameBy(invoice),
       basis: payment.fee_basis || 'own', at: invoice.paid_at,
     });
     if (!customer) done = false;
@@ -983,7 +996,7 @@ async function notifyPaid(invoice, payment) {
   const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
   const staff = await getTeamMembersWithPermissions(invoice.business_user_id, ['finance.view']);
   if (!staff.length) return;
-  const who = payment.payer_id ? await shared.payerShortName(payment.payer_id) : guestCheckout.guestShortName(invoice.guest_name);
+  const who = shared.withHouse(invoice, payment.payer_id ? await shared.payerShortName(payment.payer_id) : guestCheckout.guestShortName(invoice.guest_name));
   const tip = payment.tip_cents || 0;
   const base = payment.amount_total - tip;
   const title = tip > 0 ? `${who} paid ${shared.money(base)} + ${shared.money(tip)} tip` : `${who} paid ${shared.money(payment.amount_total)}`;
@@ -992,7 +1005,8 @@ async function notifyPaid(invoice, payment) {
   const waits = Date.parse(payment.payout_after) > Date.parse(payment.cooling_off_ends_at || payment.captured_at);
   const when = waits ? `after ${shared.dayText(payment.payout_after, await shared.businessTimeZone(invoice.business_user_id))}, 48 hours after the visit`
     : 'after a 48-hour review';
-  const body = `${toBusiness && wayOf(invoice) === 'counter_qr' ? 'At your counter. ' : ''}It reaches your ${toBusiness ? 'payout account' : 'wallet'} ${when}.`;
+  const where = (toBusiness && { counter_qr: 'At your counter. ', crew_day: 'Crew Day. ' }[cameBy(invoice)]) || '';
+  const body = `${where}It reaches your ${toBusiness ? 'payout account' : 'wallet'} ${when}.`;
   const { createNotification } = require('../notificationService');
   await Promise.all(staff.map((userId) => createNotification({
     userId,
@@ -1000,7 +1014,7 @@ async function notifyPaid(invoice, payment) {
     title,
     body,
     link: `/app/businesses/${invoice.business_user_id}/dashboard?tab=money`,
-    metadata: { invoice_id: invoice.id, business_id: invoice.business_user_id, amount_cents: payment.amount_total, tip_cents: tip, way_in: wayOf(invoice) },
+    metadata: { invoice_id: invoice.id, business_id: invoice.business_user_id, amount_cents: payment.amount_total, tip_cents: tip, way_in: cameBy(invoice) },
     context: 'personal',
     idempotencyKey: `invoice-paid:${invoice.id}:${userId}`,
   }).catch((err) => logger.warn('invoicePayments.paid_notice_failed', { invoiceId: invoice.id, error: err.message }))));
@@ -1097,7 +1111,7 @@ async function sweepAbandonedCounter({ olderThanMs = 24 * 60 * 60 * 1000, limit 
 module.exports = {
   wasPaid,
   TIP_PERCENTS, MIN_CARD_CENTS, MAX_INVOICE_CENTS, PAID_STATES,
-  wayOf, soldTypeOf, isPersonWay, isDeposit, checkedTip, quote, couponFor, withCoupon, couponOf, businessNameOf, payeeFor, statementSuffix,
+  wayOf, cameBy, soldTypeOf, isPersonWay, isDeposit, isCrewDay, checkedTip, quote, couponFor, withCoupon, couponOf, businessNameOf, payeeFor, statementSuffix,
   startPayment, captureNow, captureAndSettle, finalize, fileReceipt, onPaymentAuthorized, sweepAuthorized, sweepAbandonedCounter, sweepAfterPaid, undoPayment,
   readInvoice, readPayment, uuidFrom,
 };
