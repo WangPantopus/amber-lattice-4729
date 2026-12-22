@@ -198,7 +198,6 @@ internal fun ReinventedPlacePill(
     place: ReinventedSearchedPlace,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
-    showsPin: Boolean = true,
 ) {
     val shape = RoundedCornerShape(percent = 50)
     Row(
@@ -213,14 +212,12 @@ internal fun ReinventedPlacePill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (showsPin) {
-            PantopusIconImage(
-                icon = if (place.isAddress) PantopusIcon.Navigation else PantopusIcon.MapPin,
-                contentDescription = null,
-                size = 13.dp,
-                tint = PantopusColors.primary600,
-            )
-        }
+        PantopusIconImage(
+            icon = if (place.isAddress) PantopusIcon.Navigation else PantopusIcon.MapPin,
+            contentDescription = null,
+            size = 13.dp,
+            tint = PantopusColors.primary600,
+        )
         Text(
             place.name,
             fontSize = 13.sp,
@@ -228,8 +225,7 @@ internal fun ReinventedPlacePill(
             color = PantopusColors.primary600,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            // ✕ takes its room first: a long name gets shorter, never the way out.
-            modifier = Modifier.weight(1f, fill = false).widthIn(max = 140.dp),
+            modifier = Modifier.widthIn(max = 140.dp),
         )
         Box(
             contentAlignment = Alignment.Center,
