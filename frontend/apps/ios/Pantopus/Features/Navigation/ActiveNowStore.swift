@@ -78,6 +78,10 @@ final class ActiveNowStore {
     func signedIn(account: String?) {
         guard account != self.account else { return }
         self.account = account
+        if account != nil {
+            GigLiveActivityController.shared.resume()
+            OrderLiveActivityController.shared.resume()
+        }
         generation += 1
         refreshing?.cancel()
         pickups = []
@@ -116,7 +120,11 @@ final class ActiveNowStore {
         let (pickups, owed, quotes, bookings) = await (pickupsRead, owedRead, quotesRead, bookingsRead)
         let (requests, businesses, rewards) = await (requestsRead, businessesRead, rewardsRead)
         guard !Task.isCancelled, read == generation else { return }
-        if let pickups { self.pickups = pickups }
+        if let pickups {
+            self.pickups = pickups
+            // One placed on the web, or for later, gets its card on the Lock Screen here.
+            pickups.forEach(OrderLiveActivityController.shared.follow)
+        }
         if let owed { self.owed = owed }
         if let quotes { self.quotes = quotes }
         if let bookings { bookingsSoon = bookings }

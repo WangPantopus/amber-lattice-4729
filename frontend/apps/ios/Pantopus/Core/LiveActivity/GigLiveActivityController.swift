@@ -6,8 +6,10 @@
 //  detail view-model calls `sync(...)` after every fetch (initial load,
 //  post-mutation refreshes, `gig:*` room-event refetches); this controller
 //  reconciles ActivityKit state from the gig: start on an active phase,
-//  update on phase changes, end on terminal states. The widget UI lives in
-//  the PantopusWidgets extension.
+//  update on phase changes, end on terminal states. While the app is closed
+//  the server moves the card (`LiveCardLink`; `taskPhase` in
+//  `backend/services/liveCards.js` is this file's `phase(for:)`). The widget
+//  UI lives in the PantopusWidgets extension.
 //
 
 import ActivityKit
@@ -30,6 +32,9 @@ public protocol GigLiveActivityControlling: AnyObject {
 public final class GigLiveActivityController: GigLiveActivityControlling {
     public static let shared = GigLiveActivityController()
 
+    /// How long "on my way" and "running late" may go without another word before the card counts as out of date.
+    private static let onTheWay: TimeInterval = 3 * 3600
+
     private let isSuppressed: Bool
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -37,10 +42,27 @@ public final class GigLiveActivityController: GigLiveActivityControlling {
             || environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
     }
 
+    /// The app is open again: cards an earlier run put up are followed again, and catch up.
+    func resume() {
+        guard !isSuppressed else { return }
+        for card in Activity<GigActivityAttributes>.activities where card.activityState == .active || card.activityState == .stale {
+            LiveCardLink.shared.follow(card, as: .task, about: card.attributes.gigId)
+        }
+    }
+
+    /// Sign-out: nothing of the last account's stays on the Lock Screen.
+    func removeAll() {
+        guard !isSuppressed else { return }
+        for card in Activity<GigActivityAttributes>.activities {
+            end(card, finalState: nil)
+        }
+    }
+
     public func sync(gig: GigDTO, isParticipant: Bool, workerName: String?) {
         guard !isSuppressed, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        // One that had its last word takes no more: the task's next turn gets a card of its own.
         let existing = Activity<GigActivityAttributes>.activities
-            .first { $0.attributes.gigId == gig.id }
+            .first { $0.attributes.gigId == gig.id && ($0.activityState == .active || $0.activityState == .stale) }
         guard isParticipant, let phase = Self.phase(for: gig) else {
             // Open / cancelled / expired — or the viewer stopped being a
             // participant — tear down whatever is showing.
@@ -58,19 +80,19 @@ public final class GigLiveActivityController: GigLiveActivityControlling {
             if let existing { end(existing, finalState: state) }
             return
         }
+        let moving = phase == .onMyWay || phase == .runningLate
+        let content = ActivityContent(state: state, staleDate: moving ? Date().addingTimeInterval(Self.onTheWay) : nil)
         if let existing {
             guard existing.content.state != state else { return }
-            Task { await existing.update(ActivityContent(state: state, staleDate: nil)) }
+            Task { await existing.update(content) }
         } else {
             let attributes = GigActivityAttributes(
                 gigId: gig.id,
                 title: gig.title,
                 categoryKey: gig.category ?? ""
             )
-            _ = try? Activity.request(
-                attributes: attributes,
-                content: ActivityContent(state: state, staleDate: nil)
-            )
+            guard let card = LiveCardLink.put(up: attributes, content) else { return }
+            LiveCardLink.shared.follow(card, as: .task, about: gig.id)
         }
     }
 

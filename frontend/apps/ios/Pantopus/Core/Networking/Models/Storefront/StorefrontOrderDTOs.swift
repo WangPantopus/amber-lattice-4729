@@ -238,6 +238,8 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let canCancel: Bool
     /// What can be reviewed now; nil when nothing can.
     public let review: EligibleReviewDTO?
+    /// What its card on the Lock Screen says; nil for one never sent, and from an older server.
+    public let card: LiveCardDTO<OrderActivityAttributes.ContentState>?
 
     public var id: String {
         core.id
@@ -278,7 +280,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case business, review
+        case business, review, card
         case canCancel = "can_cancel"
         case canReview = "can_review"
     }
@@ -289,6 +291,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         business = try c.decode(Business.self, forKey: .business)
         canCancel = c.lenient(Bool.self, forKey: .canCancel) ?? false
         review = c.lenient(Bool.self, forKey: .canReview) == true ? c.lenient(EligibleReviewDTO.self, forKey: .review) : nil
+        card = c.lenient(LiveCardDTO<OrderActivityAttributes.ContentState>.self, forKey: .card)
     }
 }
 
