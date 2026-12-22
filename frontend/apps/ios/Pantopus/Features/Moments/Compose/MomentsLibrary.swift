@@ -246,7 +246,7 @@ struct MomentsLibraryScreen: View {
     /// "Select" / "Cancel", across from Close: several at once, each its own Moment.
     private var selectButton: some View {
         Button(selecting ? "Cancel" : "Select") {
-            if duo.pose.isWide { place.keep() }
+            if duo.pose.isWide { place.keep(tiles: picksBeside ? nil : duo.libraryTiles) }
             selecting.toggle()
             picked = []
         }

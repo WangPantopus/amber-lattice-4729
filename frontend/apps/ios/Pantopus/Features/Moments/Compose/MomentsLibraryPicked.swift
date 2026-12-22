@@ -107,16 +107,22 @@ extension MomentsDuoScreen {
     /// past it (three), so that none lies on the fold and all keep their size when the picked ones take the half past it.
     /// Lying flat too, so nothing moves as it is half folded. Nil on any other screen.
     @MainActor var libraryColumns: [GridItem]? {
-        guard pose.isWide, let fold else { return nil }
-        let gap: CGFloat = 2
-        let half = fold.minX - insets.leading
-        let before = max(Int((half + gap) / (104 + gap)), 1)
-        let side = ((half - gap * CGFloat(before - 1)) / CGFloat(before)).rounded(.down)
-        let after = max(Int((libraryPicksWidth + gap) / (side + gap)), 0)
-        let overFold = fold.maxX - insets.leading - CGFloat(before) * side - gap * CGFloat(before - 1)
-        return (0..<(before + after)).map { index in
-            GridItem(.fixed(side), spacing: index == before - 1 ? max(overFold, gap) : gap)
+        guard let tiles = libraryTiles, let fold else { return nil }
+        let gap = MomentsLibraryPlace.spacing
+        let overFold = fold.maxX - insets.leading - CGFloat(tiles.before) * (tiles.side + gap) + gap
+        return (0..<(tiles.before + tiles.after)).map { index in
+            GridItem(.fixed(tiles.side), spacing: index == tiles.before - 1 ? max(overFold, gap) : gap)
         }
+    }
+
+    /// How many photos of `libraryColumns` stand before the fold and past it, and their size.
+    @MainActor var libraryTiles: MomentsLibraryPlace.Tiles? {
+        guard pose.isWide, let fold else { return nil }
+        let gap = MomentsLibraryPlace.spacing
+        let half = fold.minX - insets.leading
+        let before = max(Int((half + gap) / (MomentsLibraryPlace.smallest + gap)), 1)
+        let side = ((half - gap * CGFloat(before - 1)) / CGFloat(before)).rounded(.down)
+        return .init(before: before, after: max(Int((libraryPicksWidth + gap) / (side + gap)), 0), side: side)
     }
 }
 
@@ -152,15 +158,27 @@ struct MomentsLibraryNext: View {
 /// the first one in view is put back at the top. Kept outside the view's state, so scrolling draws nothing again.
 @MainActor
 final class MomentsLibraryPlace {
+    /// The photos in a row each side of the Duo's fold, and their size.
+    struct Tiles {
+        let before: Int
+        let after: Int
+        let side: CGFloat
+    }
+
     /// The library grid's own spacing and narrowest photo on a big screen (`MomentsLibraryScreen.columns`).
     static let spacing: CGFloat = 2
     static let smallest: CGFloat = 104
     fileprivate var frame: CGRect = .zero
     private var kept = 0
 
-    /// Remembers the first photo in view, just before the grid's width changes.
-    func keep() {
-        kept = first
+    /// Remembers the first photo in view, just before the grid's width changes. `tiles`: the grid's photos where they lie
+    /// each side of the Duo's fold (`libraryTiles`); nil where they fill its width.
+    func keep(tiles: Tiles?) {
+        kept = if let tiles, frame.minY < 0 {
+            Int(-frame.minY / (tiles.side + Self.spacing)) * (tiles.before + tiles.after)
+        } else {
+            first
+        }
     }
 
     func restore(in reader: ScrollViewProxy) {
