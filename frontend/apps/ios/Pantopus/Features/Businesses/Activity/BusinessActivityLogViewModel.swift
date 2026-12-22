@@ -51,7 +51,7 @@ public final class BusinessActivityLogViewModel: ListOfRowsDataSource {
     /// Counts the picks that make the list anew: it opens at its top, whatever the last one was scrolled to.
     private(set) var picks = 0
     /// Older changes aren't read yet, so someone may still be missing from `people`.
-    private(set) var hasMore = true
+    private var hasMore = true
 
     private let businessId: String
     private let api: APIClient
@@ -79,8 +79,10 @@ public final class BusinessActivityLogViewModel: ListOfRowsDataSource {
 
     public func refresh() async {
         // Picking someone makes the list anew, which would stop a read that belongs to the old one's pull to refresh.
-        _ = await Task { await read(from: 0) }.value
-        if showsFilters, listed.count < Self.screenful { await loadMoreIfNeeded() }
+        await Task {
+            await read(from: 0)
+            if showsFilters, listed.count < Self.screenful { await loadMoreIfNeeded() }
+        }.value
     }
 
     /// The next page. With a person or a time picked, a page can hold little or nothing for the list: it reads on until
@@ -246,7 +248,7 @@ extension BusinessActivityLogViewModel {
 
     /// Older lines may still hold some for the list. The log is newest first: read back past the picked time, it has
     /// them all.
-    private var mayHaveMore: Bool {
+    var mayHaveMore: Bool {
         guard hasMore, showsFilters, let days = span.days(), let oldest = lines.last?.date else { return hasMore }
         return oldest >= days.lowerBound
     }

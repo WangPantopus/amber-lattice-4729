@@ -44,7 +44,7 @@ struct BusinessActivityFilterColumn: View {
                     isPicked: person.id == viewModel.person?.id
                 ) { viewModel.pick(person) }
             }
-            if viewModel.hasMore {
+            if viewModel.mayHaveMore {
                 Text("Others show up here as you scroll back.")
                     .scaledFont(12)
                     .foregroundStyle(Theme.Color.appTextSecondary)
