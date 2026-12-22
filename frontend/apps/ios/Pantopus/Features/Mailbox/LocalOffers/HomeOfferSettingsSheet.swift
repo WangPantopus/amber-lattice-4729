@@ -375,6 +375,7 @@ private struct HomeOfferCategoryChips: View {
                         .overlay(Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
                         .contentShape(Rectangle())
                         .pointerLift(cornerRadius: Radii.pill)
+                        .mailTapReach(vertical: 2)
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)
