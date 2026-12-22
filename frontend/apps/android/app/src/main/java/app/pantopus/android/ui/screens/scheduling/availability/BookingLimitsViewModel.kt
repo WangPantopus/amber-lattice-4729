@@ -107,12 +107,13 @@ class BookingLimitsViewModel
                 when (val result = repo.getEventTypes(owner)) {
                     is NetworkResult.Success -> {
                         eventTypes = result.data.eventTypes
-                        val first = eventTypes.firstOrNull { it.id == openedFrom } ?: eventTypes.firstOrNull()
+                        val shown = eventTypes.firstOrNull { openedFrom == null || it.id == openedFrom }
                         _state.value =
-                            if (first == null) {
-                                BookingLimitsUiState.Empty
-                            } else {
-                                BookingLimitsUiState.Content(first.toForm())
+                            when {
+                                shown != null -> BookingLimitsUiState.Content(shown.toForm())
+                                // Never another service in its place: Done would save there.
+                                openedFrom != null -> BookingLimitsUiState.Error("Couldn't load this service's booking limits.")
+                                else -> BookingLimitsUiState.Empty
                             }
                     }
                     is NetworkResult.Failure ->

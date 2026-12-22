@@ -15,6 +15,7 @@ import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.payoutsRoute
 import app.pantopus.android.ui.screens.scheduling._shared.pillar
 import app.pantopus.android.ui.screens.scheduling.packages.PackagesFormat
 import app.pantopus.android.ui.screens.scheduling.packages.PackagesMoney
@@ -201,7 +202,8 @@ class InvoicesListViewModel
 
         fun invoiceRoute(invoiceId: String): String = SchedulingRoutes.invoiceDetail(invoiceId)
 
-        fun connectRoute(): String = SchedulingRoutes.PAYMENTS_SETUP
+        /** Where this business is paid, not the person. */
+        fun connectRoute(): String = owner.payoutsRoute()
 
         // ─── Row formatting ─────────────────────────────────────────────────────
 
