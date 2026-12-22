@@ -580,9 +580,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // draws the sidebar's empty frame at the full shell's width (64 px on tablets,
   // 240 px on desktops, 64 px if collapsed there), so nothing moves at the switch.
   const offlineNotice = !isOnline && (
-    // It sticks to the window, below the top bar. In a conversation on a phone it sticks to <main> instead, whose
-    // padding already clears the top bar: top-14 there put it over the conversation's own header.
-    <div role="status" className={`sticky ${phoneConversation ? 'top-0' : 'top-14'} z-40 flex items-center justify-center gap-2 bg-amber-500/95 px-3 py-1.5 text-xs font-semibold text-white`}>
+    // It sticks to the window, below the top bar. On a page that fills the window (a conversation on a phone, the map
+    // pages) it sticks to <main> instead, whose padding already clears the top bar: top-14 there put it over the
+    // page's own controls.
+    <div role="status" className={`sticky ${fillsWindow ? 'top-0' : 'top-14'} z-40 flex items-center justify-center gap-2 bg-amber-500/95 px-3 py-1.5 text-xs font-semibold text-white`}>
       <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>You&apos;re offline. Pantopus will refresh when you reconnect.</span>
     </div>
