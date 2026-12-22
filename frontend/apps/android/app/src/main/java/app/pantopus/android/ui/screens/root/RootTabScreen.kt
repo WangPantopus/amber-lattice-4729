@@ -4063,9 +4063,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessListing -> {
-                // Its card is on the business map; while the map is off for the person, the list of businesses.
+                // Its card is on the business map; while the map is off for the person, the list of businesses. Right after a
+                // first sign-in the switch isn't known yet, so this waits for it rather than dropping the place.
                 navController.navigate(
-                    if (businessMapOn) {
+                    if (businessMapGate.linkAnswer()) {
                         ChildRoutes.businessMap(BusinessMapOpening.Link(pending.listingId, pending.point))
                     } else {
                         ChildRoutes.DISCOVER_BUSINESSES

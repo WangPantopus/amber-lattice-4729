@@ -1974,9 +1974,13 @@ public struct HubTabRoot: View {
             path.append(.businessProfile(businessId: businessId))
             _ = router.consume()
         case let .businessListing(id, lat, lng):
-            // Its card is on the business map; while the map is off for the person, the list of businesses.
-            path.append(BusinessMapFlags.shared.isOn ? .businessMapAt(.link(id: id, lat: lat, lng: lng)) : .discoverBusinesses)
+            // Its card is on the business map; while the map is off for the person, the list of businesses. Right after a
+            // first sign-in this phone doesn't know yet which: the server says.
             _ = router.consume()
+            Task { @MainActor in
+                let onMap = await BusinessMapFlags.shared.ready()
+                path.append(onMap ? .businessMapAt(.link(id: id, lat: lat, lng: lng)) : .discoverBusinesses)
+            }
         case let .businessPage(businessId, pageSlug):
             // C4 — `pantopus://b/:username/:slug` keeps the slug so the named
             // custom page opens, matching RN's `?pageSlug=` redirect.

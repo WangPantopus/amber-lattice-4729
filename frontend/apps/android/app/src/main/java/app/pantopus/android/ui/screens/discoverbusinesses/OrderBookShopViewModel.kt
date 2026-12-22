@@ -474,18 +474,20 @@ class OrderBookShopViewModel
             _state.update { it.copy(readingPlaces = true) }
             placesJob =
                 viewModelScope.launch {
+                    var asks = 1
                     var found = places(ask)
                     // The catalog's first read of an area can run out of time and answer with none; the next one has them.
                     if (found?.listings?.isEmpty() == true && !found.expandedSearch) {
                         delay(PLACES_WARM_MS)
                         found = places(ask) ?: found
+                        asks += 1
                     }
                     showPlaces(ask, found)
                     // Some of the shops there were still being read: asked for again, quietly, as the map's list is.
-                    repeat(PLACES_ASKED_AGAIN) {
-                        if (!placesPending) return@launch
+                    while (placesPending && asks < MOST_PLACES_ASKS) {
                         delay(PLACES_PENDING_MS)
                         places(ask)?.let { more -> showPlaces(ask, more) }
+                        asks += 1
                     }
                 }
         }
@@ -576,7 +578,7 @@ class OrderBookShopViewModel
 
             /** How long the server gets to read the rest of a place's shops, and how often it is asked for them then. */
             const val PLACES_PENDING_MS = 1_500L
-            const val PLACES_ASKED_AGAIN = 2
+            const val MOST_PLACES_ASKS = 3
 
             /** The server searches items from two letters on. */
             const val MIN_ITEM_LETTERS = 2

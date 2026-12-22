@@ -223,11 +223,13 @@ extension BusinessMapView {
         map.show(search: nil)
     }
 
-    /// A search that widened: the map flies to the closest match, into the part left open.
+    /// A search that widened: the map flies to the closest match, into the part left open, unless a finger has moved it
+    /// since the search began.
     func flyToClosest(in geo: GeometryProxy, wide: Bool) {
         guard let line = list.closestLine else { return }
         raise()
         AccessibilityNotification.Announcement(line).post()
+        guard map.rests == searchedAtRest || !list.movedAway(from: map.restedBox) else { return }
         guard geo.size.height > 0, let closest = closestMatch else { return }
         let part = openPart(in: geo, wide: wide)
         widenedTo = closest

@@ -237,7 +237,9 @@ final class OrderBookShopModel {
         show(found, items: matched, places: nearby, for: text)
         // The first look at an area can come back before its places are found: they are asked for once more, and until
         // then the page is still loading, not without businesses.
+        var asks = 1
         if withPlaces, listings.isEmpty, !places.areFarther, found.places != nil {
+            asks += 1
             try? await Task.sleep(for: .milliseconds(600))
             guard read == reads, !Task.isCancelled else { return }
             let again = await Self.businesses(placesAsked, api: client)
@@ -245,15 +247,16 @@ final class OrderBookShopModel {
             take(again, withBusinesses: kinds.isEmpty, unread: matched == nil)
         }
         loading = false
-        if withPlaces, nearby != nil { completePlaces(placesAsked, withBusinesses: kinds.isEmpty, unread: matched == nil, read: read) }
+        guard withPlaces, nearby != nil else { return }
+        completePlaces(placesAsked, withBusinesses: kinds.isEmpty, unread: matched == nil, read: read, asks: asks)
     }
 
     /// Some of the places there were still being read: they are asked for again, quietly, three answers at most, as the
     /// map's list is.
-    private func completePlaces(_ asked: Endpoint, withBusinesses: Bool, unread: Bool, read: Int) {
+    private func completePlaces(_ asked: Endpoint, withBusinesses: Bool, unread: Bool, read: Int, asks: Int) {
         guard places.pending else { return }
         Task { [weak self] in
-            for _ in 1...2 {
+            for _ in asks..<3 {
                 try? await Task.sleep(for: .milliseconds(1500))
                 guard let self, read == reads, places.pending else { return }
                 let again = await Self.businesses(asked, api: api)

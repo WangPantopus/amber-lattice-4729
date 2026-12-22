@@ -550,6 +550,7 @@ class BusinessMapViewModel
                     searchHere = it.searched != null && (widened ?: it.searchedBox)?.let { s -> farFrom(s, box) } == true,
                 )
             }
+            if (landed) forgetUnshownItems()
             // A glide the app made to a business (a deck card, a row) keeps the list as it is: it never reorders under the
             // person's thumb. Their own moves read it again.
             val follow = System.currentTimeMillis() > keepListUntil
@@ -720,6 +721,7 @@ class BusinessMapViewModel
             point: ReinventedPoint,
             isAddress: Boolean,
         ) {
+            if (_state.value.searched != null) clearSearch()
             val shortLabel = label.substringBefore(",").trim().ifEmpty { label }
             val located = BusinessMapSearchedAddress(label = label, shortLabel = shortLabel, point = point, isAddress = isAddress)
             widenedTo = null
@@ -752,6 +754,7 @@ class BusinessMapViewModel
                 return
             }
             suggestJob?.cancel()
+            itemsJob?.cancel()
             recordRecent(q)
             widenedTo = null
             _state.update {
@@ -776,8 +779,10 @@ class BusinessMapViewModel
             _state.update { it.copy(showsItems = !it.showsItems) }
             val state = _state.value
             if (state.showsItems && state.searched != null && !state.items.read) readItems(page = 1)
-            // The businesses were looked for further out behind the items: now the map goes to the closest.
-            if (!state.showsItems && state.list.closest != null && state.widenedBox == null) readList(page = 1)
+            // The businesses were looked for further out behind the items: now the map goes to the closest, unless a hand
+            // has moved it since.
+            val unseen = state.list.closest != null && state.widenedBox == null && !state.searchHere
+            if (!state.showsItems && unseen) readList(page = 1)
         }
 
         fun moreItems() {
@@ -787,10 +792,14 @@ class BusinessMapViewModel
 
         fun retryItems() = readItems(page = 1)
 
+        /** The items found were from where the search began, and the map has come to rest elsewhere: they are read again there. */
+        private fun forgetUnshownItems() = _state.update { if (it.showsItems) it else it.copy(items = BusinessItemList()) }
+
         private fun readItems(page: Int) {
             val state = _state.value
             val q = state.searched?.takeIf { it.length >= MIN_ITEM_QUERY }
-            val box = state.searchedBox ?: state.box
+            // After a widened search "nearby" is where the map came to rest.
+            val box = state.widenedBox ?: state.searchedBox ?: state.box
             itemsJob?.cancel()
             if (q == null || box == null) {
                 // One letter names nothing to buy.
@@ -828,6 +837,7 @@ class BusinessMapViewModel
 
         /** "Search this area": the same words in the box now on screen. */
         fun searchHere() {
+            itemsJob?.cancel()
             widenedTo = null
             _state.update {
                 it.copy(
@@ -845,6 +855,8 @@ class BusinessMapViewModel
         /** ✕ in the search box: the map's own answer and the box's list again. */
         fun clearSearch() {
             suggestJob?.cancel()
+            listJob?.cancel()
+            itemsJob?.cancel()
             widenedTo = null
             val lists = _state.value.mode.lists
             _state.update {
@@ -878,7 +890,11 @@ class BusinessMapViewModel
         private fun setFilters(filters: BusinessMapFilters) {
             _state.update { it.copy(filters = filters) }
             readMap()
-            if (_state.value.searched != null || _state.value.mode.lists) readList(page = 1)
+            when {
+                // A widened search took the map to the closest match: the chips look there, not where there was none.
+                _state.value.widenedBox != null -> searchHere()
+                _state.value.searched != null || _state.value.mode.lists -> readList(page = 1)
+            }
         }
 
         /** The list's end came into view: its next page. */
@@ -970,9 +986,10 @@ class BusinessMapViewModel
                         }
                     if (_state.value.card?.pin?.key != pin.key) return@launch
                     _state.update { it.copy(card = card) }
-                    // Opened without its place (a link with only its id): the map goes there now that its card says where.
-                    card.pin.point?.takeIf { pin.point == null }?.let { there ->
-                        if (_state.value.center == null) _state.update { it.copy(center = there) } else flyTo(there)
+                    // Opened without its place, or at another (a link says where, or not): the map goes where its card says.
+                    card.pin.point?.takeIf { there -> pin.point?.let { metresBetween(it, there) < SAME_SPOT_M } != true }?.let { there ->
+                        _state.update { it.copy(center = there) }
+                        flyTo(there)
                     }
                     if (card is BusinessCard.OnPantopus) {
                         businesses.followsBusiness(card.pin.business.id)?.let { showFollowing(card.pin.key, it, onlyUnknown = true) }
@@ -1318,7 +1335,8 @@ class BusinessMapViewModel
             page: Int,
             first: Boolean,
         ) {
-            val pantopus = if (page == 1) data.results.map { it.asPantopus(_state.value.markers) } else emptyList()
+            val before = _state.value
+            val pantopus = if (page == 1) data.results.map { it.asPantopus(before.markers) } else emptyList()
             // The chips apply to the listings on the server (CONTRACT 7).
             val listings = data.listings.map { it.asPin() }
             _state.update {
@@ -1340,7 +1358,10 @@ class BusinessMapViewModel
                         ),
                 )
             }
-            if (page == 1 && first && data.expandedSearch) flyToClosest(data.expandedNear, listings)
+            // The widened answer may be a later one: the shops in view were still being read before it. A map a hand has moved
+            // since the search began stays.
+            val newly = !before.searchHere && (first || before.list.closest == null)
+            if (page == 1 && newly && data.expandedSearch) flyToClosest(data.expandedNear, listings)
         }
 
         /**
@@ -1417,6 +1438,9 @@ class BusinessMapViewModel
             /** The server searches items from two letters on. */
             private const val MIN_ITEM_QUERY = 2
             private val VERIFIED = setOf("document_verified", "government_verified")
+
+            /** A place's card and its pin this near each other say the same spot. */
+            private const val SAME_SPOT_M = 50.0
 
             /** The share of the searched box's size the map must move for "Search this area" to show. */
             private const val MOVED_SHARE = 0.25

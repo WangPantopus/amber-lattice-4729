@@ -245,9 +245,10 @@ final class BusinessMapModel {
         return max(0, min(22, log2(360 * Double(mapSize.width) / (256 * span))))
     }
 
-    /// `asks`: the first look at a place is answered before all its shops are read; the map asks again, three times at most.
-    private func read(asks: Int = 1) async {
-        guard let region else { return }
+    /// `asks`: the first look at a place is answered before all its shops are read; the map asks again, three times at most,
+    /// for the same `place`, though it has glided to a swiped card since.
+    private func read(asks: Int = 1, of place: MKCoordinateRegion? = nil) async {
+        guard let region = place ?? region else { return }
         let box = ReinventedMapBox(region)
         let endpoint = BusinessMapEndpoints.map(
             south: box.south, west: box.west, north: box.north, east: box.east, zoom: zoom, filters: filters
@@ -269,7 +270,7 @@ final class BusinessMapModel {
             guard answer.listingsPending, asks < 3 else { return }
             try? await Task.sleep(for: .milliseconds(1500))
             guard !Task.isCancelled else { return }
-            await read(asks: asks + 1)
+            await read(asks: asks + 1, of: region)
         } catch {
             guard !Task.isCancelled, asks == 1 else { return }
             couldNotRead = true

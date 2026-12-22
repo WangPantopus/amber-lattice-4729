@@ -68,6 +68,15 @@ final class BusinessMapFlags {
         if inFlight == task { inFlight = nil }
     }
 
+    /// The answer a listing's link acts on: on when the last one for the signed-in account says so, else the server's now.
+    /// This phone may not know it yet (their first sign-in here).
+    func ready() async -> Bool {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return false }
+        if isOn, account == user.id { return true }
+        await refresh(account: user.id, force: true)
+        return isOn
+    }
+
     /// A route of the map answered 404 (the switch went off for this account): read it again now.
     func recheck() async {
         await refresh(account: account, force: true)

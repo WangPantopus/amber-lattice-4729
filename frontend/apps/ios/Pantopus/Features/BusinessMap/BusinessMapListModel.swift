@@ -296,7 +296,8 @@ final class BusinessMapListModel {
         }
     }
 
-    /// `again`: the same first page, asked for once more. The map has flown to a widened search's closest match already.
+    /// `again`: the same first page, asked for once more. When the answer before it was widened too, the map has flown to the
+    /// closest match already.
     private func land(_ answer: BusinessMapSearchResponse, box: ReinventedMapBox, page: Int, again: Bool) {
         loading = false
         failed = false
@@ -304,12 +305,13 @@ final class BusinessMapListModel {
         self.page = page
         let found = answer.listings
         if page == 1 {
+            let flown = again && expandedSearch
             results = answer.results
             listings = found
             expandedSearch = answer.expandedSearch
             expandedNear = answer.expandedSearch ? answer.expandedNear : nil
             if !again || !answer.expandedSearch { widenedBox = nil }
-            if answer.expandedSearch, !again { expandedNonce += 1 }
+            if answer.expandedSearch, !flown { expandedNonce += 1 }
         } else {
             let known = Set(results.map(\.id))
             results += answer.results.filter { !known.contains($0.id) }

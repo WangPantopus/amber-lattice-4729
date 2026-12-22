@@ -66,6 +66,8 @@ struct BusinessMapListingCard: View {
     @State private var model: BusinessMapListingCardModel
     @State private var inviting = false
     @State private var reporting = false
+    /// How often it was asked for by hand, after a read that failed.
+    @State private var tries = 0
     @Environment(\.openURL) private var openURL
 
     init(listing: BusinessMapListingRef, map: BusinessMapModel, actions: BusinessMapActions) {
@@ -96,7 +98,8 @@ struct BusinessMapListingCard: View {
                 retry
             }
         }
-        .task(id: listing.id) { await read() }
+        // Try again reads here too, so a card closed meanwhile no longer moves the map.
+        .task(id: tries) { await read() }
         .sheet(isPresented: $inviting) { inviteSheet }
         .modifier(BusinessMapReportDialog(listing: listing, name: name, isPresented: $reporting))
         .accessibilityIdentifier("businessMap.listingCard")
@@ -111,7 +114,8 @@ struct BusinessMapListingCard: View {
     /// From the pin's own facts, at once; the card's read fills the rest.
     private var heading: some View {
         let detail = model.detail
-        let point = detail?.servesArea == true ? nil : listing.coordinate ?? detail.flatMap(Self.point)
+        // Once it is read, only its own place counts: a link's may be wrong, and one that serves an area has none.
+        let point: CLLocationCoordinate2D? = if let detail { detail.servesArea ? nil : Self.point(detail) } else { listing.coordinate }
         let kind = (detail?.category ?? listing.category).map(BusinessMapWords.kindLabel) ?? BusinessMapGroup(key: listing.group).label
         let meta = [kind, map.distanceLine(to: point)].compactMap { $0 }.joined(separator: " \u{00B7} ")
         let openLine = detail?.openLine
@@ -250,7 +254,7 @@ struct BusinessMapListingCard: View {
     }
 
     private var retry: some View {
-        Button { Task { await read() } } label: {
+        Button { tries += 1 } label: {
             Text("Couldn\u{2019}t load this listing \u{00B7} Try again")
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)

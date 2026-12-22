@@ -145,7 +145,8 @@ enum BusinessMapItem: Identifiable, Equatable {
     var spokenName: String {
         switch self {
         case let .business(marker): "\(marker.name), on Pantopus\(marker.verified ? ", verified" : "")"
-        case let .listing(listing): "\(listing.name), listing"
+        // One opened from a link has no name until its card is read.
+        case let .listing(listing): "\(listing.name.isEmpty ? "A business" : listing.name), listing"
         }
     }
 }

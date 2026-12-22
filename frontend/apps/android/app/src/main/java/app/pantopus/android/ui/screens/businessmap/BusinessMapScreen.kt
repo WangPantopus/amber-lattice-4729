@@ -302,11 +302,13 @@ fun BusinessMapScreen(
     }
     // Opened on a place, its card is up from the first frame, and its pin above it.
     var height by rememberSaveable { mutableStateOf(if (state.card != null) ReinventedHeight.Middle else ReinventedHeight.Map) }
-    // A pin opens its card in the sheet: up from peek to half, so the card is seen.
-    LaunchedEffect(state.card?.pin?.key) { if (state.card != null && height == ReinventedHeight.Map) height = ReinventedHeight.Middle }
-    // So does a search that had to look further out: the line over its rows says so.
-    LaunchedEffect(state.list.closest) {
-        if (state.list.closest != null && height == ReinventedHeight.Map) height = ReinventedHeight.Middle
+    // A pin opens its card in the sheet: up from peek to half, so the card is seen. So does a search that had to look further
+    // out: the line over its rows says so. Once for each: back on this page the sheet stands where the person left it.
+    var raisedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val raises = state.card?.pin?.key ?: state.list.closest
+    LaunchedEffect(raises) {
+        if (raises != null && raises != raisedFor && height == ReinventedHeight.Map) height = ReinventedHeight.Middle
+        raisedFor = raises
     }
     val focusManager = LocalFocusManager.current
     BackHandler(enabled = state.suggestOpen || state.card != null || height == ReinventedHeight.List) {
@@ -564,8 +566,9 @@ private fun BusinessGoogleMap(
     if (ready) KeepCardPinInSight(state.card?.pin?.point, camera, padding, size, flying, viewModel::glideTo)
     // Each rest reads the whole map the screen shows (under the top line and the sheet too), as Pulse's does; nothing
     // is read for the far view on the way to the person's place.
-    LaunchedEffect(camera.isMoving, ready, centered, size) {
-        val resting = !camera.isMoving && ready && centered
+    LaunchedEffect(camera.isMoving, flying.value, ready, centered, size) {
+        // Until the map's own flight has landed, a rest is only the sheet making room for it.
+        val resting = !camera.isMoving && !flying.value && ready && centered
         if (!resting || size.width <= 0) return@LaunchedEffect
         val box = camera.boxIn(0f, 0f, size.width.toFloat(), size.height.toFloat()) ?: return@LaunchedEffect
         viewModel.moved(box, camera.position.zoom)
