@@ -289,9 +289,11 @@ private fun CardTable(
         val allItems = rememberMenu(tableMenu(menu, sending, canShare) { sharing = true }, state)
         // Once the sent card is gone: Take it back, and Share this card.
         // A photo card is never shared (cards-next 4.2).
+        val moment = state.sending
         val gone =
-            remember(sending.goneActions) {
-                sending.goneActions + listOfNotNull(CardTableSendBack("Share this card") { sharing = true }.takeIf { card.front == null })
+            remember(sending.goneActions, moment?.step, moment?.linkWaits) {
+                val share = CardTableSendBack("Share this card") { sharing = true }.takeIf { card.front == null }
+                goneButtons(moment, sending.goneActions, share)
             }
         CardTableControls(
             state = state,
@@ -313,6 +315,19 @@ private fun CardTable(
         OpenedPhoto(openedPhoto)
     }
     if (sharing) CardShareSheet(card, mine || calls != null, onClose = { sharing = false })
+}
+
+/**
+ * The quiet buttons once the card went: its own ("Take it back", "Copy link"), and "Share this card". A card by link that
+ * waits on the table shows only "Copy link" and "Done", so its envelope stays clear of them.
+ */
+private fun goneButtons(
+    moment: SendingMoment?,
+    actions: List<CardTableSendBack>,
+    share: CardTableSendBack?,
+): List<CardTableSendBack> {
+    val own = listOfNotNull(moment?.linkAction)
+    return if (moment?.linkWaits == true) actions.take(1) + own else own + actions + listOfNotNull(share)
 }
 
 private enum class TableLayout { Standard, TurnTip, OpenPages }

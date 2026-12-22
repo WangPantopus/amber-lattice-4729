@@ -7,7 +7,7 @@
 // runs in TEST mode; W2 never collects payment itself — it only configures it.
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import { CreditCard, ExternalLink } from "lucide-react";
 import * as api from "@pantopus/api";
 import type { PaymentsStatus, SchedulingOwnerRef } from "@pantopus/types";

@@ -12,6 +12,7 @@ import {
   HandCoins,
   Landmark,
   QrCode,
+  Receipt,
   Send,
   Store,
   X,
@@ -56,7 +57,7 @@ function ToPayCard() {
           {bills.slice(0, 3).map((item) => <TransactionRow key={item.key} item={item} onReview={null} />)}
         </ul>
       ) : waiting.isPending ? (
-        <div className="flex justify-center py-4" aria-label="Loading"><div className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" /></div>
+        <div role="status" className="flex justify-center py-4" aria-label="Loading"><div className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" /></div>
       ) : (
         <Link href={activityHref("active")} className="block text-sm text-app-text-secondary hover:underline">
           Open what you owe in Orders, bookings &amp; rewards.
@@ -187,23 +188,40 @@ function WalletContent() {
       {/* Earn (Wave E, Tier E3): drawn only where the server's Earn summary answers for this person. */}
       <EarnWalletSection key={`earn-${refreshKey}`} onCashOut={() => setShowWithdraw(true)} />
 
-      {/* What you pay businesses: the way back to an invoice, a booking or a receipt once its notification is gone. */}
-      <Link
-        href={activityHref()}
-        data-testid="wallet-invoices"
-        className="mb-6 flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 shadow-sm transition hover:bg-app-hover"
-      >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-app-business-bg text-app-business">
-          <FileText className="w-5 h-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-app-text">Orders, bookings &amp; rewards</p>
-          <p className="text-xs text-app-text-secondary">
-            Orders, invoices, bookings, quotes, receipts and punch cards from businesses.
-          </p>
-        </div>
-        <ChevronRight className="w-4 h-4 text-app-text-muted" />
-      </Link>
+      {/* What you pay businesses: its receipts, and the way back to an invoice, a booking or an order once its notification
+          is gone. */}
+      <div className="mb-6 grid gap-3 sm:grid-cols-2">
+        <Link
+          href={activityHref("receipts")}
+          data-testid="wallet-receipts"
+          className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 shadow-sm transition hover:bg-app-hover"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-app-business-bg text-app-business">
+            <Receipt className="w-5 h-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-app-text">Receipts</p>
+            <p className="text-xs text-app-text-secondary">What you paid businesses.</p>
+          </div>
+          <ChevronRight className="w-4 h-4 text-app-text-muted" />
+        </Link>
+        <Link
+          href={activityHref()}
+          data-testid="wallet-invoices"
+          className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 shadow-sm transition hover:bg-app-hover"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-app-business-bg text-app-business">
+            <FileText className="w-5 h-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-app-text">Orders, bookings &amp; rewards</p>
+            <p className="text-xs text-app-text-secondary">
+              Orders, invoices, bookings, quotes, receipts and punch cards from businesses.
+            </p>
+          </div>
+          <ChevronRight className="w-4 h-4 text-app-text-muted" />
+        </Link>
+      </div>
 
       {/* Scheduling booking earnings (W14) — only the booking source goes violet. */}
       {webFeatureFlags.schedulingPaid && launchFeatures.publicScheduling && (

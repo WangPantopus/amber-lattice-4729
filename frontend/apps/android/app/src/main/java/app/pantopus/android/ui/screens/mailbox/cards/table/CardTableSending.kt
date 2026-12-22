@@ -39,10 +39,15 @@ internal class CardTableSendingCalls(
 
 /** How the send went, told to the table by the screen under it. */
 internal sealed interface SealAnswer {
-    /** The card went: step 4 plays, and step 5 says [gone] (and [line] under it). */
+    /**
+     * The card went: step 4 plays, and step 5 says [gone] (and [line] under it). A card by link brings [sendLink]: nobody
+     * has it until its link is sent, so that is the button, and the envelope waits on the table. It opens the share
+     * sheet, and calls back once a place for the link was picked.
+     */
     data class Took(
         val gone: String,
         val line: String,
+        val sendLink: ((onSent: () -> Unit) -> Unit)? = null,
     ) : SealAnswer
 
     /** The server refused it ([times] counts refusals, so the same words twice still lift the seal again). */
@@ -55,7 +60,8 @@ internal sealed interface SealAnswer {
 /**
  * The sender's moment (Part 2 of the design plan), the receiving moment run backwards on the same table: their card,
  * note side up, goes into the open envelope ([CardTableState.pull] 1 → 0.3), the flap shuts (0.3 → 0), a press and hold
- * seals it and sends it, the envelope turns over and is addressed, stamped and postmarked by itself, and slides away.
+ * seals it and sends it, the envelope turns over and is addressed, stamped and postmarked by itself, and slides away (a
+ * card by link once its link is sent).
  */
 @Stable
 internal class SendingMoment(
@@ -91,8 +97,15 @@ internal class SendingMoment(
     /** "Done" once it's gone: back to the screen under the table. */
     var onDone: () -> Unit = {}
 
-    private var gone = ""
-    private var goneLine = ""
+    private var gone by mutableStateOf("")
+    private var goneLine by mutableStateOf("")
+
+    /** A card by link: opens the share sheet with its link ([SealAnswer.Took.sendLink]). */
+    private var sendLink: ((onSent: () -> Unit) -> Unit)? = null
+
+    /** Its link hasn't been sent yet: the envelope stays on the table, and the button sends the link. */
+    var linkWaits by mutableStateOf(false)
+        private set
 
     /** "Quick seal" was tapped: the fast path animations-off use, instead of the ritual. */
     private var quick = false
@@ -129,7 +142,7 @@ internal class SendingMoment(
                 SendStep.Ready -> if (reduceMotion) "Seal and send" else "Put it in the envelope"
                 SendStep.In -> "Close the flap"
                 SendStep.Seal -> "Seal it"
-                SendStep.Gone -> "Done"
+                SendStep.Gone -> if (linkWaits) SEND_THE_LINK else "Done"
                 else -> ""
             }
 
@@ -170,7 +183,7 @@ internal class SendingMoment(
                 holdByButton = true
                 startHold()
             }
-            SendStep.Gone -> onDone()
+            SendStep.Gone -> if (linkWaits) openLink() else onDone()
             else -> Unit
         }
     }
@@ -363,6 +376,8 @@ internal class SendingMoment(
         if (step != SendStep.Sealing && step != SendStep.Seal) return
         gone = answer.gone
         goneLine = answer.line
+        sendLink = answer.sendLink
+        linkWaits = answer.sendLink != null
         sealShown = true
         step = SendStep.Addressed
         changed()
@@ -380,15 +395,37 @@ internal class SendingMoment(
                     sealedMarkOn = 1f
                     changed()
                     delay(1_200)
-                    away.jump(1f)
+                    if (!linkWaits) away.jump(1f)
                 } else {
                     address()
-                    away.target = 1f
+                    if (!linkWaits) away.target = 1f
                 }
                 step = SendStep.Gone
                 changed()
                 if (!quick) calls.onRitualEnded()
             }
+    }
+
+    /** A card by link's own quiet button: "Done" while its link waits, "Send it again" after. Null for every other card. */
+    val linkAction: CardTableSendBack?
+        get() =
+            when {
+                sendLink == null -> null
+                linkWaits -> CardTableSendBack("Done") { onDone() }
+                else -> CardTableSendBack("Send it again", onClick = openLink)
+            }
+
+    /** Opens the share sheet. Once a place for the link was picked the card is on its way, and its envelope leaves the table. */
+    private val openLink: () -> Unit = {
+        sendLink?.invoke {
+            if (step == SendStep.Gone && linkWaits) {
+                linkWaits = false
+                gone = "On its way."
+                goneLine = "They can open it right away."
+                if (reduceMotion || quick) away.jump(1f) else away.target = 1f
+                changed()
+            }
+        }
     }
 
     /** Step 4, timed from the start of the turn as on the web: the name, the stamp, the postmark, the gold mark. */
@@ -429,3 +466,7 @@ internal class SendingMoment(
         fun nowMs(): Long = System.nanoTime() / 1_000_000L
     }
 }
+
+/** Under "Your card is ready." while a card by link waits on the table for its link to be sent. */
+internal const val LINK_WAITS = "It isn’t on its way until you send its link."
+private const val SEND_THE_LINK = "Send the link"
