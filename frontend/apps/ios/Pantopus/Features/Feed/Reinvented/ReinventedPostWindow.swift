@@ -161,7 +161,9 @@ final class ReinventedPostWindowModel {
         guard !wide, isOpen else { return }
         let watching = watching
         self.watching = nil
-        close()
+        // With what the Moment was opened from, whose row stayed marked.
+        clear()
+        moved = .zero
         // The phone's full-screen viewer keeps today's end: past the last Moment it closes.
         watching?.model.restsAtEnd = false
         if let watching { ReinventedViewerPresenter.shared.watching = watching }

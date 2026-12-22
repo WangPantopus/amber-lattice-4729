@@ -26,7 +26,6 @@ struct ReinventedPostWindowViewer: View, Equatable {
         MomentsViewer(
             session: session,
             systemScheme: scheme,
-            stopsOnDisappear: true,
             presentation: .card,
             onShowPlace: onShowPlace,
             onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
@@ -38,8 +37,19 @@ struct ReinventedPostWindowViewer: View, Equatable {
         .onChange(of: ReinventedStudioPresenter.shared.isOver(sceneID), initial: true) { _, isOver in
             session.isUnderStudio = isOver
         }
+        // It stops with its window, but not once the full screen has taken the same watching over (the Duo closed, turned or
+        // stood on a table; an iPad's window made narrow): it plays on there, with what is open over it.
+        .onDisappear { if ReinventedViewerPresenter.shared.watching !== session { session.end() } }
         // Another Moment opened in the window is a viewer of its own, started from its beginning.
         .id(session.id)
+    }
+}
+
+extension ReinventedPostWindowModel {
+    /// A Retake or a sky piece opened from a row, in a sheet over everything: a Moment that plays here makes way for it, as
+    /// for any other row, instead of playing on under it. A post being read stays.
+    func momentMakesWay() {
+        if watching != nil { close() }
     }
 }
 

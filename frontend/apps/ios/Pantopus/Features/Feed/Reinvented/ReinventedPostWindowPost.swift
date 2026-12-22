@@ -164,8 +164,8 @@ private struct ReinventedPostWindowVideo: View {
     let isActive: Bool
     @Environment(\.appSceneID) private var sceneID
     @State private var player: AVPlayer?
-    /// It would be playing, but the Studio is over the window: it plays on when that closes.
-    @State private var waitsUnderStudio = false
+    /// It would be playing, but something is over the window: it plays on when that closes.
+    @State private var waits = false
 
     var body: some View {
         ZStack {
@@ -183,16 +183,16 @@ private struct ReinventedPostWindowVideo: View {
             if active {
                 start()
             } else {
-                waitsUnderStudio = false
+                waits = false
                 player?.pause()
             }
         }
         // + over the window, as for a Moment. One the person had paused stays paused.
-        .onChange(of: isUnderStudio) { _, isUnder in
+        .onChange(of: isUnder) { _, isUnder in
             if isUnder {
-                waitsUnderStudio = isActive && player.map { $0.timeControlStatus != .paused } ?? false
+                waits = isActive && player.map { $0.timeControlStatus != .paused } ?? false
                 player?.pause()
-            } else if waitsUnderStudio {
+            } else if waits {
                 start()
             }
         }
@@ -203,12 +203,22 @@ private struct ReinventedPostWindowVideo: View {
         .accessibilityLabel("Video player")
     }
 
-    private var isUnderStudio: Bool {
+    /// The Studio is over it, or a Retake or a sky piece opened from a row of this window's list.
+    private var isUnder: Bool {
         ReinventedStudioPresenter.shared.isOver(sceneID)
+            || covers(RetakePrompt.shared.fromList, "moments.retake.list")
+            || covers(ConvergencePrompt.shared.fromList, "moments.sky.list")
+    }
+
+    /// The sheet `name` shows `item` in this window (`AppScenes.oneWindow`): just opened, in the one in use, where it comes up.
+    private func covers(_ item: (some Identifiable)?, _ name: String) -> Bool {
+        guard let item else { return false }
+        guard AppScenes.windowScenes.count > 1 else { return true }
+        return (AppScenes.shared.window(showing: item, name) ?? AppScenes.current)?.session.persistentIdentifier == sceneID
     }
 
     private func start() {
-        waitsUnderStudio = isUnderStudio
-        if !waitsUnderStudio { player?.play() }
+        waits = isUnder
+        if !waits { player?.play() }
     }
 }

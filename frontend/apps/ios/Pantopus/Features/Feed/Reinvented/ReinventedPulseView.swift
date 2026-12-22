@@ -253,8 +253,7 @@ struct ReinventedPulseView: View {
 
     func open(_ moment: MomentDTO, alone: Bool = false) {
         lightPin(map.pin(ofMoment: moment.id))
-        if RetakePrompt.shared.opens(moment) { return }
-        if ConvergencePrompt.shared.opens(moment) { return }
+        if RetakePrompt.shared.opens(moment) || ConvergencePrompt.shared.opens(moment) { return postWindow.momentMakesWay() }
         if PinboardPrompt.shared.opens(moment, in: postWindow) { return }
         // Ended for everyone, it is here only because it was kept (LEAD-9 13:3x): the viewer would say "ended".
         if let end = moment.expiresAtDate, end <= Date() {

@@ -15,6 +15,34 @@
 import MapKit
 import SwiftUI
 
+/// From what width the list is a window over the map.
+enum ReinventedPulseColumns {
+    /// A Moment or post opened from the new Pulse plays in its own window over the map from here (its card needs a
+    /// phone's 375 pt beside or over its column); the Business map's panel uses it too.
+    static let panelFrom: CGFloat = 700
+    /// The new Pulse's list as a window over the map: from 660 pt, set from the measured widths (big screens build,
+    /// 2026-12-20), so the open iPhone Duo held upright (669 pt) and a 13-inch iPad's half of the screen held sideways
+    /// (683 pt) get it as wider screens do; narrower iPad windows (600 pt and under) and phones keep the phone's sheet.
+    /// Moments there still open in today's viewer (`panelFrom`).
+    static let listWindowFrom: CGFloat = 660
+    static let margin: CGFloat = 12
+    static let peek: CGFloat = 28
+
+    static func fits(width: CGFloat) -> Bool {
+        width >= panelFrom
+    }
+
+    /// The new Pulse's list floats as a window over the map (`listWindowFrom`).
+    static func listWindowFits(width: CGFloat) -> Bool {
+        width >= listWindowFrom
+    }
+
+    /// From what screen width the tab's reading column leaves the new Pulse the whole width.
+    static var widensFrom: CGFloat {
+        listWindowFrom
+    }
+}
+
 /// The room the list window moves in: the Pulse view's size and where the top line ends.
 struct ReinventedPulseWindowArea: Equatable {
     /// The Pulse view (inside the safe area).
