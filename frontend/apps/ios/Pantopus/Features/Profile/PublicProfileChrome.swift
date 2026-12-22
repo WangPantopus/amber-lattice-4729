@@ -885,10 +885,9 @@ private struct PostsTwoAcross<Card: View>: View {
 
     var body: some View {
         LazyVStack(spacing: Spacing.s0) {
-            ProfileCardColumns(items: Array(cards.prefix(shown)), id: \.id, spacing: Spacing.s0) { content in
-                PostInColumns(isFirst: content.id == cards.first?.id) { card(content) }
+            ProfileCardColumns(items: Array(cards.prefix(shown).enumerated()), id: \.element.id, spacing: Spacing.s0) { post in
+                PostInColumns(isFirst: post.offset == 0, isLeading: post.offset.isMultiple(of: 2)) { card(post.element) }
             }
-            .wideColumnsMargins(Spacing.s0)
             if shown < cards.count {
                 Color.clear
                     .frame(height: 1)
@@ -901,9 +900,12 @@ private struct PostsTwoAcross<Card: View>: View {
 }
 
 /// A post among someone's posts: two across, a white card with a line around it; else a row the width of the page, under
-/// the one before it. The same view either way, so turning or folding keeps the place.
+/// the one before it. The same view either way, so turning or folding keeps the place. A card brings the page's margin on
+/// its outer side itself, so the margins are there exactly where the columns are.
 private struct PostInColumns<Card: View>: View {
     let isFirst: Bool
+    /// In the leading of the two columns.
+    let isLeading: Bool
     @ViewBuilder let card: () -> Card
     @Environment(\.wideColumnsSplit) private var split
 
@@ -915,6 +917,7 @@ private struct PostInColumns<Card: View>: View {
                     .frame(height: 1)
             }
             .cardLook(split, cornerRadius: Radii.xl)
+            .padding(isLeading ? .leading : .trailing, split ? WideLayout.margin : Spacing.s0)
             .padding(.bottom, split ? Spacing.s3 : Spacing.s0)
     }
 }
