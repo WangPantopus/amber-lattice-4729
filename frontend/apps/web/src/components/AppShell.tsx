@@ -28,7 +28,7 @@ import { primaryHomeQuery } from '@/lib/primaryHome';
 import { myHomesQuery } from '@/lib/myHomes';
 import { showsMyHomesCopy, useAfterRecheck } from '@/lib/householdCopy';
 import { HomePermissionsProvider, useHomePermissions } from '@/components/home/useHomePermissions';
-import { businessSectionForPath, businessSectionHref } from '@/components/business/workspaceTabs';
+import { businessSectionForPath, businessSectionHref, schedulingBusinessId } from '@/components/business/workspaceTabs';
 import { useWorkspaceTabs } from '@/components/business/useWorkspaceTabs';
 import BusinessTabBar from '@/components/business/BusinessTabBar';
 import { useConversationEvents } from '@/lib/conversationEvents';
@@ -311,7 +311,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isHomeContext = !!homeId;
 
   const bizMatch = pathname.match(/^\/app\/business(?:es)?\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i);
-  const businessId = bizMatch?.[1] || null;
+  const businessId = bizMatch?.[1] || schedulingBusinessId(pathname, searchParams);
   const isBusinessContext = !!businessId;
   const showMobileTabs = isMobile && !isBusinessContext && !hidesMobileTabs(pathname);
   // Inside a business on a phone, its own bar: the five pillars (navigation simplification, spec 3.4).

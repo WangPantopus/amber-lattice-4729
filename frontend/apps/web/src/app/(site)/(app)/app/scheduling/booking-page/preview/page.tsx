@@ -1,7 +1,7 @@
 // C2 — Public booking page preview (owner-mode flip). Inert "preview as invitee"
 // render of the real public read, honoring paused / hidden states.
 
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import { ChevronLeft } from "lucide-react";
 import PagePreview from "@/components/scheduling/booking-page/PagePreview";
 
