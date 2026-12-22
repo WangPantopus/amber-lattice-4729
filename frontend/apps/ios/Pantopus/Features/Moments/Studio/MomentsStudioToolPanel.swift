@@ -74,6 +74,25 @@ private struct MomentsStudioToolSheet<Panel: View>: ViewModifier {
     }
 }
 
+/// What is begun in a Studio tool and isn't on the picture yet, held by the composer's marking and not by the tool's own
+/// view: opening the iPhone Duo or widening an iPad's window moves a tool from its sheet to the panel (and back), which
+/// makes its view again, and holding the Duo upright puts the Post screen in the Studio's place.
+struct MomentsStudioBegun {
+    /// The item half made in the tray's Play maker.
+    var play = MomentsStudioPlayDraft()
+    /// Where Trim's and Loop's sliders stand; new each time the tool opens.
+    var trim = MomentsStudioTrimPick()
+    var loop = MomentsStudioLoopPick()
+}
+
+extension MomentsComposerModel {
+    /// The tray closed. On a phone and the closed Duo an item half made in it goes, as ever; on a big screen, where a tap
+    /// beside the tray closes it, the item waits there for the next time.
+    func studioTrayClosed() {
+        if !WideLayout.isBigScreen { marking.begun.play = MomentsStudioPlayDraft() }
+    }
+}
+
 /// Where a tool's panel goes, in the window's points: the controls' side of the screen, past the fold or the middle,
 /// clear of the clock corner; nil where the Studio is the phone's (the tool is a sheet there).
 enum MomentsStudioToolPanelRect {

@@ -171,14 +171,14 @@ struct MomentsStudioStage: View {
         }
         .studioLoopSheet(model: model, isPresented: $showsLoop)
         .studioToolSheet(isPresented: $showsTrim, detents: [.medium]) {
-            MomentsStudioTrimSheet(model: model) { showsTrim = false }
+            MomentsStudioTrimSheet(model: model, pick: Bindable(model.marking).begun.trim) { showsTrim = false }
         }
         .modifier(MomentsStudioBlurSheetHost(model: model, shows: $showsBlur, byHand: $blurByHand))
         // A video's size, read as soon as it's in the Studio: its dots, stamps and items sit on the frame readers see.
         .studioReadsVideoSize(model)
         // The photo is looked at for what to blur as soon as it's in the Studio, on the phone itself.
         .task(id: model.blurKey) { await model.findBlurSpots() }
-        .studioToolSheet(isPresented: $showsTray) {
+        .studioToolSheet(isPresented: $showsTray, onDismiss: model.studioTrayClosed) {
             MomentsStudioTray(model: model, stamps: stamps) { showsTray = false }
         }
         // A new spot (a picked place moves no pin; another photo's own place does): the tray reads it again.
@@ -219,12 +219,14 @@ struct MomentsStudioStage: View {
     }
 
     private func openTrim() {
+        model.marking.begun.trim = MomentsStudioTrimPick()
         showsTrim = true
     }
 
     private func openLoop() {
         writing = false
         Keyboard.close()
+        model.marking.begun.loop = MomentsStudioLoopPick()
         showsLoop = true
     }
 

@@ -81,6 +81,8 @@ final class MomentsMarking {
     @ObservationIgnored private var making: Task<Void, Never>?
     /// The Studio's Text and Draw tools (`MomentMarks+Studio`), set by the Studio only: nil in today's composer.
     var studio: MomentsStudioTools?
+    /// What is begun in the Studio's tools and isn't on the picture yet.
+    var begun = MomentsStudioBegun()
     /// Where a label may go, in picture coordinates: nil is today's safe box; only the Studio sets it (PHASE-6 F2).
     var labelBounds: CGRect?
 

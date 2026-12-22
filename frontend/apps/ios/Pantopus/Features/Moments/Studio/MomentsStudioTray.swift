@@ -86,7 +86,7 @@ struct MomentsStudioTray: View {
                 }
             }
             // Phase 2's playable items (`MomentsStudioPlayMaker`).
-            MomentsStudioPlayMaker(model: model, onDone: onDone)
+            MomentsStudioPlayMaker(model: model, draft: Bindable(model.marking).begun.play, onDone: onDone)
         }
     }
 
