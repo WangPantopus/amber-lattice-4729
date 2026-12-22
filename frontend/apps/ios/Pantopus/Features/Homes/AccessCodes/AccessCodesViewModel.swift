@@ -213,13 +213,11 @@ final class AccessCodesViewModel: ListOfRowsDataSource {
         rebuild()
     }
 
-    /// The one code to read, on a big screen where it opens beside the list: it shows and the others hide.
     func showOnly(_ secretId: String) {
         revealedIds = [secretId]
         rebuild()
     }
 
-    /// The code open beside the list, nil while the codes are being read.
     func code(_ secretId: String) -> HomeAccessSecretDTO? {
         secrets.first { $0.id == secretId }
     }
@@ -259,9 +257,7 @@ final class AccessCodesViewModel: ListOfRowsDataSource {
             guard generation == readGeneration, !Task.isCancelled else { return }
             secrets = response.secrets
             loadedOnce = true
-            canManage = response.canManage == true && response.allowedVisibilities?.contains {
-                AccessVisibility(rawValue: $0) != nil
-            } == true
+            canManage = Self.canManage(response)
             rebuild()
         } catch {
             guard generation == readGeneration, !Task.isCancelled else { return }
@@ -272,6 +268,11 @@ final class AccessCodesViewModel: ListOfRowsDataSource {
                 ? AccessCodesRefusal.list
                 : "Couldn't load access codes. Try again.")
         }
+    }
+
+    /// The person may change codes, and shares with someone this app knows.
+    static func canManage(_ response: HomeAccessSecretsResponse) -> Bool {
+        response.canManage == true && response.allowedVisibilities?.contains { AccessVisibility(rawValue: $0) != nil } == true
     }
 
     // MARK: - Toast
@@ -432,5 +433,17 @@ final class AccessCodesViewModel: ListOfRowsDataSource {
     static func mask(for value: String) -> String {
         let length = max(1, min(12, value.count))
         return String(repeating: "•", count: max(length, 4))
+    }
+}
+
+/// The code open beside the list on a big screen.
+extension AccessCodesViewModel: AccessCodeReader {
+    var isReadingCodes: Bool {
+        if case .loading = state { return true }
+        return false
+    }
+
+    func editCode(_ secretId: String) {
+        openKebab(for: secretId)
     }
 }

@@ -2,26 +2,43 @@
 //  AccessCodePage.swift
 //  Pantopus
 //
-//  One access code, open beside the list on a big screen (`ListOfRowsView.opensBeside`): the code large enough to read
-//  from across the entry, its note, and who can see it. Phones, the closed Duo and narrow windows keep the list, whose
-//  row shows and hides the code in place. The page stands inside the list's own Face ID check and its cover for the app
-//  switcher and screen recording.
+//  One access code, open beside the list or the search's results on a big screen (`opensBeside`): the code large enough
+//  to read from across the entry, its note, and who can see it. Phones, the closed Duo and narrow windows keep the list,
+//  whose row shows and hides the code in place, and the search, whose row opens the editor. The page stands inside the
+//  screen's own Face ID check and its cover for the app switcher and screen recording.
 //
 
 import SwiftUI
 
-struct AccessCodePage: View {
-    let viewModel: AccessCodesViewModel
+/// The screen that read the codes: the list, or the search.
+@MainActor
+protocol AccessCodeReader: AnyObject {
+    /// Nil while the codes are read, and when they couldn't be.
+    func code(_ secretId: String) -> HomeAccessSecretDTO?
+    var isReadingCodes: Bool { get }
+    var revealedIds: Set<String> { get }
+    var canManage: Bool { get }
+    /// The one code to read: it shows and the others hide.
+    func showOnly(_ secretId: String)
+    func toggleReveal(_ secretId: String)
+    func copyValue(for secretId: String)
+    func editCode(_ secretId: String)
+}
+
+struct AccessCodePage<Reader: AccessCodeReader>: View {
+    let viewModel: Reader
     let codeId: String
     /// The row was tapped to read its code, as on a phone; after that Show and Hide decide.
     @State private var hasShown = false
+    @State private var copies = 0
+    @State private var justCopied = false
 
     var body: some View {
         ScrollView {
             Group {
                 if let code = viewModel.code(codeId) {
                     page(code)
-                } else if case .loading = viewModel.state {
+                } else if viewModel.isReadingCodes {
                     loading
                 }
             }
@@ -34,6 +51,12 @@ struct AccessCodePage: View {
             guard !hasShown else { return }
             hasShown = true
             viewModel.showOnly(codeId)
+        }
+        .task(id: copies) {
+            guard copies > 0 else { return }
+            justCopied = true
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            justCopied = false
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("accessCodePage")
@@ -65,7 +88,7 @@ struct AccessCodePage: View {
             let visibility = AccessVisibility(rawValue: code.visibility ?? "") ?? .default
             section(visibility.headline, visibility.subcopy)
             if viewModel.canManage {
-                GhostButton(title: "Edit code") { viewModel.openKebab(for: codeId) }
+                GhostButton(title: "Edit code") { viewModel.editCode(codeId) }
                     .accessibilityIdentifier("accessCodePage_edit")
             }
         }
@@ -87,7 +110,10 @@ struct AccessCodePage: View {
             HStack(spacing: Spacing.s3) {
                 GhostButton(title: isShown ? "Hide code" : "Show code") { viewModel.toggleReveal(codeId) }
                     .accessibilityIdentifier("accessCodePage_reveal")
-                PrimaryButton(title: "Copy code") { viewModel.copyValue(for: codeId) }
+                PrimaryButton(title: justCopied ? "Copied" : "Copy code") {
+                    viewModel.copyValue(for: codeId)
+                    copies += 1
+                }
                     .accessibilityIdentifier("accessCodePage_copy")
             }
         }

@@ -31,6 +31,9 @@ final class AccessCodesSearchViewModel {
     private(set) var errorMessage: String?
     /// The last read was refused (403): the person may not view these codes.
     private(set) var accessDenied = false
+    /// The codes shown on the page open beside the results on a big screen; the results themselves stay masked.
+    private(set) var revealedIds: Set<String> = []
+    private(set) var canManage = false
 
     private var corpus: [HomeAccessSecretDTO] = []
     private var loadedOnce = false
@@ -39,17 +42,20 @@ final class AccessCodesSearchViewModel {
     private let api: APIClient
     private let onOpenCode: @MainActor (String) -> Void
     private let onCancelSearch: @MainActor () -> Void
+    private let clipboard: @MainActor (String) -> Void
 
     init(
         homeId: String,
         api: APIClient = .shared,
         onOpenCode: @escaping @MainActor (String) -> Void = { _ in },
-        onCancel: @escaping @MainActor () -> Void = {}
+        onCancel: @escaping @MainActor () -> Void = {},
+        clipboard: @escaping @MainActor (String) -> Void = { SensitivePasteboard.copy($0) }
     ) {
         self.homeId = homeId
         self.api = api
         self.onOpenCode = onOpenCode
         onCancelSearch = onCancel
+        self.clipboard = clipboard
     }
 
     /// Codes matching the current query, case-insensitive over the label /
@@ -78,6 +84,7 @@ final class AccessCodesSearchViewModel {
             )
             guard generation == readGeneration, !Task.isCancelled else { return }
             corpus = response.secrets
+            canManage = AccessCodesViewModel.canManage(response)
             loadedOnce = true
         } catch {
             guard generation == readGeneration, !Task.isCancelled else { return }
@@ -90,6 +97,8 @@ final class AccessCodesSearchViewModel {
     func suspend() {
         readGeneration &+= 1
         corpus = []
+        revealedIds = []
+        canManage = false
         loadedOnce = false
         isLoading = true
         errorMessage = nil
@@ -144,5 +153,34 @@ final class AccessCodesSearchViewModel {
             },
             body: secret.notes
         )
+    }
+}
+
+/// The code open beside the results on a big screen.
+extension AccessCodesSearchViewModel: AccessCodeReader {
+    var isReadingCodes: Bool {
+        isLoading
+    }
+
+    func code(_ secretId: String) -> HomeAccessSecretDTO? {
+        corpus.first { $0.id == secretId }
+    }
+
+    func showOnly(_ secretId: String) {
+        revealedIds = [secretId]
+    }
+
+    func toggleReveal(_ secretId: String) {
+        revealedIds.formSymmetricDifference([secretId])
+    }
+
+    func copyValue(for secretId: String) {
+        guard let code = code(secretId) else { return }
+        clipboard(code.secretValue)
+    }
+
+    func editCode(_ secretId: String) {
+        guard let code = code(secretId) else { return }
+        openResult(code)
     }
 }
