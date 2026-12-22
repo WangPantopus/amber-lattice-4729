@@ -175,7 +175,7 @@ private suspend fun ReinventedTwoLists.takeSmallPlace(raise: ReinventedSheetRais
         row?.let { pages -= find(it.row, pages) }
         snapshotFlow {
             val rests = !raise.touched && !small.isScrollInProgress
-            rests || (smallEnds() && raise.room() <= 0f)
+            raise.staysOpen && (rests || (smallEnds() && raise.room() <= 0f))
         }.first { it }
         // Scrolled on while it was looked for: the row that is first now is the one to find.
     } while (pages > 0 && small.firstRow()?.row != row?.row)

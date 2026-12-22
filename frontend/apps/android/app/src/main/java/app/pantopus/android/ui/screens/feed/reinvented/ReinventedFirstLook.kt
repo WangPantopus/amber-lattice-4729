@@ -20,7 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -185,8 +188,14 @@ internal fun ReinventedFirstLookHooks(
             .filter { it }
             .collect { look.moved() }
     }
-    // Away from Around me's following list (Close circle, Explore, My Atlas, the sheet at full): not this visit's look.
-    LaunchedEffect(following) { if (!following) look.moved() }
+    // Away from Around me's following list (Close circle, Explore, My Atlas, the sheet at full): not this visit's look. A Pulse
+    // that opened with its list open has not left it: with nothing near it comes down, and its opening view gets its look
+    // (2026-12-22, `OpensSmallWithNothingNear`).
+    var followed by remember { mutableStateOf(false) }
+    LaunchedEffect(following) {
+        if (followed && !following) look.moved()
+        followed = following
+    }
     val box = follow.box
     val answered = map.answered
     val ready =

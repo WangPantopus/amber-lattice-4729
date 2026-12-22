@@ -152,13 +152,15 @@ internal fun ReinventedListPane(
 }
 
 /**
- * "Back to where I am" (2026-12-04) stays over the open list: the map is covered and no place is searched, so the list is
- * here only because the map was left away from the person's own place.
+ * "Back to where I am" (2026-12-04) stays over the open list when it is here because the map was left away from the
+ * person's own place: not for a place searched (✕ leads back), nor with no place of theirs known (there is none to go to).
  */
 @Composable
 private fun OwnPlaceChip(pane: ReinventedPane) {
     val searched by pane.follow.searched.collectAsStateWithLifecycle()
-    if (searched == null) ReinventedOwnPlaceChip(pane.onClearPlace)
+    val state by pane.viewModel.state.collectAsStateWithLifecycle()
+    val away = rememberAwayFromOwnPlace(state.here, pane.mapModel, pane.follow)
+    if (searched == null && away) ReinventedOwnPlaceChip(pane.onClearPlace)
 }
 
 /** Alive right now over the rows; none of it in Explore (it is local), and none while nothing is. */
@@ -203,8 +205,12 @@ private fun smallList(
         cards = cards,
         place = places.small,
         actions =
-            paneActions(pane, pane.follow.cards, onRefresh = { pane.follow.refresh() }, onLoadMore = pane.follow::loadMore)
-                .copy(onZoomOut = pane.mapModel::zoomOut),
+            paneActions(pane, pane.follow.cards, onRefresh = { pane.follow.refresh() }, onLoadMore = pane.follow::loadMore).copy(
+                onZoomOut = {
+                    pane.mapModel.zoomOut()
+                    pane.onToMiddle()
+                },
+            ),
         top = followTop(searched, pane.onClearPlace, aliveNow(pane)),
         dimmed = dims && follow.stale,
         onPull = {
@@ -233,10 +239,6 @@ private fun wholeList(
         place = places.whole,
         actions =
             paneActions(pane, viewModel.cards, onRefresh = { viewModel.refresh() }, onLoadMore = viewModel::loadMore).copy(
-                onShowOnMap = { point ->
-                    pane.mapModel.flyTo(point)
-                    pane.onToMiddle()
-                },
                 onExplore = { viewModel.pickReach(ReinventedPulseViewModel.EXPLORE, state.miles) },
                 onKeepExploring = viewModel::keepExploring,
                 onOpenRun = pane.watch::run,
@@ -250,7 +252,7 @@ private fun wholeList(
     )
 }
 
-/** What a row does in both lists. */
+/** What a row does in both lists. Where a tap takes the map somewhere, an open list steps down to show it. */
 @Composable
 private fun paneActions(
     pane: ReinventedPane,
@@ -266,9 +268,14 @@ private fun paneActions(
         onOpenMoment = { moment -> pane.open(mapModel.state.value.pinForMoment(moment.id)) { pane.watch.moment(moment) } },
         onRefresh = onRefresh,
         onLoadMore = onLoadMore,
-        onShowCircle = { pane.viewModel.pickReach(ReinventedPulseViewModel.CLOSE, pane.viewModel.state.value.miles) },
-        onShowOnMap = mapModel::flyTo,
-        onNearMe = mapModel::nearMe,
+        onShowOnMap = { point ->
+            mapModel.flyTo(point)
+            pane.onToMiddle()
+        },
+        onNearMe = { point ->
+            mapModel.nearMe(point)
+            pane.onToMiddle()
+        },
         viewer = pane.viewModel.viewer,
         onOpenNoPlace = rememberOpenNoPlace(pane.filters),
         onOpenAuthor = pane.actions.onOpenAuthor,

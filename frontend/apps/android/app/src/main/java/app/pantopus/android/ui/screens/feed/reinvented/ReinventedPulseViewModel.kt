@@ -463,6 +463,7 @@ class ReinventedPulseViewModel
                     bands = if (appending) now.bands else page.bands,
                     chips = if (appending) now.chips else page.chips?.takeIf { it.isNotEmpty() } ?: listOf(ALL),
                     placeLabel = if (appending) now.placeLabel else page.place?.label,
+                    needsPlace = if (appending || now.reach != AROUND) now.needsPlace else page.needsPlace,
                     noPlaceCount = if (appending) now.noPlaceCount else page.noPlaceCount ?: 0,
                     noPlaceCountMore = if (appending) now.noPlaceCountMore else page.noPlaceCountMore,
                     cursor = page.nextCursor,
@@ -472,12 +473,7 @@ class ReinventedPulseViewModel
                     loadingMore = false,
                     refreshing = false,
                     moreFailed = false,
-                    load =
-                        if (page.needsPlace && items.isEmpty()) {
-                            ReinventedPulseState.Load.NeedsPlace
-                        } else {
-                            ReinventedPulseState.Load.Loaded
-                        },
+                    load = ReinventedPulseState.Load.Loaded,
                 )
             }
             cards.show(items.mapNotNull { it.post }, readRevision = revision)
@@ -523,6 +519,11 @@ data class ReinventedPulseState(
     val chips: List<String> = listOf(ReinventedPulseViewModel.ALL),
     /** The town's name, to the reader only. */
     val placeLabel: String? = null,
+    /**
+     * Around me's last answer: no place of the reader's is known (no home, no location shared), so nothing is within reach
+     * and the list is what the map shows, at every size (2026-12-22). It holds while that is asked again.
+     */
+    val needsPlace: Boolean = false,
     val items: List<ReinventedListItemDto> = emptyList(),
     /** Counts the first pages that came: another one takes these rows' place, and [place] says where the list then stands. */
     val answer: Int = 0,
@@ -556,6 +557,10 @@ data class ReinventedPulseState(
 ) {
     fun hasKindFilter(kind: String): Boolean = chip == kind || kind in filterKinds
 
+    /** Nothing of the reader's own area: no item, or only Explore's "Alive elsewhere" shelf after it (2026-11-30). */
+    val nothingNear: Boolean
+        get() = items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }
+
     /** More pages come by themselves: there is a next one, Explore isn't pausing, and the last one asked for came. */
     val growing: Boolean
         get() = cursor != null && pause == null && !moreFailed
@@ -570,9 +575,6 @@ data class ReinventedPulseState(
         data object Loading : Load
 
         data object Loaded : Load
-
-        /** Around me with no place at all: ask for one, as today's Pulse does. */
-        data object NeedsPlace : Load
 
         data class Failed(
             val message: String,
