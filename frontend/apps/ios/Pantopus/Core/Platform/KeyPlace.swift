@@ -57,6 +57,21 @@ final class KeyPlace {
     }
 }
 
+/// When each key was last heard. A key that is held comes again and again, also to the page that shows once the one it
+/// closed has gone, so the time belongs to the key and not to a page. One for all windows: only one has the keyboard.
+@MainActor
+enum HeldKeys {
+    private static var last: [KeyboardShortcut: TimeInterval] = [:]
+    /// Whether the key heard last was pressed anew, and isn't one that is still held.
+    private(set) static var isNewPress = true
+
+    static func hear(_ key: KeyboardShortcut) {
+        let now = ProcessInfo.processInfo.systemUptime
+        isNewPress = last[key].map { now - $0 > 0.7 } ?? true
+        last[key] = now
+    }
+}
+
 struct KeyPlaceProbe: UIViewRepresentable {
     let place: KeyPlace
 
