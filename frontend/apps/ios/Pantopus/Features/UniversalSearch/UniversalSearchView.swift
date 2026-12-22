@@ -426,6 +426,7 @@ private extension UniversalSearchView {
                 viewModel.query = words
                 viewModel.onQueryChanged()
             },
+            onRemoveRecent: { viewModel.removeRecentSearch($0) },
             onClearRecents: { viewModel.clearRecentSearches() },
             onKind: { tab in
                 viewModel.selectTab(tab)

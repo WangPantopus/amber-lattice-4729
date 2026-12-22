@@ -31,6 +31,10 @@ struct UniversalSearchRecents {
         store?.record(query)
     }
 
+    func remove(_ query: String) {
+        store?.remove(query)
+    }
+
     func clear() {
         store?.clear()
     }
@@ -47,6 +51,7 @@ struct UniversalSearchBefore: View {
     let recents: [String]
     let activeTab: UniversalSearchTab
     let onRecent: @MainActor (String) -> Void
+    let onRemoveRecent: @MainActor (String) -> Void
     let onClearRecents: @MainActor () -> Void
     let onKind: @MainActor (UniversalSearchTab) -> Void
     let onBrowseNearbyBusinesses: @MainActor () -> Void
@@ -91,12 +96,23 @@ struct UniversalSearchBefore: View {
                 .accessibilityIdentifier("universalSearchClearRecents")
             }
             card(recents) { entry in
-                Button { onRecent(entry) } label: {
-                    row(icon: .history, tint: Theme.Color.appTextSecondary, title: entry)
+                HStack(spacing: Spacing.s0) {
+                    Button { onRecent(entry) } label: {
+                        row(icon: .history, tint: Theme.Color.appTextSecondary, title: entry)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Search for \(entry)")
+                    .accessibilityIdentifier("universalSearchRecent_\(entry)")
+                    Button { onRemoveRecent(entry) } label: {
+                        Icon(.x, size: 14, color: Theme.Color.appTextSecondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(entry) from recent searches")
+                    .accessibilityIdentifier("universalSearchRemoveRecent_\(entry)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Search for \(entry)")
-                .accessibilityIdentifier("universalSearchRecent_\(entry)")
             }
         }
     }
@@ -167,6 +183,7 @@ struct UniversalSearchBefore: View {
                 .frame(width: 36)
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 Text(title)
+                    .lineLimit(2)
                     .pantopusTextStyle(.body)
                     .foregroundStyle(Theme.Color.appText)
                 if let subtitle {
@@ -209,6 +226,11 @@ extension UniversalSearchViewModel {
     func keepSearch() {
         guard trimmedQuery.count >= Self.minimumQueryLength else { return }
         recents.record(trimmedQuery)
+        recentSearches = recents.load()
+    }
+
+    func removeRecentSearch(_ words: String) {
+        recents.remove(words)
         recentSearches = recents.load()
     }
 
