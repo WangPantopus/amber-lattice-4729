@@ -144,6 +144,8 @@ private enum AppKeys {
     /// Tasks and the Marketplace come up over a tab: their own ⌘F and ⌘N act there, those of the tab under them rest.
     private static func isCovered(_ action: AppCommandAction, in window: UIWindow?) -> Bool {
         guard let window else { return false }
+        // A checkout or the password prompt: a window of its own over the app's.
+        if window.windowLevel != .normal, !window.isHidden { return true }
         if let page = action.page, page.view?.window === window { return !page.isInUse }
         guard let presented = window.rootViewController?.presentedViewController else { return false }
         return !presented.isBeingDismissed
