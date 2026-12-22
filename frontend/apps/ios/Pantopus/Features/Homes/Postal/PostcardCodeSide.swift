@@ -47,9 +47,9 @@ struct PostcardCodeSide: View {
             .padding(.top, 8 * scale)
         }
         .frame(width: width, height: width * 4 / 6)
-        .background(shape.fill(Theme.Color.appSurface))
+        // The card's own shadow, not one under each thing on it.
+        .background(shape.fill(Theme.Color.appSurface).shadow(color: Color.black.opacity(0.10), radius: 14, x: 0, y: 8))
         .overlay(shape.strokeBorder(Theme.Color.appBorder, lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.10), radius: 14, x: 0, y: 8)
     }
 }
 

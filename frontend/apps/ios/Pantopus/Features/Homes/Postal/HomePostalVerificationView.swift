@@ -265,8 +265,9 @@ struct HomePostalVerificationView: View {
                 contentType: .streetAddressLine2,
                 identifier: "homePostalLine2"
             )
-            // One row where they fit, as an address is written; under each other on a phone.
-            FittingColumns(minimum: 160, most: 3, spacing: Spacing.s3) {
+            // As an address is written: the city, then the state beside its ZIP, in one row where they fit; under each other
+            // on a phone.
+            FittingColumns(minimum: 332, spacing: Spacing.s3) {
                 PantopusTextField(
                     "City",
                     text: $viewModel.address.city,
@@ -274,20 +275,22 @@ struct HomePostalVerificationView: View {
                     contentType: .addressCity,
                     identifier: "homePostalCity"
                 )
-                PantopusTextField(
-                    "State",
-                    text: $viewModel.address.state,
-                    isRequired: true,
-                    contentType: .addressState,
-                    identifier: "homePostalState"
-                )
-                PantopusTextField(
-                    "ZIP or postal code",
-                    text: $viewModel.address.postalCode,
-                    isRequired: true,
-                    contentType: .postalCode,
-                    identifier: "homePostalZip"
-                )
+                FittingColumns(minimum: 160, spacing: Spacing.s3) {
+                    PantopusTextField(
+                        "State",
+                        text: $viewModel.address.state,
+                        isRequired: true,
+                        contentType: .addressState,
+                        identifier: "homePostalState"
+                    )
+                    PantopusTextField(
+                        "ZIP or postal code",
+                        text: $viewModel.address.postalCode,
+                        isRequired: true,
+                        contentType: .postalCode,
+                        identifier: "homePostalZip"
+                    )
+                }
             }
             PantopusTextField(
                 "Country",

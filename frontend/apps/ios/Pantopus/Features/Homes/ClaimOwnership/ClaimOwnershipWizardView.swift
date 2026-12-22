@@ -161,7 +161,10 @@ public struct ClaimOwnershipWizardView: View {
                 // Asking a verified owner sends no document.
                 sendsDocument: viewModel.selectedStartMethod == .verifyOwnership || viewModel.currentStep != .start,
                 files: viewModel.pickedFiles
-            ) { openedSlot = $0 }
+            ) { slot in
+                // While the claim is sent it can ask a question, which can't show under an open document.
+                if !viewModel.isSubmitting { openedSlot = slot }
+            }
         }
     }
 
