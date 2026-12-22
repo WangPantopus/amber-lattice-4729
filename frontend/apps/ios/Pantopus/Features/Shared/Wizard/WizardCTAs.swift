@@ -90,3 +90,22 @@ struct WizardPrimaryCTA: View {
         .accessibilityAddTraits(.isButton)
     }
 }
+
+/// What a wizard's main button shares.
+struct WizardShare {
+    let isPresented: Binding<Bool>
+    let items: @MainActor () -> [Any]
+}
+
+/// The share sheet on the main button itself, so an iPad's popover points at it.
+struct WizardShareSheet: ViewModifier {
+    let share: WizardShare?
+
+    func body(content: Content) -> some View {
+        if let share {
+            content.systemShareSheet(isPresented: share.isPresented, items: share.items)
+        } else {
+            content
+        }
+    }
+}
