@@ -63,8 +63,12 @@ struct AddHomeShortFindStep: View {
             address
                 .padding(.top, Spacing.s5)
                 .placeColumn(.leading, order: 1)
-            AddHomeCheckedMap(address: viewModel.geocodedAddress, isChecking: viewModel.isCheckingAddress)
-                .placeColumn(.trailing, order: 2)
+            AddHomeCheckedMap(
+                address: viewModel.geocodedAddress,
+                isChecking: viewModel.isCheckingAddress,
+                found: viewModel.foundPlace
+            )
+            .placeColumn(.trailing, order: 2)
         }
         .accessibilityElement(children: .contain)
     }

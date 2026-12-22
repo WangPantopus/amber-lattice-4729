@@ -43,23 +43,16 @@ struct AddHomeResultsMap: View {
         return viewModel.isFindingAddress ? lastFound.compactMap(Self.place(for:)) : []
     }
 
-    /// The found address, as long as the fields still name it. A unit typed after it doesn't move the building.
     private var found: PinnedPlace? {
-        let fields = viewModel.form.address
-        guard let address = viewModel.foundAddress, address.address == fields.street, address.city == fields.city,
-              address.state == fields.state, address.zipcode == fields.zipCode,
-              let latitude = address.latitude, let longitude = address.longitude else { return nil }
-        return PinnedPlace(id: Self.foundId, name: fields.street, latitude: latitude, longitude: longitude, icon: .home)
+        viewModel.foundPlace
     }
-
-    private static let foundId = "home"
 
     private var map: some View {
         PlacesBesideMap(
             places: shown,
             // An address picked, located or chosen is a subject of its own, so the map goes to it whatever was typed.
             subject: found.map { "\($0.name) \($0.latitude)" } ?? viewModel.homeSearchQuery,
-            selectedId: Self.foundId,
+            selectedId: AddHomeMap.homeId,
             center: viewModel.searchArea.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) },
             emptyNote: AddHomeMap.note,
             showsNames: true,
@@ -69,7 +62,7 @@ struct AddHomeResultsMap: View {
             },
             card: {}
         )
-        .frame(height: AddHomeMap.height)
+        .modifier(AddHomeMapHeight())
     }
 
     private static func place(for result: GeoSuggestion) -> PinnedPlace? {
@@ -84,19 +77,34 @@ struct AddHomeResultsMap: View {
     }
 }
 
-/// The checked address, beside its step. The map's place stays empty, without words, while the check runs and for an
-/// address it couldn't place.
+extension AddHomeWizardViewModel {
+    /// The found address, as long as the fields still name it. A unit typed after it doesn't move the building.
+    var foundPlace: PinnedPlace? {
+        let fields = form.address
+        guard let address = foundAddress, address.address == fields.street, address.city == fields.city,
+              address.state == fields.state, address.zipcode == fields.zipCode,
+              let latitude = address.latitude, let longitude = address.longitude else { return nil }
+        return PinnedPlace(id: AddHomeMap.homeId, name: fields.street, latitude: latitude, longitude: longitude, icon: .home)
+    }
+}
+
+/// The checked address, beside its step. While the check runs the picked address keeps its pin (`found`); the map's place
+/// stays empty, without words, for an address it couldn't place.
 struct AddHomeCheckedMap: View {
     let address: AddHomeGeocodedAddress?
     let isChecking: Bool
-    var height = AddHomeMap.height
+    /// The address as it was picked, before its check has an answer.
+    var found: PinnedPlace?
+    /// Nil for what the window leaves beside the step.
+    var height: CGFloat?
     @Environment(\.wideColumnsSplit) private var isBeside
 
     var body: some View {
         if isBeside {
             PlacesBesideMap(
                 places: place.map { [$0] } ?? [],
-                subject: address?.street ?? "",
+                // The check can put the address a little aside of where it was found: the map goes to it then.
+                subject: place.map { "\($0.name) \($0.latitude) \($0.longitude)" } ?? "",
                 selectedId: place?.id,
                 emptyNote: address == nil && !isChecking ? AddHomeMap.note : nil,
                 showsNames: true,
@@ -104,7 +112,7 @@ struct AddHomeCheckedMap: View {
                 onTap: { _ in },
                 card: {}
             )
-            .frame(height: height)
+            .modifier(AddHomeMapHeight(fixed: height))
             .accessibilityElement()
             .accessibilityLabel(place.map { "Map showing \($0.name)" } ?? "")
             .accessibilityIdentifier("addHomeMap")
@@ -113,13 +121,27 @@ struct AddHomeCheckedMap: View {
     }
 
     private var place: PinnedPlace? {
-        guard let address, let latitude = address.latitude, let longitude = address.longitude else { return nil }
-        return PinnedPlace(id: "home", name: address.street, latitude: latitude, longitude: longitude, icon: .home)
+        guard let address else { return isChecking ? found : nil }
+        guard let latitude = address.latitude, let longitude = address.longitude else { return nil }
+        return PinnedPlace(id: AddHomeMap.homeId, name: address.street, latitude: latitude, longitude: longitude, icon: .home)
+    }
+}
+
+/// As tall as what shows beside the step without scrolling, under its heading: 380 points on the open Duo and in a low
+/// window, up to 620 on a tall iPad.
+private struct AddHomeMapHeight: ViewModifier {
+    var fixed: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let fixed {
+            content.frame(height: fixed)
+        } else {
+            content.containerRelativeFrame(.vertical) { length, _ in min(max(380, length - 180), 620) }
+        }
     }
 }
 
 private enum AddHomeMap {
-    /// About what shows beside the step without scrolling on an iPad held sideways and on the open Duo.
-    static let height: CGFloat = 380
+    static let homeId = "home"
     static let note = "Your home shows on a map here once we find its address."
 }
