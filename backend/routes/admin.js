@@ -17,6 +17,7 @@ const { getRequestSessionScope, requireExpectedSessionScope } = require('../util
 const funnelReport = require('../services/funnelReport');
 const propertyRecordsReport = require('../services/propertyRecords/report');
 const creatorLinks = require('../services/creatorLinks');
+const crewDayHouseholds = require('../services/businessMoney/crewDayHouseholds');
 
 // All admin routes require auth + admin role
 router.use(verifyToken, requireAdmin);
@@ -171,6 +172,26 @@ router.post('/creators', async (req, res) => {
     res.status(500).json({ error: 'Failed to save the code' });
   }
 });
+
+// ── Households of a Crew Day arranged by hand (services/businessMoney/crewDayHouseholds.js) ──
+// GET    /crew-days/:crew                    — the crew (its business username), the rate, and everyone Pantopus brought it
+// POST   /crew-days/:crew/households { people } — marks people by exact email address or username (in the body, never in
+//                                              the address), so the crew's first invoice to each carries that rate
+// DELETE /crew-days/:crew/households/:userId — takes a mark back until they have paid
+function crewDayAnswer(what, work) {
+  return async (req, res) => {
+    try {
+      res.json(await work(req));
+    } catch (err) {
+      if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      logger.error('admin.crew_days.error', { what, error: err.message });
+      res.status(500).json({ error: 'Something went wrong. Please try again.' });
+    }
+  };
+}
+router.get('/crew-days/:crew', crewDayAnswer('read', (req) => crewDayHouseholds.readCrewDay(req.params.crew)));
+router.post('/crew-days/:crew/households', crewDayAnswer('mark', (req) => crewDayHouseholds.markHouseholds(req.params.crew, req.body?.people, req.user.id)));
+router.delete('/crew-days/:crew/households/:userId', crewDayAnswer('unmark', (req) => crewDayHouseholds.unmarkHousehold(req.params.crew, req.params.userId, req.user.id)));
 
 router.get('/pending-claims', async (req, res) => {
   try {

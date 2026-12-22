@@ -62,8 +62,8 @@
   z-index: 30;
   padding-top: env(safe-area-inset-top, 0px);
   background: rgba(4, 6, 13, 0.82);
-  backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
 }
 .navWrap {

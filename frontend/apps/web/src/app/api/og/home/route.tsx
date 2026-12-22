@@ -12,6 +12,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
+import { cardFonts } from '../_font';
 import { markDataUri } from '../_mark';
 
 export const dynamic = 'force-static';
@@ -41,6 +42,6 @@ export async function GET() {
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, fonts: await cardFonts(), headers: { 'Cache-Control': 'public, immutable, no-transform, max-age=31536000' } },
   );
 }
