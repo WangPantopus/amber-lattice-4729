@@ -674,7 +674,7 @@ private struct ErrorBody: View {
                         await MainActor.run { onRetry() }
                     }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
                 .padding(.horizontal, Spacing.s4)
             }
         )
