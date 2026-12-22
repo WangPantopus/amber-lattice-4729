@@ -12,13 +12,14 @@ import SwiftUI
 
 struct WaysICanHelpView: View {
     @State private var model = WaysICanHelpModel()
+    @State private var asksToDiscard = false
     let onBack: @MainActor () -> Void
     /// Settings → Payments, for payouts.
     let onOpenPayouts: @MainActor () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            SettingsTopBar(title: "Ways I Can Help", onBack: onBack)
+            SettingsTopBar(title: "Ways I Can Help") { if holdsChanges { asksToDiscard = true } else { onBack() } }
             content
         }
         .background(Theme.Color.appBg)
@@ -26,6 +27,13 @@ struct WaysICanHelpView: View {
         .accessibilityIdentifier("waysICanHelp")
         .task { await model.load() }
         .dispatchToast($model.toast)
+        .swipeBackDisabled(holdsChanges)
+        .discardQuestion(isPresented: $asksToDiscard, discard: onBack)
+    }
+
+    /// On a big screen the menu is one tap away: it, and Back, ask before changes are dropped. A phone is as before.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && model.isDirty
     }
 
     @ViewBuilder private var content: some View {
