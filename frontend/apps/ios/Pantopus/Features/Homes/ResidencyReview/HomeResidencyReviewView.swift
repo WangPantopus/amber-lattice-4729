@@ -8,12 +8,17 @@ struct HomeResidencyReviewView: View {
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @Environment(\.besideList) private var besideList
     @State var model: HomeResidencyReviewViewModel
+    /// The decision the queue beside was last told of: reading the review again says it anew.
+    @Binding var toldOf: String?
     @State private var visible = false
     /// The pane's width beside the queue.
     @State private var width: CGFloat = 0
-    /// The decision the queue was last told of: reading the review again says it anew.
-    @State private var toldOf: String?
     @FocusState private var reasonFocused: Bool
+
+    init(model: HomeResidencyReviewViewModel, toldOf: Binding<String?> = .constant(nil)) {
+        _model = State(initialValue: model)
+        _toldOf = toldOf
+    }
 
     var body: some View {
         if isOpenedBesideList {
@@ -63,16 +68,17 @@ struct HomeResidencyReviewView: View {
                 Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             }
             HStack(spacing: Spacing.s0) {
+                if splits {
+                    Form { facts }
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(width: 1)
+                }
+                // The decision's fields stay in this form through a turn, and with them the cursor.
                 Form {
-                    facts
-                    if !splits { decision }
+                    if !splits { facts }
+                    decision
                 }
                 // One column in a wide pane keeps a reading width.
                 .contentMargins(.horizontal, !splits && width > 712 ? (width - 672) / 2 : nil, for: .scrollContent)
-                if splits {
-                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(width: 1)
-                    Form { decision }
-                }
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -83,6 +89,8 @@ struct HomeResidencyReviewView: View {
             toldOf = decided
             besideList?.itemChanged()
         }
+        // Another request, a tab or Back asks before it throws the reason away.
+        .hasUnsavedChanges(!model.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     /// The read when it shows, and nothing of it kept once it doesn't.
@@ -91,7 +99,9 @@ struct HomeResidencyReviewView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("homeResidencyReview")
             .task { visible = true
-                if isOpenedBesideList { await model.openAfterPrevious() } else { await model.open() }
+                guard isOpenedBesideList else { return await model.open() }
+                await model.openAfterPrevious(goingOnFrom: toldOf)
+                if model.isCurrent, model.review != nil, model.pending == nil { toldOf = nil }
             }
             .onDisappear { visible = false
                 retire()
@@ -119,14 +129,16 @@ struct HomeResidencyReviewView: View {
             Text("Your account changed. Close this and open it again to continue.")
         } else {
             Text("Check who’s asking to join and the access they have now, then approve or reject.")
-            if model.isWorking { ProgressView("Loading…").accessibilityIdentifier("homeResidencyReview.loading") }
+            if model.isWorking || model.isGoingOn {
+                ProgressView("Loading…").accessibilityIdentifier("homeResidencyReview.loading")
+            }
             if let error = model.error {
                 Text(error).foregroundStyle(Theme.Color.error).accessibilityIdentifier("homeResidencyReview.error")
             }
-            if let review = model.review {
+            if let review = model.review, !model.isGoingOn {
                 currentClaim(review)
                 currentMembership(review)
-            } else if model.opened, model.error == nil, !model.isWorking {
+            } else if model.opened, model.error == nil, !model.isWorking, !model.isGoingOn {
                 Text("Nothing to finish here. Choose a request to review.")
                     .accessibilityIdentifier("homeResidencyReview.empty")
             }
@@ -134,7 +146,7 @@ struct HomeResidencyReviewView: View {
     }
 
     @ViewBuilder private var decision: some View {
-        if model.isCurrent, model.review != nil {
+        if model.isCurrent, model.review != nil, !model.isGoingOn {
             if let pending = model.pending {
                 recovery(pending)
             } else if model.showsDecisionForm {

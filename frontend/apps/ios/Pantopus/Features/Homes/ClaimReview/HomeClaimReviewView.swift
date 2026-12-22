@@ -14,7 +14,7 @@
 //  "Review Claim" verdict palette on each card's action row.
 //
 
-// swiftlint:disable type_body_length
+// swiftlint:disable file_length type_body_length
 
 import SwiftUI
 
@@ -29,7 +29,9 @@ public struct HomeClaimReviewView: View {
     @State private var relationshipConfirm: RelationshipConfirm?
     @State private var residencyTarget: HomeResidencyReviewViewModel?
     /// The request reviewed beside the queue on a big screen, where phones have the sheet (`residencyTarget`).
-    @State private var residencyBeside: HomeResidencyRequest?
+    @State private var residencyBeside = BesideForm<HomeResidencyRequest>()
+    /// Where a tap was going while a reason typed beside the queue wasn't sent.
+    @State private var leaving: (@MainActor () -> Void)?
     @State private var showingResidencyHistory = false
     @State private var evidenceTarget: PrivateClaimEvidenceViewModel?
     @State private var relationshipTarget: HomeRelationshipViewModel?
@@ -57,18 +59,23 @@ public struct HomeClaimReviewView: View {
             if viewModel.selectedTab == .residency {
                 HomeResidencyQueueView(
                     model: queue,
-                    opened: $residencyBeside,
+                    opened: $residencyBeside.opened,
                     onReview: { claimId, action in
                         residencyTarget = .live(homeId: viewModel.homeId, claimId: claimId, action: action)
                     },
                     onDecided: { savedDecisions = .current(homeId: viewModel.homeId) }
                 )
+                .asksBeforeDiscarding($residencyBeside, replacesBack: false) {
+                    leaving?()
+                    leaving = nil
+                }
             } else { stateBody(for: viewModel.state) }
         }
         // Claims in two columns, or the queue and its review, take an iPad window's whole width.
         .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
+        .swipeBackDisabled(residencyBeside.hasChanges)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeClaimReview")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -83,7 +90,11 @@ public struct HomeClaimReviewView: View {
             queue.suspend()
         }
         .onChange(of: queueActive) { _, _ in updateQueueVisibility() }
-        .onChange(of: queue.isCurrent) { _, current in if !current { queue.suspend() } }
+        .onChange(of: queue.isCurrent) { _, current in
+            guard !current else { return }
+            queue.suspend()
+            residencyBeside.close()
+        }
         .sheet(item: $evidenceTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             PrivateClaimEvidenceView(model: target)
                 // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
@@ -182,11 +193,12 @@ public struct HomeClaimReviewView: View {
             .padding(Spacing.s3)
             .accessibilityIdentifier("homeClaimReview.relationshipRecovery")
         }
-        if savedDecisions.residency {
+        // A review open beside the queue shows the saved decision itself.
+        if savedDecisions.residency, residencyBeside.item == nil || viewModel.selectedTab != .residency {
             Button("Check an unfinished residency decision") {
                 queue.suspend()
                 // One review at a time holds this Home's decision.
-                residencyBeside = nil
+                residencyBeside.close()
                 residencyTarget = .live(homeId: viewModel.homeId)
             }
             .frame(minHeight: 44)
@@ -206,8 +218,10 @@ public struct HomeClaimReviewView: View {
     private var topBar: some View {
         HStack(spacing: Spacing.s0) {
             Button {
-                queue.suspend()
-                onBack()
+                leaveReview {
+                    queue.suspend()
+                    onBack()
+                }
             } label: {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
@@ -279,10 +293,20 @@ public struct HomeClaimReviewView: View {
             get: { viewModel.selectedTab },
             set: { tab in
                 guard tab != viewModel.selectedTab else { return }
-                queue.suspend()
-                viewModel.selectedTab = tab
+                leaveReview {
+                    queue.suspend()
+                    viewModel.selectedTab = tab
+                }
             }
         )
+    }
+
+    /// Goes on at once, or first asks about a reason typed beside the queue.
+    private func leaveReview(_ go: @escaping @MainActor () -> Void) {
+        leaving = go
+        guard residencyBeside.canLeave() else { return }
+        leaving = nil
+        go()
     }
 
     // MARK: - States

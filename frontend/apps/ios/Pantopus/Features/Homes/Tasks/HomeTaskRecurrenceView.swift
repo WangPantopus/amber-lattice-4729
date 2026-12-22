@@ -73,7 +73,7 @@ struct HomeTaskRecurrenceView: View {
                 if before != nil, now != nil { onChanged?() }
             }
             .onAppear { isVisible = true }
-            .task { await model.activate(ifCurrent: model.activationRevision) }
+            .task { await model.activate(ifCurrent: model.activationRevision, keepsPicked: isPane) }
             .onDisappear { isVisible = false
                 model.suspend()
             }
@@ -168,7 +168,7 @@ struct HomeTaskRecurrenceView: View {
         let revision = model.activationRevision
         Task {
             guard isVisible, scenePhase == .active else { return }
-            await model.activate(ifCurrent: revision)
+            await model.activate(ifCurrent: revision, keepsPicked: isPane)
         }
     }
 }
