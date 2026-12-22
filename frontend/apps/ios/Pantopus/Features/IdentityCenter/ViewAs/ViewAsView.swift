@@ -239,6 +239,9 @@ struct ViewAsPreviewCard: View {
             ViewAsBadgeRow(badges: render.badges)
             VStack(spacing: Spacing.s0) {
                 ForEach(render.fields) { ViewAsFieldRow(field: $0) }
+                if WideLayout.isBigScreen, let posts = render.posts {
+                    ViewAsPostsRow(posts: posts)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             ViewAsContextStrip(note: render.note)
@@ -323,6 +326,9 @@ struct ViewAsProfileHead: View {
                             .tracking(-0.5)
                             .foregroundStyle(Theme.Color.appTextInverse)
                     )
+                    .overlay {
+                        if WideLayout.isBigScreen { AvatarPhoto(url: head.photo) }
+                    }
                 if head.verified {
                     ZStack {
                         Circle().fill(Theme.Color.primarySolid)
@@ -436,6 +442,8 @@ private struct ViewAsBadgePill: View {
 @MainActor
 struct ViewAsFieldRow: View {
     let field: ViewAsField
+    /// Off where more of the same field follows under it.
+    var showsLine = true
 
     var body: some View {
         HStack(spacing: 11) {
@@ -467,7 +475,7 @@ struct ViewAsFieldRow: View {
         }
         .padding(.vertical, 11)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            if showsLine { ViewAsRowLine() }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
@@ -500,6 +508,13 @@ struct ViewAsFieldRow: View {
             return "\(field.label): \(value)"
         }
         return "\(field.label): hidden from this viewer"
+    }
+}
+
+/// The line under a field.
+struct ViewAsRowLine: View {
+    var body: some View {
+        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
     }
 }
 
