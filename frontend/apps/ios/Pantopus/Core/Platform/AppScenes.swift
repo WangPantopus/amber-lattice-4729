@@ -238,11 +238,17 @@ final class AppScenes {
     private func presents(_ name: String, in sceneID: String?) -> Bool {
         // Asked again when that window closes.
         _ = linkTurn
-        if Self.windowScenes.count > 1 { linkWaits = true }
+        guard Self.windowScenes.count > 1 else {
+            // The only window shows it, whether or not the view that asks knows its window yet. Noted, so it stays there
+            // when a second window opens.
+            presenters[name] = Self.current?.session.persistentIdentifier
+            return true
+        }
+        linkWaits = true
         if let presenter = presenters[name], Self.scene(withID: presenter) != nil { return presenter == sceneID }
         let current = Self.current?.session.persistentIdentifier
         presenters[name] = current
-        return current == sceneID || Self.windowScenes.count < 2
+        return current == sceneID
     }
 
     /// Have the windows ask again for what none of them has taken.
