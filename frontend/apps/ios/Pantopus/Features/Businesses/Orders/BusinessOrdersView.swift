@@ -184,7 +184,7 @@ struct BusinessOrdersView: View {
                         tickets(viewModel.tab)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { queueWidth = $0 }
                 .readsPlaceHinge($hinge)
                 .padding(Spacing.s4)
