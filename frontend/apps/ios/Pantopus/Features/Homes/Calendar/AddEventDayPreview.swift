@@ -112,12 +112,16 @@ struct AddEventDayPreview: View {
                         .pantopusTextStyle(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     Spacer(minLength: Spacing.s0)
-                    Button("Try again") { Task { await day.load() } }
-                        .pantopusTextStyle(.small)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Theme.Color.homeDark)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("addEventDay_retry")
+                    Button { Task { await day.load() } } label: {
+                        Text("Try again")
+                            .pantopusTextStyle(.small)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.Color.homeDark)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("addEventDay_retry")
                 }
                 .homeFormPreviewCard()
             case .loaded:
