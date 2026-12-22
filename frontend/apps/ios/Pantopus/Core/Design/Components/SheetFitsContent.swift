@@ -24,8 +24,8 @@ import UIKit
 
 public extension View {
     /// In place of `presentationDetents(_:)` and `presentationDragIndicator(_:)` on a sheet: in a regular-width iPad
-    /// window the sheet is sized to its content, with no drag handle; on the open iPhone Duo a sheet of the system's own
-    /// heights (`.medium`, `.large`) is as tall as its content; elsewhere it keeps `detents` and `dragIndicator`.
+    /// window the sheet is sized to its content, with no drag handle; on the open iPhone Duo it is as tall as its content
+    /// and can be pulled up; elsewhere it keeps `detents` and `dragIndicator`.
     /// A `NavigationStack`, `List` or `Form` has no height of its own, so a sheet of one collapses there: give it
     /// `.frame(idealHeight:)`. Heights or a size set on the content itself win over these: set them here.
     func presentationDetentsFittingContentOnIPad(
@@ -195,7 +195,7 @@ private struct SheetFitsContentOnIPad: ViewModifier {
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
                     wasCard = Self.fitsContent(sheetWidthClass, wasCard, in: sceneID)
                 }
-        } else if WideLayout.mayBeBigScreen, selection == nil, let detents, detents.isSubset(of: [.medium, .large]) {
+        } else if WideLayout.mayBeBigScreen, selection == nil, let detents {
             // Measured closed too, so the sheet has its height at once when the Duo opens.
             SheetOwnHeight {
                 Color.clear
