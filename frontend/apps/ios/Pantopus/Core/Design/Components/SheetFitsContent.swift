@@ -21,7 +21,7 @@ public extension View {
     /// In place of `presentationDetents(_:)` and `presentationDragIndicator(_:)` on a sheet: in a regular-width iPad
     /// window the sheet is sized to its content, with no drag handle; elsewhere it keeps `detents` and `dragIndicator`.
     /// A `NavigationStack`, `List` or `Form` has no height of its own, so a sheet of one collapses there: give it
-    /// `.frame(idealHeight:)`.
+    /// `.frame(idealHeight:)`. Heights or a size set on the content itself win over these: set them here.
     func presentationDetentsFittingContentOnIPad(
         _ detents: Set<PresentationDetent>,
         dragIndicator: Visibility = .automatic
@@ -134,7 +134,15 @@ extension View {
     /// (`topBarSpansWindow()` reads the column's room, which a sheet would otherwise take from the screen under it).
     /// Nor is it beside the list its presenter was opened from: a screen in it keeps its own Back and closes itself, not
     /// its presenter (`\.isOpenedBesideList` and `\.besideList`, which a sheet would otherwise inherit).
+    /// And its keys are its own: they go on when the part it was opened from hides under it (`\.keysRest`), as the list
+    /// behind an item does once its window narrows.
     func sheetLeavesScreenColumn() -> some View {
+        panelLeavesScreenColumn()
+            .environment(\.keysRest, false)
+    }
+
+    /// The same for a panel drawn in the screen itself: it hides with the screen, so its keys rest with the screen's.
+    func panelLeavesScreenColumn() -> some View {
         environment(\.readableColumnInsets, .zero)
             .environment(\.isOpenedBesideList, false)
             .environment(\.besideList, nil)
