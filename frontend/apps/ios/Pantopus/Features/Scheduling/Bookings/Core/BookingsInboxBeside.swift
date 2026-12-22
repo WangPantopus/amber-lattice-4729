@@ -10,7 +10,8 @@
 //  nobody has touched, or one they answered and then left alone. The other
 //  tabs open nothing by themselves: beside Upcoming stands the booking that
 //  comes next, with a button that opens it, and beside Past and Cancelled what
-//  a tap does. Phones and narrow windows have none of this.
+//  a tap does. An empty tab keeps what Upcoming said. Phones and narrow windows
+//  have none of this.
 //
 
 import SwiftUI
@@ -32,7 +33,8 @@ extension BookingsInboxViewModel {
     struct BesideFacts: Equatable {
         /// The tab last read.
         let tab: BookingStatusFilter
-        /// Upcoming's soonest booking; nil for a list narrowed by a search or a filter, which says nothing of the day.
+        /// Upcoming's soonest booking, also beside another tab with none; nil for a list narrowed by a search or a filter,
+        /// which says nothing of the day.
         var next: BookingDTO?
         var today = 0
         /// Today's among them.
@@ -103,6 +105,7 @@ extension BookingsInboxViewModel {
     /// The open booking is approved, declined or cancelled here, from its page or from its row. A colleague's answer
     /// doesn't come this way.
     func openedIsAnswered(_ id: String) {
+        lastUpcoming = []
         if opened?.id == id { openedUse = .answered }
     }
 
@@ -142,6 +145,16 @@ extension BookingsInboxViewModel {
         putAwayId = nil
     }
 
+    /// False once the list has none, or couldn't be read: nothing beside it then asks to pick one. Beside an empty tab
+    /// stands what comes next, where that is known.
+    var mayHaveRows: Bool {
+        switch phase {
+        case .loading: true
+        case .ready: !bookings.isEmpty || besideFacts?.next != nil
+        case .error: false
+        }
+    }
+
     /// What the side says while nothing is open: the facts of the list last read; while another tab is being read, only
     /// what that one is. Nil before the first, and while a queue is being read: its first request opens there.
     var factsShown: BesideFacts? {
@@ -149,15 +162,21 @@ extension BookingsInboxViewModel {
         return selectedTab == .pending && canManage ? nil : BesideFacts(tab: selectedTab)
     }
 
-    /// The facts of the list just read.
+    /// The facts of the list just read; of Upcoming as it was last read where this one has no bookings.
     func factsBeside(now: Date = Date()) -> BesideFacts {
         var facts = BesideFacts(tab: selectedTab)
-        guard selectedTab == .upcoming, appliedFilters?.eventTypeId == nil, appliedFilters?.dateRange == nil,
+        guard appliedFilters?.eventTypeId == nil, appliedFilters?.dateRange == nil,
               searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return facts }
+        if selectedTab == .upcoming {
+            lastUpcoming = bookings
+        } else {
+            guard bookings.isEmpty else { return facts }
+            lastUpcoming.removeAll { ($0.startAt.flatMap(SchedulingTime.parseUTC) ?? .distantPast) <= now }
+        }
         let calendar = Calendar.current
-        let starts = bookings.compactMap { $0.startAt.flatMap(SchedulingTime.parseUTC) }
+        let starts = lastUpcoming.compactMap { $0.startAt.flatMap(SchedulingTime.parseUTC) }
         let week = calendar.date(byAdding: .day, value: 7, to: calendar.startOfDay(for: now)) ?? now
-        facts.next = bookings.min { ($0.startAt ?? "~") < ($1.startAt ?? "~") }
+        facts.next = lastUpcoming.min { ($0.startAt ?? "~") < ($1.startAt ?? "~") }
         facts.today = starts.count { calendar.isDate($0, inSameDayAs: now) }
         facts.nextSevenDays = starts.count { $0 < week }
         return facts
