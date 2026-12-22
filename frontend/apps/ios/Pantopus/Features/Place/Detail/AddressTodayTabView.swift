@@ -62,6 +62,7 @@ struct AddressTodayTabView: View {
             .askPantopus($askTopic)
             // It is about the place Today shows.
             .onChange(of: detail?.identity) { askTopic = nil }
+            .onChange(of: askTopic?.id) { if askTopic != nil { closeAroundPage() } }
             // Around you's open post, the page right of the hinge, the screen's whole height.
             .overlay(alignment: .topLeading) { aroundPageBeside(pages) }
             // A post's pictures and its story open over Today, whichever screen the post is on.
@@ -405,6 +406,13 @@ struct AddressTodayTabView: View {
 }
 
 extension AddressTodayTabView {
+    /// The assistant takes the side of Around you's second page: the story or post left open there closes, else the
+    /// one page would push it over Today and the assistant.
+    private func closeAroundPage() {
+        aroundYou.magazine.closeStory()
+        aroundYou.closePost()
+    }
+
     /// Around you in two pages: its posts on a screen that holds a list and a post side by side, at the text
     /// sizes that leave a page room (as At home's two columns and Messages do).
     private var aroundPages: TodayAroundYouColumns? {

@@ -918,6 +918,9 @@ public final class ChatConversationViewModel {
     /// In-flight AI reply stream, held so the composer's stop button can
     /// cancel it mid-generation.
     private var aiStreamTask: Task<Void, Never>?
+    /// Whether the assistant is answering in any thread. Every thread continues the same conversation, and the server
+    /// saves all of it as it was when a turn began: of two turns at once, the one that ends last loses the other.
+    private static var isAITurnRunning = false
     private var aiConversationId: String?
     private var aiDraftsByMessageId: [String: [ChatAIDraftCard]] = [:]
     private var aiLinksByMessageId: [String: [ChatAILink]] = [:]
@@ -2224,6 +2227,11 @@ public final class ChatConversationViewModel {
         // typed during upload or the reply, instead of reviving sent inputs.
         scheduleDraftSave(immediate: true)
         let task = Task { [weak self] in
+            guard await Self.takesAITurn() else {
+                self?.finalizeCancelledAIStream(assistantId: assistantId, partialText: "")
+                return
+            }
+            defer { Self.isAITurnRunning = false }
             var streamedText = ""
             // A turn ends with `done` or an `error`; a stream that just stops was cut off
             // (the server went away mid-turn).
@@ -2267,12 +2275,7 @@ public final class ChatConversationViewModel {
             } catch {
                 if !Task.isCancelled {
                     self?.giveBackIfUnanswered(assistantId: assistantId, text: text, files: files)
-                    self?.replaceLocalMessage(
-                        id: assistantId,
-                        text: "I lost the connection. Please try again.",
-                        type: "ai_reply",
-                        userId: "ai"
-                    )
+                    self?.replaceLocalMessage(id: assistantId, text: Self.lostConnection, type: "ai_reply", userId: "ai")
                 }
             }
             if Task.isCancelled {
@@ -2366,6 +2369,18 @@ public final class ChatConversationViewModel {
         if composerText.isEmpty { setComposerTextSilently(text) }
         let picked = queuedAttachments.filter { queued in !files.contains { $0.id == queued.id } }
         queuedAttachments = Array((files + picked).prefix(5))
+    }
+
+    private static let lostConnection = "I lost the connection. Please try again."
+
+    /// Waits until no other thread is being answered (Ask beside another screen keeps its reply coming), then takes the
+    /// turn. False when the question is stopped while it waits.
+    private static func takesAITurn() async -> Bool {
+        while isAITurnRunning {
+            guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return false }
+        }
+        isAITurnRunning = true
+        return true
     }
 
     private func finalizeCancelledAIStream(assistantId: String, partialText: String) {
