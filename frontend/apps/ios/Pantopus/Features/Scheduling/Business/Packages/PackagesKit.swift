@@ -233,11 +233,12 @@ extension View {
     }
 
     /// The pointer's highlight for a button that is only an icon with no frame of its own; the layout stays as it was.
-    func iconPointer() -> some View {
-        padding(Spacing.s2)
+    /// `reach` is no more than the gap to what stands beside it, or a tap on that would press this.
+    func iconPointer(reach: CGFloat = Spacing.s2) -> some View {
+        padding(reach)
             .contentShape(Rectangle())
             .pointerHighlight(cornerRadius: Radii.md)
-            .padding(-Spacing.s2)
+            .padding(-reach)
     }
 
     /// `pointerRowHover` (or a card's, with its `cornerRadius`) only where a tap opens something: a row this person's

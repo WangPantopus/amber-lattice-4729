@@ -224,7 +224,7 @@ struct MemberWorkingHoursSheet: View {
             }
             Button { model.removeRange(weekday: weekday, id: range.id) } label: {
                 Icon(.x, size: 11, strokeWidth: 2.6, color: accent)
-                    .iconPointer()
+                    .iconPointer(reach: Spacing.s1)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(range.display)")
