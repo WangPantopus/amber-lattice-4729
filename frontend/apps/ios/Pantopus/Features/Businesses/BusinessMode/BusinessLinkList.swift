@@ -30,7 +30,8 @@ struct BusinessLink: Identifiable {
 
 /// The links with the screen one of them opens beside them: on an iPad, and on the open Duo held sideways with the fold
 /// between. The first that can stand there does from the start, so the page shows something at once: the public page beside
-/// "Edit your page", the log beside "Legal & verification". Elsewhere it is the list alone, and a tap pushes.
+/// "Edit your page", the log beside "Legal & verification". Elsewhere it is the list alone, and a tap pushes; what was
+/// picked, or changed and not saved, stays open there too, with a Back over it (`ListBesideDetail`).
 struct BusinessLinksBeside: View {
     let links: [BusinessLink]
     /// Before each link's identifier ("business.setup").
@@ -42,34 +43,56 @@ struct BusinessLinksBeside: View {
     let onOpen: @MainActor (BusinessLink) -> Void
     @Environment(\.openBeside) private var openBeside
     @Environment(\.dismiss) private var dismiss
-    /// The one picked, by its id; nil while the first stands there.
+    /// The one open, by its id: beside the rows always one of them.
     @State private var form = BesideForm<String>()
+    /// It was tapped, not only there from the start.
+    @State private var isPicked = false
 
     var body: some View {
         if WideLayout.mayBeBigScreen, openBeside != nil, let first = links.first(where: \.opensBeside) {
-            ListBesideDetail(opened: $form.opened, onItemChanged: onItemChanged) { beside in
+            ListBesideDetail(opened: $form.opened, onItemChanged: onItemChanged, onItemClosed: closed) { beside in
                 BusinessLinkList(
                     links: links,
                     identifierPrefix: identifierPrefix,
                     openedBeside: beside ? form.item ?? first.id : nil
                 ) { link in
                     if beside, link.opensBeside {
-                        form.show(link.id == first.id ? nil : link.id)
+                        isPicked = true
+                        form.show(link.id)
                     } else {
                         onOpen(link)
                     }
                 }
+                .onChange(of: beside, initial: true) { _, beside in keepOneOpen(first.id, beside: beside) }
+                .onChange(of: form.item) { _, item in
+                    guard item == nil else { return }
+                    isPicked = false
+                    keepOneOpen(first.id, beside: beside)
+                }
             } detail: { id in
                 screen(of: id)
             } placeholder: {
-                screen(of: first.id)
-                    .environment(\.isOpenedBesideList, true)
-                    .environment(\.besideList, BesideList(close: {}, itemChanged: { onItemChanged?() }))
+                EmptyView()
             }
             .asksBeforeDiscarding($form, replacesBack: hasBack) { dismiss() }
         } else {
             BusinessLinkList(links: links, identifierPrefix: identifierPrefix, onOpen: onOpen)
         }
+    }
+
+    /// Beside the rows the first is open until another is picked: opened as any other, so a turn or a fold with something
+    /// typed in it keeps it. Without room beside them the page starts with its rows.
+    private func keepOneOpen(_ first: String, beside: Bool) {
+        if beside {
+            if form.item == nil { form.show(first) }
+        } else if !isPicked, !form.hasChanges {
+            form.show(nil)
+        }
+    }
+
+    /// The one open closed itself: nothing to ask.
+    private func closed() {
+        form.close()
     }
 
     private func screen(of id: String) -> AnyView? {
