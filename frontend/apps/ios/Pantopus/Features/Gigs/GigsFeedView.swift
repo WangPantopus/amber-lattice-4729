@@ -420,7 +420,7 @@ public struct GigsFeedView: View {
                 Button { leaveTask(onBack) } label: {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
+                        .hitArea(horizontal: 4, vertical: 4)
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)
