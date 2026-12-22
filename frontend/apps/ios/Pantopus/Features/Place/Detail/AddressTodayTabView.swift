@@ -449,7 +449,7 @@ extension AddressTodayTabView {
     /// columns fit (iPad windows, the open Duo sideways), the strip and the card on the left and what needs them and
     /// today's plans on the right, as At home lays out its day; with nothing on the right, one column in the reading
     /// width, beside the fold while the Duo is half folded like a book.
-    private func withoutPlace(@ViewBuilder _ card: () -> some View) -> some View {
+    private func withoutPlace(@ViewBuilder _ card: @escaping () -> some View) -> some View {
         ScrollView {
             PlaceColumns(oneColumnWhenOneSided: true) {
                 TodayQuickStrip { askTopic = .today(homeId: nil) }
