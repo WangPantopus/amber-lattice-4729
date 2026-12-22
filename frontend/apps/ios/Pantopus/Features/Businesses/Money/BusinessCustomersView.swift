@@ -18,6 +18,10 @@ public struct BusinessCustomersView: View {
     @State private var selected: BusinessCustomerDTO?
     /// The person whose history is open beside the list (a big screen): their half-typed note asks before it goes.
     @State private var form = BesideForm<BusinessCustomerDTO>()
+    /// Someone was listed since the page was opened.
+    @State private var hasHadPeople = false
+    /// The height the note has while it is alone on the page.
+    @State private var pageHeight: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
     private let onOpenPayouts: (@MainActor () -> Void)?
     /// Opens a chat as the business from a person's history (Wave F); nil hides Message and Send quote.
@@ -36,8 +40,12 @@ public struct BusinessCustomersView: View {
 
     public var body: some View {
         // On a big screen a person's history opens beside the list; elsewhere it opens as a sheet, as before.
-        ListBesideDetail(opened: $form.opened, hasRows: hasSomeoneToPick) { beside in
-            list(beside: beside)
+        ListBesideDetail(opened: $form.opened, hasRows: hasSomeoneToPick, isNew: isNew) { beside in
+            if isNew, WideLayout.isBigScreen {
+                noteAlone
+            } else {
+                list(beside: beside)
+            }
         } detail: { customer in
             history(customer, asSheet: false)
         } placeholder: {
@@ -54,6 +62,7 @@ public struct BusinessCustomersView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("customers.screen")
         .task { await viewModel.load() }
+        .onChange(of: hasPeople, initial: true) { _, has in if has { hasHadPeople = true } }
         .asksBeforeDiscarding($form) { dismiss() }
         .sheet(item: $selected) { customer in
             history(customer, asSheet: true)
@@ -66,6 +75,30 @@ public struct BusinessCustomersView: View {
         case .loading, .loaded: true
         case .empty, .error: false
         }
+    }
+
+    private var hasPeople: Bool {
+        if case .loaded = viewModel.state { true } else { false }
+    }
+
+    /// Nobody yet, or the first read failed: there is nobody to search, filter or pick.
+    private var isNew: Bool {
+        guard !hasHadPeople, viewModel.query.isEmpty, viewModel.tag == nil else { return false }
+        return switch viewModel.state {
+        case .loading, .loaded: false
+        case .empty: viewModel.filter == .all || viewModel.counts?.all == 0
+        case .error: true
+        }
+    }
+
+    /// Until the first person a big screen has the note alone, in the middle of the page.
+    private var noteAlone: some View {
+        ScrollView {
+            stateBody(beside: false)
+                .centeredClearOfFold(minHeight: pageHeight)
+        }
+        .refreshable { await Task { await viewModel.refresh() }.value }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
     }
 
     private func list(beside: Bool) -> some View {
