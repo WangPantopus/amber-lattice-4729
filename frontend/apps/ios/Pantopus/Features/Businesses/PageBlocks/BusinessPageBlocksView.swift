@@ -23,6 +23,8 @@ public struct BusinessPageBlocksView: View {
     @State private var showsDiscardConfirm = false
     /// The screen's width, for the side-by-side layout on a wide window.
     @State private var width: CGFloat = 0
+    /// The Duo's fold where it runs down the screen (held sideways): the blocks end at it, the page starts past it.
+    @State private var hinge: PlaceHinge?
     private let pageTitle: String
     private let onBack: @MainActor () -> Void
     /// Beside the list of pages: a save or a publish started or ended.
@@ -162,8 +164,12 @@ public struct BusinessPageBlocksView: View {
         }
         .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        // On a window that holds two columns the editor takes the window's whole width: the blocks beside the page.
-        .wideColumnsScreen()
+        .readsPlaceHinge($hinge)
+        // Where the blocks stand beside the page (an iPad window, the open Duo held sideways) the editor takes the
+        // window's whole width.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
         // Back asks before unsaved edits are dropped; the edge swipe would leave without asking.
         .swipeBackDisabled(viewModel.hasChanges || viewModel.isSaving || viewModel.isPublishing)
         .task { await viewModel.load() }
@@ -222,11 +228,9 @@ public struct BusinessPageBlocksView: View {
             HStack(spacing: Spacing.s0) {
                 if isWide || !viewModel.isPreviewing {
                     editorBody
-                        .frame(width: isWide ? max(380, (width * 0.42).rounded()) : nil)
+                        .frame(width: isWide ? blocksWidth : nil)
                 }
-                if isWide {
-                    Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
-                }
+                if isWide { betweenPanes }
                 if isWide || viewModel.isPreviewing {
                     previewBody(showsExit: !isWide)
                 }
@@ -239,15 +243,42 @@ public struct BusinessPageBlocksView: View {
         WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
     }
 
+    /// The blocks' side of a wide window: up to the Duo's fold, else two fifths of it.
+    private var blocksWidth: CGFloat {
+        foldGap > 0 ? ListBesideDetailWidth.list(in: width, hinge: hinge) : max(380, (width * 0.42).rounded())
+    }
+
+    /// Between the two sides: the Duo's fold; none elsewhere.
+    private var foldGap: CGFloat {
+        ListBesideDetailWidth.foldGap(in: width, hinge: hinge)
+    }
+
+    @ViewBuilder private var betweenPanes: some View {
+        if foldGap > 0 { Color.clear.frame(width: foldGap) }
+        Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
+    }
+
+    /// The blocks as gray cards, and beside them on a wide window the page's first two.
     private var loadingSkeleton: some View {
+        HStack(alignment: .top, spacing: Spacing.s0) {
+            loadingCards([72, 72, 72, 72])
+                .frame(width: isWide ? blocksWidth : nil)
+            if isWide {
+                betweenPanes
+                loadingCards([220, 130])
+            }
+        }
+        .accessibilityIdentifier("businessPageBlocks.loading")
+    }
+
+    private func loadingCards(_ heights: [CGFloat]) -> some View {
         VStack(spacing: Spacing.s3) {
-            ForEach(0..<4, id: \.self) { _ in
-                Shimmer(height: 72, cornerRadius: Radii.lg)
+            ForEach(Array(heights.enumerated()), id: \.offset) { _, height in
+                Shimmer(height: height, cornerRadius: Radii.lg)
             }
             Spacer()
         }
         .padding(Spacing.s4)
-        .accessibilityIdentifier("businessPageBlocks.loading")
     }
 
     // MARK: - Preview mode

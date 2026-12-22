@@ -14,6 +14,9 @@
 //  same visual vocabulary directly while reusing `WizardShell` for the
 //  invite flow and the role-palette tokens for the chips.
 //
+//  On a big screen a teammate opens beside the team, with their role and
+//  what they may do (`BusinessTeamMemberPane`).
+//
 // swiftlint:disable file_length
 
 import SwiftUI
@@ -26,6 +29,8 @@ public struct BusinessTeamView: View {
     @State private var viewModel: BusinessTeamViewModel
     @State private var activeSheet: TeamSheet?
     @State private var overflowTarget: BusinessTeamMemberRow?
+    /// The teammate open beside the team on a big screen.
+    @State private var openedMember: String?
     @State private var removeTarget: BusinessTeamMemberRow?
     @State private var cancelTarget: BusinessTeamPendingRow?
     /// The teammate the owner may hand the business to, and what they typed to say so.
@@ -51,12 +56,8 @@ public struct BusinessTeamView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            content
-            if inviteEnabled {
-                InviteFAB { activeSheet = .invite }
-                    .padding(Spacing.s4)
-            }
+        ZStack {
+            page
         }
         .background(Theme.Color.appBg)
         .disabled(viewModel.isMutating)
@@ -138,26 +139,72 @@ public struct BusinessTeamView: View {
 
     /// A member's •••: on the screen on a phone, at the button on a big screen.
     private func memberMenu(_ place: DialogPlace) -> BusinessTeamMemberMenu {
-        BusinessTeamMemberMenu(target: $overflowTarget, place: place) { choice, row in
-            switch choice {
-            case .changeRole: activeSheet = .changeRole(row)
-            case .permissions: activeSheet = .permissions(row)
-            case .makeOwner:
-                transferWord = ""
-                transferTarget = row
-            case .remove: removeTarget = row
-            }
+        BusinessTeamMemberMenu(target: $overflowTarget, place: place, onPick: follow)
+    }
+
+    private func follow(_ choice: BusinessTeamMemberMenu.Choice, for row: BusinessTeamMemberRow) {
+        switch choice {
+        case .changeRole: activeSheet = .changeRole(row)
+        case .permissions: activeSheet = .permissions(row)
+        case .makeOwner:
+            transferWord = ""
+            transferTarget = row
+        case .remove: removeTarget = row
         }
     }
 
     // MARK: - State body
 
-    @ViewBuilder private var content: some View {
+    /// The team, with whoever is picked beside it on a big screen; a message has the page to itself.
+    @ViewBuilder private var page: some View {
         switch viewModel.state {
-        case .loading:
+        case .loading, .loaded:
+            ListBesideDetail(opened: opened) { beside in
+                withInvite { team(beside: beside) }
+            } detail: { userId in
+                if let row = viewModel.member(userId) {
+                    BusinessTeamMemberPane(row: row, viewModel: viewModel, onOpenProfile: onOpenProfile, onPick: follow)
+                }
+            } placeholder: {
+                BusinessTeamRoles()
+            }
+        case .empty, .error:
+            withInvite { message }
+        }
+    }
+
+    /// Whoever is open, while they are on the team.
+    private var opened: Binding<String?> {
+        Binding(
+            get: { openedMember.flatMap { viewModel.member($0) }?.userId },
+            set: { openedMember = $0 }
+        )
+    }
+
+    /// The invite button in the corner of the team's own side.
+    private func withInvite(@ViewBuilder _ content: () -> some View) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            content()
+            if inviteEnabled {
+                InviteFAB { activeSheet = .invite }
+                    .padding(Spacing.s4)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func team(beside: Bool) -> some View {
+        if case let .loaded(payload) = viewModel.state {
+            loadedScroll(payload, beside: beside)
+        } else {
             BusinessTeamLoadingView()
-        case let .loaded(payload):
-            loadedScroll(payload)
+        }
+    }
+
+    @ViewBuilder private var message: some View {
+        switch viewModel.state {
+        case .loading, .loaded:
+            EmptyView()
         case .empty:
             EmptyState(
                 icon: .users,
@@ -169,7 +216,7 @@ public struct BusinessTeamView: View {
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .centeredClearOfFold()
             .accessibilityIdentifier("businessTeam.empty")
         case let .error(message):
             BusinessTeamErrorView(message: message) {
@@ -178,7 +225,7 @@ public struct BusinessTeamView: View {
         }
     }
 
-    private func loadedScroll(_ payload: BusinessTeamContent) -> some View {
+    private func loadedScroll(_ payload: BusinessTeamContent, beside: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s4, pinnedViews: []) {
                 ForEach(payload.sections) { section in
@@ -188,7 +235,13 @@ public struct BusinessTeamView: View {
                         count: section.rows.count
                     ) {
                         ForEach(section.rows) { row in
-                            MemberRowCard(row: row, onOpenProfile: onOpenProfile, menu: memberMenu) {
+                            MemberRowCard(
+                                row: row,
+                                onOpenProfile: onOpenProfile,
+                                onOpenBeside: beside ? openBeside : nil,
+                                isOpen: beside && opened.wrappedValue == row.userId,
+                                menu: memberMenu
+                            ) {
                                 overflowTarget = row
                             }
                         }
@@ -211,6 +264,10 @@ public struct BusinessTeamView: View {
             .padding(Spacing.s4)
             .padding(.bottom, Spacing.s16)
         }
+    }
+
+    private func openBeside(_ row: BusinessTeamMemberRow) {
+        openedMember = row.userId
     }
 
     // MARK: - Sheets
@@ -313,6 +370,11 @@ public struct BusinessTeamView: View {
 
 // MARK: - Section block
 
+/// One card a row on every iPhone (none is two 280 pt cards wide); side by side on an iPad and the open Duo.
+private var teamCardColumns: [GridItem] {
+    [GridItem(.adaptive(minimum: 280), spacing: Spacing.s2, alignment: .top)]
+}
+
 private struct SectionBlock<Content: View>: View {
     let id: String
     let title: String
@@ -332,13 +394,7 @@ private struct SectionBlock<Content: View>: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                 Spacer()
             }
-            // One card a row on every iPhone (none is two 280 pt cards wide); side by side on an iPad and the open Duo.
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s2, alignment: .top)],
-                spacing: Spacing.s2
-            ) {
-                content
-            }
+            LazyVGrid(columns: teamCardColumns, spacing: Spacing.s2) { content }
         }
         .accessibilityIdentifier(id)
     }
@@ -349,10 +405,42 @@ private struct SectionBlock<Content: View>: View {
 private struct MemberRowCard: View {
     let row: BusinessTeamMemberRow
     let onOpenProfile: (@MainActor (String) -> Void)?
+    /// Opens them beside the team: the whole card then, with their profile and what the ••• offers on their page.
+    let onOpenBeside: (@MainActor (BusinessTeamMemberRow) -> Void)?
+    let isOpen: Bool
     let menu: @MainActor (DialogPlace) -> BusinessTeamMemberMenu
     let onOverflow: () -> Void
 
     var body: some View {
+        Group {
+            if let onOpenBeside {
+                Button { onOpenBeside(row) } label: {
+                    HStack(spacing: Spacing.s2) {
+                        identity
+                        Spacer(minLength: Spacing.s2)
+                        Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+                    }
+                    .teamCard(outline: Theme.Color.appBorder)
+                    .overlay {
+                        if isOpen {
+                            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                                .strokeBorder(Theme.Color.business, lineWidth: 2)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .pointerCardHover(cornerRadius: Radii.lg)
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
+            } else {
+                alone
+            }
+        }
+        .accessibilityIdentifier("businessTeam.row.\(row.userId)")
+    }
+
+    private var alone: some View {
         HStack(alignment: .top, spacing: Spacing.s3) {
             if let onOpenProfile {
                 // The member's photo and name open their profile; the role menu stays on its own button.
@@ -371,15 +459,7 @@ private struct MemberRowCard: View {
                     .dialogsOpenHere { $0.modifier(menu(.button(row.id))) }
             }
         }
-        .padding(Spacing.s3)
-        .frame(minHeight: 60, alignment: .top)
-        .background(Theme.Color.appSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityIdentifier("businessTeam.row.\(row.userId)")
+        .teamCard(outline: Theme.Color.appBorder)
     }
 
     private var identity: some View {
@@ -395,10 +475,10 @@ private struct MemberRowCard: View {
                     RolePill(role: row.role)
                 }
                 if let email = row.email, !email.isEmpty {
-                    metaLine(text: email, icon: .mail)
+                    TeamMetaLine(text: email, icon: .mail)
                 }
                 if let joined = row.joinedText {
-                    metaLine(text: joined, icon: .clock)
+                    TeamMetaLine(text: joined, icon: .clock)
                 }
             }
         }
@@ -424,10 +504,10 @@ private struct PendingRowCard: View {
                     RolePill(role: row.role)
                 }
                 if let email = row.email, !email.isEmpty {
-                    metaLine(text: email, icon: .mail)
+                    TeamMetaLine(text: email, icon: .mail)
                 }
                 if let invited = row.invitedText {
-                    metaLine(text: invited, icon: .mailbox)
+                    TeamMetaLine(text: invited, icon: .mailbox)
                 }
             }
             Spacer(minLength: Spacing.s2)
@@ -442,14 +522,7 @@ private struct PendingRowCard: View {
                 .accessibilityIdentifier("businessTeam.pendingCancel.\(row.seatId)")
             }
         }
-        .padding(Spacing.s3)
-        .frame(minHeight: 60, alignment: .top)
-        .background(Theme.Color.appSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.warningBg, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .teamCard(outline: Theme.Color.warningBg)
         .accessibilityIdentifier("businessTeam.row.\(row.seatId)")
     }
 
@@ -460,14 +533,29 @@ private struct PendingRowCard: View {
 
 // MARK: - Shared row bits
 
-@MainActor
-private func metaLine(text: String, icon: PantopusIcon) -> some View {
-    HStack(alignment: .center, spacing: Spacing.s1) {
-        Icon(icon, size: 11, color: Theme.Color.appTextSecondary)
-        Text(text)
-            .pantopusTextStyle(.caption)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .lineLimit(1)
+private extension View {
+    /// The card a member or an invite stands in.
+    func teamCard(outline: Color) -> some View {
+        padding(Spacing.s3)
+            .frame(minHeight: 60, alignment: .top)
+            .background(Theme.Color.appSurface)
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(outline, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+    }
+}
+
+struct TeamMetaLine: View {
+    let text: String
+    let icon: PantopusIcon
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Spacing.s1) {
+            Icon(icon, size: 11, color: Theme.Color.appTextSecondary)
+            Text(text)
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .lineLimit(1)
+        }
     }
 }
 
@@ -489,12 +577,13 @@ private struct RolePill: View {
     }
 }
 
-private struct TeamAvatar: View {
+struct TeamAvatar: View {
     let name: String
     let gradient: GradientPair
     var icon: PantopusIcon?
     /// The member's photo, over their initials.
     var imageURL: URL?
+    var size: CGFloat = 40
 
     var body: some View {
         ZStack {
@@ -514,7 +603,7 @@ private struct TeamAvatar: View {
             }
             AvatarPhoto(url: imageURL)
         }
-        .frame(width: 40, height: 40)
+        .frame(width: size, height: size)
     }
 
     private var initials: String {
@@ -564,18 +653,8 @@ private struct BusinessTeamLoadingView: View {
                 ForEach(0..<2, id: \.self) { _ in
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         Shimmer(width: 90, height: 12, cornerRadius: Radii.sm)
-                        ForEach(0..<2, id: \.self) { _ in
-                            HStack(spacing: Spacing.s3) {
-                                Shimmer(width: 40, height: 40, cornerRadius: Radii.pill)
-                                VStack(alignment: .leading, spacing: Spacing.s1) {
-                                    Shimmer(width: 160, height: 14)
-                                    Shimmer(width: 120, height: 12)
-                                }
-                                Spacer()
-                            }
-                            .padding(Spacing.s3)
-                            .background(Theme.Color.appSurface)
-                            .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                        LazyVGrid(columns: teamCardColumns, spacing: Spacing.s2) {
+                            ForEach(0..<2, id: \.self) { _ in card }
                         }
                     }
                 }
@@ -583,6 +662,20 @@ private struct BusinessTeamLoadingView: View {
             .padding(Spacing.s4)
         }
         .accessibilityIdentifier("businessTeam.loading")
+    }
+
+    private var card: some View {
+        HStack(spacing: Spacing.s3) {
+            Shimmer(width: 40, height: 40, cornerRadius: Radii.pill)
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Shimmer(width: 160, height: 14)
+                Shimmer(width: 120, height: 12)
+            }
+            Spacer()
+        }
+        .padding(Spacing.s3)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
     }
 }
 
@@ -604,7 +697,7 @@ private struct BusinessTeamErrorView: View {
                 .frame(maxWidth: 240)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("businessTeam.error")
     }
 }

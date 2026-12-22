@@ -436,6 +436,14 @@ public final class BusinessTeamViewModel {
     }
 }
 
+extension BusinessTeamViewModel {
+    /// The one on the team with this account.
+    func member(_ userId: String) -> BusinessTeamMemberRow? {
+        guard case let .loaded(content) = state else { return nil }
+        return content.sections.lazy.flatMap(\.rows).first { $0.userId == userId }
+    }
+}
+
 // MARK: - Handing the business over
 
 extension BusinessTeamViewModel {

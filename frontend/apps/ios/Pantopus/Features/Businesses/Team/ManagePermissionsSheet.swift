@@ -7,6 +7,8 @@
 //  (`GET /api/businesses/:id/members/:userId/permissions`) and lets the
 //  owner toggle a curated set of scoped permissions
 //  (`POST …/permissions`). Toggles are optimistic with rollback.
+//  Beside the team on a big screen the same switches are part of the
+//  member's page (`BusinessTeamMemberPane`).
 //
 
 import SwiftUI
@@ -76,11 +78,57 @@ enum BusinessPermissionCatalog {
     }
 }
 
-/// Local load state for the sheet.
-private enum PermissionsLoad: Equatable {
-    case loading
-    case loaded
-    case error(String)
+/// What one member may do, read and then changed a switch at a time: the sheet's, and their page's beside the team.
+@Observable
+@MainActor
+final class MemberPermissionsModel {
+    enum Load: Equatable {
+        case loading
+        case loaded
+        case error(String)
+    }
+
+    private(set) var load: Load = .loading
+    private(set) var granted: Set<String> = []
+    private(set) var inFlight: Set<String> = []
+    /// The last switch couldn't be confirmed.
+    var couldNotSave = false
+
+    private let loadPermissions: () async -> BusinessPermissionLoadResult
+    private let toggle: (String, Bool) async -> Bool
+
+    init(
+        loadPermissions: @escaping () async -> BusinessPermissionLoadResult,
+        toggle: @escaping (String, Bool) async -> Bool
+    ) {
+        self.loadPermissions = loadPermissions
+        self.toggle = toggle
+    }
+
+    /// `quietly` keeps the switches in view while they are read again.
+    func reload(quietly: Bool = false) async {
+        if !quietly { load = .loading }
+        switch await loadPermissions() {
+        case let .success(permissions):
+            granted = Set(permissions)
+            load = .loaded
+        case let .failure(error):
+            load = .error(error.message)
+        }
+    }
+
+    func apply(_ option: BusinessPermissionOption, newValue: Bool) async {
+        guard !inFlight.contains(option.key) else { return }
+        let wasGranted = granted.contains(option.key)
+        inFlight.insert(option.key)
+        if newValue { granted.insert(option.key) } else { granted.remove(option.key) }
+        let ok = await toggle(option.key, newValue)
+        if !ok {
+            if wasGranted { granted.insert(option.key) } else { granted.remove(option.key) }
+            couldNotSave = true
+        }
+        inFlight.remove(option.key)
+    }
 }
 
 public struct ManagePermissionsSheet: View {
@@ -88,13 +136,7 @@ public struct ManagePermissionsSheet: View {
 
     private let memberName: String
     private let takesOrders: Bool
-    private let loadPermissions: () async -> BusinessPermissionLoadResult
-    private let toggle: (String, Bool) async -> Bool
-
-    @State private var load: PermissionsLoad = .loading
-    @State private var granted: Set<String> = []
-    @State private var inFlight: Set<String> = []
-    @State private var saveError: String?
+    @State private var model: MemberPermissionsModel
 
     public init(
         memberName: String,
@@ -104,8 +146,7 @@ public struct ManagePermissionsSheet: View {
     ) {
         self.memberName = memberName
         self.takesOrders = takesOrders
-        self.loadPermissions = loadPermissions
-        self.toggle = toggle
+        _model = State(initialValue: MemberPermissionsModel(loadPermissions: loadPermissions, toggle: toggle))
     }
 
     public var body: some View {
@@ -122,26 +163,19 @@ public struct ManagePermissionsSheet: View {
                 }
         }
         .accessibilityIdentifier("businessTeam.permissionsSheet")
-        .task { await reload() }
-        .alert("Couldn't confirm permission change", isPresented: Binding(
-            get: { saveError != nil },
-            set: { if !$0 { saveError = nil } }
-        )) {
-            Button("OK") { saveError = nil }
+        .task { await model.reload() }
+        .alert("Couldn't confirm permission change", isPresented: $model.couldNotSave) {
+            Button("OK") {}
         } message: {
-            Text(saveError ?? "Please try again.")
+            Text("Reopen permissions to check the latest state, then try again.")
         }
     }
 
     @ViewBuilder private var content: some View {
-        switch load {
+        switch model.load {
         case .loading:
             WideColumns {
-                ForEach(0..<6, id: \.self) { index in
-                    Shimmer(height: 48, cornerRadius: Radii.md)
-                        .padding(.top, index == 0 ? Spacing.s0 : Spacing.s3)
-                        .placeColumn(index < 3 ? .leading : .trailing, order: index, trimsTop: index == 0 ? Spacing.s0 : Spacing.s3)
-                }
+                MemberPermissionBars()
             }
             .padding(.vertical, Spacing.s4)
             .wideColumnsMargins()
@@ -153,7 +187,7 @@ public struct ManagePermissionsSheet: View {
                     .pantopusTextStyle(.body)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
-                PrimaryButton(title: "Try again") { await reload() }
+                PrimaryButton(title: "Try again") { await model.reload() }
                     .frame(maxWidth: 240)
             }
             .padding(Spacing.s6)
@@ -164,32 +198,44 @@ public struct ManagePermissionsSheet: View {
     }
 
     private var loadedList: some View {
-        let groups = BusinessPermissionCatalog.visibleGroups(plansBusiness: PlansFlags.shared.business)
-        return ScrollView {
+        ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 Text("Fine-tune what \(memberName) can do. These override their role defaults.")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
 
-                WideColumns {
-                    ForEach(Array(groups.enumerated()), id: \.element) { index, group in
-                        let options = BusinessPermissionCatalog.visibleOptions(
-                            in: group,
-                            publicScheduling: LaunchFeatures.publicScheduling,
-                            takesOrders: takesOrders || granted.contains(BusinessPermissionCatalog.ordersKey)
-                        )
-                        if !options.isEmpty {
-                            // The gap under the group above it; a column's first group starts level with the other's.
-                            let gap = index == 0 ? Spacing.s0 : Spacing.s4
-                            groupCard(group, options: options)
-                                .padding(.top, gap)
-                                .placeColumn(BusinessPermissionCatalog.column(of: group), order: index, trimsTop: gap)
-                        }
-                    }
-                }
+                WideColumns { MemberPermissionGroups(model: model, takesOrders: takesOrders) }
             }
             .padding(.vertical, Spacing.s4)
             .wideColumnsMargins()
+        }
+    }
+}
+
+/// The switches by area, each area a section of the `WideColumns` around it.
+struct MemberPermissionGroups: View {
+    let model: MemberPermissionsModel
+    let takesOrders: Bool
+    /// Its first section's place among the sections around it.
+    var firstOrder = 0
+    var column: (String) -> PlaceColumn = BusinessPermissionCatalog.column(of:)
+
+    var body: some View {
+        let groups = BusinessPermissionCatalog.visibleGroups(plansBusiness: PlansFlags.shared.business)
+        ForEach(Array(groups.enumerated()), id: \.element) { index, group in
+            let options = BusinessPermissionCatalog.visibleOptions(
+                in: group,
+                publicScheduling: LaunchFeatures.publicScheduling,
+                takesOrders: takesOrders || model.granted.contains(BusinessPermissionCatalog.ordersKey)
+            )
+            if !options.isEmpty {
+                // The gap under what is above it; a column's first group starts level with the other's.
+                let order = firstOrder + index
+                let gap = order == 0 ? Spacing.s0 : Spacing.s4
+                groupCard(group, options: options)
+                    .padding(.top, gap)
+                    .placeColumn(column(group), order: order, trimsTop: gap)
+            }
         }
     }
 
@@ -203,10 +249,10 @@ public struct ManagePermissionsSheet: View {
                 ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                     PermissionToggleRow(
                         option: option,
-                        isOn: granted.contains(option.key),
-                        isBusy: inFlight.contains(option.key)
+                        isOn: model.granted.contains(option.key),
+                        isBusy: model.inFlight.contains(option.key)
                     ) { newValue in
-                        Task { await apply(option: option, newValue: newValue) }
+                        Task { await model.apply(option, newValue: newValue) }
                     }
                     if index < options.count - 1 {
                         Divider().background(Theme.Color.appBorderSubtle)
@@ -222,29 +268,21 @@ public struct ManagePermissionsSheet: View {
             )
         }
     }
+}
 
-    private func reload() async {
-        load = .loading
-        switch await loadPermissions() {
-        case let .success(permissions):
-            granted = Set(permissions)
-            load = .loaded
-        case let .failure(error):
-            load = .error(error.message)
-        }
-    }
+/// The switches' shape while they are read, in the same two columns.
+struct MemberPermissionBars: View {
+    /// Its first bar's place among the sections around it.
+    var firstOrder = 0
 
-    private func apply(option: BusinessPermissionOption, newValue: Bool) async {
-        guard !inFlight.contains(option.key) else { return }
-        let wasGranted = granted.contains(option.key)
-        inFlight.insert(option.key)
-        if newValue { granted.insert(option.key) } else { granted.remove(option.key) }
-        let ok = await toggle(option.key, newValue)
-        if !ok {
-            if wasGranted { granted.insert(option.key) } else { granted.remove(option.key) }
-            saveError = "Reopen permissions to check the latest state, then try again."
+    var body: some View {
+        ForEach(0..<6, id: \.self) { index in
+            let order = firstOrder + index
+            let gap = order == 0 ? Spacing.s0 : Spacing.s3
+            Shimmer(height: 48, cornerRadius: Radii.md)
+                .padding(.top, gap)
+                .placeColumn(index < 3 ? .leading : .trailing, order: order, trimsTop: gap)
         }
-        inFlight.remove(option.key)
     }
 }
 
