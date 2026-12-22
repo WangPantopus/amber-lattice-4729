@@ -102,6 +102,7 @@ struct PlanPickDateScreen: View {
     let onBack: () -> Void
 
     @State private var model: PlanPickDateModel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(planId: String, onBack: @escaping () -> Void) {
         self.onBack = onBack
@@ -124,7 +125,7 @@ struct PlanPickDateScreen: View {
                             remindButton
                         }
                         .planPageSection(.leading, order: 0)
-                        if WideLayout.isBigScreen {
+                        if PlanMonth.isDrawn(at: typeSize) {
                             PlanPickDateCalendar(
                                 options: dates.options,
                                 calendar: PlanFormat.calendar(for: card.timezone),

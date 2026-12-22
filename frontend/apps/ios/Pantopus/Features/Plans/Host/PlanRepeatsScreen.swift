@@ -21,6 +21,7 @@ struct PlanRepeatsScreen: View {
     let onDone: () -> Void
 
     @State private var addsDay = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -42,7 +43,7 @@ struct PlanRepeatsScreen: View {
                         .planPageSection(.leading, order: 1, spacing: Spacing.s5)
                         Group {
                             if draft.isOn { summary }
-                            if WideLayout.isBigScreen { PlanRepeatCalendar(draft: draft) }
+                            if PlanMonth.isDrawn(at: typeSize) { PlanRepeatCalendar(draft: draft) }
                             if draft.isOn {
                                 VStack(alignment: .leading, spacing: 10) {
                                     PlanScopeLine(text: PlanRepeatCopy.eachDateLine, icon: .arrowsRepeat)
@@ -50,7 +51,7 @@ struct PlanRepeatsScreen: View {
                                 }
                             }
                         }
-                        .planPageSection(.trailing, order: 2, spacing: Spacing.s5)
+                        .planPageSection(.trailing, order: 2, spacing: Spacing.s5, staysInView: true)
                     }
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s1)

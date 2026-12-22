@@ -137,6 +137,7 @@ struct PlanPageSections<Content: View>: View {
             content()
         }
         .readsPlaceHinge($hinge)
+        .coordinateSpace(.named(PlanSectionStaysInView.page))
         // The sections' reading order stays among themselves: the bar above and the button below keep their places.
         .accessibilityElement(children: .contain)
     }
@@ -146,10 +147,44 @@ extension View {
     /// The column this section goes in when `PlanPageSections` lays out two, and its place in the one column.
     /// `spacing`: the gap above it, and between its parts when it has several, as in the page's stack; the first
     /// section (0) has none above. A section with nothing to show takes no room and no gap.
-    func planPageSection(_ column: PlaceColumn, order: Int, spacing: CGFloat = Spacing.s4) -> some View {
+    /// `staysInView`: for the page's last section, beside a column that gets longer than the screen: it stays while the
+    /// other one scrolls, to the page's end.
+    func planPageSection(
+        _ column: PlaceColumn,
+        order: Int,
+        spacing: CGFloat = Spacing.s4,
+        staysInView: Bool = false
+    ) -> some View {
         let above = order == 0 ? 0 : spacing
         return PlanSectionLayout(above: above, spacing: spacing) { self }
+            .modifier(PlanSectionStaysInView(stays: staysInView && WideLayout.mayBeBigScreen, above: above))
             .placeColumn(column, order: order, trimsTop: above)
+    }
+}
+
+/// Moves a page's last section down with the scrolling, as far as the page's end: under the other sections (one column)
+/// it ends where the page does, so it doesn't move.
+private struct PlanSectionStaysInView: ViewModifier {
+    /// The sections' own space (`PlanPageSections`).
+    static let page = "planPageSections"
+    let stays: Bool
+    /// The gap inside the section, over its first part.
+    let above: CGFloat
+
+    func body(content: Content) -> some View {
+        if stays {
+            content.visualEffect { [above] content, proxy in
+                content.offset(y: Self.offset(proxy, above: above))
+            }
+        } else {
+            content
+        }
+    }
+
+    private nonisolated static func offset(_ proxy: GeometryProxy, above: CGFloat) -> CGFloat {
+        guard let sections = proxy.bounds(of: .named(page)) else { return 0 }
+        let scrolledPast = -proxy.frame(in: .scrollView(axis: .vertical)).minY - above + Spacing.s1
+        return max(0, min(scrolledPast, sections.maxY - proxy.size.height))
     }
 }
 

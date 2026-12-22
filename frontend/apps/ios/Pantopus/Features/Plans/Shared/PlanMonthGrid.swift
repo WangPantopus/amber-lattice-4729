@@ -11,6 +11,13 @@ import SwiftUI
 
 /// The months the plan pages draw.
 enum PlanMonth {
+    /// On a big screen, beside the list or the choices it shows. Not at the accessibility text sizes, where seven days
+    /// don't fit a line and the page is the phone's one stack.
+    @MainActor
+    static func isDrawn(at typeSize: DynamicTypeSize) -> Bool {
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize
+    }
+
     /// The first day of this date's month.
     static func start(of date: Date, _ calendar: Calendar) -> Date {
         calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? calendar.startOfDay(for: date)
@@ -72,7 +79,7 @@ struct PlanMonthGrid<Day: View>: View {
                     ForEach(Array(week.enumerated()), id: \.offset) { _, date in
                         // A blank keeps its seventh of the line.
                         VStack(spacing: 0) { if let date { day(date) } }
-                            .frame(maxWidth: .infinity)
+                            .frame(minWidth: 0, maxWidth: .infinity)
                     }
                 }
             }
@@ -83,7 +90,7 @@ struct PlanMonthGrid<Day: View>: View {
     }
 }
 
-/// A day's number in its circle.
+/// A day's number in its circle, which grows with the text and never past a seventh of the month.
 struct PlanMonthDayNumber: View {
     enum Look {
         case plain, marked, favorite, chosen
@@ -98,7 +105,10 @@ struct PlanMonthDayNumber: View {
             .planFont(look == .plain ? .small : .smallStrong)
             .monospacedDigit()
             .foregroundStyle(ink)
-            .frame(width: size, height: size)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(minWidth: 0, maxWidth: size)
+            .frame(height: size)
             .background(Circle().fill(fill))
     }
 

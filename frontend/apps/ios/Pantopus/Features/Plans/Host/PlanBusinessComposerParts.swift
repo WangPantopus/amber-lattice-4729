@@ -257,19 +257,20 @@ struct PlanBusinessPostedScreen: View {
         VStack(spacing: 0) {
             ScrollView {
                 PlanPageSections {
+                    PlanBanner(tone: .success, icon: .check, title: postedTitle, message: PlanScreenLines.when(card))
+                        .accessibilityIdentifier("planPostedBusiness")
+                        .planPageSection(.leading, order: 0)
                     Group {
-                        PlanBanner(tone: .success, icon: .check, title: postedTitle, message: PlanScreenLines.when(card))
-                            .accessibilityIdentifier("planPostedBusiness")
                         Text.planOverline("What guests see")
                         guestCard
                     }
-                    .planPageSection(.leading, order: 0)
-                    if card.invites?.canInvite == true || card.shareUrl != nil {
+                    .planPageSection(bringsRegulars ? .leading : .trailing, order: 1)
+                    if bringsRegulars {
                         Group {
                             Text.planOverline("Bring your regulars")
                             regulars
                         }
-                        .planPageSection(.trailing, order: 1)
+                        .planPageSection(.trailing, order: 2)
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -302,6 +303,10 @@ struct PlanBusinessPostedScreen: View {
         .sheet(isPresented: $showsInvite) { PlanInviteSheet(card: card) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPosted")
+    }
+
+    private var bringsRegulars: Bool {
+        card.invites?.canInvite == true || card.shareUrl != nil
     }
 
     /// "Your clinic is posted".

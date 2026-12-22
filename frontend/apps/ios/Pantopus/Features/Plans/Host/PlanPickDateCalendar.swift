@@ -59,8 +59,8 @@ struct PlanPickDateCalendar: View {
 
     private func offeredDay(_ date: Date, times: [PlanDateOptionDTO]) -> some View {
         let picked = times.first { $0.id == chosen }
-        // The day's chosen time, or its best one.
-        let shown = picked ?? times.max { $0.can < $1.can }
+        // The day's chosen time, or the one a tap chooses.
+        let shown = picked ?? best(of: times)
         return Button { choose(from: times) } label: {
             VStack(spacing: 0) {
                 PlanMonthDayNumber(
@@ -82,12 +82,17 @@ struct PlanPickDateCalendar: View {
         .accessibilityIdentifier("planPickDay")
     }
 
-    /// The favorite or the day's first time; with one of the day's times chosen already, the next of them.
+    /// The day's time that most can make, the earlier of two alike: its number is under the day.
+    private func best(of times: [PlanDateOptionDTO]) -> PlanDateOptionDTO? {
+        times.first(where: \.most) ?? times.max { $0.can < $1.can }
+    }
+
+    /// The day's best time; with one of the day's times chosen already, the next of them.
     private func choose(from times: [PlanDateOptionDTO]) {
         if let index = times.firstIndex(where: { $0.id == chosen }) {
             chosen = times[(index + 1) % times.count].id
         } else {
-            chosen = (times.first(where: \.most) ?? times.first)?.id
+            chosen = best(of: times)?.id
         }
     }
 }
