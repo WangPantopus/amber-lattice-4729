@@ -88,6 +88,8 @@ public struct AddHomeWizardView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // At its own height: the fold helper sets a fixed one, which the stack would share out again and cut the error short.
+            .fixedSize(horizontal: false, vertical: true)
             .besideFold()
         }
     }
