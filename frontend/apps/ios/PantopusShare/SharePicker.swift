@@ -4,8 +4,9 @@
 //
 //  The extension's one screen: "Sharing as <name>", then a card for each
 //  place in Pantopus the shared thing can go, each a small picture of how it
-//  will look there with its button underneath. Nobody signed in: a line
-//  saying so and "Open Pantopus".
+//  will look there with its button underneath. A phone shows them in one row;
+//  the larger sheet on an iPad and the open iPhone Duo fills with them, in one
+//  row or two. Nobody signed in: a line saying so and "Open Pantopus".
 //
 
 import SwiftUI
@@ -73,6 +74,7 @@ struct SharePicker: View {
             }
             HStack {
                 Button("Cancel", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
                     .font(.system(size: 16))
                     .foregroundStyle(ShareColor.fill)
                     .accessibilityIdentifier("shareIn.cancel")
@@ -85,16 +87,37 @@ struct SharePicker: View {
 
     private var cards: some View {
         GeometryReader { box in
+            if let grid = ShareCardGrid(count: model.destinations.count, box: box.size) {
+                gridCards(grid)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                rowOfCards(box)
+            }
+        }
+    }
+
+    /// The large sheet's cards: as large as fit, in one row or two, the last row centered.
+    private func gridCards(_ grid: ShareCardGrid) -> some View {
+        VStack(spacing: ShareCardGrid.rowGap) {
+            ForEach(grid.rows(of: model.destinations), id: \.self) { row in
+                HStack(alignment: .top, spacing: ShareCardGrid.gap) {
+                    ForEach(row, id: \.self) { destination in
+                        card(destination, width: grid.width, buttonHeight: ShareCardGrid.button)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A phone's cards.
+    private func rowOfCards(_ box: GeometryProxy) -> some View {
+        Group {
             let destinations = model.destinations
-            // All of them show at once: four across at the size of the phone's own share cards, five a little
-            // smaller and closer. Sized for four when there are fewer, so two or three aren't oversized.
-            let across = CGFloat(min(max(destinations.count, 4), 5))
-            let gap: CGFloat = across > 4 ? 8 : 12
-            let width = min(96, (box.size.width - 32 - gap * (across - 1)) / across)
+            let row = ShareCardGrid.phoneRow(count: destinations.count, box: box.size)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: gap) {
+                HStack(alignment: .top, spacing: row.gap) {
                     ForEach(destinations, id: \.self) { destination in
-                        card(destination, width: width)
+                        card(destination, width: row.width)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -104,13 +127,13 @@ struct SharePicker: View {
         }
     }
 
-    private func card(_ destination: ShareInDestination, width: CGFloat) -> some View {
+    private func card(_ destination: ShareInDestination, width: CGFloat, buttonHeight: CGFloat = 34) -> some View {
         Button {
             onPick(destination)
         } label: {
-            VStack(spacing: 14) {
-                ShareMock(destination: destination, thumbnail: model.thumbnail)
-                    .frame(width: width, height: width * 1.75)
+            VStack(spacing: ShareCardGrid.aboveButton) {
+                mock(destination, width: width)
+                    .frame(width: width, height: width * ShareCardGrid.shape)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(ShareColor.line, lineWidth: 0.5))
                     .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
@@ -125,14 +148,28 @@ struct SharePicker: View {
                             .minimumScaleFactor(0.7)
                     }
                 }
-                .frame(width: width, height: 34)
+                .frame(width: width, height: buttonHeight)
                 .background(ShareColor.fill, in: Capsule())
             }
         }
         .buttonStyle(.plain)
+        .hoverEffect(.lift)
         .disabled(model.sending != nil)
         .accessibilityLabel(destination.spoken)
         .accessibilityIdentifier("shareIn.\(destination.rawValue)")
+    }
+
+    /// The small picture; on a card larger than a phone's it is enlarged whole, so its bars and corners grow with it.
+    @ViewBuilder
+    private func mock(_ destination: ShareInDestination, width: CGFloat) -> some View {
+        let drawn = ShareCardGrid.phoneWidth
+        let mock = ShareMock(destination: destination, thumbnail: model.thumbnail)
+        if width > drawn {
+            mock.frame(width: drawn, height: drawn * ShareCardGrid.shape)
+                .scaleEffect(width / drawn)
+        } else {
+            mock
+        }
     }
 
     private func message(_ title: String, _ detail: String?, button: String, action: @escaping () -> Void) -> some View {
@@ -159,6 +196,56 @@ struct SharePicker: View {
             .accessibilityIdentifier("shareIn.messageButton")
         }
         .padding(.horizontal, 32)
+    }
+}
+
+/// How the cards fill the large sheet an iPad and the open iPhone Duo give the extension: in one row, or in two when that
+/// makes them about as large or larger. Nil where it would gain nothing, and on every sheet of a phone and the closed Duo:
+/// none is both 500 pt wide and 440 pt tall under the header, whichever way up, so those keep their one row.
+struct ShareCardGrid: Equatable {
+    /// A phone card's width, the most it gets there.
+    static let phoneWidth: CGFloat = 96
+    /// A card's height for its width: a phone's screen.
+    static let shape: CGFloat = 1.75
+    static let aboveButton: CGFloat = 14
+    static let button: CGFloat = 38
+    static let gap: CGFloat = 20
+    static let rowGap: CGFloat = 20
+    private static let margin: CGFloat = 20
+    private static let widest: CGFloat = 200
+
+    let across: Int
+    let width: CGFloat
+
+    init?(count: Int, box: CGSize) {
+        guard count > 0, box.width >= 500, box.height >= 440 else { return nil }
+        let one = Self.width(across: count, rows: 1, box: box)
+        let half = (count + 1) / 2
+        let two = Self.width(across: half, rows: 2, box: box)
+        // Two rows fill the sheet: worth cards a little smaller.
+        let inTwo = count > 3 && two >= one * 0.9
+        across = inTwo ? half : count
+        width = inTwo ? two : one
+        guard width > Self.phoneRow(count: count, box: box).width else { return nil }
+    }
+
+    func rows<Item>(of items: [Item]) -> [[Item]] {
+        stride(from: 0, to: items.count, by: across).map { Array(items[$0 ..< min($0 + across, items.count)]) }
+    }
+
+    /// A phone's row. All of them show at once: four across at the size of the phone's own share cards, five a little
+    /// smaller and closer. Sized for four when there are fewer, so two or three aren't oversized.
+    static func phoneRow(count: Int, box: CGSize) -> (width: CGFloat, gap: CGFloat) {
+        let across = CGFloat(min(max(count, 4), 5))
+        let gap: CGFloat = across > 4 ? 8 : 12
+        return (min(phoneWidth, (box.width - 32 - gap * (across - 1)) / across), gap)
+    }
+
+    private static func width(across: Int, rows: Int, box: CGSize) -> CGFloat {
+        let cards = CGFloat(across), lines = CGFloat(rows)
+        let byWidth = (box.width - 2 * margin - gap * (cards - 1)) / cards
+        let byHeight = ((box.height - 2 * margin - rowGap * (lines - 1)) / lines - aboveButton - button) / shape
+        return min(byWidth, byHeight, widest).rounded(.down)
     }
 }
 
