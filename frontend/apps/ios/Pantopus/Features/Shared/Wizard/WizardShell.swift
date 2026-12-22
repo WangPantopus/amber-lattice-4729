@@ -27,6 +27,8 @@ public struct WizardShell<Content: View>: View {
     @State private var showsDiscard = false
     /// What the wizard shows beside its step on a big screen (`livePreview(_:)`), nil for none.
     private var preview: (@MainActor () -> AnyView)?
+    /// What the wizard's main button shares (`mainButtonShares(item:items:)`), nil for none.
+    private var share: WizardShare?
     /// The middle area's width and the Duo's fold across it, for the wide layout.
     @State private var areaWidth: CGFloat = 0
     @State private var hinge: PlaceHinge?
@@ -49,6 +51,19 @@ public struct WizardShell<Content: View>: View {
     public func livePreview(_ preview: @escaping @MainActor () -> some View) -> Self {
         var copy = self
         copy.preview = { AnyView(preview()) }
+        return copy
+    }
+
+    /// The system share sheet a step's main button opens ("Share link"), while `item` is set: on an iPad it points at
+    /// that button, on iPhones it is the sheet it always was (`systemShareSheet(item:)`). For a wizard's whole life, not
+    /// only on the step that shares.
+    func mainButtonShares<Item: Identifiable>(item: Binding<Item?>, items: @escaping @MainActor (Item) -> [Any]) -> Self {
+        let isPresented = Binding<Bool>(
+            get: { item.wrappedValue != nil },
+            set: { if !$0 { item.wrappedValue = nil } }
+        )
+        var copy = self
+        copy.share = WizardShare(isPresented: isPresented) { item.wrappedValue.map(items) ?? [] }
         return copy
     }
 
@@ -268,6 +283,7 @@ public struct WizardShell<Content: View>: View {
                     await MainActor.run { model.primaryTapped() }
                 }
                 .accessibilityIdentifier(chrome.primaryCTAIdentifier)
+                .modifier(WizardShareSheet(share: share))
             }
             .padBottomActionWidth()
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
