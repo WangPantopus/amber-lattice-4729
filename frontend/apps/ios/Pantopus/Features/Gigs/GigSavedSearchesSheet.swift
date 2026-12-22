@@ -28,7 +28,7 @@ public struct GigSavedSearchesSheet: View {
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .dismissesOnEscape()
         .task { await viewModel.load() }
-        .overlay(alignment: .bottom) { toastOverlay }
+        .overlay(alignment: .bottom) { GigSavedSearchesToast(viewModel: viewModel, bottom: Spacing.s8) }
         .accessibilityIdentifier("savedSearchesSheet")
     }
 
@@ -73,24 +73,7 @@ public struct GigSavedSearchesSheet: View {
     /// Shimmer rows mirroring the loaded row geometry.
     private var loadingFrame: some View {
         VStack(spacing: Spacing.s2) {
-            ForEach(0..<3, id: \.self) { _ in
-                HStack(spacing: Spacing.s3) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Shimmer(width: 170, height: 12, cornerRadius: Radii.xs)
-                        Shimmer(width: 220, height: 9, cornerRadius: Radii.xs)
-                        Shimmer(width: 90, height: 8, cornerRadius: Radii.xs)
-                    }
-                    Spacer()
-                    Shimmer(width: 46, height: 26, cornerRadius: Radii.pill)
-                }
-                .padding(Spacing.s3)
-                .background(Theme.Color.appSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            }
+            ForEach(0..<3, id: \.self) { _ in GigSavedSearchShimmer() }
             Spacer()
         }
         .padding(Spacing.s4)
@@ -110,64 +93,13 @@ public struct GigSavedSearchesSheet: View {
         ScrollView {
             LazyVStack(spacing: Spacing.s2) {
                 ForEach(rows) { row in
-                    savedSearchRow(row)
+                    GigSavedSearchRow(row: row, viewModel: viewModel)
                 }
             }
             .padding(Spacing.s4)
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("savedSearches.list")
-    }
-
-    private func savedSearchRow(_ row: GigSavedSearchRowContent) -> some View {
-        HStack(alignment: .center, spacing: Spacing.s3) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(row.name)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
-                Text(row.summary)
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .lineLimit(1)
-                if let created = row.createdLabel {
-                    Text(created)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                }
-            }
-            Spacer(minLength: Spacing.s2)
-            Toggle(
-                "",
-                isOn: Binding(
-                    get: { row.notify },
-                    set: { value in Task { await viewModel.setNotify(id: row.id, to: value) } }
-                )
-            )
-            .labelsHidden()
-            .tint(Theme.Color.primary600)
-            .accessibilityLabel(row.notify ? "Alerts on" : "Alerts off")
-            .accessibilityIdentifier("savedSearches.row_\(row.id).notify")
-            Button {
-                Task { await viewModel.deleteSearch(id: row.id) }
-            } label: {
-                Icon(.trash2, size: 16, strokeWidth: 2, color: Theme.Color.error)
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-                    .pointerHighlight(cornerRadius: Radii.md)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Delete saved search")
-            .accessibilityIdentifier("savedSearches.row_\(row.id).delete")
-        }
-        .padding(Spacing.s3)
-        .background(Theme.Color.appSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityIdentifier("savedSearches.row_\(row.id)")
     }
 
     private func errorFrame(_ message: String) -> some View {
@@ -200,18 +132,6 @@ public struct GigSavedSearchesSheet: View {
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("savedSearches.error")
-    }
-
-    @ViewBuilder private var toastOverlay: some View {
-        if let toast = viewModel.toast {
-            ToastView(message: toast)
-                .padding(.bottom, Spacing.s8)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .dismissToast(after: toast, minimum: 2.5) {
-                    viewModel.toast = nil
-                }
-                .accessibilityIdentifier("savedSearches.toast")
-        }
     }
 }
 
