@@ -22,10 +22,12 @@ struct HomePostalVerificationView: View {
         ScrollView {
             // Where the page holds two columns: what this is and where the card goes on the left, what to do now (the
             // code, the address, the steps) on the right. One column (phones, narrow windows) keeps this order.
+            // A short page: on a wide window the pair stands in the middle, each side no wider than its card needs.
             WideColumns { columns }
+                .frame(maxWidth: 2 * 480 + WideLayout.gap)
                 .wideColumnsMargins(Spacing.s5)
                 .padding(.vertical, Spacing.s5)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .wideColumnsScreen()
@@ -97,7 +99,7 @@ struct HomePostalVerificationView: View {
             section(VStack(alignment: .leading, spacing: Spacing.s5) { postcardStatus(status) }, .leading, order: 2)
             // Beside the code's box, where the code is on the card; beside the address's, the card as it will be addressed.
             if status.canVerify {
-                BesideOnly { PostcardCodeSide().padding(.top, Spacing.s5) }
+                BesideOnly { PostcardCodeSide(hasSquare: viewModel.fastOptions?.postcardScan == true).padding(.top, Spacing.s5) }
                     .placeColumn(.leading, order: 3)
             } else if status.canRequest {
                 BesideOnly { writtenPostcard.padding(.top, Spacing.s5) }

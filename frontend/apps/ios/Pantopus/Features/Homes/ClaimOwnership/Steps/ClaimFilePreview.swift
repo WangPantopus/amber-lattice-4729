@@ -30,20 +30,21 @@ extension ClaimOwnershipWizardViewModel {
 
 struct ClaimFilePreview: View {
     let file: ClaimPickedFile
-    var title = "Check that it's easy to read"
+    /// It went with the claim: nothing to check any more.
+    var isSent = false
     var tallest: CGFloat = 460
     /// Opens it over the whole screen.
     let onOpen: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(title, style: .overline)
+            Text(isSent ? "The document you sent" : "Check that it's easy to read", style: .overline)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             PickedFilePage(
                 data: file.data,
                 mimeType: file.mimeType,
                 filename: file.filename,
-                unavailable: "There's no preview of this file. It can still be sent.",
+                unavailable: isSent ? "There's no preview of this file." : "There's no preview of this file. It can still be sent.",
                 tallest: tallest,
                 onOpen: onOpen
             )
@@ -67,7 +68,8 @@ struct ClaimBeside: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s5) {
             if step != .upload { home }
-            if sendsDocument {
+            // Sent, and left since: the file is no longer held, and there is nothing to pick.
+            if sendsDocument, step != .success || !files.isEmpty {
                 ClaimFilesBeside(files: files, isSent: step == .success, onOpen: onOpen)
             }
         }
@@ -115,6 +117,17 @@ struct ClaimFilesBeside: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 260)
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    Text("What it should show", style: .overline)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    ForEach(["Your name", "This Home's address", "All four corners of the page"], id: \.self) { line in
+                        HStack(spacing: Spacing.s2) {
+                            Icon(.check, size: 16, color: Theme.Color.success)
+                            Text(line).scaledFont(14).foregroundStyle(Theme.Color.appText)
+                        }
+                    }
+                }
+                .padding(.top, Spacing.s3)
             }
             .padding(Spacing.s5)
             .frame(maxWidth: .infinity, minHeight: 420)
@@ -129,7 +142,7 @@ struct ClaimFilesBeside: View {
                 ForEach(files) { picked in
                     ClaimFilePreview(
                         file: picked.file,
-                        title: isSent ? "The document you sent" : "Check that it's easy to read",
+                        isSent: isSent,
                         tallest: 700
                     ) { onOpen(picked.slot) }
                 }
