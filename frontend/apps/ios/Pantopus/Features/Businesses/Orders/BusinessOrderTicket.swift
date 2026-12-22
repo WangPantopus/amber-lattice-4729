@@ -17,6 +17,8 @@ struct BusinessOrderTicket: View {
         let onMove: @MainActor (BusinessOrderStatusBody.Status) -> Void
         let onMissed: @MainActor () -> Void
         let onRefund: @MainActor () -> Void
+        /// "Not picked up?", asked at the ticket's own button on a big screen; phones ask from the screen.
+        let missedQuestion: @MainActor (DialogPlace) -> OrderMissedQuestion
     }
 
     let order: BusinessOrderDTO
@@ -264,6 +266,7 @@ struct BusinessOrderTicket: View {
         if order.status == .ready, order.allows(.noShow) {
             plain("Not picked up") { actions.onMissed() }
                 .accessibilityIdentifier("businessOrders.noShow")
+                .dialogsOpenHere { $0.modifier(actions.missedQuestion(.button(order.id))) }
         }
         if order.allows(.decline) {
             plain("Decline or sold out") { actions.onDecline() }
@@ -333,5 +336,27 @@ struct BusinessOrderTicket: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Asked before an order nobody came for is closed.
+struct OrderMissedQuestion: ViewModifier {
+    /// The one being asked about; nil once answered.
+    @Binding var target: BusinessOrderDTO?
+    let place: DialogPlace
+    let onMissed: @MainActor (BusinessOrderDTO) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Not picked up?",
+            isPresented: place.isPresented($target),
+            titleVisibility: .visible,
+            presenting: target
+        ) { order in
+            Button("Mark as not picked up", role: .destructive) { onMissed(order) }
+            Button("Cancel", role: .cancel) {}
+        } message: { order in
+            Text("\(order.customer.firstName) ordered to pay at pickup and didn't come.")
+        }
     }
 }

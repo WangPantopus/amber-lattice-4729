@@ -22,6 +22,7 @@ public struct MailboxRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The piece open beside the Mailbox on the open Duo.
     @Environment(\.openMailPieceId) private var openPieceId
+    @Environment(\.appSceneID) private var sceneID
     private static let heroAnchor = "mailboxHero"
 
     /// Split init (see GigsFeedView): avoids a Swift 6.1.2 / Xcode 16.4 SILGen
@@ -68,11 +69,9 @@ public struct MailboxRootView: View {
                         MailboxPieceList(viewModel: viewModel)
                             .padding(.bottom, Spacing.s6)
                     }
-                    // Where an iPad shows the Mailbox alone across a big window (pushed from Place, the largest text
-                    // sizes), its mail keeps about a large phone's width, centered, instead of pieces the window's width.
-                    .mailPadFormWidth()
-                    // The open iPhone Duo with the round's switch on: no wider than an iPad's Mail column.
-                    .modifier(MailDuoWidth(improved: viewModel.christmasCards?.improved == true))
+                    // Where the Mailbox has a big screen to itself (the open Duo held upright, an iPad window too narrow for
+                    // a piece beside it, the largest text sizes), it is as wide as two pieces of mail, centered.
+                    .mailPadFormWidth(MailPadLayout.mailboxWidth)
                 }
                 // Scrolling puts the Vault search's keyboard away.
                 .scrollDismissesKeyboard(.immediately)
@@ -81,12 +80,13 @@ public struct MailboxRootView: View {
                 // today's mail lies, wherever the list was left.
                 .onChange(of: viewModel.hero.roundKey) { _, key in
                     guard MailboxHero.isNew(roundKey: key, accountId: accountId) else { return }
+                    viewModel.keptPieceIds = []
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
                         proxy.scrollTo(Self.heroAnchor, anchor: .top)
                     }
                 }
                 // A new layout of the Mail tab (folding, turning the open Duo) draws a new Mailbox: at the piece
-                // open beside it, or where the last one was.
+                // open beside it, or at the mail the last one showed.
                 .modifier(MailboxPlaceKeeper(model: viewModel, openPieceId: openPieceId, proxy: proxy))
                 .modifier(MailListKeys(proxy: proxy, rows: { viewModel.mailInOrder }, pieceId: { $0 }, open: viewModel.openFromKeys))
             }
@@ -131,7 +131,7 @@ public struct MailboxRootView: View {
         }
         // A card notice opened the card's page over the Mailbox: Back lands on Sent.
         .onReceive(NotificationCenter.default.publisher(for: .mailboxShowSent)) { _ in
-            viewModel.showSentIfPending()
+            viewModel.showSentIfPending(in: sceneID)
         }
         // A card taken back on its page: gone from Sent; the flag follows.
         .onReceive(NotificationCenter.default.publisher(for: .mailboxSentChanged)) { note in
@@ -140,7 +140,7 @@ public struct MailboxRootView: View {
         }
         .onAppear {
             Analytics.track(.screenMailboxRootViewed)
-            viewModel.showSentIfPending()
+            viewModel.showSentIfPending(in: sceneID)
         }
         // The Mail tab's card, on the tab's own Mailbox once it has loaded (after Face ID when the lock is on).
         .guidanceScreen(
@@ -262,14 +262,21 @@ private struct MailboxPieceList: View {
         if viewModel.showsSent {
             MailSentShelf(viewModel: viewModel.sent) { piece in viewModel.openSentCard(piece.id) }
                 .padding(.bottom, Spacing.s4)
-        } else if viewModel.isLive, viewModel.showsClosedHome, let home = viewModel.homesWaitingForProof.first {
-            MailClosedHomeDrawer(
-                home: home,
-                onVerify: { viewModel.onVerifyHome?(home.homeId) },
-                onGoToMe: { viewModel.selectDrawer(.me) }
-            )
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s5)
+        } else if let home = viewModel.closedHome {
+            if paneIsEmpty {
+                // The prompt itself lies in the empty pane beside the list (`MailPiecePlaceholder`).
+                MailHomeWaitingBanner(home: home) { viewModel.onVerifyHome?(home.homeId) }
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s5)
+            } else {
+                MailClosedHomeDrawer(
+                    home: home,
+                    onVerify: { viewModel.onVerifyHome?(home.homeId) },
+                    onGoToMe: { viewModel.selectDrawer(.me) }
+                )
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s5)
+            }
         } else {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 // On a big screen with the round's switch on these lie in the empty pane beside the list (`MailCardsPane`).
@@ -314,8 +321,8 @@ private struct MailboxPieceList: View {
     private var content: some View {
         switch viewModel.state {
         case .loading:
-            VStack(spacing: Spacing.s4) {
-                ForEach(0..<3, id: \.self) { _ in
+            MailPieceGrid {
+                ForEach(0..<(WideLayout.isBigScreen ? 6 : 3), id: \.self) { _ in
                     Shimmer(height: 150, cornerRadius: Radii.sm)
                 }
             }
@@ -366,28 +373,36 @@ private struct MailboxPieceList: View {
     }
 
     private func pieces(hasMore: Bool) -> some View {
-        LazyVStack(alignment: .leading, spacing: Spacing.s4) {
-            ForEach(viewModel.pieceSections) { section in
-                Text(section.title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(0.7)
-                    .textCase(.uppercase)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .padding(.top, Spacing.s2)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(section.pieces) { piece in
-                    MailPieceRow(piece: piece) { viewModel.openMail(piece.id) }
-                        .onAppear {
-                            if piece.id == viewModel.pieceSections.last?.pieces.last?.id {
-                                Task { await viewModel.loadMoreIfNeeded() }
-                            }
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            MailPieceGrid {
+                ForEach(viewModel.pieceSections) { section in
+                    mailDay(title: dayTitle(section.title)) {
+                        ForEach(section.pieces) { piece in
+                            MailPieceRow(piece: piece) { viewModel.openMail(piece.id) }
+                                .onAppear {
+                                    if piece.id == viewModel.pieceSections.last?.pieces.last?.id {
+                                        Task { await viewModel.loadMoreIfNeeded() }
+                                    }
+                                }
                         }
+                    }
                 }
             }
             MailLoadMoreFooter(viewModel: viewModel, hasMore: hasMore)
+                .padding(.top, Spacing.s4)
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, 18)
+    }
+
+    private func dayTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(0.7)
+            .textCase(.uppercase)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .padding(.top, Spacing.s2)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

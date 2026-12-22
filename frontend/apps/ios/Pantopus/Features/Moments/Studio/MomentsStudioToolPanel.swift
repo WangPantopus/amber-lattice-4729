@@ -123,6 +123,7 @@ private struct MomentsStudioPanelFrame<Panel: View>: View {
                             Icon(.x, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
+                                .pointerHighlight(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .disabled(!closable)

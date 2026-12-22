@@ -9,42 +9,6 @@
 import Foundation
 import Observation
 
-/// The server's filters, under the names all three apps use.
-enum CustomerHubFilter: String, CaseIterable {
-    case all
-    case actionNeeded = "action_needed"
-    case upcoming
-    case past
-    case receipts
-
-    var label: String {
-        switch self {
-        case .all: "All"
-        case .actionNeeded: "To do"
-        case .upcoming: "Upcoming"
-        case .past: "Past"
-        case .receipts: "Receipts"
-        }
-    }
-
-    var emptyWords: String {
-        switch self {
-        case .all, .past: "Nothing here yet"
-        case .actionNeeded: "Nothing waits for you"
-        case .upcoming: "Nothing coming up"
-        case .receipts: "No receipts yet"
-        }
-    }
-}
-
-/// What one list shows. `.everything` is the whole "Orders & receipts" list with its filters (the Receipts segment of
-/// "Orders, bookings & rewards" since December 20, 2026, starting on `start`); `.active` is what is going on now (its
-/// Active segment): pickup orders on their way, what waits for the person, and what is coming up.
-enum CustomerHubScope: Equatable {
-    case everything(start: CustomerHubFilter)
-    case active
-}
-
 @Observable
 @MainActor
 public final class CustomerHubViewModel: ListOfRowsDataSource {
@@ -82,6 +46,10 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
 
     public private(set) var state: ListOfRowsState = .loading
     public private(set) var loadMoreError: String?
+    /// Something couldn't be read while the rest is on screen.
+    public private(set) var staleNotice: String?
+    /// Everything on the first page has answered at least once.
+    private(set) var hasSettled = false
     var toast: ToastMessage?
     /// The receipt on screen.
     var paper: URL?
@@ -111,6 +79,10 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     private let scope: CustomerHubScope
     /// Drawn inside "Orders, bookings & rewards", whose title it keeps.
     private let inHub: Bool
+    /// The hub's cards keep the margins its other segments have.
+    private var rowStyle: SectionStyle {
+        inHub ? .inset : .flat
+    }
 
     /// - Parameters:
     ///   - scope: the whole list (with its filters) or the Active segment's.
@@ -152,10 +124,11 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         return false
     }
 
-    /// How many things the Active segment lists (its tab's number); 0 while it reads.
+    /// What waits for the person in the Active segment (its tab's number), not what is coming up or goes on by itself.
     var activeCount: Int {
         guard scope == .active, case let .loaded(sections, _) = state else { return 0 }
-        return sections.reduce(0) { $0 + $1.rows.count }
+        let listed = sections.filter { $0.id != Self.comingUpId }.reduce(0) { $0 + $1.rows.count }
+        return listed - requests.count { $0.waits == nil }
     }
 
     public func load() async {
@@ -177,6 +150,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         items = []
         cursor = nil
         loadMoreError = nil
+        staleNotice = nil
         state = .loading
         Task { await refresh() }
     }
@@ -186,44 +160,59 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         LaunchFeatures.publicScheduling ? [] : ["invoice", "quote", "package", "plan"]
     }
 
+    /// The first page with everything beside it, read together, or one more page. What can't be read keeps what it last
+    /// said, and the screen says so.
     private func read(after start: String?) async {
         readNumber += 1
         let number = readNumber
-        let (kept, client, chosen) = (requests, api, filter.rawValue)
-        async let mine = start == nil ? DispatchRequestRows.load(filter: chosen, api: client) : kept
-        // The Active segment's other two reads; either failing leaves its rows out.
-        let activeRead = scope == .active && start == nil
-        async let pickupsRead = activeRead ? Self.openPickups(api: client) : nil
-        async let comingUpRead = activeRead ? Self.upcoming(api: client) : nil
-        do {
-            let answer: CustomerTransactionsResponse = try await api.request(
-                CustomerTransactionsEndpoints.list(filter: filter.rawValue, kinds: Self.kinds, cursor: start)
-            )
-            let requests = await mine
-            let (pickups, comingUp) = await (pickupsRead, comingUpRead)
-            guard number == readNumber else { return }
-            self.requests = requests
-            if let pickups { self.pickups = pickups }
-            if let comingUp { self.comingUp = comingUp }
+        let (client, chosen, isFirst) = (api, filter.rawValue, start == nil)
+        let activeRead = scope == .active && isFirst
+        let (keptRequests, keptPickups, keptComingUp) = (requests, pickups, comingUp)
+        async let pageRead = Self.page(filter: chosen, after: start, api: client)
+        async let requestsRead = isFirst ? DispatchRequestRows.load(filter: chosen, api: client) : keptRequests
+        async let pickupsRead = activeRead ? Self.openPickups(api: client) : keptPickups
+        async let comingUpRead = activeRead ? Self.upcoming(api: client) : keptComingUp
+        let (page, requests) = await (pageRead, requestsRead)
+        let (pickups, comingUp) = await (pickupsRead, comingUpRead)
+        guard number == readNumber, !Task.isCancelled else { return }
+        guard isFirst || page != nil else {
+            loadMoreError = "Couldn't load more."
+            return
+        }
+        if let requests { self.requests = requests }
+        if let pickups { self.pickups = pickups }
+        if let comingUp { self.comingUp = comingUp }
+        if let page {
             // A row can move between two pages; it is drawn once.
             var seen = Set<String>()
-            items = ((start == nil ? [] : items) + answer.items).filter { seen.insert($0.key).inserted }
-            cursor = answer.nextCursor
-            if let count = answer.actionNeededCount { waiting = count }
+            items = ((isFirst ? [] : items) + page.items).filter { seen.insert($0.key).inserted }
+            cursor = page.nextCursor
+            if let count = page.actionNeededCount { waiting = count }
             loadMoreError = nil
-            show()
-        } catch {
-            guard number == readNumber, !Task.isCancelled else { return }
-            if items.isEmpty {
-                state = .error(message: "Couldn't load your orders. Check your connection and try again.")
-            } else if start != nil {
-                loadMoreError = "Couldn't load more."
-            }
+        }
+        show()
+        if isFirst { settle(allRead: page != nil && requests != nil && pickups != nil && comingUp != nil) }
+    }
+
+    /// A read that failed is said over the rows there are, and in place of "Nothing here yet" when there are none.
+    private func settle(allRead: Bool) {
+        staleNotice = nil
+        if allRead {
+            hasSettled = true
+        } else if case .empty = state {
+            state = .error(message: "Couldn't load your orders. Check your connection and try again.")
+        } else {
+            staleNotice = "Couldn't refresh everything."
         }
     }
 
+    /// One page of the list; nil when it can't be read.
+    private static func page(filter: String, after cursor: String?, api: APIClient) async -> CustomerTransactionsResponse? {
+        try? await api.request(CustomerTransactionsEndpoints.list(filter: filter, kinds: kinds, cursor: cursor))
+    }
+
     private func show() {
-        let mine = DispatchRequestRows.section(requests)
+        let mine = DispatchRequestRows.section(requests, style: rowStyle)
         guard scope != .active else {
             showActive(mine)
             return
@@ -237,12 +226,13 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
             state = .empty(.init(
                 icon: .receiptText,
                 headline: filter.emptyWords,
-                subcopy: "What you book, buy or get quoted from a business shows up here." + guest
+                subcopy: filter.emptyDetail + guest
             ))
             return
         }
         state = .loaded(
-            sections: [mine, RowSection(id: "transactions", rows: items.map(row)), claimReceiptSection].compactMap { $0 },
+            sections: [mine, RowSection(id: "transactions", rows: items.map(row), style: rowStyle), claimReceiptSection]
+                .compactMap { $0 },
             hasMore: cursor != nil
         )
     }
@@ -254,31 +244,39 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     /// The Receipts segment's last row (spec 2.4's "Claim a guest receipt"): a quiet line, at the end of the list.
     private var claimReceiptSection: RowSection? {
         guard inHub, scope != .active, cursor == nil else { return nil }
-        return RowSection(id: "claimReceipt", rows: [
-            RowModel(
-                id: "customerHub.claimReceipt",
-                title: "Claim a guest receipt",
-                subtitle: Self.claimReceiptWords,
-                template: .statusChip,
-                leading: .typeIcon(.receipt, background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
-            )
-        ])
+        let row = RowModel(
+            id: "customerHub.claimReceipt",
+            title: "Claim a guest receipt",
+            subtitle: Self.claimReceiptWords,
+            template: .statusChip,
+            leading: .typeIcon(.receipt, background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
+        )
+        return RowSection(id: "claimReceipt", rows: [row], style: rowStyle)
     }
 }
 
 // MARK: - The Active segment
 
 extension CustomerHubViewModel {
+    fileprivate static let comingUpId = "comingUp"
+
     /// Pickup orders first (what to go and get), then requests with quotes, what waits for the person, and what is
     /// coming up that doesn't wait for them.
     private func showActive(_ mine: RowSection?) {
+        // A request's quotes are compared, and paid for, on the request listed above: none is listed a second time.
+        let compared = Set(requests.flatMap(\.quotes).compactMap(\.quoteId))
+        let waits = items.filter { $0.kind != "quote" || !compared.contains($0.itemId) }
         let waiting = Set(items.map(\.key))
-        let later = comingUp.filter { !waiting.contains($0.key) }
+        let later = comingUp.filter { !waiting.contains($0.key) && ($0.kind != "quote" || !compared.contains($0.itemId)) }
         let sections = [
-            pickups.isEmpty ? nil : RowSection(id: "pickups", header: "Pickup orders", rows: pickups.map(pickupRow)),
+            pickups.isEmpty ? nil : RowSection(
+                id: "pickups", header: "Pickup orders", rows: pickups.map(pickupRow), style: rowStyle
+            ),
             mine,
-            items.isEmpty ? nil : RowSection(id: "transactions", header: "Waiting for you", rows: items.map(row)),
-            later.isEmpty ? nil : RowSection(id: "comingUp", header: "Coming up", rows: later.map(row))
+            waits.isEmpty ? nil : RowSection(
+                id: "transactions", header: "Waiting for you", rows: waits.map(row), style: rowStyle
+            ),
+            later.isEmpty ? nil : RowSection(id: Self.comingUpId, header: "Coming up", rows: later.map(row), style: rowStyle)
         ].compactMap { $0 }
         guard !sections.isEmpty else {
             state = .empty(.init(
@@ -307,19 +305,20 @@ extension CustomerHubViewModel {
         ) { [weak self] in Task { @MainActor in self?.onOpenOrder(order.id) } }
     }
 
-    /// `GET /api/orders/mine?status=active`, the ones not yet picked up; nil when it can't be read (or the server has no
-    /// storefronts).
+    /// `GET /api/orders/mine?status=active`, the ones not yet picked up: none on a server without storefronts, nil when
+    /// they can't be read.
     private static func openPickups(api: APIClient) async -> [StorefrontOrderDTO]? {
-        let answer: MyStorefrontOrdersResponse? = try? await StorefrontAPI.send(StorefrontEndpoints.myOrders(status: "active"), api: api)
-        return answer?.orders.filter(\.status.isOpen)
+        do {
+            let answer: MyStorefrontOrdersResponse = try await StorefrontAPI.send(StorefrontEndpoints.myOrders(status: "active"), api: api)
+            return answer.orders.filter(\.status.isOpen)
+        } catch {
+            return ActiveNowStore.isRefusal(error) ? [] : nil
+        }
     }
 
     /// The first page of what is coming up (bookings, plans), nil when it can't be read.
     private static func upcoming(api: APIClient) async -> [CustomerTransactionDTO]? {
-        let answer: CustomerTransactionsResponse? = try? await api.request(
-            CustomerTransactionsEndpoints.list(filter: CustomerHubFilter.upcoming.rawValue, kinds: kinds, cursor: nil)
-        )
-        return answer?.items
+        await page(filter: CustomerHubFilter.upcoming.rawValue, after: nil, api: api)?.items
     }
 }
 
@@ -465,29 +464,5 @@ extension CustomerHubViewModel {
         writing = nil
         if let words { toast = ToastMessage(text: words, kind: .neutral) }
         Task { await refresh() }
-    }
-}
-
-/// Where a receipt on screen is kept: one at a time, and none after signing out.
-enum CustomerPapers {
-    static var folder: URL {
-        FileManager.default.temporaryDirectory.appending(path: "receipts", directoryHint: .isDirectory)
-    }
-
-    /// The PDF at a path the server named, in a file called `name` for the system's own Share and Save.
-    @MainActor
-    static func read(path: String, name: String, api: APIClient) async throws -> URL {
-        let data = try await api.requestData(CustomerTransactionsEndpoints.paper(path: path))
-        let words = name.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>\n")).joined(separator: " ")
-        let safe = words.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
-        clear()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appending(path: "\(safe.isEmpty ? "Receipt" : String(safe.prefix(80))).pdf")
-        try data.write(to: file, options: [.atomic, .completeFileProtection])
-        return file
-    }
-
-    static func clear() {
-        try? FileManager.default.removeItem(at: folder)
     }
 }

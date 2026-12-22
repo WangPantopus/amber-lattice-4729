@@ -29,12 +29,17 @@ struct BusinessSidebarSection: Equatable {
     let shown: [BusinessSubTab]
     /// The one on screen.
     let current: BusinessSubTab?
+    /// What waits in each ("Orders 2"), as on the strip it stands in for.
+    let waiting: [BusinessSubTab: Int]
+    /// What the tab was last asked for. `select` is made again after each ask: a pick through an older one counts as made
+    /// before it, and is not followed.
+    let asked: UUID?
     /// Shows a sub-tab in the tab.
     let select: @MainActor (BusinessSubTab) -> Void
 
     static func == (lhs: BusinessSidebarSection, rhs: BusinessSidebarSection) -> Bool {
         lhs.tab == rhs.tab && lhs.businessId == rhs.businessId && lhs.title == rhs.title && lhs.shown == rhs.shown
-            && lhs.current == rhs.current
+            && lhs.current == rhs.current && lhs.waiting == rhs.waiting && lhs.asked == rhs.asked
     }
 }
 
@@ -75,7 +80,7 @@ extension RootTabModel {
     }
 }
 
-/// A pick in the menu, or a second tap on a tab, waiting for "Discard changes?".
+/// A pick in the menu, a second tap on a tab, or another plan in the Plans tab, waiting for "Discard changes?".
 struct HeldSidebarPick {
     let run: @MainActor () -> Void
 }

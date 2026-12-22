@@ -154,17 +154,19 @@ Notes on the largest:
   copy. Ask Atlanta or Fulton whether a maintained one exists.
 - **Lake IL** and **Northampton PA** are older copies (2022) posted by a fire chiefs' association and a township
   authority from the county's own servers. Find the county's current layer behind each.
-- **Greenville SC** is the county's own map server. The county also sells this file for $500, so ask before using the
-  service.
-- **Lucas OH** was already known: its bath column is unclear, and the question letter is drafted.
+- **Greenville SC** is the county's own map server. The county also sells this file for $500, under a release agreement that
+  bars copying and distribution (read December 22), so its service isn't used.
+- **Lucas OH**: built December 22. Its layer now keeps full and half baths in separate columns, which answers the drafted
+  question.
 - **Lorain OH**: an earlier round read Lorain's open-data terms as barring display elsewhere without written
   approval, so its letter stands whatever this catalog entry shows.
 - **Fairfax VA** is listed for completeness: its terms limit use to internal purposes, as recorded before.
 - **Sedgwick KS** (through Wichita), **Spartanburg SC**, **Kings CA**, **Yamhill OR**, **Klamath OR**,
   **Burleigh ND**, **Creek OK**, **Kauai HI**, **Pittsylvania VA** and **Calaveras CA** are current (2026) and posted by
   the county or a city with no limit seen. Sedgwick's Appraiser sells custom queries, so its own terms need reading.
-- **Wayne OH**: the Auditor's website refuses scripts (recorded November 14); this layer is the county mapping
-  office's, on a different open service. Ask before treating that as allowed.
+- **Wayne OH**: built December 22. The Auditor's website refuses scripts and isn't read; this layer is published by the Auditor's
+  own GIS staff on ArcGIS Online, and the Auditor's terms set no limit on use.
+- **Nevada CA**: built December 22, with the site addresses from the county's other open layer.
 - The earlier name search had marked Marin, Butte and Kings "no open layer" and Yamhill, Benton and Burleigh
   "nothing found".
 
@@ -205,7 +207,9 @@ What earlier rounds recorded about these, which still binds:
 - **Lee FL.** The layer is the county government's nightly copy of the Property Appraiser's attributes. The
   Appraiser's own policy allows only "personal, non-business use" and forbids redistribution, so under the November 8
   rule the copy can't be used without the Appraiser's yes. The letter can now ask for exactly that.
-- **Orange, Volusia, Marion, Bay and Walton FL.** Each Appraiser's own site refuses scripts, so its terms were never
+- **Volusia, Marion and Bay FL**: built December 22, once their Appraisers' terms had been read
+  ([cost-and-rights.md](cost-and-rights.md)).
+- **Orange and Walton FL.** Each Appraiser's own site refuses scripts, so its terms were never
   read. A person has to read them before the county's copy is used. Orange's county copy was last edited in 2021; the
   Appraiser posts its own parcels layer with bedrooms and baths in the same catalog.
 - **Utah County UT.** Its file host and map services answer scripts with "access restricted" and weren't worked

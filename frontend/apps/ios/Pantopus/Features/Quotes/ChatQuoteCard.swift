@@ -19,9 +19,15 @@ struct ChatQuoteCardView: View {
     let onAction: @MainActor (BusinessQuoteAction) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.quoteOpenBeside) private var openBeside
 
     private var card: BusinessQuoteCardDTO {
         row.card
+    }
+
+    /// This quote is the one in the panel beside the conversation.
+    private var isOpenBeside: Bool {
+        openBeside == card.id
     }
 
     var body: some View {
@@ -46,6 +52,7 @@ struct ChatQuoteCardView: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the whole quote")
+            .accessibilityAddTraits(isOpenBeside ? .isSelected : [])
             .accessibilityIdentifier("chatQuoteCard.open")
             if QuoteButtons.hasAny(card, problem: row.problem) {
                 QuoteButtons(card: card, isBusy: row.isBusy, problem: row.problem, onAction: onAction)
@@ -58,7 +65,7 @@ struct ChatQuoteCardView: View {
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
+                .stroke(isOpenBeside ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpenBeside ? 2 : 1)
         )
         .shadow(color: Theme.Color.appText.opacity(0.06), radius: 6, y: 2)
         .accessibilityElement(children: .contain)

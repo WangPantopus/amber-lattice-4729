@@ -24,7 +24,9 @@ import {
   InboxTab,
   QuotesTab,
 } from '@/components/business/tabs';
-import { NewOrdersPill } from '@/components/business/tabs/OverviewTab';
+import BusinessCommandCenter from '@/components/business/home/BusinessCommandCenter';
+import { useBusinessWaiting } from '@/components/business/home/useBusinessWaiting';
+import { useKeepBusinessState } from '@/components/nav/BusinessState';
 import MoneyTab from '@/components/business/tabs/MoneyTab';
 import CustomersTab, { type CustomerAccess } from '@/components/business/tabs/CustomersTab';
 import { moneyHubOn, useMoneyHub } from '@/components/business/money/useMoneyHub';
@@ -43,6 +45,7 @@ import { useBusinessOrdersLive } from '@/components/business/orders/useOrderQueu
 import { toast } from '@/components/ui/toast-store';
 import type { Lane } from '@/components/business/catalog/importWords';
 import type { PosReturn } from '@/components/business/catalog/PosPanel';
+import type { CommerceSettings } from '@pantopus/api/endpoints/storefrontOrders';
 
 // Wave D: the counter's queue, read by whoever opens it.
 const OrdersTab = dynamic(() => import('@/components/business/tabs/OrdersTab'), { ssr: false });
@@ -81,7 +84,7 @@ export default function BusinessDashboardPage() {
     onboarding,
     foundingOffer,
     features,
-    commerceSettings,
+    commerceSettings: readSettings,
     pendingOrders,
     posConnections,
     loading,
@@ -90,6 +93,10 @@ export default function BusinessDashboardPage() {
   } = useBusinessData(businessId);
 
   const can = (permission: string) => access.hasAccess && (access.isOwner || access.permissions.includes(permission));
+  // The ordering settings as Orders knows them by now (a pause, a switch), until the business itself is read again.
+  const [newer, setNewer] = useState<{ than: CommerceSettings | null; settings: CommerceSettings } | null>(null);
+  const takeSettings = useCallback((settings: CommerceSettings) => setNewer({ than: readSettings, settings }), [readSettings]);
+  const commerceSettings = newer && newer.than === readSettings ? newer.settings : readSettings;
 
   // The sidebar draws the same tabs, for the same roles (components/business/workspaceTabs).
   const businessFile = useFeatureFlag('business_file', { enabled: access.hasAccess });
@@ -121,6 +128,11 @@ export default function BusinessDashboardPage() {
   useEffect(() => {
     if (onboarding) queryClient.setQueryData(['business-setup-done', businessId], onboarding.completed_count >= onboarding.total_count);
   }, [onboarding, businessId, queryClient]);
+  // The menu's line under the business's name: what was read here, no read of its own.
+  useKeepBusinessState(businessId, business && profile && !loading ? {
+    ordering: commerceSettings,
+    page: profile.is_published && business.username ? `/b/${business.username}` : null,
+  } : null);
   const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
   const tabAllowed = tabs.some((t) => t.key === tab);
   // Wave D: orders as they come in, whichever tab is open. Somewhere else on the dashboard, a new one says so.
@@ -131,6 +143,12 @@ export default function BusinessDashboardPage() {
       { label: 'Open', onClick: () => router.push(businessTabHref(businessId, 'orders')) });
   }, [onOrders, router, businessId]);
   const orders = useBusinessOrdersLive(businessId, access.hasAccess && access.permissions.includes('orders.manage'), pendingOrders, orderArrived);
+  // What else waits, on Home's lines and Orders & Work's sub-tabs: only for someone who may open that list.
+  const opens = (key: BusinessTabKey) => tabs.some((t) => t.key === key);
+  const asked = useBusinessWaiting(businessId, {
+    drawn: !loading && access.hasAccess && (section.key === 'home' || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
+  });
+  const waiting = { ...asked, orders: orders.pending };
   // Catalog links: an import to start (?import=url), and the way back from a register's own page (?pos=connected&ticket=…),
   // read once; the ticket leaves the address at once.
   // Tabs are links on one page: each is read as it comes, and kept until the catalog has acted on it.
@@ -296,6 +314,7 @@ export default function BusinessDashboardPage() {
               {sectionRow.subTabs.map((sub) => {
                 const Icon = BUSINESS_TABS.find((t) => t.key === sub.key)?.icon;
                 const on = sub.keys.includes(tab);
+                const count = sub.key === 'orders' ? waiting.orders : sub.key === 'bookings' ? waiting.bookings : sub.key === 'quotes' ? waiting.quotes : 0;
                 return (
                   <button
                     key={sub.label}
@@ -312,8 +331,8 @@ export default function BusinessDashboardPage() {
                   >
                     {Icon && <Icon className="w-4 h-4" />}
                     <span>{sub.label}</span>
-                    {sub.key === 'orders' && orders.pending > 0 && (
-                      <span className="rounded-full bg-violet-600 px-1.5 text-xs font-bold leading-5 text-white" data-testid="orders-tab-count">{orders.pending}<span className="sr-only"> new</span></span>
+                    {count > 0 && (
+                      <span className="rounded-full bg-violet-600 px-1.5 text-xs font-bold leading-5 text-white" data-testid={`${sub.key}-tab-count`}>{count}<span className="sr-only"> {sub.key === 'orders' ? 'new' : 'waiting'}</span></span>
                     )}
                   </button>
                 );
@@ -378,8 +397,9 @@ export default function BusinessDashboardPage() {
         {!tabAllowed && tab !== 'settings' && tab !== 'bookings' && (tab !== 'mail' || mailCampaigns) && (tab !== 'loyalty' || (!loyaltySetup.isLoading && !loyaltyOff)) && (
           <p className="text-sm text-app-secondary">Your role can&apos;t open {blockedTabLabel}. Ask the business owner for access.</p>
         )}
-        {tabAllowed && tab === 'overview' && orders.pending > 0 && (
-          <nav aria-label="Orders to answer" className="mb-4"><NewOrdersPill count={orders.pending} onOpen={() => router.push(businessTabHref(businessId, 'orders'))} /></nav>
+        {tabAllowed && tab === 'overview' && business && (
+          <BusinessCommandCenter businessId={businessId} businessName={business.name || 'your business'} waiting={waiting} opens={opens} can={can} isOwner={access.isOwner}
+            hub={moneyHub.data ?? null} moneyOn={money} moneyKnown={!moneyHub.isPending} />
         )}
         {tabAllowed && tab === 'overview' && business && profile && (
           <ClaimBanner
@@ -406,6 +426,7 @@ export default function BusinessDashboardPage() {
             liveHomePending={insightsV2.pending}
             mailOffers={tabs.some((t) => t.key === 'mail')}
             canImport={commerceSettings !== null && can('catalog.edit')}
+            orderingOn={commerceSettings?.ordering_enabled === true}
           />
         )}
         {tabAllowed && tab === 'file' && <BusinessFileTab businessId={businessId} />}
@@ -457,7 +478,7 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'activity' && <ActivityTab businessId={businessId} />}
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
         {tabAllowed && tab === 'orders' && (
-          <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} live={orders} isOwner={access.isOwner} payoutsHref={payoutsHref}
+          <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} onSettings={takeSettings} live={orders} isOwner={access.isOwner} payoutsHref={payoutsHref}
             openOrderId={searchParams.get('order')} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
         )}
         {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} canQuote={can('quotes.manage')} />}

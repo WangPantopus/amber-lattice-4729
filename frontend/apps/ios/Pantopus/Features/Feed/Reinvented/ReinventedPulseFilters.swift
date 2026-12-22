@@ -409,6 +409,7 @@ struct ReinventedPulseFiltersSheet: View {
                         .frame(height: 28)
                         .background(Capsule().fill(lit ? Theme.Color.primarySolid : Theme.Color.appSurface))
                         .overlay(Capsule().stroke(lit ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -437,6 +438,7 @@ struct ReinventedPulseFiltersSheet: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

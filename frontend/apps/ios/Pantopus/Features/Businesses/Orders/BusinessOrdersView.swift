@@ -42,18 +42,22 @@ struct BusinessOrdersView: View {
 
     /// Drawn as Business Mode's Orders · Orders (2026-12-20): the tab's header replaces the bar; its action stays.
     private let embedded: Bool
+    /// What Business Mode last asked its Orders tab for: another order's notice, or the orders waiting for an answer.
+    private let asked: BusinessTabRequest?
 
     init(
         businessId: String,
         orderId: String? = nil,
         onBack: @escaping @MainActor () -> Void,
         onOpenPayments: (@MainActor () -> Void)? = nil,
-        embedded: Bool = false
+        embedded: Bool = false,
+        asked: BusinessTabRequest? = nil
     ) {
         _viewModel = State(initialValue: BusinessOrdersViewModel(businessId: businessId, orderId: orderId))
         self.onBack = onBack
         self.onOpenPayments = onOpenPayments
         self.embedded = embedded
+        self.asked = asked
     }
 
     var body: some View {
@@ -65,18 +69,19 @@ struct BusinessOrdersView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toast }
         .task { await viewModel.follow() }
+        // Asked again while it is open (it starts on New, or on the order it was made for).
+        .onChange(of: asked) { _, asked in
+            if let orderId = asked?.orderId {
+                Task { await viewModel.focus(orderId) }
+            } else if asked?.waiting == true, asked?.subTab == .orders {
+                viewModel.tab = .placed
+            }
+        }
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
-        .confirmationDialog(
-            "Not picked up?",
-            isPresented: Binding(get: { missed != nil }, set: { if !$0 { missed = nil } }),
-            titleVisibility: .visible,
-            presenting: missed
-        ) { order in
-            Button("Mark as not picked up", role: .destructive) { Task { await viewModel.move(order, to: .noShow) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { order in
-            Text("\(order.customer.firstName) ordered to pay at pickup and didn't come.")
+        .modifier(missedQuestion(.screen))
+        .onChange(of: missedHasLeft) { _, hasLeft in
+            if hasLeft { missed = nil }
         }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("businessOrders")
@@ -425,7 +430,8 @@ private extension BusinessOrdersView {
                 ForEach(0..<3, id: \.self) { _ in Shimmer(height: 110, cornerRadius: Radii.lg) }
             }
         } else if orders.isEmpty {
-            empty(tab)
+            tab.emptyBlock
+                .accessibilityIdentifier("businessOrders.empty")
         } else if tab == .completed, showsBoard {
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: BusinessOrdersBoardLayout.minimumOfTwo), spacing: Spacing.s3, alignment: .top)],
@@ -459,26 +465,6 @@ private extension BusinessOrdersView {
         }
     }
 
-    func empty(_ tab: BusinessOrdersTab) -> some View {
-        let block = switch tab {
-        case .placed:
-            EmptyBlock(icon: .shoppingBag, title: "No new orders", message: "They show up here the moment someone places one.")
-        case .scheduled:
-            EmptyBlock(
-                icon: .calendarClock,
-                title: "Nothing scheduled",
-                message: "Orders for a later pickup wait here until it's time to start them."
-            )
-        case .inProgress:
-            EmptyBlock(icon: .timer, title: "Nothing in progress", message: "Orders you accept move here until they're ready.")
-        case .ready:
-            EmptyBlock(icon: .checkCircle, title: "Nothing to hand over", message: "Orders you mark ready wait here for their customer.")
-        case .completed:
-            EmptyBlock(icon: .history, title: "No finished orders yet", message: "Picked up, declined and cancelled orders are kept here.")
-        }
-        return block.accessibilityIdentifier("businessOrders.empty")
-    }
-
     func actions(for order: BusinessOrderDTO) -> BusinessOrderTicket.Actions {
         BusinessOrderTicket.Actions(
             onPick: { viewModel.pick($0, for: order) },
@@ -486,7 +472,19 @@ private extension BusinessOrdersView {
             onDecline: { sheet = .decline(order) },
             onMove: { status in Task { await viewModel.move(order, to: status) } },
             onMissed: { missed = order },
-            onRefund: { sheet = .refund(order) }
+            onRefund: { sheet = .refund(order) },
+            missedQuestion: missedQuestion
         )
+    }
+
+    /// The order "Not picked up?" asks about is no longer under Ready, and the button it was asked at went with it. On a
+    /// phone the question stays until it is answered.
+    var missedHasLeft: Bool {
+        guard WideLayout.isBigScreen, let missed else { return false }
+        return !viewModel.orders(.ready).contains { $0.id == missed.id }
+    }
+
+    func missedQuestion(_ place: DialogPlace) -> OrderMissedQuestion {
+        OrderMissedQuestion(target: $missed, place: place) { order in Task { await viewModel.move(order, to: .noShow) } }
     }
 }

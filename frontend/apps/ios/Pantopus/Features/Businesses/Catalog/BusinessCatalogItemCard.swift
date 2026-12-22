@@ -12,6 +12,7 @@ import SwiftUI
 @MainActor
 struct BusinessCatalogItemCard: View {
     let row: BusinessCatalogItemRow
+    var rights = BusinessCatalogRights()
     var isChangingStock = false
     /// Sold out or back in stock, on an item people can order (Wave D).
     var onStock: @MainActor (Bool) -> Void = { _ in }
@@ -23,28 +24,34 @@ struct BusinessCatalogItemCard: View {
     let onDelete: @MainActor () -> Void
     /// Open in the editor beside the list, on a big screen.
     var isOpen = false
+    /// Asked at the card's own archive button on a big screen; phones ask from the screen.
+    var archiveQuestion: (@MainActor (DialogPlace) -> CatalogArchiveQuestion)?
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s2) {
-            reorderColumn
-            if row.isOrderable {
-                VStack(alignment: .leading, spacing: Spacing.s1) {
+            if rights.edits { reorderColumn }
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                if rights.edits {
                     Button(action: onEdit) { detail }
                         .buttonStyle(.plain)
-                    stock
+                } else {
+                    detail
                 }
-            } else {
-                Button(action: onEdit) { detail }
-                    .buttonStyle(.plain)
+                if row.isOrderable {
+                    if rights.changesStock { stock } else { stockWords }
+                }
             }
-            Button(action: onDelete) {
-                Icon(.trash2, size: 18, strokeWidth: 2, color: Theme.Color.error)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+            if rights.manages {
+                Button(action: onDelete) {
+                    Icon(.trash2, size: 18, strokeWidth: 2, color: Theme.Color.error)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Archive \(row.name)")
+                .accessibilityIdentifier("businessCatalog.delete.\(row.id)")
+                .dialogsOpenHere { if let archiveQuestion { $0.modifier(archiveQuestion(.button(row.id))) } }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Archive \(row.name)")
-            .accessibilityIdentifier("businessCatalog.delete.\(row.id)")
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
@@ -60,25 +67,28 @@ struct BusinessCatalogItemCard: View {
     /// One switch, and where the item comes from when a till keeps it.
     private var stock: some View {
         HStack(spacing: Spacing.s2) {
-            Toggle(isOn: Binding(get: { row.inStock }, set: { onStock($0) })) {
-                Text([
-                    row.inStock ? "In stock" : "Sold out",
-                    row.stockQuantity.map { "\($0) left" },
-                    CatalogSource.words(row.externalProvider)
-                ]
-                .compactMap { $0 }
-                .joined(separator: " \u{00B7} "))
-                    .scaledFont(12, weight: .semibold)
-                    .foregroundStyle(row.inStock ? Theme.Color.success : Theme.Color.error)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .tint(Theme.Color.successSolid)
-            .disabled(isChangingStock)
-            .accessibilityLabel("\(row.name) in stock")
-            .accessibilityIdentifier("businessCatalog.stock.\(row.id)")
+            Toggle(isOn: Binding(get: { row.inStock }, set: { onStock($0) })) { stockWords }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(Theme.Color.successSolid)
+                .disabled(isChangingStock)
+                .accessibilityLabel("\(row.name) in stock")
+                .accessibilityIdentifier("businessCatalog.stock.\(row.id)")
         }
+    }
+
+    /// "In stock · 12 left · from Square".
+    private var stockWords: some View {
+        Text([
+            row.inStock ? "In stock" : "Sold out",
+            row.stockQuantity.map { "\($0) left" },
+            CatalogSource.words(row.externalProvider)
+        ]
+        .compactMap { $0 }
+        .joined(separator: " \u{00B7} "))
+            .scaledFont(12, weight: .semibold)
+            .foregroundStyle(row.inStock ? Theme.Color.success : Theme.Color.error)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var reorderColumn: some View {
@@ -150,7 +160,7 @@ struct BusinessCatalogItemCard: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(row.name), \(row.metaLabel)\(row.priceLabel.map { ", \($0)" } ?? "")")
-        .accessibilityHint("Opens the item editor")
+        .accessibilityHint(rights.edits ? "Opens the item editor" : "")
         .accessibilityAddTraits(isOpen ? .isSelected : [])
     }
 
@@ -162,5 +172,30 @@ struct BusinessCatalogItemCard: View {
             .padding(.vertical, 1)
             .background(bg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.xs, style: .continuous))
+    }
+}
+
+/// What archiving an item asks first.
+struct CatalogArchiveQuestion: ViewModifier {
+    /// The one being asked about; nil once answered.
+    @Binding var target: BusinessCatalogItemRow?
+    let place: DialogPlace
+    let onArchive: @MainActor (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Archive item",
+            isPresented: place.isPresented($target),
+            titleVisibility: .visible,
+            presenting: target
+        ) { row in
+            Button("Archive", role: .destructive) {
+                target = nil
+                onArchive(row.id)
+            }
+            Button("Cancel", role: .cancel) { target = nil }
+        } message: { row in
+            Text("Archive “\(row.name)”? It disappears from your page but stays in your records.")
+        }
     }
 }

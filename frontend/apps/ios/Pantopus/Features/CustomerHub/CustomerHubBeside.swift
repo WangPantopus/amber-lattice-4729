@@ -96,7 +96,12 @@ extension ListOfRowsView where DataSource == CustomerHubViewModel {
             case let .business(username):
                 openBeside(HubRoute.businessProfile(businessId: username)).map { AnyView($0.tellsHubOfBookings()) }
             }
-            return screen.map { AnyView($0.modifier(MovesItsRow(viewModel: viewModel))) }
+            // The same bill or booking can be open in Active and in Receipts.
+            let isMadeAnew = switch opening {
+            case .invoice, .booking: true
+            case .order, .request, .quote, .business: false
+            }
+            return screen.map { AnyView($0.modifier(MovesItsRow(viewModel: viewModel, isMadeAnew: isMadeAnew))) }
         }
     }
 }
@@ -106,17 +111,31 @@ extension ListOfRowsView where DataSource == CustomerHubViewModel {
 /// page, so going from one item to the next leaves the list where it is.
 private struct MovesItsRow: ViewModifier {
     let viewModel: CustomerHubViewModel
+    /// Reads itself again when its segment shows again after something changed in another one: the same bill, paid there.
+    let isMadeAnew: Bool
+    @State private var isOld = false
+    @State private var copy = 0
     @Environment(\.besideList) private var besideList
+    @Environment(\.isHiddenSubTab) private var isHidden
 
     func body(content: Content) -> some View {
         content
+            .id(copy)
             // A booking and a request tell their own list only: the hub's others hear it too.
             .environment(\.besideList, besideList.map { list in
                 BesideList(close: list.close) {
                     NotificationCenter.default.post(name: .customerHubItemChanged, object: nil)
                 }
             })
-            .onCustomerHubChanged { besideList?.itemChanged() }
+            .onCustomerHubChanged {
+                besideList?.itemChanged()
+                if isMadeAnew, isHidden { isOld = true }
+            }
+            .onChange(of: isHidden) { _, hidden in
+                guard !hidden, isOld else { return }
+                isOld = false
+                copy += 1
+            }
             .onAppear { viewModel.itemsOpen += 1 }
             .onDisappear { viewModel.itemsOpen -= 1 }
     }

@@ -160,6 +160,7 @@ struct ActivityHubView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .environment(\.activityHubStart, ActivityHubStart(explore: actions.explore, payOrRequest: actions.payOrRequest))
         .background(Theme.Color.appBg)
         // The segments' columns are their own, above.
         .readableColumnWidens(from: 0)
@@ -167,8 +168,9 @@ struct ActivityHubView: View {
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("activityHub")
         .task { await rewardsOffer.refresh(account: signedInUserID) }
-        .onChange(of: active.isQuiet) { _, quiet in
-            if quiet { Task { await openOnOrdersIfOnlyPast() } }
+        // The first time everything answered: the last order picked up later never moves the person off this segment.
+        .onChange(of: active.hasSettled) { _, settled in
+            if settled, active.isQuiet { Task { await openOnOrdersIfOnlyPast() } }
         }
         // An item opened beside Active: they are using it, so it stays when its last row goes.
         .onChange(of: active.itemsOpen) { _, open in if open > 0 { chosen = true } }
@@ -182,16 +184,23 @@ struct ActivityHubView: View {
 
     /// On a big screen an item is paid or cancelled beside its list, and nobody comes back to the other segments, which
     /// would read them again. Active, whose number is in the strip, and Bookings follow at once; Receipts when it is
-    /// picked, so it keeps its place until then. (A list with an item open beside it hears it from there.)
+    /// picked, so it keeps its place until then. (A list with an item open beside it hears it from there.) On a Duo it
+    /// may be folded by then, with the item still open.
     private func followChange() {
-        guard WideLayout.isBigScreen, isShown else { return }
+        guard WideLayout.mayBeBigScreen, isShown else { return }
         if opened.contains(.active), active.itemsOpen == 0 { Task { await active.refresh() } }
-        if opened.contains(.bookings), selected != .bookings { Task { await bookings.reread() } }
+        if opened.contains(.bookings), selected != .bookings {
+            Task {
+                await bookings.reread()
+                // The booking open beside them may be the one that changed: its page is made anew.
+                bookings.opened?.changes += 1
+            }
+        }
         receiptsAreOld = opened.contains(.receipts) && selected != .receipts && receipts.itemsOpen == 0
     }
 
     private func tellSegments() {
-        guard WideLayout.isBigScreen else { return }
+        guard WideLayout.mayBeBigScreen else { return }
         NotificationCenter.default.post(name: .customerHubItemChanged, object: nil)
     }
 
@@ -236,9 +245,13 @@ struct ActivityHubView: View {
         case .orders:
             MyOrdersView(onBack: actions.back, onOpen: actions.openOrder, embedded: true)
         case .bookings:
-            MyBookingsView(viewModel: bookings, embedded: true)
+            MyBookingsView(viewModel: bookings, embedded: true, onOpenPackages: actions.openPackages)
         case .receipts:
             CustomerHubView(viewModel: receipts)
+                // Its own note is centered in the list, under the filters.
+                .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
+                    if receipts.isQuiet { ActivityHubStartButtons().padding(.vertical, Spacing.s4) }
+                }
         case .rewards:
             RewardsView(onBack: actions.back, onOpenBusiness: actions.openBusiness, embedded: true)
         }

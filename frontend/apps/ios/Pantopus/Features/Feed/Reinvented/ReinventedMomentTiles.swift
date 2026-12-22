@@ -220,7 +220,7 @@ struct ReinventedMomentAuthor<Label: View>: View {
 
     var body: some View {
         if let onAuthor {
-            Button(action: onAuthor) { label().contentShape(Rectangle()) }
+            Button(action: onAuthor) { label().contentShape(Rectangle()).pointerHighlight(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(moment.author.name)'s profile")
                 .accessibilityHint("Opens their profile")
@@ -287,6 +287,7 @@ struct ReinventedMomentTile: View {
                 byline
             }
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.sm)
             .onTapGesture(perform: onOpen)
             if let why = cell.why { ReinventedWhyLine(why: why) }
         }
@@ -355,6 +356,7 @@ struct ReinventedMomentLead: View {
                     .padding(.top, Spacing.s1)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.sm)
                     .onTapGesture(perform: onOpen)
             }
             if let why = cell.why { ReinventedWhyLine(why: why) }

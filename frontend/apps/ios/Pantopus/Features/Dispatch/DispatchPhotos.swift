@@ -82,10 +82,23 @@ struct DispatchPhotoTrayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if !tray.photos.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Spacing.s2) {
+                if WideLayout.isBigScreen {
+                    // Large enough to see what each shows, all of them at once.
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 104), spacing: Spacing.s2)],
+                        alignment: .leading,
+                        spacing: Spacing.s2
+                    ) {
                         ForEach(tray.photos) { photo in
-                            thumbnail(photo)
+                            thumbnail(photo, size: nil)
+                        }
+                    }
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Spacing.s2) {
+                            ForEach(tray.photos) { photo in
+                                thumbnail(photo, size: 72)
+                            }
                         }
                     }
                 }
@@ -111,11 +124,13 @@ struct DispatchPhotoTrayView: View {
         }
     }
 
-    private func thumbnail(_ photo: DispatchPhotoTray.Photo) -> some View {
-        Image(uiImage: photo.preview)
-            .resizable()
-            .scaledToFill()
-            .frame(width: 72, height: 72)
+    /// `size`: a phone's fixed tile; nil fills its place in the grid.
+    private func thumbnail(_ photo: DispatchPhotoTray.Photo, size: CGFloat?) -> some View {
+        Color.clear
+            .frame(width: size, height: size)
+            .aspectRatio(1, contentMode: .fit)
+            // What fills past the tile isn't there to tap: it would cover the next one's remove button.
+            .overlay { Image(uiImage: photo.preview).resizable().scaledToFill().allowsHitTesting(false) }
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay {
                 if photo.fileId == nil { ProgressView() }
@@ -145,27 +160,38 @@ struct DispatchDoneSheet: View {
     @State private var tray = DispatchPhotoTray()
     @FocusState private var typing: Bool
 
-    /// The iPad card's height for this form at the default text size.
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 440
+    /// What the sheet holds is this tall: an iPad's card is as tall. Its usual height until it is measured.
+    @State private var height: CGFloat = 300
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                DispatchPanel(identifier: "dispatch.done") {
-                    Text("They'll be asked to confirm it's complete.")
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    TextField("What you did (optional)", text: $note, axis: .vertical)
-                        .scaledFont(15)
-                        .lineLimit(2...6)
-                        .focused($typing)
-                        .padding(Spacing.s3)
-                        .typesInFieldOnTap($typing)
-                        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .accessibilityIdentifier("dispatch.done.note")
-                    DispatchPhotoTrayView(tray: tray, label: "Add photos of the work")
+                Group {
+                    // The note and the photos are the sheet's own, so folding or opening a Duo keeps them.
+                    if WideLayout.isBigScreen {
+                        // The photos stand beside the words about them where the card is wide.
+                        WideColumns {
+                            DispatchPanel(identifier: "dispatch.done") {
+                                askedToConfirm
+                                noteField
+                            }
+                            .placeColumn(.leading, order: 0)
+                            DispatchPanel(identifier: "dispatch.done.photos") {
+                                DispatchPhotoTrayView(tray: tray, label: "Add photos of the work")
+                            }
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                        }
+                    } else {
+                        DispatchPanel(identifier: "dispatch.done") {
+                            askedToConfirm
+                            noteField
+                            DispatchPhotoTrayView(tray: tray, label: "Add photos of the work")
+                        }
+                    }
                 }
                 .padding(Spacing.s4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .background(Theme.Color.appBg)
             .navigationTitle("Done with the job?")
@@ -186,8 +212,26 @@ struct DispatchDoneSheet: View {
                 }
             }
         }
-        .frame(idealHeight: cardHeight)
-        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        .quoteCardHeight(height)
+        // Page-wide on an iPad and only as tall as its two parts. Phones keep their sheet.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+    }
+
+    private var askedToConfirm: some View {
+        Text("They'll be asked to confirm it's complete.")
+            .scaledFont(14)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+    }
+
+    private var noteField: some View {
+        TextField("What you did (optional)", text: $note, axis: .vertical)
+            .scaledFont(15)
+            .lineLimit(WideLayout.isBigScreen ? 5...12 : 2...6)
+            .focused($typing)
+            .padding(Spacing.s3)
+            .typesInFieldOnTap($typing)
+            .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .accessibilityIdentifier("dispatch.done.note")
     }
 }
 
