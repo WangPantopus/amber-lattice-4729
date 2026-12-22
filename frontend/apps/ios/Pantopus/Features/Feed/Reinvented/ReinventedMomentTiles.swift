@@ -287,6 +287,7 @@ struct ReinventedMomentTile: View {
                 byline
             }
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.sm)
             .onTapGesture(perform: onOpen)
             if let why = cell.why { ReinventedWhyLine(why: why) }
         }
@@ -355,6 +356,7 @@ struct ReinventedMomentLead: View {
                     .padding(.top, Spacing.s1)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.sm)
                     .onTapGesture(perform: onOpen)
             }
             if let why = cell.why { ReinventedWhyLine(why: why) }

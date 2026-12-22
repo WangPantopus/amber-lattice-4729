@@ -92,6 +92,7 @@ struct PulsePageCardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .pointerTextRowHover()
         .onTapGesture(perform: onOpen)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(card.accessibilityLabel)

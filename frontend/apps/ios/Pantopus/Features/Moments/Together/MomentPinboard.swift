@@ -357,9 +357,8 @@ struct MomentPinboardView: View {
     }
 
     private func pieces(_ pieces: [PinboardDTO.Piece]) -> some View {
-        // Two across on every iPhone (288–408 pt inside the sheet's margins); as many as fit in the page-sized sheet on
-        // an iPad and on the open Duo.
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone; as many as fit at 180 pt in the page-sized sheet on an iPad and on the open Duo.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 180, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(pieces) { piece in
                 Button { open(piece) } label: { tile(piece).pointerCardHover(cornerRadius: Radii.md) }
                     .buttonStyle(.plain)
