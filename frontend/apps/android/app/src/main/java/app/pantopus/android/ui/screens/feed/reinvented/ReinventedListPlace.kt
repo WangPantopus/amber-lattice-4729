@@ -13,6 +13,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalDensity
 import app.pantopus.android.data.api.models.reinvented.ReinventedListItemDto
+import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import kotlinx.coroutines.flow.first
 
@@ -37,6 +38,14 @@ enum class ReinventedPlace {
 /** The key of the row an item draws, as the list keys it; null for an item the list can't draw. */
 internal val ReinventedListItemDto.rowKey: String?
     get() = moment?.takeIf { type == ReinventedPulseViewModel.MOMENT }?.let { momentRowKey(it.id) } ?: post?.let { postRowKey(it.id) }
+
+/** Where an item stands on the map; null without a place. */
+internal val ReinventedListItemDto.point: ReinventedPoint?
+    get() {
+        moment?.let { return momentPoint(it) }
+        val lat = post?.latitude ?: return null
+        return post.longitude?.let { ReinventedPoint(lat, it) }
+    }
 
 internal fun momentRowKey(id: String) = "$MOMENT_ROW$id"
 
