@@ -181,7 +181,7 @@ final class ShareInChatRoute {
         switch besideWho {
         case let .person(userId): userId
         case let .room(id): id
-        case nil: nil
+        case .ai, nil: nil
         }
     }
 
