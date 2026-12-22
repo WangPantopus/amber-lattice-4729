@@ -66,6 +66,8 @@ struct SharedThing: View {
         .animation(.easeOut(duration: 0.2), value: picture == nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(thing.spoken)
+        // A link has no words until it is read.
+        .accessibilityHidden(thing.spoken.isEmpty)
         .accessibilityIdentifier("shareIn.thing")
     }
 
