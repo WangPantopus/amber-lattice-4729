@@ -38,13 +38,13 @@ struct TodayWidgetBig: View {
         if wide {
             HStack(spacing: 0) {
                 reading(line).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                GeometryReader { details(width: $0.size.width) }
+                GeometryReader { details(line, width: $0.size.width) }
             }
         } else {
             GeometryReader { proxy in
                 VStack(spacing: 0) {
                     reading(line).frame(height: TodayWidgetBigBackground.skyHeight(in: proxy.size.height))
-                    details(width: proxy.size.width)
+                    details(line, width: proxy.size.width)
                 }
             }
         }
@@ -101,10 +101,13 @@ struct TodayWidgetBig: View {
     // MARK: Beside or under the sky
 
     /// `width`: how wide this side is.
-    private func details(width: CGFloat) -> some View {
+    private func details(_ line: TodayWidgetLine, width: CGFloat) -> some View {
         let room = width - 2 * Self.margin
         let hours = TodayWidgetHours.ahead(snapshot, at: date, width: room)
-        let dates = dates(TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows))
+        let all = TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows)
+        // The list goes on after the dates the sky names, and says them again only where nothing else would stand here.
+        let next = TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows, after: line.dates)
+        let dates = dates(next.isEmpty && hours.isEmpty ? all : next)
         // Extra-large has the room for the hours; large only while no date has to make way for them.
         return ViewThatFits(in: .vertical) {
             if !hours.isEmpty { details(hours: hours, dates: dates, least: wide ? 0 : dates.wholeHeight(width: room)) }
@@ -127,13 +130,11 @@ struct TodayWidgetBig: View {
                     .padding(.top, 12)
                     .padding(.bottom, 2)
             }
-            Text("Coming up")
-                .font(.system(size: 12 * type, weight: .bold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-                .padding(.top, 10)
-                .padding(.bottom, 3)
-            if dates.items.isEmpty {
+            if !dates.items.isEmpty {
+                comingUp
+                dates.frame(minHeight: least)
+            } else if hasNoDates {
+                comingUp
                 // Never "nothing on the calendar": a calendar that couldn't be read, or an address with no Home yet, has no
                 // dates here either.
                 Text("Pickup days and other dates for \(snapshot.placeLabel) show here.")
@@ -141,14 +142,25 @@ struct TodayWidgetBig: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(4)
                     .padding(.top, 3)
-                Spacer(minLength: 0)
-            } else {
-                dates.frame(minHeight: least)
             }
         }
         .padding(.horizontal, Self.margin)
         .padding(.top, 10)
         .padding(.bottom, 8)
+    }
+
+    private var comingUp: some View {
+        Text("Coming up")
+            .font(.system(size: 12 * type, weight: .bold))
+            .foregroundStyle(.secondary)
+            .textCase(.uppercase)
+            .padding(.top, 10)
+            .padding(.bottom, 3)
+    }
+
+    /// Not even one that the sky names.
+    private var hasNoDates: Bool {
+        TodayWidgetDates.upcoming(snapshot, at: date, limit: 1).isEmpty
     }
 
     /// As many dates as fit under the facts, each title in full where it can be.
@@ -361,13 +373,19 @@ enum TodayWidgetDates {
         return format
     }()
 
-    static func upcoming(_ snapshot: TodayWidgetSnapshot, at now: Date, limit: Int) -> [Row] {
+    /// `named`: dates already said above the list, which it leaves out.
+    static func upcoming(
+        _ snapshot: TodayWidgetSnapshot,
+        at now: Date,
+        limit: Int,
+        after named: [TodayWidgetSnapshot.DateItem] = []
+    ) -> [Row] {
         let calendar = Self.calendar
         let today = SkyNote.dayKey(now, calendar: calendar)
         let tomorrow = SkyNote.dayKey(calendar.date(byAdding: .day, value: 1, to: now) ?? now, calendar: calendar)
         var previous: String?
         return snapshot.dates
-            .filter { String($0.date.prefix(10)) >= today }
+            .filter { String($0.date.prefix(10)) >= today && !named.contains($0) }
             .sorted { $0.date < $1.date }
             .prefix(limit)
             .enumerated()

@@ -120,6 +120,8 @@ struct TodayProvider: TimelineProvider {
 struct TodayWidgetLine: Equatable {
     let headline: String
     let caption: String?
+    /// The dates it names: the big sizes' list goes on after them.
+    var dates: [TodayWidgetSnapshot.DateItem] = []
 
     static let pickupKinds = ["garbage", "recycling", "yard_waste"]
 
@@ -138,13 +140,21 @@ struct TodayWidgetLine: Equatable {
         let pickups = upcoming.filter { pickupKinds.contains($0.kind) }
         let todays = pickups.filter { $0.date == today }
         if hour < 12, !todays.isEmpty {
-            return TodayWidgetLine(headline: "\(names(todays)) today", caption: confirmed(todays, "Bins at the curb"))
+            return TodayWidgetLine(headline: "\(names(todays)) today", caption: confirmed(todays, "Bins at the curb"), dates: todays)
         }
         let tomorrows = pickups.filter { $0.date == tomorrow }
         if !tomorrows.isEmpty {
             return hour >= 17
-                ? TodayWidgetLine(headline: "Bins out tonight", caption: confirmed(tomorrows, "\(names(tomorrows)) tomorrow"))
-                : TodayWidgetLine(headline: "\(names(tomorrows)) tomorrow", caption: confirmed(tomorrows, "Bins out tonight"))
+                ? TodayWidgetLine(
+                    headline: "Bins out tonight",
+                    caption: confirmed(tomorrows, "\(names(tomorrows)) tomorrow"),
+                    dates: tomorrows
+                )
+                : TodayWidgetLine(
+                    headline: "\(names(tomorrows)) tomorrow",
+                    caption: confirmed(tomorrows, "Bins out tonight"),
+                    dates: tomorrows
+                )
         }
         if let air = snapshot.air, air.aqi >= 101 {
             return TodayWidgetLine(headline: "Air: \(air.label)", caption: "AQI \(air.aqi)")
@@ -153,7 +163,8 @@ struct TodayWidgetLine: Equatable {
             let unconfirmed = marksUnconfirmed && next.isUnconfirmed
             return TodayWidgetLine(
                 headline: next.title,
-                caption: dayWords(next.date, today: today, calendar: calendar, unconfirmed: unconfirmed)
+                caption: dayWords(next.date, today: today, calendar: calendar, unconfirmed: unconfirmed),
+                dates: [next]
             )
         }
         if let next = pickups.first {
@@ -161,7 +172,8 @@ struct TodayWidgetLine: Equatable {
             let unconfirmed = marksUnconfirmed && same.contains { $0.isUnconfirmed }
             return TodayWidgetLine(
                 headline: names(same),
-                caption: dayWords(next.date, today: today, calendar: calendar, unconfirmed: unconfirmed)
+                caption: dayWords(next.date, today: today, calendar: calendar, unconfirmed: unconfirmed),
+                dates: same
             )
         }
         if let air = snapshot.air {
