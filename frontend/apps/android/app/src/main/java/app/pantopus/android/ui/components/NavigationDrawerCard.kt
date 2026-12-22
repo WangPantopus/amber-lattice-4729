@@ -243,7 +243,11 @@ private fun BusinessStateLine(
                 modifier = Modifier.padding(vertical = STATE_PADDING).testTag("navDrawer.business.orders"),
             ) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(if (open) PantopusColors.success else PantopusColors.star))
-                StateText(if (open) "Open for orders" else "Orders paused", if (open) PantopusColors.success else PantopusColors.warningStrong)
+                if (open) {
+                    StateText("Open for orders", PantopusColors.success)
+                } else {
+                    StateText("Orders paused", PantopusColors.warningStrong)
+                }
             }
             if (state.published != null) {
                 StateText("·", PantopusColors.appTextMuted, Modifier.padding(vertical = STATE_PADDING).clearAndSetSemantics {})

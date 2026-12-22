@@ -1,3 +1,5 @@
+@file:Suppress("MatchingDeclarationName")
+
 package app.pantopus.android.ui.screens.businesses.mode
 
 import androidx.compose.foundation.layout.Arrangement
@@ -169,6 +171,7 @@ private fun billAction(
 ): BusinessQuickAction? {
     val mayInvoice = access?.business("finance.manage") == true
     val mayQuote = access?.business("quotes.manage") == true && BusinessSub.Quotes in orders
+
     fun send(onClick: () -> Unit) =
         BusinessQuickAction(PantopusIcon.ReceiptText, "Send invoice or quote", "Bill a customer", "businessHome.quick.bill", onClick)
     return when {

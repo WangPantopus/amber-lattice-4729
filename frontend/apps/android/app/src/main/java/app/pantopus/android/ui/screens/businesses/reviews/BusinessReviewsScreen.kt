@@ -135,6 +135,8 @@ private fun ReviewsList(
     }
 }
 
+private const val SKELETON_ROWS = 3
+
 @Composable
 private fun ReviewsLoading() {
     Column(
@@ -142,6 +144,6 @@ private fun ReviewsLoading() {
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         Shimmer(width = 320.dp, height = 104.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth())
-        repeat(3) { Shimmer(width = 320.dp, height = 124.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) }
+        repeat(SKELETON_ROWS) { Shimmer(width = 320.dp, height = 124.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) }
     }
 }

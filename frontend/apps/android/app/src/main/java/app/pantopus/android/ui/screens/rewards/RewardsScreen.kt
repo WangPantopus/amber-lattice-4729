@@ -172,7 +172,8 @@ private fun RewardsList(
                 )
             }
         }
-        if (emptyActions != null && ui.cards.isEmpty() && ui.giftCards.isNullOrEmpty() && !ui.giftCardsUnread) {
+        val nothing = ui.cards.isEmpty() && ui.giftCards.isNullOrEmpty() && !ui.giftCardsUnread
+        if (emptyActions != null && nothing) {
             item(key = "empty.actions") { emptyActions() }
         }
     }

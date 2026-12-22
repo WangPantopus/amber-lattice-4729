@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +45,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
+import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
 import app.pantopus.android.data.api.models.businesses.BusinessPaymentDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.OfflineBannerHost
@@ -211,14 +213,7 @@ private fun MoneyHubList(
         modifier = Modifier.fillMaxSize().testTag("businessMoney.list"),
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s10),
     ) {
-        if (hub.canManage || hub.switches.payLinks) {
-            item("ways") { WaysToBePaid(canManage = hub.canManage, payLinks = hub.switches.payLinks, onSend = onSend) }
-        }
-        if (hub.canManage && !hub.payoutsReady) {
-            item("payoutsFirst") {
-                Column(Modifier.padding(top = Spacing.s4)) { PayoutsFirst(canOpenPayouts = canOpenPayouts, onOpenPayouts = onOpenPayouts) }
-            }
-        }
+        waysToBePaid(hub, canOpenPayouts, onSend, onOpenPayouts)
         item("overview") {
             Overview(content = content, onRetry = onRetry)
         }
@@ -297,6 +292,23 @@ private fun MoneyHubList(
                     )
                 }
             }
+        }
+    }
+}
+
+/** First on the page: the ways to be paid and, until payouts are connected, what has to come before them. */
+private fun LazyListScope.waysToBePaid(
+    hub: BusinessMoneyHubDto,
+    canOpenPayouts: Boolean,
+    onSend: (SendTab) -> Unit,
+    onOpenPayouts: () -> Unit,
+) {
+    if (hub.canManage || hub.switches.payLinks) {
+        item("ways") { WaysToBePaid(canManage = hub.canManage, payLinks = hub.switches.payLinks, onSend = onSend) }
+    }
+    if (hub.canManage && !hub.payoutsReady) {
+        item("payoutsFirst") {
+            Column(Modifier.padding(top = Spacing.s4)) { PayoutsFirst(canOpenPayouts = canOpenPayouts, onOpenPayouts = onOpenPayouts) }
         }
     }
 }
