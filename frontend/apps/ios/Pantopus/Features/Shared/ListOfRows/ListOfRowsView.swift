@@ -96,6 +96,10 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     private var besideIcon: PantopusIcon?
     /// Its tabs' counts show there too.
     private var besideShowsCounts = true
+    /// A list's only row opens beside it by itself, once.
+    private var besideOpensOnlyRow = false
+    /// It did, or there was more than one to pick from.
+    @State private var isPastOnlyRow = false
     /// The list has had a row since it was opened.
     @State private var hasHadRows = false
     /// Its last result had none; kept while it reads again.
@@ -140,17 +144,20 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     /// windows keep the list alone and push. `placeholder` shows beside the list while nothing is open, unless the list
     /// couldn't be read, with its tabs' counts and its + action (`BesideListNote`); `icon` stands over it, the first row's
     /// own if nil; `showsCounts` false leaves the counts out, for tabs that count only the rows read so far. A list that
-    /// never had a row keeps the screen to itself, while it reads again too. The opened view is told
+    /// never had a row keeps the screen to itself, while it reads again too. `opensOnlyRow`: where the whole list is one
+    /// row, it opens beside it by itself, once, instead of asking to pick it. The opened view is told
     /// `\.isOpenedBesideList`, so a screen there hides its own Back.
     public func opensBeside(
         placeholder: String = "Pick one to see it here.",
         icon: PantopusIcon? = nil,
         showsCounts: Bool = true,
+        opensOnlyRow: Bool = false,
         _ detail: @escaping @MainActor (RowModel) -> AnyView?
     ) -> Self {
         var copy = self
         copy.besideIcon = icon
         copy.besideShowsCounts = showsCounts
+        copy.besideOpensOnlyRow = opensOnlyRow
         copy.besideDetail = detail
         copy.besidePlaceholder = placeholder
         return copy
@@ -164,7 +171,12 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     hasRows: hasNote,
                     isNew: isNew,
                     onItemChanged: { openedItemChanged() },
-                    list: { beside in listColumn(besideTap: openingTap(beside: beside)) },
+                    list: { beside in
+                        listColumn(besideTap: openingTap(beside: beside))
+                            .onChange(of: beside ? onlyRow?.id : nil, initial: true) { _, id in
+                                if id != nil { openOnlyRow() }
+                            }
+                    },
                     detail: { opened in
                         besideDetail(opened.row) ?? AnyView(besidePlaceholderView)
                     },
@@ -184,6 +196,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 }
                 .onChange(of: dataSource.fab?.accessibilityLabel, initial: true) { keepFAB() }
                 .onChange(of: loadedRowIDs, initial: true) { _, ids in
+                    if let ids, ids.count > 1 { isPastOnlyRow = true }
                     if let ids { closeOpenedRowOnceGone(from: ids) }
                 }
                 .onChange(of: rowFilter) {
@@ -245,6 +258,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     .disabled(!action.isEnabled)
                     .accessibilityLabel(action.accessibilityLabel)
                     .accessibilityIdentifier("listOfRowsTopBarAction")
+                    .background { action.dialogs?() }
                 }
             }
         }
@@ -431,6 +445,24 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 }
             }
         }
+    }
+}
+
+private extension ListOfRowsView {
+    /// The one row there is, in every tab and without a search, for a list that opens it by itself.
+    var onlyRow: RowModel? {
+        guard besideOpensOnlyRow, !isPastOnlyRow, dataSource.searchBar?.text.isEmpty != false,
+              case let .loaded(sections, hasMore: false) = dataSource.state,
+              !dataSource.tabs.contains(where: { $0.id != dataSource.selectedTab && ($0.count ?? 0) > 0 })
+        else { return nil }
+        let rows = sections.flatMap(\.rows)
+        return rows.count == 1 ? rows.first : nil
+    }
+
+    func openOnlyRow() {
+        guard openedRow == nil, let row = onlyRow else { return }
+        isPastOnlyRow = true
+        _ = openBeside(row)
     }
 }
 
