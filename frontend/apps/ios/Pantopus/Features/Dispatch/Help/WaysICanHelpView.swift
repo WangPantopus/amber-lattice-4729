@@ -26,6 +26,8 @@ struct WaysICanHelpView: View {
         .accessibilityIdentifier("waysICanHelp")
         .task { await model.load() }
         .dispatchToast($model.toast)
+        // On a big screen the menu is one tap away: it asks before changes are dropped.
+        .swipeBackDisabled(WideLayout.isBigScreen && model.isDirty)
     }
 
     @ViewBuilder private var content: some View {

@@ -187,6 +187,8 @@ public struct BusinessPagesView: View {
                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
         }
         .accessibilityIdentifier("businessPages.addForm")
+        // On a big screen the menu is one tap away: it asks before a page being named is dropped.
+        .swipeBackDisabled(WideLayout.isBigScreen && !(viewModel.draftTitle.isEmpty && viewModel.draftSlug.isEmpty))
     }
 
     // MARK: - Rows
