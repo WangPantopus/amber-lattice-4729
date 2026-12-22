@@ -349,6 +349,7 @@ struct PlanDetailsForm: View {
         }
         // A phone's button under the form and its preview, not one across the window.
         .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)

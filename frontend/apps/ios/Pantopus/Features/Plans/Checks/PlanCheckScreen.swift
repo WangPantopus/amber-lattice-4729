@@ -76,22 +76,30 @@ struct PlanCheckScreen: View {
 
     private var open: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                if let check = model.check {
-                    heading(check)
-                    PlanCheckLinesCard(lines: (model.shown ?? check).lines, deal: model.card?.deal)
-                    if check.tipsOn, !check.tipChoices.isEmpty { tips(check) }
-                    if let note = (model.shown ?? check).noteText {
+            // On a big screen the check is on one side, the tip on the other; without tips it is one column.
+            let tipping = model.check.map { $0.tipsOn && !$0.tipChoices.isEmpty } ?? false
+            PlanPageSections {
+                Group {
+                    if let check = model.check {
+                        heading(check)
+                        PlanCheckLinesCard(lines: (model.shown ?? check).lines, deal: model.card?.deal)
+                    } else if model.canStart {
+                        startCheck
+                    } else {
+                        // K7: with a deal on the bill, staff send the check (the server's sentence on `409 staff_send_checks`).
+                        PlanScopeLine(text: "Ask your server for the check: the deal comes off when they send it.", icon: .info)
+                            .accessibilityIdentifier("planCheckAskServer")
+                    }
+                }
+                .planPageSection(.leading, order: 0)
+                Group {
+                    if let check = model.check, tipping { tips(check) }
+                    if let check = model.check, let note = (model.shown ?? check).noteText {
                         PlanScopeLine(text: note, icon: .info).accessibilityIdentifier("planCheckNote")
                     }
-                } else if model.canStart {
-                    startCheck
-                } else {
-                    // K7: with a deal on the bill, staff send the check (the server's sentence on `409 staff_send_checks`).
-                    PlanScopeLine(text: "Ask your server for the check: the deal comes off when they send it.", icon: .info)
-                        .accessibilityIdentifier("planCheckAskServer")
+                    if let problem = model.problem { PlanDealFieldError(text: problem).accessibilityIdentifier("planCheckError") }
                 }
-                if let problem = model.problem { PlanDealFieldError(text: problem).accessibilityIdentifier("planCheckError") }
+                .planPageSection(tipping ? .trailing : .leading, order: 1)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
@@ -106,6 +114,8 @@ struct PlanCheckScreen: View {
                 .planButton(.primary)
                 .disabled(!model.canPay)
                 .accessibilityIdentifier("planCheckPay")
+                .padBottomActionWidth()
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
                 .background(Theme.Color.appSurface)
