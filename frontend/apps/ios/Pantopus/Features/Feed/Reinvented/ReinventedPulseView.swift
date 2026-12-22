@@ -345,6 +345,7 @@ extension ReinventedPulseView {
             rail: rail,
             place: map.listWindow
         ) { if filtering { showsFilters = true } }
+            .environment(postWindow) // the row of what it shows is marked in the list
             .pulseFiltersCard($showsFilters, map: map, top: topHeight + 4, height: geo.size.height, enabled: filtering)
     }
 
@@ -416,10 +417,6 @@ extension ReinventedPulseView {
         .padding(.bottom, 8)
     }
 
-    private func openLens() {
-        withAnimation(.snappy(duration: 0.2)) { lensOpen = true }
-    }
-
     /// A row opens on the first tap, and its pin lights where it is (founder, 2026-12-21): the map stays put, so the list
     /// that follows it does too.
     private func lightPin(_ pin: ReinventedMapModel.Item?) {
@@ -434,7 +431,12 @@ extension ReinventedPulseView {
     }
 
     /// The list, or My Atlas in its place.
-    @ViewBuilder private var panelContent: some View {
+    private var panelContent: some View {
+        // The arrow keys are the playing Moment's then, and nothing's behind the Filters card.
+        listOrAtlas.keysRest(while: postWindow.watching != nil || showsFilters)
+    }
+
+    @ViewBuilder private var listOrAtlas: some View {
         if inAtlas {
             ReinventedAtlasView(model: atlas, onOpen: { atlasItem = $0 }, onOpenPost: { openPost($0) })
         } else {
@@ -456,7 +458,6 @@ extension ReinventedPulseView {
                 onAskCitation: openAskCitation,
                 onSwitchAllTime: switchAskToAllTime
             )
-            .keysRest(while: postWindow.watching != nil) // the arrow keys are the playing Moment's
             .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
                 if headline != nil, height == .peek { setHeight(.half) }
             }

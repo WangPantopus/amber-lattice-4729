@@ -135,7 +135,7 @@ extension MomentsCameraScreen {
                 .frame(height: 34)
                 .background(Capsule().fill(selected ? Color.white : Color.clear))
                 .contentShape(Capsule())
-                .pointerHighlight(cornerRadius: Radii.pill)
+                .pointerControl(filled: selected, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -161,7 +161,7 @@ extension MomentsCameraScreen {
                         .frame(height: 36)
                         .background(Capsule().fill(selected ? Color.white : Color.white.opacity(0.12)))
                         .contentShape(Capsule())
-                        .pointerHighlight(cornerRadius: Radii.pill)
+                        .pointerControl(filled: selected, cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(seconds == 0 ? "Timer off" : "Timer \(seconds) seconds")
@@ -215,7 +215,7 @@ extension MomentsCameraScreen {
             }
             .frame(width: 96, height: 96)
             .contentShape(Circle())
-            .pointerHighlight(cornerRadius: Radii.pill)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .opacity(camera.ready == true ? 1 : 0.4)

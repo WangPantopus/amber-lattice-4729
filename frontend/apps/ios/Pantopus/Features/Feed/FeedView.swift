@@ -807,7 +807,7 @@ public struct FeedView: View {
                         .background(active ? Theme.Color.primarySolid : Color.clear)
                         .clipShape(Capsule())
                         .contentShape(Capsule())
-                        .pointerHighlight(cornerRadius: Radii.pill)
+                        .pointerControl(filled: active, cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("pulseViewModeSegment_\(mode.rawValue)")
@@ -992,7 +992,7 @@ public struct FeedView: View {
                     .frame(height: 26)
                     .background(active ? Theme.Color.primarySolid : Color.clear)
                     .clipShape(Capsule())
-                    .pointerHighlight(cornerRadius: Radii.pill)
+                    .pointerControl(filled: active, cornerRadius: Radii.pill)
                     .hitArea(vertical: 9)
                 }
                 .buttonStyle(.plain)
@@ -1209,7 +1209,8 @@ public struct FeedView: View {
     }
 
     private func populatedFrame(_ rows: [PulsePostCardContent]) -> some View {
-        ScrollViewReader { proxy in
+        let order = rows.filter { !$0.actions.isSeeded }.map(\.id)
+        return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: true) {
                 // While Search posts has the keyboard, a tap on the posts
                 // only closes it (founder request 2026-10-29).
@@ -1235,9 +1236,12 @@ public struct FeedView: View {
                 Task { await scrollBack(to: postId, proxy: proxy) }
             }
             .task { await returnToReadingPost(proxy) }
+            .onChange(of: PulseKeyedOrder(list: viewModel.listReplacements, ids: order)) { before, now in
+                if let keyedPostId, !now.ids.contains(keyedPostId) { self.keyedPostId = now.place(of: keyedPostId, in: before) }
+            }
             .arrowKeysMove(
                 selection: Binding(get: { keyedPlace(in: rows) }, set: { moveKeys(to: $0, in: rows) }),
-                through: rows.filter { !$0.actions.isSeeded }.map(\.id),
+                through: order,
                 scrollingWith: proxy
             ) { postId in
                 // Only a post that is marked opens, not the place the keys would start from.

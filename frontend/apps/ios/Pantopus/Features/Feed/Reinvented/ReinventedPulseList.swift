@@ -102,7 +102,7 @@ struct ReinventedPulseList: View {
         let lines = lines
         return ScrollViewReader { proxy in
             scroll(lines)
-                .modifier(ReinventedListArrowKeys(keys: keys, lines: lines, proxy: proxy) { row in
+                .modifier(ReinventedListArrowKeys(keys: keys, lines: lines.map { ReinventedKeyLine($0) }, proxy: proxy) { row in
                     lines.lazy.compactMap { $0.opens(row) }.first?.open(post: onOpenPost, moment: onOpenMoment)
                 })
                 // A pin tapped on the map (PHASE-6 B): the list goes to the line that shows its row.
@@ -268,7 +268,7 @@ struct ReinventedPulseList: View {
                 .padding(.horizontal, Spacing.s3)
                 .padding(.bottom, Spacing.s3)
         }
-        .background(Theme.Color.appSurface)
+        .background(ReinventedCardFill())
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .reinventedKeyRing(keys, row: cell.rowId)
@@ -301,7 +301,10 @@ struct ReinventedPulseList: View {
     private func postCard(_ card: PulsePostCardContent) -> some View {
         let cards = model.cards
         let postId = card.id
-        let reply: @MainActor () -> Void = { onOpenPost(postId) }
+        let open: @MainActor () -> Void = {
+            keys.opened("post-\(postId)")
+            onOpenPost(postId)
+        }
         let going: @MainActor () -> Void = { Task { await cards.tapReaction(postId: postId) } }
         return VStack(alignment: .leading, spacing: 0) {
             Text(Self.status(of: card))
@@ -321,10 +324,7 @@ struct ReinventedPulseList: View {
             PulsePostCard(
                 content: card,
                 showsKind: false,
-                onTap: {
-                    keys.opened("post-\(postId)")
-                    onOpenPost(postId)
-                },
+                onTap: open,
                 onPickReaction: { emoji in Task { await cards.pickReaction(postId: postId, emoji: emoji) } },
                 onRSVP: card.attendees == nil ? nil : going,
                 onToggleSave: { Task { await cards.toggleSave(postId: postId) } },
@@ -336,7 +336,7 @@ struct ReinventedPulseList: View {
                     onToggle: { postId in Task { await cards.toggleRepost(postId: postId) } },
                     onQuote: { postId in cards.beginQuote(postId: postId) }
                 ),
-                onReply: reply
+                onReply: open
             )
             .opensInOwnWindow(card.windowLink)
             // Something is placed on the first photo: its tile is marked, and today's viewer draws it there.
@@ -345,7 +345,7 @@ struct ReinventedPulseList: View {
                 ReinventedPassItOn(postId: postId, travel: travel, viewer: model.viewer)
             }
         }
-        .background(Theme.Color.appSurface)
+        .background(ReinventedCardFill())
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .reinventedKeyRing(keys, row: "post-\(postId)")
@@ -468,7 +468,7 @@ extension ReinventedPulseList {
             .padding(.horizontal, Spacing.s3)
         case let .lead(cell):
             ReinventedMomentLead(cell: cell, here: here, onOpen: { open(cell) }, onAuthor: authorTap(cell.moment))
-                .reinventedKeyRing(keys, row: cell.rowId, outset: Spacing.s1)
+                .reinventedKeyRing(keys, row: cell.rowId, rows: cell.rowIds, outset: Spacing.s1)
                 .padding(.horizontal, Spacing.s3)
         case let .waiting(cell):
             HStack(alignment: .top, spacing: Spacing.s2) {
@@ -482,7 +482,7 @@ extension ReinventedPulseList {
     private func tile(_ cell: ReinventedMomentCell) -> some View {
         ReinventedMomentTile(cell: cell, onOpen: { open(cell) }, onAuthor: authorTap(cell.moment))
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .reinventedKeyRing(keys, row: cell.rowId, outset: Spacing.s1 - 1)
+            .reinventedKeyRing(keys, row: cell.rowId, rows: cell.rowIds, outset: Spacing.s1 - 1)
     }
 
     /// A Moment opened by hand.

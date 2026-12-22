@@ -351,6 +351,10 @@ extension ReinventedPulseView {
         return ReinventedMapBox(ReinventedPulseWindowArea.shown(region, from: top, to: bottom))
     }
 
+    func openLens() {
+        withAnimation(.snappy(duration: 0.2)) { lensOpen = true }
+    }
+
     /// The plans' tickets on the part of the map the list follows. The list holds posts and Moments, so the sheet's count
     /// and its empty note name them, never "nothing here" beside a ticket on the map.
     var plansHere: Int {

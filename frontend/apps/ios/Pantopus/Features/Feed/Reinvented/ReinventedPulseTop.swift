@@ -161,7 +161,7 @@ struct ReinventedPulseTopLine: View {
             .padding(.horizontal, 8)
             .frame(height: 32)
             .background(Capsule().fill(on ? Theme.Color.primarySolid : Color.clear))
-            .pointerHighlight(cornerRadius: Radii.pill)
+            .pointerControl(filled: on, cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }
