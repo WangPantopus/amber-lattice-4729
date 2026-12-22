@@ -9,6 +9,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// A time-range editor sheet with two wheel pickers (start / end). Presented
 /// when a `AvailabilityTimeRangeButton` is tapped, mirroring the design's
@@ -16,7 +17,7 @@ import SwiftUI
 struct TimeRangePickerSheet: View {
     /// The card at a button (`pickerPopover`): two wheels wide on a big screen.
     static var cardWidth: CGFloat {
-        WideLayout.isBigScreen ? 516 : SchedulingPickerPopover.idealWidth
+        WideLayout.isBigScreen ? 560 : SchedulingPickerPopover.idealWidth
     }
 
     let title: String
@@ -77,7 +78,7 @@ struct TimeRangePickerSheet: View {
 
     private var wheels: some View {
         let layout = isBeside
-            ? AnyLayout(HStackLayout(spacing: Spacing.s6))
+            ? AnyLayout(HStackLayout(spacing: Spacing.s4))
             : AnyLayout(VStackLayout(spacing: Spacing.s2))
         return layout {
             wheel("Starts", name: "Start time", time: $start)
@@ -86,17 +87,22 @@ struct TimeRangePickerSheet: View {
         .padding(.horizontal, isBeside ? Spacing.s4 : 0)
     }
 
-    /// Side by side each takes half the room, up to a wheel's own width. The gap between them is wide enough that what
-    /// is cut off a wheel at its empty edge doesn't reach the numbers of the other.
     private func wheel(_ title: String, name: String, time: Binding<Date>) -> some View {
         VStack(spacing: Spacing.s1) {
             AvailabilityFieldLabel(text: title)
-            DatePicker(name, selection: time, displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                .datePickerStyle(.wheel)
-                .frame(minWidth: isBeside ? 0 : nil, maxWidth: isBeside ? 320 : nil)
-                .frame(height: 150)
-                .clipped()
+            Group {
+                if isBeside {
+                    TimeWheel(time: time)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(name)
+                } else {
+                    DatePicker(name, selection: time, displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .datePickerStyle(.wheel)
+                }
+            }
+            .frame(height: 150)
+            .clipped()
         }
     }
 
@@ -107,5 +113,48 @@ struct TimeRangePickerSheet: View {
 
     private var error: String? {
         validationMessage?(TimeOfDay(from: start), TimeOfDay(from: end))
+    }
+}
+
+/// The system's time wheel in the room it is given, half a card. SwiftUI's own stays 320 pt wide whatever it is offered:
+/// of two side by side, the edge of one would lie over the other and take its touches.
+private struct TimeWheel: UIViewRepresentable {
+    @Binding var time: Date
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(time: $time)
+    }
+
+    func makeUIView(context: Context) -> UIDatePicker {
+        let picker = UIDatePicker()
+        picker.datePickerMode = .time
+        picker.preferredDatePickerStyle = .wheels
+        picker.date = time
+        picker.addTarget(context.coordinator, action: #selector(Coordinator.turned(_:)), for: .valueChanged)
+        return picker
+    }
+
+    func updateUIView(_ picker: UIDatePicker, context: Context) {
+        context.coordinator.time = $time
+        if picker.date != time { picker.date = time }
+    }
+
+    /// Never wider than the system draws it, and as tall: the frame around it cuts it as it does SwiftUI's.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIDatePicker, context _: Context) -> CGSize? {
+        let own = uiView.intrinsicContentSize
+        return CGSize(width: min(proposal.width ?? own.width, own.width), height: own.height)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var time: Binding<Date>
+
+        init(time: Binding<Date>) {
+            self.time = time
+        }
+
+        @objc func turned(_ picker: UIDatePicker) {
+            time.wrappedValue = picker.date
+        }
     }
 }
