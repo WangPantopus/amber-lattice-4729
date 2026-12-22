@@ -25,6 +25,8 @@ final class PlanRequestsViewModel {
     @ObservationIgnored var keepsList = false
     private(set) var working: Set<String> = []
     var error: String?
+    /// The request whose answer `error` is about.
+    private(set) var failed: String?
     /// "Accepted. They're in." after an answer (as Android's toast).
     var toast: String?
     private let api: APIClient
@@ -103,6 +105,7 @@ final class PlanRequestsViewModel {
     private func act(_ key: String, _ work: () async throws -> Void) async -> Bool {
         working.insert(key)
         error = nil
+        failed = nil
         defer { working.remove(key) }
         do {
             try await work()
@@ -110,6 +113,7 @@ final class PlanRequestsViewModel {
             await load()
             return true
         } catch {
+            failed = key
             // Android's words for the two answers the server can refuse.
             if case let APIError.clientError(status, body) = error, status == 409, PlanErrors.code(in: body) == "full" {
                 self.error = "Their party doesn't fit the spots left. Make room first, or decline."
@@ -381,6 +385,7 @@ struct PlanRequestsScreen: View {
             person: personBeside,
             name: PlanCardLines.firstName(request.user.displayName),
             isWorking: viewModel.working.contains(request.id),
+            error: viewModel.failed == request.id ? viewModel.error : nil,
             decline: { answer(request) { await viewModel.decline(request) } },
             accept: { accept(request) }
         )

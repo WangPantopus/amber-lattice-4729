@@ -45,8 +45,12 @@ final class PlansPagesBeside {
 
     /// The last one shows. Under it are only pages with changes that aren't saved.
     private(set) var stack: [Page] = []
-    /// The tab has room for a page beside the column.
-    var hasRoom = false
+    /// The tab has room for a page beside the column. Without it no page keeps the plan aside: one with a person still
+    /// open asks again once there is room.
+    var hasRoom = false {
+        didSet { if !hasRoom { aside = nil } }
+    }
+
     /// The plan in the column; nil while the list is there.
     private(set) var columnPlan: String?
     /// The plan whose chat is asked for again ("Message guests" on Today) while the plan is open without it: its screen

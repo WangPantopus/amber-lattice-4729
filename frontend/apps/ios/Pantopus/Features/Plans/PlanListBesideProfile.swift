@@ -34,6 +34,8 @@ struct PlanPersonAnswer {
     let person: String
     let name: String
     let isWorking: Bool
+    /// Why the last answer didn't go through. The list says it, too, but may be scrolled away from it.
+    let error: String?
     let decline: @MainActor () -> Void
     let accept: @MainActor () -> Void
 
@@ -197,19 +199,28 @@ private struct PlanPersonAnswerBar: View {
     let answer: PlanPersonAnswer
 
     var body: some View {
-        HStack(spacing: Spacing.s3) {
-            Button("Decline", action: answer.decline)
-                .planButton(.secondary)
-                .accessibilityLabel("Decline \(answer.name)")
-                .accessibilityIdentifier("planPersonDecline")
-            Button(action: answer.accept) {
-                PlanButtonLabel(title: "Accept", kind: .primary, isLoading: answer.isWorking)
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            if let error = answer.error {
+                Text(error)
+                    .planFont(.small)
+                    .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("planPersonAnswerError")
             }
-            .planButton(.primary)
-            .accessibilityLabel("Accept \(answer.name)")
-            .accessibilityIdentifier("planPersonAccept")
+            HStack(spacing: Spacing.s3) {
+                Button("Decline", action: answer.decline)
+                    .planButton(.secondary)
+                    .accessibilityLabel("Decline \(answer.name)")
+                    .accessibilityIdentifier("planPersonDecline")
+                Button(action: answer.accept) {
+                    PlanButtonLabel(title: "Accept", kind: .primary, isLoading: answer.isWorking)
+                }
+                .planButton(.primary)
+                .accessibilityLabel("Accept \(answer.name)")
+                .accessibilityIdentifier("planPersonAccept")
+            }
+            .disabled(answer.isWorking)
         }
-        .disabled(answer.isWorking)
         .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)

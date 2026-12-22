@@ -117,7 +117,8 @@ struct PlanBringListScreen: View {
     private func changeBeside(_ item: PlanBringEditor.Item) -> some View {
         PlanCardBox(padding: Spacing.s4) {
             PlanBringItemFields(
-                item: Binding(get: { editor.changing ?? item }, set: { type($0) }),
+                // A field that ends once another thing is open still reads its own.
+                item: Binding(get: { editor.changing.flatMap { $0.id == item.id ? $0 : nil } ?? item }, set: { type($0) }),
                 onClose: { editor.changing = nil },
                 onSave: { editor.keepChanging() }
             )
