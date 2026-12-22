@@ -25,7 +25,8 @@ struct PulseComposePreview: View {
     @State private var shown: PulsePostCardContent?
     /// The draft's photos as files the card can load, made off the main thread when the photos change.
     @State private var media: [PostMediaItem] = []
-    @State private var files = PulseComposePreviewFiles()
+    /// Where those files are: a folder of this preview's own, kept as long as the preview is and gone with it.
+    @State private var files: PulseComposePreviewFiles?
 
     var body: some View {
         let draft = content
@@ -60,16 +61,12 @@ struct PulseComposePreview: View {
             shown = draft
         }
         .task(id: viewModel.photos.map(\.id)) {
-            let photos = viewModel.photos
-            let files = files
-            let items = await Task.detached(priority: .utility) { files.media(for: photos) }.value
+            let folder = files ?? PulseComposePreviewFiles()
+            files = folder
+            let items = await folder.media(for: viewModel.photos)
             // A newer set of photos started its own task: this one's list is out of date.
             guard !Task.isCancelled else { return }
             media = items
-        }
-        // The copies are only for this preview: none stay once it closes.
-        .onDisappear { [files] in
-            Task.detached(priority: .utility) { files.removeAll() }
         }
     }
 
@@ -159,10 +156,8 @@ private struct PulseComposePreviewCard: View, Equatable {
 
 /// The draft's photos as files the card's image loader reads (`PantopusImagePipeline` reads file URLs), in the app's
 /// temporary folder, named by the photo's id so each is written once. Every preview has a folder of its own, so two
-/// composers open at once never remove each other's copies, and empties it when it closes.
-struct PulseComposePreviewFiles {
-    private let id = UUID().uuidString
-
+/// composers open at once never remove each other's copies, and the folder goes when its preview does.
+private actor PulseComposePreviewFiles {
     private static let root = FileManager.default.temporaryDirectory.appendingPathComponent("compose-preview", isDirectory: true)
 
     /// Copies an earlier run of the app left (it was closed with a composer open), cleared before this run's first.
@@ -170,8 +165,11 @@ struct PulseComposePreviewFiles {
         try? FileManager.default.removeItem(at: root)
     }()
 
-    private var folder: URL {
-        Self.root.appendingPathComponent(id, isDirectory: true)
+    private let folder = PulseComposePreviewFiles.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+
+    deinit {
+        let folder = folder
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
     }
 
     func media(for photos: [PulseComposePhoto]) -> [PostMediaItem] {
@@ -188,9 +186,5 @@ struct PulseComposePreviewFiles {
             }
             return PostMediaItem(id: photo.id.uuidString, kind: .image, url: url)
         }
-    }
-
-    func removeAll() {
-        try? FileManager.default.removeItem(at: folder)
     }
 }
