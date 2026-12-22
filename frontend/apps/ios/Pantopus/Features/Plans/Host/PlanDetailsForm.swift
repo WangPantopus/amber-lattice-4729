@@ -177,7 +177,10 @@ struct PlanDetailsForm: View {
                             smallTile(placeIsHereNow ? .navigation : .mapPin, tint: model.kind.tint, ink: model.kind.color)
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(model.place?.name ?? "Choose a place").planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
-                                Text(placeSubtitle).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+                                Text(placeSubtitle)
+                                    .planFont(.small)
+                                    .foregroundStyle(Theme.Color.appTextSecondary)
+                                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)

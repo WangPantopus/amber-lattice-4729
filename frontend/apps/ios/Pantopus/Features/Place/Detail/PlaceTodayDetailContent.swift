@@ -1664,7 +1664,7 @@ extension AddressCalendarCard {
                     Text(event.title)
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                     Spacer(minLength: 8)
                     Text(whenLabel(event))
                         .font(.system(size: 12.5, weight: .semibold))

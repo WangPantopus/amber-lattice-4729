@@ -278,10 +278,11 @@ struct PlanFoldView: View {
             VStack(spacing: 0) {
                 Divider().overlay(Theme.Color.appBorder)
                 HStack(spacing: Spacing.s3) {
+                    // The time comes last: on a big screen it takes a second line rather than being cut off.
                     (Text(item.labelText ?? item.title).fontWeight(.semibold) + Text(when(item).map { " · \($0)" } ?? ""))
                         .planFont(.small)
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     PlanPriceChip()
                 }

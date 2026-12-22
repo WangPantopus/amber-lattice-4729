@@ -492,7 +492,7 @@ private struct VerifiedStatusCard: View {
                     Text(address)
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextMuted)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: 0)
             }
