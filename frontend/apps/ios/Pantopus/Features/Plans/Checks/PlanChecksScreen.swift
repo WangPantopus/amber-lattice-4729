@@ -19,6 +19,8 @@ struct PlanChecksScreen: View {
     @State private var sending: PlanChecksRowDTO?
     @State private var picksGuest = false
     @State private var refunding: PlanChecksRowDTO?
+    /// Beside the plan (`PlansPagesBeside`) it isn't the whole screen, so the tab bar stays.
+    @Environment(\.plansListBesideMap) private var besidePlan
 
     init(planId: String, onBack: @escaping () -> Void) {
         _model = State(initialValue: PlanChecksModel(planId: planId))
@@ -39,7 +41,7 @@ struct PlanChecksScreen: View {
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
-        .hidesTabBar(true)
+        .hidesTabBar(!besidePlan)
         .task { await model.watch() }
         .sheet(item: $sending) { row in
             PlanSendCheckSheet(row: row, dealOnBill: model.list?.dealOnBill == true) { amount, noDeal in

@@ -35,6 +35,8 @@ enum PlansRoute: Hashable {
     case checks(planId: String)
     /// B5: the conversation with the business about a payment, its first line typed (C2).
     case chatAbout(InboxConversationDestination, firstLine: String)
+    /// A plan's group chat (board A4).
+    case planChat(PlanChatRoute)
 }
 
 extension PlansRoute {
@@ -44,6 +46,31 @@ extension PlansRoute {
         case let .planGuests(id): .whosComing(planId: id)
         case let .planCheck(id): .check(planId: id)
         default: nil
+        }
+    }
+
+    var isPlan: Bool {
+        if case .plan = self { return true }
+        return false
+    }
+
+    /// The plan one of its own pages belongs to: a link to the page opens it beside that plan on a wide screen
+    /// (`PlansPagesBeside`).
+    var planOfPage: String? {
+        switch self {
+        case let .requests(id), let .whosComing(id), let .bringList(id), let .change(id), let .pickDate(id), let .check(id),
+             let .checks(id): id
+        case let .planChat(chat): chat.planId
+        case .plan, .profile, .post, .editPost, .chat, .chatAbout: nil
+        }
+    }
+
+    /// Nothing typed is lost when this screen is made again: unfolded or widened, it moves from over the plan to beside
+    /// it. (A chat keeps its draft on the phone.) A form being filled in stays where it is.
+    var movesBeside: Bool {
+        switch self {
+        case .requests, .whosComing, .pickDate, .checks, .profile, .chat, .planChat: true
+        case .plan, .bringList, .change, .post, .editPost, .check, .chatAbout: false
         }
     }
 }

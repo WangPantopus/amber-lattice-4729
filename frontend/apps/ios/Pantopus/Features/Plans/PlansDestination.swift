@@ -70,6 +70,8 @@ struct PlansDestination: View {
                 PlanCheckScreen(planId: planId, onBack: { pop() }, onOpenChat: { path.append(.chatAbout($0, firstLine: $1)) })
             case let .checks(planId):
                 PlanChecksScreen(planId: planId) { pop() }
+            case let .planChat(chat):
+                PlanChatScreen(route: chat) { pop() }
             case let .chat(dest), let .chatAbout(dest, _):
                 ChatConversationView(
                     viewModel: ChatConversationViewModel(
@@ -133,12 +135,18 @@ struct PlanChatRoute: Hashable, Identifiable {
 /// plan, with the plan above the messages.
 struct PlanChatScreen: View {
     let route: PlanChatRoute
-    @Environment(\.dismiss) private var dismiss
+    /// Back to the plan, or, open beside the plan, to the map.
+    let onBack: @MainActor () -> Void
     /// A sender's profile, opened from their name or photo, on top of the chat.
     @State private var profileUserId: String?
     /// A conversation with them, from their profile's Message.
     @State private var directMessage: InboxConversationDestination?
     @Environment(\.plansListBesideMap) private var besideMap
+
+    /// The strip above the messages opens the plan; beside its plan there is nothing to open.
+    private var openPlan: (@MainActor () -> Void)? {
+        besideMap ? nil : onBack
+    }
 
     var body: some View {
         ChatConversationView(
@@ -149,14 +157,15 @@ struct PlanChatScreen: View {
             ),
             mode: .dm,
             onOpenProfile: { profileUserId = $0 },
-            onBack: { dismiss() }
+            onBack: { onBack() }
         )
         .environment(\.chatPlanContext, ChatPlanContext(
             kind: route.kind,
             when: route.when,
             place: route.place,
-            closedNote: route.closedNote
-        ) { dismiss() })
+            closedNote: route.closedNote,
+            onOpenPlan: openPlan
+        ))
         .toolbar(.hidden, for: .navigationBar)
         .hidesTabBar(!besideMap)
         .accessibilityElement(children: .contain)

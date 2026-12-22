@@ -14,7 +14,8 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    /// Pushes a Plans screen on the tab's stack from inside the plan page (the check, the guest list).
+    /// Opens one of the plan's own pages from inside the plan page (the check, the guest list): beside the plan where
+    /// the tab has room for both, else pushed on its stack.
     @Entry var planOpenRoute: (@MainActor (PlansRoute) -> Void)?
 }
 
