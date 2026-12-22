@@ -156,8 +156,7 @@ final class ReinventedListPlace {
 }
 
 /// Behind one line of the list, as large as it: an empty view that says where the line is when it is asked, and the model's
-/// rows it shows. Read through SwiftUI instead (every line's frame in a named space), the list lost its place: after a
-/// post's page had shown the keyboard, closing the search moved it by thousands of points (iOS 27).
+/// rows it shows. Nothing is measured while the list scrolls.
 struct ReinventedLineMark: UIViewRepresentable {
     let rows: [String]
     let place: ReinventedListPlace
