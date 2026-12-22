@@ -64,6 +64,14 @@ final class ReinventedStudioPresenter {
         return (window ?? AppScenes.current)?.session.persistentIdentifier == sceneID
     }
 
+    /// The Moment goes on in another window than `sceneID`, whose Studio went with its screens: the window was closed, or
+    /// the Studio was brought away from it. Never with one window.
+    func goesOn(_ model: MomentsComposerModel, elsewhereThan sceneID: String?) -> Bool {
+        guard composing?.model === model else { return false }
+        if let sceneID, AppScenes.scene(withID: sceneID) == nil { return true }
+        return !isOver(sceneID)
+    }
+
     /// Whether another Studio can open. One that is open is never replaced or given up for it: it is up in another window,
     /// or its window has gone and it waits for Pulse to be opened. With one window there is room, as before: nothing that
     /// opens a Studio can be reached while one is up.
