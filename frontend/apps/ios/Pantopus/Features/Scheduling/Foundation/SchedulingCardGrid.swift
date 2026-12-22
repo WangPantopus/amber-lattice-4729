@@ -15,6 +15,7 @@ import SwiftUI
 struct SchedulingCardGrid<Content: View>: View {
     private let spacing: CGFloat
     private let gap: CGFloat
+    private let fillsRow: Bool
     @ScaledMetric private var minimum: CGFloat
     private let content: () -> Content
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -22,10 +23,18 @@ struct SchedulingCardGrid<Content: View>: View {
 
     /// `spacing`: between a card and the one under it, as in the phone's stack; `gap`: between two side by side.
     /// `minimum`: the narrowest a card gets beside another at the default text size (it grows with larger text); a
-    /// phone card's width unless the cards are small ones (times).
-    init(spacing: CGFloat, gap: CGFloat = Spacing.s3, minimum: CGFloat = 340, @ViewBuilder content: @escaping () -> Content) {
+    /// phone card's width unless the cards are small ones (times). `fillsRow`: two cards share the row where three or more
+    /// would fit, so there is no blank place beside them; false for small cards (times), which keep one size.
+    init(
+        spacing: CGFloat,
+        gap: CGFloat = Spacing.s3,
+        minimum: CGFloat = 340,
+        fillsRow: Bool = true,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
         self.spacing = spacing
         self.gap = gap
+        self.fillsRow = fillsRow
         _minimum = ScaledMetric(wrappedValue: minimum, relativeTo: .body)
         self.content = content
     }
@@ -36,6 +45,7 @@ struct SchedulingCardGrid<Content: View>: View {
                 spacing: spacing,
                 gap: gap,
                 minimum: minimum,
+                fillsRow: fillsRow,
                 splits: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize,
                 hinge: hinge
             ) {
@@ -56,6 +66,31 @@ extension View {
     @MainActor func cardGridScreen() -> some View {
         readableColumnWidens(from: WideLayout.isBigScreen ? WideLayout.minimumScreenWidth : .infinity)
     }
+
+    /// Around what such a screen shows inside its margins (its switch, its words, its cards): while there is one card in
+    /// all, one column in the middle of a big screen, not a card in the corner of an empty window. Pass the number under
+    /// every filter, so the switch stays where it is while it is used.
+    func singleCardColumn(_ isSingle: Bool) -> some View {
+        modifier(SingleCardColumn(isSingle: isSingle))
+    }
+}
+
+private struct SingleCardColumn: ViewModifier {
+    let isSingle: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var hinge: PlaceHinge?
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: isCentered ? 560 : .infinity)
+            .frame(maxWidth: .infinity)
+            .readsPlaceHinge($hinge)
+    }
+
+    /// Not while the Duo is half folded like a book: the grid keeps the card on one side of the fold then.
+    private var isCentered: Bool {
+        isSingle && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && hinge?.isHalfFolded != true
+    }
 }
 
 /// Cards in rows from the leading edge, each row as tall as its tallest card; one column is a stack with `spacing`
@@ -64,6 +99,7 @@ private struct SchedulingCardGridLayout: Layout {
     let spacing: CGFloat
     let gap: CGFloat
     let minimum: CGFloat
+    let fillsRow: Bool
     /// False keeps one column at any width.
     let splits: Bool
     /// The Duo's fold where it runs down the cards.
@@ -85,18 +121,20 @@ private struct SchedulingCardGridLayout: Layout {
     }
 
     /// Each column's leading edge and width: up to the fold on each side of it, or as many equal ones as fit.
-    private func columns(_ width: CGFloat) -> [(x: CGFloat, width: CGFloat)] {
+    private func columns(_ width: CGFloat, cards: Int) -> [(x: CGFloat, width: CGFloat)] {
         guard splits, width.isFinite else { return [(0, width)] }
         if let hinge, let halves = PlaceColumnsSplit(width: width, hinge: hinge, gap: gap) {
             return [(0, halves.leadingWidth), (halves.trailingX, halves.trailingWidth)]
         }
-        let count = max(1, Int((width + gap) / (minimum + gap)))
+        let fitting = max(1, Int((width + gap) / (minimum + gap)))
+        // Never fewer than two where two fit: a lone card (under a filter) isn't stretched across the page.
+        let count = fillsRow ? min(fitting, max(2, cards)) : fitting
         let card = ((width - gap * CGFloat(count - 1)) / CGFloat(count)).rounded(.down)
         return (0..<count).map { (CGFloat($0) * (card + gap), count == 1 ? width : card) }
     }
 
     private func arrange(width: CGFloat, subviews: Subviews) -> (cards: [CGRect], height: CGFloat) {
-        let columns = columns(width)
+        let columns = columns(width, cards: subviews.count)
         var cards: [CGRect] = []
         var top: CGFloat = 0
         var bottom: CGFloat = 0

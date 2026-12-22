@@ -153,7 +153,7 @@ public struct SlotPicker: View {
     /// The day's times: one under another on a phone; on a big screen as many across as fit, so a whole day shows
     /// without scrolling and no time is a line across the column.
     private func timesGrid(@ViewBuilder rows: @escaping () -> some View) -> some View {
-        SchedulingCardGrid(spacing: Spacing.s2, gap: Spacing.s2, minimum: 160, content: rows)
+        SchedulingCardGrid(spacing: Spacing.s2, gap: Spacing.s2, minimum: 160, fillsRow: false, content: rows)
     }
 
     private var dayHeading: String {

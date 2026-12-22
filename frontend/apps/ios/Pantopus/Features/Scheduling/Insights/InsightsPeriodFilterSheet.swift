@@ -302,6 +302,26 @@ extension View {
     func insightsFilterSheetSize(hasChoices: Bool) -> some View {
         modifier(InsightsFilterSheetSize(hasChoices: hasChoices))
     }
+
+    /// On the period of a report that has only dates to filter: they open at the period they change on an iPad, as the
+    /// half and full sheet on phones.
+    func insightsDatesFilter(
+        isPresented: Binding<Bool>,
+        filter: InsightsFilter,
+        accent: Color,
+        onApply: @escaping (InsightsFilter) -> Void
+    ) -> some View {
+        pickerPopover(isPresented: isPresented, idealWidth: 380) {
+            InsightsPeriodFilterSheet(
+                initial: filter,
+                eventTypeOptions: [],
+                memberOptions: [],
+                accent: accent,
+                onApply: onApply
+            )
+            .insightsFilterSheetSize(hasChoices: false)
+        }
+    }
 }
 
 private struct InsightsFilterSheetSize: ViewModifier {
