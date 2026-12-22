@@ -64,10 +64,7 @@ public struct ListingDetailView: View {
             onMessageCounterparty: { handleMessage() }
         )
         // From the photo's Share button: on an iPad the share list points at it.
-        .buttonDialogs { icon in
-            guard icon == .share else { return nil }
-            return AnyView(Color.clear.systemShareSheet(isPresented: $shareSheetVisible) { [shareText] })
-        }
+        .buttonDialogs(glass: photoDialogs)
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
             MakeOfferSheet(
@@ -196,6 +193,11 @@ public struct ListingDetailView: View {
         default:
             break
         }
+    }
+
+    private func photoDialogs(_ icon: PantopusIcon) -> AnyView? {
+        guard icon == .share else { return nil }
+        return AnyView(Color.clear.systemShareSheet(isPresented: $shareSheetVisible) { [shareText] })
     }
 
     private var shareText: String {
