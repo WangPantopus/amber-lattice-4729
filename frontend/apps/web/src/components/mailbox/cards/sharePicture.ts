@@ -5,13 +5,14 @@
 // on the site, because Facebook reads them from the page.
 // ============================================================
 
-import { cardStampFile, firstNameOf, isVerseReference, PAPER_SERIF, postmarkDay, TABLE_ART, tableTint, cardTrimmedPicture } from './cardArt';
+import { cardStampFile, firstNameOf, isVerseReference, PAPER_SERIF, postmarkDay, postmarkYear, TABLE_ART, tableTint, cardTrimmedPicture } from './cardArt';
 import { postmarksSvgString } from './TravelPostmarks';
 import { cardHand, cardPen } from './cardFont';
 import { cardStrip, isCreamCard, stripFooter } from './cardKind';
 import { measureNote, NOTE_HEIGHT, penWords, type NoteFit } from './CardPaper';
+import { photoBox } from './PhotoCardFront';
 import { drawableSignature, signaturePath, SIGNATURE_INK, SIGNATURE_LINE, SIGNATURE_ON_CARD, SIGNATURE_STROKE, SIGNATURE_W } from './cardSignature';
-import type { CardSignature, CardTravelPostmark } from '@pantopus/api';
+import type { CardFrame, CardSignature, CardTravelPostmark } from '@pantopus/api';
 
 export type ShareFormat = 'story' | 'post' | 'open' | 'link';
 
@@ -33,6 +34,8 @@ export type ShareCard = {
   name?: string | null;
   strip?: string | null;
   envelope?: string | null;
+  /** Its front is the sender's own picture, in this frame: where this device has it, and the line under it. */
+  front?: { frame: CardFrame; caption: string | null; src: string; aspect: number | null } | null;
 };
 
 export type ShareDetails = {
@@ -48,6 +51,8 @@ export type ShareDetails = {
    * picture, and the slip says how far it has gone. `journey` is its page (Copy link, the link preview).
    */
   travel?: ShareTravel | null;
+  /** "We've moved": the new address, on its slip under the note (drawKeepsake alone). */
+  address?: string | null;
 };
 
 export type ShareTravel = { journey: string | null; postmarks: CardTravelPostmark[]; towns: number; miles: number; travelling?: boolean };
@@ -66,7 +71,9 @@ const loaded = new Map<string, Promise<HTMLImageElement>>();
 
 /** A picture, trying again before giving up: a weak connection is no reason to lose it. */
 function image(src: string): Promise<HTMLImageElement> {
-  const known = loaded.get(src);
+  // (A person's own picture lives at an address of this device's own, for as long as its page shows it.)
+  const own = src.startsWith('blob:');
+  const known = own ? undefined : loaded.get(src);
   if (known) return known;
   const attempt = (tries: number): Promise<HTMLImageElement> => new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();
@@ -78,7 +85,7 @@ function image(src: string): Promise<HTMLImageElement> {
     return new Promise<void>((wait) => { window.setTimeout(wait, 500); }).then(() => attempt(tries - 1));
   });
   const promise = attempt(2);
-  loaded.set(src, promise);
+  if (!own) loaded.set(src, promise);
   promise.catch(() => loaded.delete(src));
   return promise;
 }
@@ -213,13 +220,13 @@ function cardSheet(ctx: Ctx, paper: string, width: number, x: number, y: number,
   ctx.restore();
 }
 
-function drawPostmark(ctx: Ctx, u: number, day: string, year: number) {
+function drawPostmark(ctx: Ctx, u: number, day: string, year: number, ink: [string, string] = ['rgba(178, 65, 58, 0.86)', '#b2413a']) {
   ctx.save();
   ctx.translate(u * 87.5, u * 112.2);
   ctx.rotate((-3 * Math.PI) / 180);
   ctx.translate(-u * 10, -u * 6);
   ctx.scale(u / 5, u / 5);
-  ctx.strokeStyle = 'rgba(178, 65, 58, 0.86)';
+  [ctx.strokeStyle] = ink;
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.arc(36, 30, 22, 0, Math.PI * 2);
@@ -230,7 +237,7 @@ function drawPostmark(ctx: Ctx, u: number, day: string, year: number) {
   ctx.stroke();
   ctx.lineWidth = 1.6;
   ctx.stroke(new Path2D(POSTMARK_LINES));
-  ctx.fillStyle = '#b2413a';
+  [, ctx.fillStyle] = ink;
   ctx.textAlign = 'center';
   ctx.font = '700 7.6px Georgia, serif';
   ctx.fillText(day, 36, 28);
@@ -239,8 +246,66 @@ function drawPostmark(ctx: Ctx, u: number, day: string, year: number) {
   ctx.restore();
 }
 
+/** The three frames of a photo card (PhotoCardFront.module.css): the paper, what's under the photo, and the inks. */
+const FRAME_INK: Record<CardFrame, { paper: string; under: string; caption: string; strip: string }> = {
+  heirloom: { paper: '#f7f0e2', under: '#e9e1d0', caption: '#1d2b63', strip: '#2b2622' },
+  midnight: { paper: '#1c2233', under: '#262d40', caption: '#f6ecd9', strip: 'rgba(246, 236, 217, 0.85)' },
+  arch: { paper: '#f7f3ea', under: '#e9e1d0', caption: '#4a4036', strip: '#6b5f52' },
+};
+/** The card's front with its sender's own picture, as PhotoCardFront lays it out. */
+function photoFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x: number, y: number, turn: number) {
+  const { card } = details;
+  const { frame, caption: line, aspect } = card.front!;
+  const ink = FRAME_INK[frame];
+  const box = photoBox(frame, aspect);
+  cardSheet(ctx, ink.paper, width, x, y, turn, (u, h) => {
+    const [bx, by, bw, bh] = [box.left * u, box.top * u, box.width * u, box.height * u];
+    if (frame === 'midnight') {
+      ctx.strokeStyle = 'rgba(216, 183, 111, 0.9)';
+      ctx.lineWidth = u * 0.28;
+      ctx.strokeRect(bx - (u * 1.46), by - (u * 1.46), bw + (u * 2.92), bh + (u * 2.92));
+    }
+    ctx.save();
+    ctx.beginPath();
+    if (frame === 'arch') {
+      // The top corners round into a wide curve: half the width across, a quarter of the height down.
+      const [rx, ry] = [bw / 2, bh * 0.24];
+      ctx.moveTo(bx, by + bh);
+      ctx.lineTo(bx, by + ry);
+      ctx.ellipse(bx + rx, by + ry, rx, ry, 0, Math.PI, 2 * Math.PI);
+      ctx.lineTo(bx + bw, by + bh);
+      ctx.closePath();
+    } else ctx.rect(bx, by, bw, bh);
+    ctx.fillStyle = ink.under;
+    ctx.fill();
+    ctx.clip();
+    ctx.drawImage(gradedPicture(art.picture, bw, bh), bx, by, bw, bh);
+    ctx.restore();
+
+    const text = (line || '').trim();
+    const hand = frame === 'heirloom';
+    const size = u * (hand ? Math.min(4.8, 70 / Math.max(1, text.length * 0.53)) : Math.min(4.2, 82 / Math.max(1, text.length * 0.55)));
+    ctx.fillStyle = ink.caption;
+    ctx.font = hand ? `${size}px ${HAND}` : `italic ${size}px ${SERIF}`;
+    const textTop = u * { heirloom: 107.4, midnight: 105.6, arch: 103.4 }[frame];
+    const textX = frame === 'arch' ? (width - ctx.measureText(text).width) / 2 : u * (hand ? 4.2 : 5);
+    ctx.fillText(text, textX, baselineIn(ctx, textTop, size, size));
+
+    const stripSize = u * 2.2;
+    ctx.fillStyle = ink.strip;
+    ctx.font = `${stripSize}px ${SERIF}`;
+    const stripTop = u * { heirloom: 114.2, midnight: 113.6, arch: 112.6 }[frame];
+    const spacing = stripSize * (frame === 'arch' ? 0.5 : 0.42);
+    spacedText(ctx, cardStrip(card) ?? `CHRISTMAS, ${card.year}`, frame === 'arch' ? width / 2 : u * (hand ? 4.2 : 5), baselineIn(ctx, stripTop, stripSize, stripSize), spacing, frame === 'arch');
+    const at = details.mailedOn || new Date().toISOString();
+    if (frame !== 'arch') drawPostmark(ctx, u, postmarkDay(at), postmarkYear(at, card.year), frame === 'midnight' ? ['rgba(216, 183, 111, 0.86)', '#d8b76f'] : undefined);
+    if (frame !== 'midnight') paperFinish(ctx, art.paper, width, h, u);
+  });
+}
+
 function cardFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x: number, y: number, turn: number) {
   const { card } = details;
+  if (card.front) { photoFront(ctx, details, art, width, x, y, turn); return; }
   cardSheet(ctx, card.paper, width, x, y, turn, (u, h) => {
     const photoW = u * 96.6;
     const photoH = u * 103;
@@ -261,7 +326,8 @@ function cardFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x: 
     ctx.font = `${yearSize}px ${SERIF}`;
     spacedText(ctx, cardStrip(card) ?? `CHRISTMAS, ${card.year}`, u * 4.2, baselineIn(ctx, u * 114.2, yearSize, yearSize), yearSize * 0.42);
 
-    drawPostmark(ctx, u, postmarkDay(details.mailedOn || new Date().toISOString()), card.year);
+    const at = details.mailedOn || new Date().toISOString();
+    drawPostmark(ctx, u, postmarkDay(at), postmarkYear(at, card.year));
     paperFinish(ctx, art.paper, width, h, u);
   });
 }
@@ -614,7 +680,7 @@ type Art = {
   wax: HTMLImageElement;
 };
 
-async function loadArt(design: string, sealed: boolean, cream = false): Promise<Art> {
+async function loadArt(design: string, sealed: boolean, cream = false, own: string | null = null): Promise<Art> {
   // A thank-you card's cream linen envelope (Wave 5) has the same parts as the red one.
   const env = cream ? 'cream-env-' : 'env-';
   const [cloth, light, grain, paper, flapIn, flapOut, flapShadow, inside, pocket, pocketShadow, wax] = await Promise.all(
@@ -622,7 +688,7 @@ async function loadArt(design: string, sealed: boolean, cream = false): Promise<
       `${env}inside.webp`, `${env}pocket.webp`, `${env}pocket-shadow.webp`, 'wax-gold.webp'].map(artImage),
   );
   // A sealed card must not give its picture away: it isn't even fetched for this.
-  const picture = sealed ? wax : await image(cardTrimmedPicture(design));
+  const picture = sealed ? wax : await image(own ?? cardTrimmedPicture(design));
   return { picture, cloth, light, grain, paper, flapIn, flapOut, flapShadow, inside, pocket, pocketShadow, wax };
 }
 
@@ -680,6 +746,63 @@ async function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
       else reject(new Error('This browser couldn\'t make the picture.'));
     }, 'image/jpeg', 0.92);
   });
+}
+
+/** "We've moved": the new address on its slip, as it lies beside the card on the table. */
+function addressSlip(ctx: Ctx, art: Art, address: string, x: number, y: number, w: number, turn: number) {
+  const lines = address.split('\n').slice(0, 5);
+  const size = 13.5;
+  const lineBox = size * 1.32;
+  const h = 34 + (lineBox * lines.length);
+  ctx.save();
+  ctx.translate(x + (w / 2), y + (h / 2));
+  ctx.rotate((turn * Math.PI) / 180);
+  ctx.translate(-w / 2, -h / 2);
+  ctx.save();
+  setShadow(ctx, 1, 3, 6, 'rgba(0, 0, 0, 0.45)', turn);
+  ctx.fillStyle = '#fbf5e8';
+  roundedRect(ctx, 0, 0, w, h, 1.5);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  roundedRect(ctx, 0, 0, w, h, 1.5);
+  ctx.clip();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = tile(ctx, art.paper, 220);
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+  ctx.fillStyle = '#a5352b';
+  ctx.font = `700 9px ${SERIF}`;
+  spacedText(ctx, 'OUR NEW ADDRESS', 16, baselineIn(ctx, 10, 12, 9), 1);
+  ctx.fillStyle = '#2b2622';
+  lines.forEach((line, i) => {
+    let fit = size;
+    ctx.font = `${fit}px ${SERIF}`;
+    while (fit > 8 && ctx.measureText(line).width > w - 32) { fit -= 0.5; ctx.font = `${fit}px ${SERIF}`; }
+    ctx.fillText(line, 16, baselineIn(ctx, 24 + (i * lineBox), lineBox, fit));
+  });
+  ctx.restore();
+}
+
+/**
+ * The card to keep, front and note side by side on its table, with the new address of a "We've moved" card under the
+ * note: 1600 pixels wide. For whoever it was written to, or by, on their own device: everything on the card is in it.
+ */
+export async function drawKeepsake(details: ShareDetails): Promise<Blob> {
+  const { card, address } = details;
+  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card), card.front?.src ?? null), loadFonts()]);
+  const [width, height] = [800, address ? 640 : 590];
+  const [canvas, ctx] = canvasOf(width, height);
+  tableCloth(ctx, art, tableTint(card.table), width, height);
+  cardFront(ctx, details, art, 350, 50, 50, 0);
+  cardBack(ctx, details, art, measureNote(details.note), 350, 400, 50, 0);
+  foldShade(ctx, 400, 50, 350, 420);
+  if (address) {
+    addressSlip(ctx, art, address, 440, 486, 280, 1.1);
+    drawSlip(ctx, art, details, 84, 516, -1.2, 262, 46, 12, 12);
+  } else drawSlip(ctx, art, details, 261, 494, -1.2, 262, 46, 12, 12);
+  tableLight(ctx, art, width, height);
+  return toJpeg(canvas);
 }
 
 /**
