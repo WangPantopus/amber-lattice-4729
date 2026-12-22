@@ -161,10 +161,11 @@ final class MyBookingsViewModel {
         }
     }
 
-    /// False once the list has none, or couldn't be read: nothing beside it then asks to pick one.
+    /// False before the first read, once the list has none, or when it couldn't be read: nothing beside it then asks to
+    /// pick one.
     var mayHaveRows: Bool {
         switch state {
-        case .loading: true
+        case .loading: !(toPay.isEmpty && upcomingGroups.isEmpty && pastGroups.isEmpty)
         case .loaded: hasContentForSegment || !toPay.isEmpty
         case .empty, .error: false
         }

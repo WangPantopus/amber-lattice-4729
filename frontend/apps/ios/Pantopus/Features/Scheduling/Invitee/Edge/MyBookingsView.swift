@@ -50,6 +50,7 @@ struct MyBookingsView: View {
             },
             placeholder: { besideNote }
         )
+        .accessibilityHidden(wordsTakeTheScreen)
         .overlay {
             if wordsTakeTheScreen {
                 words

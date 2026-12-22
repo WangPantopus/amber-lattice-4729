@@ -5,15 +5,28 @@
 //  The inbox on a big screen, where a booking opens beside the list (the big
 //  screens build, 2026-12-20). Pending is a queue: its first request opens by
 //  itself, which only reads it, and once it is answered the next one takes its
-//  place, so Approve and Decline always stand beside a whole request. The
-//  other tabs open nothing by themselves: beside Upcoming stands the booking
-//  that comes next, with a button that opens it, and beside Past and Cancelled
-//  what a tap does. Phones and narrow windows have none of this.
+//  place, so Approve and Decline always stand beside a whole request. A
+//  request the person has in hand is never swapped for another: only one
+//  nobody has touched, or one they answered and then left alone. The other
+//  tabs open nothing by themselves: beside Upcoming stands the booking that
+//  comes next, with a button that opens it, and beside Past and Cancelled what
+//  a tap does. Phones and narrow windows have none of this.
 //
 
 import SwiftUI
 
 extension BookingsInboxViewModel {
+    /// Whose the booking open beside the list is.
+    enum OpenedUse {
+        /// The list's: it opened by itself, and nobody has touched it yet. A narrow window puts it away, and the next
+        /// request takes its place once it waits no more.
+        case byItself
+        /// The person's: they picked it, touched it, or opened something from it. It stays, whoever answers it.
+        case theirs
+        /// They answered it and have left it alone since: the next request takes its place.
+        case answered
+    }
+
     /// What stands beside the list while nothing is open.
     struct BesideFacts: Equatable {
         /// The tab last read.
@@ -36,16 +49,18 @@ extension BookingsInboxViewModel {
         opensBeside = beside
         if beside {
             openFirstRequest()
-        } else if openedByItself {
-            // Nobody asked for it: a narrow window shows the list, not a booking over it.
+        } else if openedUse == .byItself {
+            // Nobody asked for it: a narrow window shows the list, not a booking over it. Wide again, it is back.
+            putAwayId = opened?.id
             opened = nil
         }
     }
 
-    /// The first request, while nothing is open.
+    /// While nothing is open: the request a narrow window put away, if it still waits, else the first.
     func openFirstRequest() {
-        guard isQueue, phase == .ready, opened == nil, let first = bookings.first else { return }
-        openByItself(first.id)
+        guard isQueue, phase == .ready, opened == nil else { return }
+        guard let request = bookings.first(where: { $0.id == putAwayId }) ?? bookings.first else { return }
+        openByItself(request.id)
     }
 
     /// The open request leaves the queue: the one that followed it in `before` takes its place, else the first. False,
@@ -59,31 +74,45 @@ extension BookingsInboxViewModel {
         return true
     }
 
-    /// From the booking open beside the list: it was read, or something done in it changed it.
-    func openedChanged() async {
-        openedReads += 1
-        // The first is what it was opened with.
-        if openedReads > 1 { answeredId = opened?.id }
-        await reread()
+    /// The person touched the open booking, or opened its sheet, its question or its chat: it is theirs, after its
+    /// answer too.
+    func openedIsUsed(_ id: String) {
+        if opened?.id == id { openedUse = .theirs }
     }
 
-    /// The list was read: an answered request, or one that opened by itself and waits no more, makes room for the next.
+    /// The open booking was approved, declined or cancelled here, from its page or from its row. A colleague's answer
+    /// doesn't come this way.
+    func openedIsAnswered(_ id: String) {
+        if opened?.id == id { openedUse = .answered }
+    }
+
+    /// The list was read: an open request that waits no more makes room for the next, unless it is in the person's hands.
     func keepsQueueGoing(after before: [BookingDTO]) {
-        if let shown = opened?.id, openedByItself || answeredId == shown, !bookings.contains(where: { $0.id == shown }) {
-            _ = openNextRequest(after: before)
+        if let shown = opened?.id, openedUse != .theirs, !bookings.contains(where: { $0.id == shown }),
+           !openNextRequest(after: before), openedUse == .byItself {
+            // Someone else answered it, and none waits: its page would still offer to.
+            opened = nil
         }
         openFirstRequest()
     }
 
     private func openByItself(_ id: String) {
         opened = OpenedBooking(id: id)
-        openedByItself = true
+        openedUse = .byItself
+        putAwayId = nil
+    }
+
+    /// What the side says while nothing is open: the facts of the list last read; while another tab is being read, only
+    /// what that one is. Nil before the first, and while a queue is being read: its first request opens there.
+    var factsShown: BesideFacts? {
+        guard let besideFacts, besideFacts.tab != selectedTab else { return besideFacts }
+        return selectedTab == .pending && canManage ? nil : BesideFacts(tab: selectedTab)
     }
 
     /// The facts of the list just read.
     func factsBeside(now: Date = Date()) -> BesideFacts {
         var facts = BesideFacts(tab: selectedTab)
-        guard selectedTab == .upcoming, appliedFilters == nil,
+        guard selectedTab == .upcoming, appliedFilters?.eventTypeId == nil, appliedFilters?.dateRange == nil,
               searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return facts }
         let calendar = Calendar.current
         let starts = bookings.compactMap { $0.startAt.flatMap(SchedulingTime.parseUTC) }
@@ -92,6 +121,13 @@ extension BookingsInboxViewModel {
         facts.today = starts.count { calendar.isDate($0, inSameDayAs: now) }
         facts.nextSevenDays = starts.count { $0 < week }
         return facts
+    }
+}
+
+extension BookingDetailViewModel {
+    /// Something is open from this page, or on its way: a sheet, its question, the chat.
+    var hasSomethingOpen: Bool {
+        activeSheet != nil || asksNoShow || chat != nil || isOpeningChat
     }
 }
 

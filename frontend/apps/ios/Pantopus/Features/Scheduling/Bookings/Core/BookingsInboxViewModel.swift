@@ -213,6 +213,7 @@ final class BookingsInboxViewModel {
     /// Another tab, search or filter lists other bookings: the one open beside the list closes once they are read,
     /// unless it is one of them. One approved or cancelled while it is open stays.
     private func fetchOthers() async {
+        putAwayId = nil
         await fetch()
         if let shown = opened, phase == .ready, !bookings.contains(where: { $0.id == shown.id }) { opened = nil }
         openFirstRequest()
@@ -281,7 +282,10 @@ final class BookingsInboxViewModel {
         if pendingCount > 0 { pendingCount -= 1 }
         do {
             _ = try await actions.approve(id: booking.id)
-            if opened?.id != booking.id || !openNextRequest(after: snapshot) { rowChanged(booking) }
+            if opened?.id != booking.id || !openNextRequest(after: snapshot) {
+                rowChanged(booking)
+                openedIsAnswered(booking.id)
+            }
         } catch {
             await loadSummary()
             actionError = approveErrorMessage(error, verb: "approve")
@@ -312,23 +316,17 @@ final class BookingsInboxViewModel {
     /// Nil while none is open beside the list.
     var opened: OpenedBooking? {
         didSet {
-            if opened != oldValue { openedReads = 0 }
-            guard opened?.id != oldValue?.id else { return }
-            openedByItself = false
-            answeredId = nil
+            if opened?.id != oldValue?.id { openedUse = .theirs }
         }
     }
 
     /// Set by the screen while a booking opens beside the list (a big screen) instead of being pushed.
     @ObservationIgnored var opensBeside = false
-    /// The open request was opened by the list (`openFirstRequest`), and nobody has touched it yet.
-    @ObservationIgnored var openedByItself = false
-    /// How often the open booking told the list what it read (`openedChanged`).
-    @ObservationIgnored var openedReads = 0
-    /// The booking that was answered, moved or cancelled while it was open: once it waits no more, the next one opens.
-    @ObservationIgnored var answeredId: String?
-    /// What the side beside the list says while nothing is open: of the list last read, so it stays while another is
-    /// read. Nil before the first.
+    /// Whose the open booking is: the list's, the person's, or answered.
+    @ObservationIgnored var openedUse = OpenedUse.theirs
+    /// The request that had opened by itself when the window was made narrow: it opens again once there is room.
+    @ObservationIgnored var putAwayId: String?
+    /// What the list last read says beside itself while nothing is open (`factsShown`). Nil before the first.
     private(set) var besideFacts: BesideFacts?
 
     /// A row's tap and "View details".
@@ -338,18 +336,17 @@ final class BookingsInboxViewModel {
             return
         }
         if opened?.id != booking.id { opened = OpenedBooking(id: booking.id) }
-        openedByItself = false
+        openedUse = .theirs
     }
 
     /// Something done from the open booking's own row changed it: the open booking is read again.
     func rowChanged(_ booking: BookingDTO) {
-        guard opened?.id == booking.id else { return }
-        opened?.changes += 1
-        answeredId = booking.id
+        if opened?.id == booking.id { opened?.changes += 1 }
     }
 
     /// Pushes `route` onto the tab's stack: what the booking open beside the list opens goes over both.
     func open(_ route: SchedulingRoute) {
+        openedUse = .theirs
         push(route)
     }
 

@@ -38,7 +38,7 @@ struct BookingsInboxView: View {
         return ListBesideDetail(
             opened: $viewModel.opened,
             hasRows: viewModel.mayHaveRows,
-            onItemChanged: { Task { await viewModel.openedChanged() } },
+            onItemChanged: { Task { await viewModel.reread() } },
             list: { beside in
                 inbox
                     .onChange(of: beside, initial: true) { _, isBeside in viewModel.showsBeside(isBeside) }
@@ -51,11 +51,12 @@ struct BookingsInboxView: View {
                     owner: viewModel.owner
                 ) { viewModel.open($0) }
                     .readableColumn()
-                    // A request that opened by itself is the person's own from their first tap in it.
-                    .simultaneousGesture(TapGesture().onEnded { viewModel.openedByItself = false })
+                    // Its page says what is opened from it, and what is answered in it; a tap anywhere in it counts too.
+                    .environment(viewModel)
+                    .simultaneousGesture(TapGesture().onEnded { viewModel.openedIsUsed(booking.id) })
             },
             placeholder: {
-                if let facts = viewModel.besideFacts { besideNote(facts) }
+                if let facts = viewModel.factsShown { besideNote(facts) }
             }
         )
         .accessibilityIdentifier("scheduling.bookingsInbox")
@@ -100,6 +101,7 @@ struct BookingsInboxView: View {
                 eventName: viewModel.eventName(for: sheet.booking),
                 onCompleted: {
                     viewModel.rowChanged(sheet.booking)
+                    if sheet.isAnswer { viewModel.openedIsAnswered(sheet.booking.id) }
                     await viewModel.handleSheetCompleted()
                 },
                 onSwitchToReschedule: { booking in viewModel.activeSheet = .reschedule(booking) }

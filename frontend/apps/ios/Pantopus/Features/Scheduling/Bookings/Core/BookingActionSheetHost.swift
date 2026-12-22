@@ -35,6 +35,14 @@ enum BookingActionSheet: Identifiable, Equatable {
         case let .review(b), let .decline(b), let .reschedule(b), let .reassign(b), let .cancel(b): b
         }
     }
+
+    /// Once it is done, a request waits no more. One that was moved or given to someone else goes on waiting.
+    var isAnswer: Bool {
+        switch self {
+        case .review, .decline, .cancel: true
+        case .reschedule, .reassign: false
+        }
+    }
 }
 
 /// Builds the right sheet for an `BookingActionSheet`, wiring its completion back

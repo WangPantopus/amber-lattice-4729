@@ -33,7 +33,7 @@ final class BookingDetailViewModel {
     private(set) var savingRsvp = false
     /// The conversation with whoever booked, once Message opens it.
     var chat: BookingChat?
-    private var isOpeningChat = false
+    private(set) var isOpeningChat = false
     private var teamName: String?
     /// Whose name `teamName` is.
     private var teamNameHost: String?
