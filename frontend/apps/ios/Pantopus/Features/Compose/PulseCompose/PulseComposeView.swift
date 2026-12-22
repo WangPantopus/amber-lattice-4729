@@ -411,7 +411,7 @@ extension PulseComposeView {
         }
         .background(Theme.Color.appSurface)
         // The form brings this key to its own button; a bar made here brings it itself.
-        .sendsOnCommandReturn("Post", enabled: canPostAs) { post() }
+        .sendsOnCommandReturn("Post", enabled: isReadyToPost, isSending: viewModel.isSubmitting) { post() }
     }
 
     private var canPostAs: Bool {

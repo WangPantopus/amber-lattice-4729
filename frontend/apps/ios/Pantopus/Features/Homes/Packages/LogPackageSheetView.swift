@@ -50,6 +50,11 @@ final class LogPackageViewModel {
             !description.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    /// Nothing is typed in any field.
+    var isBlank: Bool {
+        !canSubmit && deliveryInstructions.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     func submit() async {
         guard canSubmit, !isSubmitting else { return }
         isSubmitting = true
@@ -121,6 +126,11 @@ struct LogPackageSheetView: View {
                     Button("Cancel", action: onClose)
                         .accessibilityIdentifier("logPackage_cancel")
                 }
+            }
+            // From an iPad's keyboard: Esc is Cancel, not over something typed, and Command-Return the button.
+            .closesOnEscape(enabled: viewModel.isBlank && !viewModel.isSubmitting, perform: onClose)
+            .sendsOnCommandReturn("Log package", enabled: viewModel.canSubmit, isSending: viewModel.isSubmitting) {
+                Task { await viewModel.submit() }
             }
     }
 

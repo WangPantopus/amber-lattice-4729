@@ -23,13 +23,13 @@ struct AddPetPreview: View {
             homeId: "",
             name: name.isEmpty ? "Your pet" : name,
             species: form.species.rawValue,
-            breed: form.breed.trimmingCharacters(in: .whitespacesAndNewlines),
+            breed: kept(form.breed, over: existing?.breed),
             weightLbs: existing?.weightLbs,
-            vetName: form.vetName.trimmingCharacters(in: .whitespacesAndNewlines),
-            vetPhone: form.vetPhone.trimmingCharacters(in: .whitespacesAndNewlines),
+            vetName: kept(form.vetName, over: existing?.vetName),
+            vetPhone: kept(form.vetPhone, over: existing?.vetPhone),
             microchipId: existing?.microchipId,
-            photoUrl: photoUrl,
-            notes: form.notes
+            photoUrl: kept(form.photoUrl, over: nil) == nil ? existing?.photoUrl : photoUrl,
+            notes: kept(form.notes, over: existing?.notes)
         )
         HomeFormPreview(title: "Its page in Pets", identifier: "addPetPreview") {
             PetPortrait(pet: pet, nameIsExample: name.isEmpty)
@@ -44,6 +44,12 @@ struct AddPetPreview: View {
             hasAppeared = true
             photoUrl = Self.isWebAddress(typed) ? typed : nil
         }
+    }
+
+    /// What the page shows once this is saved: an edit sends no emptied field, so what was saved stays.
+    private func kept(_ typed: String, over saved: String?) -> String? {
+        let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty ? saved : typed
     }
 
     private static func isWebAddress(_ text: String) -> Bool {
