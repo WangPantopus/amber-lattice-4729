@@ -101,7 +101,7 @@ struct BookingsInboxView: View {
                 eventName: viewModel.eventName(for: sheet.booking),
                 onCompleted: {
                     viewModel.rowIsDone(sheet)
-                    await viewModel.handleSheetCompleted()
+                    await viewModel.handleSheetCompleted(sheet)
                 },
                 onSwitchToReschedule: { booking in viewModel.activeSheet = .reschedule(booking) }
             )
@@ -284,11 +284,22 @@ extension BookingsInboxView {
     private var loadedList: some View {
         let sections = viewModel.sections
         let bookings = sections.flatMap(\.bookings)
+        let ids = bookings.map(\.id)
         return ScrollViewReader { proxy in
-            rows(sections).arrowKeysMove(selection: $keyedId, through: bookings.map(\.id), scrollingWith: proxy) { id in
+            rows(sections).arrowKeysMove(selection: keyedPlace(in: ids), through: ids, scrollingWith: proxy) { id in
+                if id == viewModel.opened?.id { keyedId = nil }
                 if let booking = bookings.first(where: { $0.id == id }) { viewModel.openDetail(booking) }
             }
         }
+        // The opened row has its own tint.
+        .onChange(of: viewModel.opened?.id) { _, id in
+            if id != nil { keyedId = nil }
+        }
+    }
+
+    /// Where the arrow keys are: the row they went to, else the one open beside the list.
+    private func keyedPlace(in ids: [String]) -> Binding<String?> {
+        Binding(get: { [keyedId, viewModel.opened?.id].compactMap { $0 }.first(where: ids.contains) }, set: { keyedId = $0 })
     }
 
     private func rows(_ sections: [BookingSection]) -> some View {
