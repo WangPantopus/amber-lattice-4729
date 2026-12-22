@@ -242,7 +242,7 @@ struct PlaceLaunchView: View {
         }
     }
 
-    private var heroBody: some View {
+    private var heroForm: some View {
         VStack(alignment: .leading, spacing: 16) {
             installLinkCard
             if let message = viewModel.errorMessage {
@@ -271,18 +271,6 @@ struct PlaceLaunchView: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 } else {
                     privacyProof
-                }
-                exampleOrSunCard
-                    .padding(.top, Spacing.s2)
-                // Launch cut #1 (Beacon): hidden for the first launch.
-                if LaunchFeatures.beacon {
-                    Button(action: browseBeacons) {
-                        Text("Explore Beacon without an address")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(Theme.Color.appTextMuted)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 4)
                 }
             }
         }
@@ -499,5 +487,46 @@ private extension PlaceLaunchView {
         if embedded == nil, !signedInEntry, InstallLinkPaste.shared.isOffered {
             InstallLinkPasteCard()
         }
+    }
+}
+
+extension PlaceLaunchView {
+    /// One column on a phone; where two fit (an iPad's column), the address form on the left and the example of what
+    /// comes back on the right, kept in view while suggestions show under the field.
+    var heroBody: some View {
+        PlaceColumns {
+            heroForm
+                .placeColumn(.leading, order: 0)
+            PlaceLaunchExample(hidesInOneColumn: viewModel.isTyping && !viewModel.suggestions.isEmpty) {
+                VStack(alignment: .leading, spacing: 16) {
+                    exampleOrSunCard
+                    // Launch cut #1 (Beacon): hidden for the first launch.
+                    if LaunchFeatures.beacon {
+                        Button(action: browseBeacons) {
+                            Text("Explore Beacon without an address")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(Theme.Color.appTextMuted)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 4)
+                    }
+                }
+            }
+            // Under the privacy line in one column, as before; level with the form's top beside it.
+            .modifier(PlaceColumnGap(oneColumn: 16 + Spacing.s2, twoColumns: 0))
+            .placeColumn(.trailing, order: 1)
+        }
+    }
+}
+
+/// The front door's example beside the address form. In one column (a phone) it shows only when no suggestions are
+/// listed under the field, as before; beside the form it stays.
+private struct PlaceLaunchExample<Content: View>: View {
+    let hidesInOneColumn: Bool
+    @ViewBuilder let content: () -> Content
+    @Environment(\.placeColumnsSplit) private var split
+
+    var body: some View {
+        if split || !hidesInOneColumn { content() }
     }
 }

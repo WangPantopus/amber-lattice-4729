@@ -45,10 +45,12 @@ struct WorkflowsListView: View {
             ) { model.selectScope($0) }
             content
         }
+        // The tabs and the loading rows have the window's width from the start, as the list does.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .bottomTrailing) { fab }
-        .overlay(alignment: .bottom) { actionToast }
+        .overlay(alignment: .bottom) { actionToast.besideFold() }
         .task { await model.load() }
         .task(id: model.actionError) {
             // Android-parity auto-dismiss (2.2s warning AutoToast).
@@ -60,8 +62,7 @@ struct WorkflowsListView: View {
         .refreshable { await model.refresh() }
         .sheet(isPresented: $model.showRemindersSheet, onDismiss: { model.remindersSheetDismissed() }, content: {
             DefaultRemindersView(owner: model.owner) { model.showRemindersSheet = false }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         })
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.workflows.list")
@@ -130,8 +131,9 @@ struct WorkflowsListView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .pantopusShadow(.sm)
+            .readableWidth()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s5)
         .accessibilityIdentifier("scheduling.workflows.error")
     }
@@ -142,12 +144,19 @@ struct WorkflowsListView: View {
         ScrollView {
             // JSX `Scroll` sets a 12px gap between overline-groups.
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                if model.isGated { gatedBanner }
-                if !model.isGated { remindersGroup }
-                workflowsGroup
+                // The reminders (or why they can't be changed) beside the workflows where the window holds two
+                // phone-wide columns.
+                WideColumns {
+                    if model.isGated {
+                        gatedBanner.schedulingSection(.leading, order: 0)
+                    } else {
+                        remindersGroup.schedulingSection(.leading, order: 0)
+                    }
+                    workflowsGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                }
                 Color.clear.frame(height: 80)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
     }
@@ -304,7 +313,8 @@ struct WorkflowsListView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // The workflows in the column they come in, beside a card for the reminders where there are two.
+            WideColumns {
                 AutoCard {
                     VStack(spacing: Spacing.s0) {
                         ForEach(0..<4, id: \.self) { idx in
@@ -313,8 +323,13 @@ struct WorkflowsListView: View {
                         }
                     }
                 }
+                .schedulingSection(.trailing, order: 0)
+                SchedulingSplitOnly {
+                    AutoCard { AutoSkeletonRow(showTrailingPill: false) }
+                }
+                .schedulingSection(.leading, order: 1, isFirst: true)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
     }

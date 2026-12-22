@@ -14,6 +14,9 @@ struct MailCampaignComposerSheet: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
     let onClose: @MainActor () -> Void
     @State private var asksToDiscard = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width, for the ticket beside the words on a wide sheet.
+    @State private var width: CGFloat = 0
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -21,18 +24,33 @@ struct MailCampaignComposerSheet: View {
             if let outcome = viewModel.outcome {
                 MailComposerOutcomeView(outcome: outcome, onDone: onClose)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        loadedBody
+                // The words step on a wide sheet: the ticket as people will get it stays in view beside its words. The
+                // fields keep their place either way, so resizing keeps where they were scrolled to and typed.
+                HStack(alignment: .top, spacing: Spacing.s0) {
+                    if showsTicketBeside {
+                        ScrollView {
+                            LocalOfferTicket(model: viewModel.previewTicket)
+                                .accessibilityIdentifier("mailOffers.composer.preview")
+                                .padding(Spacing.s4)
+                        }
+                        .frame(width: max(340, (width * 0.42).rounded()))
+                        .background(Theme.Color.appSurfaceSunken)
+                        Rectangle().fill(Theme.Color.appBorder).frame(width: 1)
                     }
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s6)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            loadedBody
+                        }
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.top, Spacing.s3)
+                        .padding(.bottom, Spacing.s6)
+                    }
                 }
                 if viewModel.prefill == .ready { footer }
             }
         }
         .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A swipe never takes what was written with it: Close asks first.
         .interactiveDismissDisabled(viewModel.isWorking || viewModel.hasUnsavedAnswers)
         .alert(viewModel.isEditingDraft ? "Discard your changes?" : "Discard this mailer?", isPresented: $asksToDiscard) {
@@ -54,6 +72,12 @@ struct MailCampaignComposerSheet: View {
         .onChange(of: viewModel.isUnavailable) { _, gone in
             if gone { onClose() }
         }
+    }
+
+    /// The words step in a sheet wide enough for two columns (the shared rule): the ticket goes beside the fields.
+    private var showsTicketBeside: Bool {
+        viewModel.step == .offer && viewModel.prefill == .ready
+            && WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize)
     }
 
     /// Everything typed that has a limit.
@@ -188,7 +212,7 @@ struct MailCampaignComposerSheet: View {
     @ViewBuilder private var stepBody: some View {
         switch viewModel.step {
         case .format: MailComposerFormatStep(viewModel: viewModel)
-        case .offer: MailComposerOfferStep(viewModel: viewModel)
+        case .offer: MailComposerOfferStep(viewModel: viewModel, showsPreview: !showsTicketBeside)
         case .audience: MailComposerAudienceStep(viewModel: viewModel)
         case .budget: MailComposerBudgetStep(viewModel: viewModel)
         }
@@ -214,6 +238,7 @@ struct MailCampaignComposerSheet: View {
                 await viewModel.advance()
             }
             .accessibilityIdentifier(viewModel.step == .budget ? "mailOffers.composer.fund" : "mailOffers.composer.next")
+            .padBottomActionWidth()
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
@@ -252,6 +277,7 @@ private struct MailComposerOutcomeView: View {
             Spacer(minLength: Spacing.s6)
             PrimaryButton(title: "Done") { onDone() }
                 .accessibilityIdentifier("mailOffers.composer.done")
+                .padBottomActionWidth()
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

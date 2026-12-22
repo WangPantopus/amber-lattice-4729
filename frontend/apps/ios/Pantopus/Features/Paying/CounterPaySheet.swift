@@ -50,9 +50,13 @@ struct CounterPaySheet: View {
                     }
                 }
                 .padding(Spacing.s4)
+                .readableColumnBesideFold()
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
+            // The reading column goes inside the stack, where it reaches the page (padding outside a stack doesn't),
+            // and keeps beside the Duo's fold: a column of fields and buttons. Close stays in the corner.
+            .readableColumn()
             .navigationTitle("Pay \(viewModel.target.businessName)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -69,6 +73,9 @@ struct CounterPaySheet: View {
         .dismissesKeyboardOnTapOutside()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("counterPay")
+        // As a sheet (business page, local offer): page-sized on an iPad, not a fitted card (its reading column measures
+        // the space it is given, so a card sized to the content would come out short); phones keep their sheet.
+        .presentationSizingPageOnIPad()
     }
 
     /// The payer closed it themselves, so a receipt on it has been seen. One that goes any other way is shown again the
@@ -245,12 +252,14 @@ struct CounterPaySheet: View {
                 .accessibilityIdentifier("counterPay.earlier")
         }
         if let screen = paid.screen {
+            // On a big screen the receipt shown to the staff is one centred card, its buttons as wide under it.
             PaidScreenView(paid: screen, onProblem: onProblem.map { open in
                 { problem in
                     close()
                     open(problem)
                 }
             })
+            .padBottomActionWidth()
         } else {
             paidWords(paid)
         }
@@ -262,6 +271,7 @@ struct CounterPaySheet: View {
                     .accessibilityIdentifier("counterPay.payAgain")
             }
         }
+        .padBottomActionWidth()
     }
 
     private func paidWords(_ paid: CounterPayViewModel.Paid) -> some View {

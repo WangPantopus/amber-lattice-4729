@@ -69,11 +69,13 @@ public enum UniversalSearchEndpoints {
     /// `backend/routes/businesses.js:832` (mounted `backend/app.js:348`).
     /// Returns published `BusinessProfile` rows only. Rejects a `q`
     /// shorter than 2 characters with a 400.
-    public static func businesses(query: String, limit: Int) -> Endpoint {
-        Endpoint(
+    public static func businesses(query: String, limit: Int, includeListings: Bool = false) -> Endpoint {
+        var params = ["q": query, "limit": String(limit)]
+        if includeListings { params["include_listings"] = "1" }
+        return Endpoint(
             method: .get,
             path: "/api/businesses/discover",
-            query: ["q": query, "limit": String(limit)]
+            query: params
         )
     }
 

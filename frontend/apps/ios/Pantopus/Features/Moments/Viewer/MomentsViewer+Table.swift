@@ -22,7 +22,7 @@ extension MomentsViewer {
     /// Seen by is a list beside your Moment, which keeps playing: on the open Duo's left half (board O6), or on a table
     /// on the flat half.
     var seenByBeside: Bool {
-        isCard || duo.pose == .table
+        isCard || duo.pose == .table || columnBeside
     }
 
     /// Boards T1 and T2, from the screen's top-left corner. The root takes the room above the keyboard: the whole screen,
@@ -248,6 +248,8 @@ extension MomentsViewer {
             }
             if model.isMine || author != nil {
                 tableRoundButton(.moreHorizontal, size: 44, label: "More", id: "moments.viewer.more") { showsMenu = true }
+                    // Its options point at it (`MomentsViewer.menuDialogs`).
+                    .anchorPreference(key: MomentsMoreAnchorKey.self, value: .bounds) { $0 }
             }
             tableRoundButton(.x, size: 44, label: "Close", id: "moments.viewer.close") { model.close() }
         }
@@ -445,6 +447,7 @@ struct MomentsTableReplyBar: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .sendsOnCommandReturn(enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, perform: onSend)
                 .accessibilityLabel("Send")
                 .accessibilityIdentifier("moments.viewer.send")
             } else {

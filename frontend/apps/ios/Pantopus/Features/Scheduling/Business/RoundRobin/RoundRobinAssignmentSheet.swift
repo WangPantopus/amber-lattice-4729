@@ -37,8 +37,7 @@ struct RoundRobinAssignmentSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .task { await model.load() }
     }
 
@@ -251,7 +250,7 @@ struct RoundRobinAssignmentSheet: View {
             }
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
     }
 }

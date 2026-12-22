@@ -19,7 +19,7 @@ struct NoAvailabilityView: View {
 
     var body: some View {
         content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .centeredClearOfFold()
             .background(Theme.Color.appBg)
             .navigationTitle("Pick a time")
             .navigationBarTitleDisplayMode(.inline)

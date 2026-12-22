@@ -4,6 +4,11 @@
 // counts what the map shows and leaves out (docs/product/business-discovery-map/README.md section 5, step 1).
 //
 //   node scripts/business-catalog/measure-map.cjs <catalog.sqlite> [--view name=lat,lng]... [--groups]
+//     [--concurrency N] [--duration S] [--slo]
+//
+// With --concurrency N, runs N concurrent virtual users through the real worker pool (businessMap/reads.js) for S
+// seconds (default 10) across pins, cells and search queries, reporting p50/p95/p99 and req/s. With --slo, exits
+// non-zero if p95 misses the serving spec SLOs (cells <= 20 ms, pins <= 80 ms, search <= 100 ms, timeouts == 0).
 //
 // Prints counts and times only, never a business. --groups also prints how the kinds fold into the map's groups (the
 // kinds' names and counts; local use).
@@ -23,6 +28,8 @@ const VIEWS = {
 };
 const ZOOMS = [17, 16, 15, 14, 13, 12, 11, 10, 8, 6, 4];
 const SCREEN = { width: 1280, height: 800 };
+const VALUE_FLAGS = new Set(['--view', '--concurrency', '--duration']);
+const SLO_P95_MS = { cells: 20, pins: 80, search: 100 };
 
 /** The box a screen shows at a zoom (Web Mercator, 256-pixel tiles). */
 function viewAt([lat, lng], zoom) {
@@ -43,21 +50,111 @@ async function timed(run) {
   return { out, first: times[0], best: Math.min(...times) };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  const file = args.find((a) => !a.startsWith('--') && !args[args.indexOf(a) - 1]?.startsWith('--view'));
-  if (!file) throw new Error('usage: measure-map.cjs <catalog.sqlite> [--view name=lat,lng] [--groups]');
-  const views = { ...VIEWS };
-  args.forEach((a, i) => {
-    if (a === '--view') {
-      const [name, at] = String(args[i + 1]).split('=');
-      views[name] = at.split(',').map(Number);
+function percentile(sorted, p) {
+  if (!sorted.length) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return sorted[idx];
+}
+
+async function runConcurrentLoad({ views, concurrency, durationSec, enforceSlo }) {
+  const reads = require('../../backend/services/businessMap/reads');
+  const cache = require('../../backend/services/businessMap/cache');
+  const ex = { version: 1, claimed: new Map(), byBusiness: new Map(), suppressed: new Set(), overrides: new Map(), where: new Map() };
+  const handle = catalog.mapHandle().handle;
+  const populated = Object.entries(views).filter(([, at]) => catalog.roughCount(handle, viewAt(at, 15), 1) > 0);
+  const entries = populated.length ? populated : Object.entries(views);
+  // Realistic overlapping user pans: 8 distinct jittered viewports (~+/-350 m) around each center so geohash-5
+  // quantization and prefix-cell caching are exercised across distinct bounding boxes, not identical URLs.
+  const JITTER = [
+    [0, 0], [0.002, 0.002], [-0.002, 0.003], [0.003, -0.002],
+    [-0.003, -0.002], [0.001, -0.003], [-0.001, 0.002], [0.002, -0.001],
+  ];
+  const scenarios = [];
+  for (const [, at] of entries) {
+    for (const [dLat, dLng] of JITTER) {
+      const shifted = [at[0] + dLat, at[1] + dLng];
+      scenarios.push({ kind: 'cells', run: () => reads.listingsForMap({ view: viewAt(shifted, 12), zoom: 12, ex }) });
+      scenarios.push({ kind: 'pins', run: () => reads.listingsForMap({ view: viewAt(shifted, 16), zoom: 16, ex }) });
+      scenarios.push({ kind: 'search', run: () => reads.listingsForSearch({ q: 'coffee', view: viewAt(shifted, 15), center: { lat: shifted[0], lng: shifted[1] }, ex }) });
+    }
+  }
+  cache.clearAll();
+  // Prime worker pool & ex snapshot before measuring steady-state concurrent throughput.
+  await Promise.all(scenarios.slice(0, Math.min(4, scenarios.length)).map((s) => s.run()));
+
+  const samples = { cells: [], pins: [], search: [] };
+  let errors = 0;
+  let timeouts = 0;
+  const endAt = Date.now() + durationSec * 1000;
+  let cursor = 0;
+  const started = performance.now();
+
+  const workers = Array.from({ length: concurrency }, async () => {
+    while (Date.now() < endAt) {
+      const scenario = scenarios[cursor % scenarios.length];
+      cursor += 1;
+      const t0 = performance.now();
+      try {
+        await scenario.run();
+        samples[scenario.kind].push(performance.now() - t0);
+      } catch (err) {
+        if (err.message?.includes('not answered in time')) timeouts += 1;
+        else errors += 1;
+      }
     }
   });
-  catalog.swap(catalog.openFile(file));
+  await Promise.all(workers);
+
+  const elapsedSec = (performance.now() - started) / 1000;
+  const totalOk = samples.cells.length + samples.pins.length + samples.search.length;
+  const stats = reads.poolStats();
+  const cstats = cache.stats();
+  console.log(`\nconcurrent load: concurrency=${concurrency}, duration=${elapsedSec.toFixed(1)}s, pool_size=${stats.size}, completed=${totalOk} (${(totalOk / elapsedSec).toFixed(1)} req/s), timeouts=${timeouts}, errors=${errors}`);
+  console.log(`l1 cache: cells(hits=${cstats.cells.hits}, misses=${cstats.cells.misses}, entries=${cstats.cells.entries}) pins(hits=${cstats.pins.hits}, misses=${cstats.pins.misses}, coalesced=${cstats.pins.coalesced}, entries=${cstats.pins.entries}, rows=${cstats.pins.weight}) search(hits=${cstats.search.hits}, misses=${cstats.search.misses}, coalesced=${cstats.search.coalesced}, entries=${cstats.search.entries}, rows=${cstats.search.weight})`);
+  console.log('mode      count    p50 ms    p95 ms    p99 ms    max ms');
+  const breaches = [];
+  for (const kind of ['cells', 'pins', 'search']) {
+    const list = samples[kind].sort((a, b) => a - b);
+    const p50 = percentile(list, 50);
+    const p95 = percentile(list, 95);
+    const p99 = percentile(list, 99);
+    const max = list.length ? list[list.length - 1] : 0;
+    console.log(`${kind.padEnd(8)} ${String(list.length).padStart(6)} ${p50.toFixed(1).padStart(9)} ${p95.toFixed(1).padStart(9)} ${p99.toFixed(1).padStart(9)} ${max.toFixed(1).padStart(9)}`);
+    if (enforceSlo && p95 > SLO_P95_MS[kind]) breaches.push(`${kind} p95 ${p95.toFixed(1)} ms > ${SLO_P95_MS[kind]} ms`);
+  }
+  if (enforceSlo && (timeouts > 0 || errors > 0)) breaches.push(`timeouts=${timeouts}, errors=${errors}`);
+  if (breaches.length) throw new Error(`SLO check failed: ${breaches.join('; ')}`);
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  let file = null;
+  let concurrency = 0;
+  let durationSec = 10;
+  const enforceSlo = args.includes('--slo');
+  const views = { ...VIEWS };
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i];
+    if (a === '--view') {
+      const [name, at] = String(args[++i] || '').split('=');
+      views[name] = at.split(',').map(Number);
+    } else if (a === '--concurrency') {
+      concurrency = Math.max(0, Number.parseInt(args[++i], 10) || 0);
+    } else if (a === '--duration') {
+      durationSec = Math.max(1, Number.parseInt(args[++i], 10) || 10);
+    } else if (a.startsWith('--')) {
+      if (VALUE_FLAGS.has(a)) i += 1;
+    } else if (!file) {
+      file = a;
+    }
+  }
+  if (!file) throw new Error('usage: measure-map.cjs <catalog.sqlite> [--view name=lat,lng] [--groups] [--concurrency N] [--duration S] [--slo]');
+  const opened = catalog.openFile(file);
+  const warmup = catalog.warmupHandle(opened);
+  catalog.swap(opened);
   const map = catalog.mapHandle();
   const { db } = map.handle;
-  console.log(`file ${map.release}, schema ${map.handle.schema}, category_group ${map.extras.group ? 'yes' : 'no'}, cell_counts ${map.extras.cellCounts ? map.extras.precisions.join('/') : 'no'}`);
+  console.log(`file ${map.release}, schema ${map.handle.schema}, category_group ${map.extras.group ? 'yes' : 'no'}, cell_counts ${map.extras.cellCounts ? map.extras.precisions.join('/') : 'no'} (warmup ${warmup.ms.toFixed(1)} ms)`);
 
   const v2 = map.handle.schema >= 2;
   const one = (sql) => db.prepare(sql).get().n;
@@ -85,7 +182,7 @@ async function main() {
     for (const [k, n] of Object.entries(otherKinds).sort((a, b) => b[1] - a[1]).slice(0, 60)) console.log(`  ${k.padEnd(40)} ${n}`);
   }
 
-  const ex = { claimed: new Map(), byBusiness: new Map(), suppressed: new Set(), where: new Map() };
+  const ex = { version: 1, claimed: new Map(), byBusiness: new Map(), suppressed: new Set(), overrides: new Map(), where: new Map() };
   console.log('\nview                         zoom  mode     shown  total    first ms  best ms  rough rows');
   for (const [name, at] of Object.entries(views)) {
     for (const zoom of ZOOMS) {
@@ -95,6 +192,9 @@ async function main() {
       const shown = out.listings_mode === 'pins' ? out.listings.length : out.cells.length;
       console.log(`${name.padEnd(28)} ${String(zoom).padStart(4)}  ${out.listings_mode.padEnd(7)} ${String(shown).padStart(6)} ${String(out.listings_total).padStart(7)} ${first.toFixed(1).padStart(10)} ${best.toFixed(1).padStart(8)}  ${rough}`);
     }
+  }
+  if (concurrency > 0) {
+    await runConcurrentLoad({ views, concurrency, durationSec, enforceSlo });
   }
   catalog.close();
 }

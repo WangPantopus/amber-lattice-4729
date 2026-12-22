@@ -18,6 +18,8 @@ extension View {
         sheet(item: item) { shown in
             InvoiceDetailView(viewModel: InvoiceDetailViewModel(invoiceId: shown.id)) { item.wrappedValue = nil }
                 .presentationDragIndicator(.visible)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
         }
     }
 }

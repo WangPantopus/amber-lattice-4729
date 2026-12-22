@@ -125,6 +125,24 @@ public struct UnboxingView: View {
                 pickerItem = nil
             }
         }
+        .acceptsDroppedPhotos(limit: 1, enabled: takesDrops) { photos in
+            guard let photo = photos.first else { return }
+            Task {
+                // Sent as the JPEG the upload says it is (a dropped photo may be a HEIC), its place left out.
+                let made = await Task.detached(priority: .userInitiated) { HolidayCardAttachments.jpeg(from: photo.data) }.value
+                if let made {
+                    await viewModel.capture(photo: made.data)
+                } else {
+                    viewModel.toast = "Couldn't read that photo. Try another one."
+                }
+            }
+        }
+    }
+
+    /// A photo can be dropped here while the shutter would take one.
+    private var takesDrops: Bool {
+        guard case .capture = viewModel.state else { return false }
+        return viewModel.mailId != nil && !viewModel.isBusy
     }
 
     /// The shutter and the filmstrip "+" tile both request a photo. In the
@@ -182,7 +200,7 @@ public struct UnboxingView: View {
 
     @ViewBuilder
     private func captureBody(_ content: UnboxingContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             // The photos in one column, what Pantopus read from them in the other, where the window holds two.
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: false)
@@ -264,6 +282,7 @@ public struct UnboxingView: View {
                 .frame(height: 44)
                 .background(Theme.Color.businessSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
             })
             .buttonStyle(.plain)
             .disabled(viewModel.isBusy)
@@ -278,7 +297,7 @@ public struct UnboxingView: View {
 
     @ViewBuilder
     private func filedBody(_ content: UnboxingContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             // Where it was filed in one column, what was saved and what's next in the other, where the window holds two.
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 headerRow(content: content, filed: true)
@@ -393,6 +412,8 @@ public struct UnboxingView: View {
         body()
             // Not stretched across an iPad window.
             .mailPadBarWidth()
+            // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s4)
@@ -450,6 +471,7 @@ private struct UnboxNav: View {
                 }
                 .padding(.horizontal, Spacing.s1)
                 .frame(minHeight: 44)
+                .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mailbox")
@@ -585,6 +607,7 @@ private struct PrimaryActionButton: View {
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: background.opacity(0.22), radius: 12, x: 0, y: 6)
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -614,6 +637,7 @@ private struct UbChip: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

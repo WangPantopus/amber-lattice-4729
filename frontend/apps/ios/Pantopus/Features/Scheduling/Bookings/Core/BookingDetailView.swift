@@ -15,6 +15,8 @@ import SwiftUI
 struct BookingDetailView: View {
     @State var viewModel: BookingDetailViewModel
     @Environment(\.dismiss) private var dismiss
+    /// Beside its list, where a row read since would show that this page is old.
+    @Environment(\.isOpenedBesideList) private var isBesideList
 
     init(viewModel: BookingDetailViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -25,12 +27,17 @@ struct BookingDetailView: View {
         return VStack(spacing: Spacing.s0) {
             topBar
             content
+                .notBesideList()
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: viewModel.actorId) { await viewModel.load() }
+        .task(id: viewModel.actorId) {
+            if isBesideList { await viewModel.reread() } else { await viewModel.load() }
+        }
+        .onMoneyChanged { if isBesideList { await viewModel.reread() } }
         .refreshesBookingsOnClose()
+        .tellsListBeside(booking: viewModel.detail)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(
@@ -43,8 +50,9 @@ struct BookingDetailView: View {
                 onCompleted: { await viewModel.handleSheetCompleted() },
                 onSwitchToReschedule: viewModel.rescheduler
             )
+            .notBesideList()
         }
-        .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0) }
+        .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0).readableColumn() }
         .alert("Mark as a no-show?", isPresented: $viewModel.asksNoShow) {
             Button("Mark no-show", role: .destructive) { Task { await viewModel.markNoShow() } }
             Button("Not now", role: .cancel) {}
@@ -64,6 +72,7 @@ struct BookingDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
+            .backHiddenBesideList()
             Spacer()
             if viewModel.booking != nil {
                 SchedulingStatusPill(viewModel.status)
@@ -113,23 +122,29 @@ struct BookingDetailView: View {
     private func loaded(_ booking: BookingDTO) -> some View {
         ZStack(alignment: .bottom) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    header(booking)
-                    if let actionError = viewModel.actionError { banner(actionError, tone: .error) }
+                // Where the screen holds two phone-wide columns: the booking, its status, money and who booked on
+                // the left, where, who's assigned, their answers and the timeline on the right; elsewhere one column
+                // in this order.
+                WideColumns {
+                    header(booking).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    if let actionError = viewModel.actionError {
+                        banner(actionError, tone: .error).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    }
                     if let participant = viewModel.participant {
-                        participantCard(participant, booking: booking)
+                        participantCard(participant, booking: booking).schedulingSection(.leading, order: 2, spacing: Spacing.s3)
                     } else {
-                        statusBanner(booking)
+                        Group { statusBanner(booking) }.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
                         if let detail = viewModel.detail, detail.money != nil || detail.actions != nil {
                             BookingHostMoney(detail: detail, businessId: viewModel.businessId) {
                                 await viewModel.refresh()
                             }
+                            .schedulingSection(.leading, order: 3, spacing: Spacing.s3)
                         }
-                        requesterCard(booking)
-                        locationCard
-                        assignedMemberCard(booking)
-                        intakeCard(booking)
-                        timelineCard
+                        requesterCard(booking).schedulingSection(.leading, order: 4, spacing: Spacing.s3)
+                        Group { locationCard }.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
+                        Group { assignedMemberCard(booking) }.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
+                        Group { intakeCard(booking) }.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
+                        timelineCard.schedulingSection(.trailing, order: 8, spacing: Spacing.s3)
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -278,11 +293,14 @@ struct BookingDetailView: View {
 
     private func dockBar(@ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: Spacing.s2) { content() }
+            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s5)
             .background(Theme.Color.appSurface)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+            .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1).topBarSpansWindow() }
     }
 
     /// Neutral ghost button — design `BtnGhost` (no tone): `fg2` text + icon,

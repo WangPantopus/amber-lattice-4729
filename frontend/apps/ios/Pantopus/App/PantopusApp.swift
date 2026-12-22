@@ -24,15 +24,23 @@ struct PantopusApp: App {
 
     var body: some Scene {
         WindowGroup {
+            // Every window is this same root: the first one, and on an iPad any other the person opens (a chat, a
+            // post or a plan in a window of its own, `AppWindowLink`), so every screen works in every window.
             RootView()
                 // A tap outside the text being typed closes the keyboard, on every screen.
                 .dismissesKeyboardOnTapOutside()
+                // A window opened for a chat, a post or a plan goes straight to it.
+                .opensWindowLink()
+                // Each window knows its own scene, and which window the person is using (`AppScenes`).
+                .carriesAppScene()
                 .environment(environment)
                 .environment(authManager)
                 .environment(apiClient)
                 .environment(socketClient)
                 .environment(appLock)
                 .task {
+                    // Once for the app, not once per window.
+                    guard AppLaunchOnce.claim() else { return }
                     #if DEBUG
                     if !ProcessInfo.processInfo.isUITestSeededAuthSession {
                         await authManager.restoreSession()
@@ -77,50 +85,58 @@ struct PantopusApp: App {
                 .onChange(of: NetworkMonitor.shared.isOnline) { _, online in
                     if online { SocketClient.shared.reconnectNowIfWaiting() }
                 }
-                .onChange(of: scenePhase) { _, phase in
-                    switch phase {
-                    case .active:
-                        PilotEvents.shared.enterForeground()
-                        ChatOutbox.shared.enteredForeground()
-                        capturePrivacy.coversAppSwitcher = false
-                        appLock.appDidBecomeActive()
-                        Task { await appLock.unlockIfNeeded(automatic: true) }
-                        // Proactive DPoP refresh when < 120 s of access-token
-                        // life remain, so the first request after a long
-                        // background never pays the 401 + replay tax
-                        // (CONTRACT "Client behaviour"), then reconnect the
-                        // realtime socket with the fresh token.
-                        let resumeGeneration = SocketClient.shared.beginForegroundResume()
-                        Task {
-                            await authManager.refreshIfExpiringSoon()
-                            let token: String? = if case .signedIn = authManager.state {
-                                authManager.accessToken
-                            } else {
-                                nil
-                            }
-                            SocketClient.shared.completeForegroundResume(generation: resumeGeneration, token: token)
-                        }
-                    case .inactive:
-                        // Transient interruption — Control Centre, the
-                        // notification shade, an incoming call, or the
-                        // LocalAuthentication prompt itself. Raise the
-                        // app-switcher cover (it has to be up before iOS takes
-                        // its snapshot) but do NOT arm the lock: that is
-                        // `.background` only, mirroring Android's
-                        // `MainActivity.onStop()`. Our own prompt's screen has
-                        // its cover already, and says what the prompt is for.
-                        capturePrivacy.coversAppSwitcher = !appLock.isPrompting
-                    case .background:
-                        PilotEvents.shared.enterBackground()
-                        SocketClient.shared.enterBackground()
-                        ChatOutbox.shared.enteredBackground()
-                        capturePrivacy.coversAppSwitcher = true
-                        appLock.appDidEnterBackground()
-                    @unknown default:
-                        capturePrivacy.coversAppSwitcher = true
-                    }
-                }
+                // A link from outside (a URL, a universal link, a push) goes to a window that is already open; it
+                // never makes a new one.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
+        // The app's own coming and going: once for the app, whatever its number of windows. `scenePhase` read here is
+        // the app's (active while any window is), so with one window this is exactly that window's phase.
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active:
+                PilotEvents.shared.enterForeground()
+                ChatOutbox.shared.enteredForeground()
+                capturePrivacy.coversAppSwitcher = false
+                appLock.appDidBecomeActive()
+                Task { await appLock.unlockIfNeeded(automatic: true) }
+                // Proactive DPoP refresh when < 120 s of access-token
+                // life remain, so the first request after a long
+                // background never pays the 401 + replay tax
+                // (CONTRACT "Client behaviour"), then reconnect the
+                // realtime socket with the fresh token.
+                let resumeGeneration = SocketClient.shared.beginForegroundResume()
+                Task {
+                    await authManager.refreshIfExpiringSoon()
+                    let token: String? = if case .signedIn = authManager.state {
+                        authManager.accessToken
+                    } else {
+                        nil
+                    }
+                    SocketClient.shared.completeForegroundResume(generation: resumeGeneration, token: token)
+                }
+            case .inactive:
+                // Transient interruption — Control Centre, the
+                // notification shade, an incoming call, or the
+                // LocalAuthentication prompt itself. Raise the
+                // app-switcher cover (it has to be up before iOS takes
+                // its snapshot) but do NOT arm the lock: that is
+                // `.background` only, mirroring Android's
+                // `MainActivity.onStop()`. Our own prompt's screen has
+                // its cover already, and says what the prompt is for.
+                capturePrivacy.coversAppSwitcher = !appLock.isPrompting
+            case .background:
+                PilotEvents.shared.enterBackground()
+                SocketClient.shared.enterBackground()
+                ChatOutbox.shared.enteredBackground()
+                capturePrivacy.coversAppSwitcher = true
+                appLock.appDidEnterBackground()
+            @unknown default:
+                capturePrivacy.coversAppSwitcher = true
+            }
+        }
+        // An iPad keyboard's ⌘1–⌘9 tabs, ⌘F search and ⌘N new post, in the menu bar and the list held ⌘ shows; each
+        // does what the window in use offers (`AppKeyboardShortcuts`). No change on a phone without a keyboard.
+        .commands { AppCommands() }
     }
 
     /// Pick the AuthManager for this launch. Under `UI_TESTS_SIGNED_IN=1`
@@ -137,6 +153,19 @@ struct PantopusApp: App {
         }
         #endif
         return AuthManager.shared
+    }
+}
+
+/// The app's start-up work (restoring the session) runs once, in the first window that appears; a second window on an
+/// iPad shares the session the first restored.
+@MainActor
+private enum AppLaunchOnce {
+    private static var claimed = false
+
+    static func claim() -> Bool {
+        guard !claimed else { return false }
+        claimed = true
+        return true
     }
 }
 
@@ -384,6 +413,7 @@ private struct SplashView: View {
                     .accessibilityHidden(true)
                 ProgressView()
             }
+            .centeredClearOfFold()
         }
         .accessibilityLabel("Loading Pantopus")
     }

@@ -118,7 +118,7 @@ public struct AddEmergencyInfoFormView: View {
                     showsMemberPicker = false
                 }
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
     }
 

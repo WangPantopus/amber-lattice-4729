@@ -474,9 +474,49 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
       return res.json(cached);
     }
 
-    const [named, mapbox] = await Promise.allSettled([
+    const catalogPromise = hasProximity
+      ? (async () => {
+        const businessCatalog = require('../services/businessCatalog');
+        if (!businessCatalog.status().available) return [];
+        const businessGroups = require('../services/businessCatalog/groups');
+        const businessExclusions = require('../services/businessMap/exclusions');
+        const [places, ex] = await Promise.all([
+          businessCatalog.search({ q, lat, lng, limit: 8, placeOnly: true }),
+          businessExclusions.current().catch(() => null),
+        ]);
+        const out = [];
+        for (const p of places || []) {
+          if (!p || !p.on_map || p.home_like || p.open_status === 'closed') continue;
+          if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
+          if (ex && businessExclusions.hides(ex, p.pantopus_id)) continue;
+          const ov = ex?.overrides?.get(p.pantopus_id);
+          const eff = ov ? businessExclusions.applyOverrideToPlace(p, ov) : p;
+          if (eff.home_like || !Number.isFinite(eff.lat) || !Number.isFinite(eff.lng)) continue;
+          const group = businessGroups.groupOf([eff.category, ...(eff.categories || [])]);
+          if (!group) continue;
+          const dist = Math.round(metersApart({ lat, lng }, { lat: eff.lat, lng: eff.lng }));
+          if (dist > 50_000) continue; // Keep place-tag suggestions within ~31 mi of anchor
+          const addr = [eff.street, eff.city, eff.state].filter(Boolean).join(', ') || null;
+          out.push({
+            place_id: `cat:${eff.pantopus_id}`,
+            name: eff.name,
+            category: eff.category || 'Business',
+            icon: group === 'coffee' ? 'cafe' : (group === 'food_drink' ? 'restaurant' : 'shop'),
+            address: eff.street || eff.city || null,
+            full_address: addr,
+            center: { lat: eff.lat, lng: eff.lng },
+            kind: 'poi',
+            distance_m: dist,
+          });
+        }
+        return out;
+      })()
+      : Promise.resolve([]);
+
+    const [named, mapbox, catalogHits] = await Promise.allSettled([
       hasProximity ? venues.searchVenues({ q, latitude: lat, longitude: lng }) : { places: [], attribution: null },
       geoProvider.searchPlaces(q, hasProximity ? { lat, lng, limit: 8 } : { limit: 8 }),
+      catalogPromise,
     ]);
     if (named.status === 'rejected') {
       logger.warn('geo_failure', { endpoint: '/geo/places/search', source: 'venues', error: named.reason?.message });
@@ -484,10 +524,18 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
     if (mapbox.status === 'rejected') {
       logger.warn('geo_failure', { endpoint: '/geo/places/search', source: 'mapbox', error: mapbox.reason?.message });
     }
+    if (catalogHits.status === 'rejected') {
+      logger.warn('geo_failure', { endpoint: '/geo/places/search', source: 'catalog', error: catalogHits.reason?.message });
+    }
     // Mapbox failing is an error unless the venues search ran and answered.
     if (mapbox.status === 'rejected' && (!hasProximity || named.status === 'rejected')) throw mapbox.reason;
 
-    const venueRows = named.status === 'fulfilled' ? named.value.places : [];
+    const baseVenues = named.status === 'fulfilled' ? named.value.places : [];
+    const extraCatalog = (catalogHits.status === 'fulfilled' ? catalogHits.value : []).filter((c) => !baseVenues.some(
+      (v) => v.name.toLowerCase() === String(c.name).toLowerCase() && metersApart(v.center, c.center) < SAME_PLACE_M,
+    ));
+    const venueRows = [...baseVenues, ...extraCatalog]
+      .sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity));
     // A Mapbox point of interest the venues already list (same name, a few doors away) is shown once, and a
     // street address reads as one ("Address · Portland, Oregon 97205", a house icon), never like a venue.
     const mapboxRows = (mapbox.status === 'fulfilled' ? mapbox.value.places : []).filter((place) => !(

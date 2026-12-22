@@ -51,7 +51,13 @@ public struct FormShell<Content: View>: View {
     private let scrollsToTopOnChange: AnyHashable?
     private let content: Content
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showsDiscardConfirm = false
+    /// What the form shows beside its fields on a big screen (`livePreview(_:)`), nil for none.
+    private var preview: (@MainActor () -> AnyView)?
+    /// The middle area's width and the Duo's fold across it, for the preview.
+    @State private var areaWidth: CGFloat = 0
+    @State private var hinge: PlaceHinge?
 
     /// - Parameters:
     ///   - title: Centered top-bar title.
@@ -137,6 +143,15 @@ public struct FormShell<Content: View>: View {
         self.content = content()
     }
 
+    /// On a big screen wide enough, `preview` shows beside the fields (what is being made, as it will look). Phones,
+    /// the closed Duo, narrow windows and the accessibility text sizes keep the form alone, as before. Give a form one from
+    /// the start or never: added part-way, it builds the fields anew and what is typed is lost.
+    public func livePreview(_ preview: @escaping @MainActor () -> some View) -> Self {
+        var copy = self
+        copy.preview = { AnyView(preview()) }
+        return copy
+    }
+
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             FormTopBar(
@@ -151,35 +166,24 @@ public struct FormShell<Content: View>: View {
                 dismissKeyboard()
                 onCommit()
             }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s5) {
-                        content
-                    }
-                    .padding(.top, Spacing.s4)
-                    // Scroll views inside the form (chip rows) keep no bottom margin.
-                    .contentMargins(.bottom, Spacing.s0, for: .scrollContent)
-                    .id(formShellContentTopID)
-                }
-                // The room below the form is a scroll-content margin rather than padding: a text field taking focus
-                // is scrolled only until its bare text line clears the bottom button or the keyboard, and the margin
-                // keeps the rest of its box and a helper line under it in view too.
-                .contentMargins(.bottom, Spacing.s8, for: .scrollContent)
-                .scrollDismissesKeyboard(.interactively)
-                .background(Theme.Color.appBg)
-                .onChange(of: scrollsToTopOnChange) { _, value in
-                    guard value != nil else { return }
-                    withAnimation { proxy.scrollTo(formShellContentTopID, anchor: .top) }
-                }
+            // Picked by device, which a fold doesn't change, so the fields keep what is typed; other iPhones never
+            // have the preview's layout around them.
+            if let preview, WideLayout.mayBeBigScreen {
+                wideArea(preview)
+            } else {
+                formScroll
             }
             if let stickyBottom {
                 stickyBottom()
+                    .padding(.trailing, previewRoom)
+                    .background(previewRoom > 0 ? Theme.Color.appSurface : Color.clear)
             } else if let bottomActionLabel {
                 FormBottomCTA(
                     label: bottomActionLabel,
                     icon: bottomActionIcon,
                     isEnabled: isValid && !isSaving,
                     isSaving: isSaving,
+                    trailingRoom: previewRoom,
                     onCommit: onCommit
                 )
             }
@@ -200,6 +204,77 @@ public struct FormShell<Content: View>: View {
         } message: {
             Text("You'll lose any unsaved edits.")
         }
+    }
+
+    /// The form's own scrolling content.
+    private var formScroll: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                // On a device that can be a big screen (an iPad, the Duo) the field groups flow into two columns
+                // where they fit (`FormColumnsStack`); other iPhones keep the one stack as it always was.
+                Group {
+                    if WideLayout.mayBeBigScreen {
+                        FormColumnsStack(spacing: Spacing.s5) {
+                            content
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: Spacing.s5) {
+                            content
+                        }
+                    }
+                }
+                .padding(.top, Spacing.s4)
+                // Scroll views inside the form (chip rows) keep no bottom margin.
+                .contentMargins(.bottom, Spacing.s0, for: .scrollContent)
+                .id(formShellContentTopID)
+            }
+            // The room below the form is a scroll-content margin rather than padding: a text field taking focus
+            // is scrolled only until its bare text line clears the bottom button or the keyboard, and the margin
+            // keeps the rest of its box and a helper line under it in view too.
+            .contentMargins(.bottom, Spacing.s8, for: .scrollContent)
+            .scrollDismissesKeyboard(.interactively)
+            .background(Theme.Color.appBg)
+            .onChange(of: scrollsToTopOnChange) { _, value in
+                guard value != nil else { return }
+                withAnimation { proxy.scrollTo(formShellContentTopID, anchor: .top) }
+            }
+        }
+    }
+
+    /// The fields with the preview on their right where the room allows. The fields keep their place, so what is typed
+    /// stays when the preview comes and goes.
+    private func wideArea(_ preview: @escaping @MainActor () -> AnyView) -> some View {
+        let layout = wideLayout
+        return HStack(spacing: Spacing.s0) {
+            formScroll
+                .frame(width: layout.preview > 0 ? layout.step : nil)
+                .frame(maxWidth: .infinity)
+            if layout.preview > 0 {
+                LivePreviewColumn(layout: layout, identifier: "formLivePreview", preview: preview)
+            }
+        }
+        // The room it is offered, not the room its parts' own widths add up to, so it can get narrower (`WizardShell`).
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { areaWidth = $0 }
+        .readsPlaceHinge($hinge)
+        // The fields and the preview take the screen's whole width, not the reading column's, from the width that
+        // shows both.
+        .readableColumnWidens(from: previewAllowed ? WizardWideLayout.minimumScreenWidth : .infinity)
+    }
+
+    /// The preview may show: on a big screen, below the accessibility text sizes.
+    private var previewAllowed: Bool {
+        preview != nil && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+    }
+
+    /// The fields' width and the preview's; nothing beside the fields off a big screen and in a narrow window.
+    private var wideLayout: WizardWideLayout {
+        WizardWideLayout(width: previewAllowed ? areaWidth : 0, hinge: hinge, hasRail: false, hasPreview: true)
+    }
+
+    /// The preview's room, so the button at the bottom sits under the fields. Zero wherever the form is alone.
+    private var previewRoom: CGFloat {
+        wideLayout.previewRoom
     }
 
     private var showsTopRightAction: Bool {
@@ -255,9 +330,11 @@ private struct FormTopBar: View {
                 Button(action: onClose) {
                     Icon(leading == .back ? .chevronLeft : .x, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .pointerHighlight()
                 }
                 .accessibilityLabel(leading == .back ? "Back" : "Close")
                 .accessibilityIdentifier(leading == .back ? "formBackButton" : "formCloseButton")
+                .backHiddenBesideList(when: leading == .back)
                 Spacer()
                 if let rightActionLabel {
                     Button(action: onCommit) {
@@ -267,10 +344,9 @@ private struct FormTopBar: View {
                         } else {
                             Text(rightActionLabel)
                                 .pantopusTextStyle(.body)
-                                .foregroundStyle(
-                                    rightActionEnabled ? Theme.Color.primaryInk : Theme.Color.appTextMuted
-                                )
+                                .foregroundStyle(rightActionEnabled ? Theme.Color.primaryInk : Theme.Color.appTextMuted)
                                 .frame(minWidth: 60, minHeight: 44)
+                                .pointerHighlight()
                         }
                     }
                     .disabled(!rightActionEnabled)
@@ -303,6 +379,8 @@ struct FormBottomCTA: View {
     let icon: PantopusIcon?
     let isEnabled: Bool
     let isSaving: Bool
+    /// Room kept clear on the trailing side, under a form's preview.
+    var trailingRoom: CGFloat = 0
     let onCommit: () -> Void
 
     var body: some View {
@@ -333,6 +411,7 @@ struct FormBottomCTA: View {
         .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
+        .padding(.trailing, trailingRoom)
         // On an iPad the bar's line runs the window's width, as its band does.
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
@@ -345,16 +424,41 @@ struct FormBottomCTA: View {
 }
 
 extension View {
-    /// A bottom action row (Continue, Save, Send) on an iPad: no wider than 560 pt and centered, so it stays a button
-    /// rather than a banner across a wide window, with the screen around it as before. Phones and the iPhone Duo keep
-    /// the full-width row.
-    @MainActor @ViewBuilder
+    /// A bottom action row (Continue, Save, Send) on a big screen (an iPad, the open iPhone Duo): no wider than 560 pt
+    /// and centered, so it stays a button rather than a banner across a wide window, with the screen around it as
+    /// before. Phones and the closed Duo keep the full-width row.
+    /// One layout either way, so folding the Duo keeps the buttons (and a running action's state) as they are.
+    @MainActor
     func padBottomActionWidth() -> some View {
-        if WideLayout.isPad {
-            frame(maxWidth: 560).frame(maxWidth: .infinity)
-        } else {
-            self
+        PadBottomActionLayout(caps: WideLayout.isBigScreen) { self }
+    }
+}
+
+/// Caps its one subview at a button row's width, centered in the width offered; uncapped, it lays the subview out
+/// exactly as without it. Being a layout, it hides a `.layoutPriority` set on the wrapped view from the parent: put a
+/// priority after `padBottomActionWidth()`, not before (no caller sets one today).
+private struct PadBottomActionLayout: Layout {
+    let caps: Bool
+    static let maximumWidth: CGFloat = 560
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        guard caps else { return subview.sizeThatFits(proposal) }
+        let size = subview.sizeThatFits(capped(proposal))
+        return CGSize(width: proposal.width ?? size.width, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        guard let subview = subviews.first else { return }
+        guard caps else {
+            subview.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+            return
         }
+        subview.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: capped(proposal))
+    }
+
+    private func capped(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width.map { min($0, Self.maximumWidth) }, height: proposal.height)
     }
 }
 

@@ -37,11 +37,6 @@ struct DateOverridesView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .accessibilityIdentifier("scheduling.dateOverrides")
-        .sheet(item: $editingBlock) { block in
-            TimeRangePickerSheet(range: block) { start, end in
-                viewModel.updateCustomBlock(block.id, start: start, end: end)
-            }
-        }
         .alert("Couldn't save", isPresented: errorPresented) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -93,14 +88,16 @@ struct DateOverridesView: View {
             }
         case .ready:
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    calendarCard
-                    composerCard
-                    rangeLinkRow
-                    overridesSection
-                    holidayCard
+                // Where the screen holds two phone-wide columns: the month and the day's editor on the left, the
+                // overrides and holidays on the right; elsewhere one column in this order.
+                WideColumns {
+                    calendarCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    composerCard.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    rangeLinkRow.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                    Group { overridesSection }.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                    holidayCard.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                     if viewModel.holidaysEnabled {
-                        holidayImportSection
+                        Group { holidayImportSection }.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -328,6 +325,14 @@ struct DateOverridesView: View {
         .pantopusShadow(.sm)
     }
 
+    /// Whether `block`'s picker is open.
+    private func editing(_ block: TimeRange) -> Binding<Bool> {
+        Binding(
+            get: { editingBlock?.id == block.id },
+            set: { if !$0, editingBlock?.id == block.id { editingBlock = nil } }
+        )
+    }
+
     /// The custom-hours block list: one labelled time-range button per block
     /// (clock · "10:00 AM – 2:00 PM" · chevron), each opening a picker sheet,
     /// under a "+ Add a block" affordance. Design `PickerBlock` (AVAIL-08) —
@@ -345,6 +350,12 @@ struct DateOverridesView: View {
                         : nil
                 )
                 .accessibilityIdentifier("scheduling.dateOverrides.customHoursButton")
+                // The block's picker points at its button on iPad; a sheet on phones.
+                .pickerPopover(isPresented: editing(block)) {
+                    TimeRangePickerSheet(range: block) { start, end in
+                        viewModel.updateCustomBlock(block.id, start: start, end: end)
+                    }
+                }
             }
             Button {
                 viewModel.addCustomBlock()
@@ -467,8 +478,7 @@ struct DateOverridesView: View {
             Spacer()
         }
         .padding(Spacing.s4)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 
     // MARK: Overrides list

@@ -108,6 +108,7 @@ struct CardTableVerseBookmark: View {
                     .underline(color: MailPaper.tableSlipLine.opacity(0.5))
                     .frame(minWidth: 88, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             // A keyboard's Escape closes it too.
@@ -134,6 +135,8 @@ struct CardTableVerseBookmark: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
+        // Half folded like a book, the iPhone Duo shows it on the larger page beside the fold, not across it.
+        .besideFold()
     }
 
     @ViewBuilder

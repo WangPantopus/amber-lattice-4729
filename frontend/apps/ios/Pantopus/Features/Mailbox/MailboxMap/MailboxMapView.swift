@@ -148,6 +148,7 @@ public struct MailboxMapView: View {
             ForEach(spots) { spot in
                 Button { select(spot.id) } label: {
                     MailboxMapPin(kind: spot.kind, pulsing: spot.id == spots.first?.id)
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .position(x: spot.mapX * width, y: spot.mapY * height)
@@ -209,6 +210,7 @@ public struct MailboxMapView: View {
             Button { onBack?() } label: {
                 Icon(.chevronLeft, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                     .frame(width: 32, height: 32)
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -276,6 +278,7 @@ public struct MailboxMapView: View {
             .overlay(Capsule().stroke(active ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
             .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailboxMapChip_\(kind?.rawValue ?? "all")")
@@ -353,6 +356,7 @@ public struct MailboxMapView: View {
                     }
                     .frame(minHeight: 32)
                     .padding(.horizontal, Spacing.s2)
+                    .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mailboxMapHeaderDirections")
@@ -434,6 +438,7 @@ public struct MailboxMapView: View {
             .background(Theme.Color.appSurfaceSunken)
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
@@ -450,6 +455,7 @@ public struct MailboxMapView: View {
                 Text("Show all spots")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.primary700)
+                    .mailWordHighlight(vertical: 4)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailboxMapShowAll")
@@ -493,6 +499,7 @@ public struct MailboxMapView: View {
                     .frame(height: 38)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailboxMapRetry")
@@ -546,6 +553,7 @@ public struct MailboxMapView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
+                .mailWordHighlight(vertical: 4)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailboxMapBackToList")
@@ -694,6 +702,7 @@ public struct MailboxMapView: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: Theme.Color.primary600.opacity(0.32), radius: 8, x: 0, y: 6)
+                .pointerLift(cornerRadius: 14)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailboxMapDetailDirections")
@@ -996,6 +1005,7 @@ private struct MailboxSpotCard: View {
                                 .stroke(active ? Color.clear : Theme.Color.primary200, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .pointerLift(cornerRadius: 10)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Directions to \(spot.name)")
@@ -1015,6 +1025,7 @@ private struct MailboxSpotCard: View {
                 x: 0,
                 y: 2
             )
+            .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailboxMapCard_\(spot.id)")
@@ -1061,6 +1072,7 @@ private struct MailboxSpotRow: View {
                                 .stroke(Theme.Color.primary200, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .pointerLift(cornerRadius: 10)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Directions to \(spot.name)")
@@ -1073,6 +1085,7 @@ private struct MailboxSpotRow: View {
                 Rectangle().fill(Theme.Color.appBorder.opacity(0.5)).frame(height: 1),
                 alignment: .bottom
             )
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailboxMapRow_\(spot.id)")

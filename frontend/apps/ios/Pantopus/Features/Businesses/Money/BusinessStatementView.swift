@@ -27,42 +27,50 @@ public struct BusinessStatementView: View {
                 monthSwitcher
                 stateBody
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.bottom, Spacing.s10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
+        // On a window that holds two columns the statement takes the window's whole width (`WideColumns`).
+        .wideColumnsScreen()
         .navigationTitle("Statement")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task {
-                        if let url = await viewModel.exportCSV() { shareItem = StatementFile(url: url) }
-                    }
-                } label: {
-                    if viewModel.isExporting {
-                        ProgressView()
-                    } else {
-                        Icon(.download, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
-                    }
-                }
-                .disabled(viewModel.statement == nil || viewModel.isExporting)
-                .accessibilityLabel("Share the month as a spreadsheet")
-                .accessibilityIdentifier("statement.csv")
-            }
+            ToolbarItem(placement: .topBarTrailing) { downloadButton }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("statement.screen")
         .task { await viewModel.load() }
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await viewModel.refresh() }.value }
-        .sheet(item: $shareItem) { file in
-            SystemShareSheet(items: [file.url]) { viewModel.discardExport(file.url) }
-        }
         .sheet(item: $newCustomers) { list in
             StatementNewCustomersSheet(month: list.month, customers: list.customers)
         }
+    }
+
+    /// Makes the month's file, then shares it from here. Once shared, the file goes.
+    private var downloadButton: some View {
+        let file = shareItem?.url
+        return Button {
+            Task {
+                if let url = await viewModel.exportCSV() { shareItem = StatementFile(url: url) }
+            }
+        } label: {
+            if viewModel.isExporting {
+                ProgressView()
+            } else {
+                Icon(.download, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
+            }
+        }
+        .disabled(viewModel.statement == nil || viewModel.isExporting)
+        .accessibilityLabel("Share the month as a spreadsheet")
+        .accessibilityIdentifier("statement.csv")
+        .systemShareSheet(
+            isPresented: Binding(get: { shareItem != nil }, set: { if !$0 { shareItem = nil } }),
+            onCompleted: { if let file { viewModel.discardExport(file) } },
+            items: { [file].compactMap { $0 } }
+        )
     }
 
     private var monthSwitcher: some View {
@@ -127,16 +135,41 @@ public struct BusinessStatementView: View {
         }
         headlineBanner(statement.headline)
         StatementTiles(totals: statement.totals)
-        if statement.totals.sales == 0, statement.payouts.isEmpty {
-            Text("No sales in \(BusinessMoneyFormat.monthTitle(statement.month)).")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Spacing.s4)
-                .accessibilityIdentifier("statement.empty")
-        } else {
-            StatementSoldSection(channels: statement.byChannel, refunded: statement.totals.refundedCents > 0)
-            StatementAddsUpSection(totals: statement.totals)
+        let noSales = statement.totals.sales == 0 && statement.payouts.isEmpty
+        let hasMore = !noSales || (statement.giftCardOrders?.orders ?? 0) > 0
+            || !(statement.mailSpend?.campaigns.isEmpty ?? true) || !statement.newFromPantopus.isEmpty
+        // On a wide window: what was sold and how it adds up in one column, the payouts and the rest beside them.
+        // Elsewhere one column, in this order, as on a phone.
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                if noSales {
+                    Text("No sales in \(BusinessMoneyFormat.monthTitle(statement.month)).")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Spacing.s4)
+                        .accessibilityIdentifier("statement.empty")
+                } else {
+                    StatementSoldSection(channels: statement.byChannel, refunded: statement.totals.refundedCents > 0)
+                    StatementAddsUpSection(totals: statement.totals)
+                }
+            }
+            .placeColumn(.leading, order: 0)
+            if hasMore {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    more(statement, noSales: noSales)
+                }
+                // In one column the gap is the stack's own; beside the other column it is left out.
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+            }
+        }
+    }
+
+    /// The payouts, gift cards, the month's mail campaigns and its new customers.
+    @ViewBuilder
+    private func more(_ statement: BusinessStatementDTO, noSales: Bool) -> some View {
+        if !noSales {
             StatementPayoutsSection(payouts: statement.payouts, waitingCents: statement.totals.waitingCents)
         }
         if let gifts = statement.giftCardOrders, gifts.orders > 0 {
@@ -226,6 +259,9 @@ struct StatementNewCustomersSheet: View {
     let month: String
     let customers: [BusinessStatementDTO.NewCustomer]
     @Environment(\.dismiss) private var dismiss
+    /// The iPad card's height: the bar and the line above the list, and one row per customer, at the default text size.
+    @ScaledMetric(relativeTo: .body) private var chromeHeight: CGFloat = 140
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 70
 
     var body: some View {
         NavigationStack {
@@ -264,8 +300,8 @@ struct StatementNewCustomersSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: chromeHeight + rowHeight * CGFloat(customers.count))
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("statementNewCustomers.sheet")
     }
 

@@ -74,6 +74,8 @@ final class PlanComposerModel {
     var postError: String?
     private(set) var posted: PlanDetailDTO?
     private(set) var previewArea: String?
+    /// The place `previewArea` was read for.
+    private var previewAreaPlace: String?
     private(set) var hostName = "You"
     var hostedAgainFrom: String?
     /// "Pulse, reinvented" "Want to come?": the person's own Moment the plan starts from; it posts on the Moment's route.
@@ -207,23 +209,32 @@ final class PlanComposerModel {
 
     func loadPreviewArea() async {
         guard let point = placePoint else { return }
+        // Another place's area never stands in for this one's.
+        let place = "\(point.latitude),\(point.longitude)"
+        if previewAreaPlace != place {
+            previewAreaPlace = place
+            previewArea = nil
+        }
         if let reply: GeoReverseResponse = try? await api.request(GeoEndpoints.reverse(
             latitude: point.latitude,
             longitude: point.longitude
         )),
-            let city = reply.normalized.city, !city.isEmpty {
+            // Another place may have been picked while this one's area was read.
+            previewAreaPlace == place, let city = reply.normalized.city, !city.isEmpty {
             previewArea = "Near \(city)"
         }
     }
 
     func post() async -> Bool {
+        // Set before the first wait: finding where the person is can take 4 seconds, and a second tap posted the plan twice.
+        guard !isPosting else { return false }
+        isPosting = true
+        defer { isPosting = false }
+        postError = nil
         guard problem == nil, let body = await makeBody() else {
             postError = problem ?? "Choose a place."
             return false
         }
-        isPosting = true
-        postError = nil
-        defer { isPosting = false }
         do {
             let reply: PlanCreatedResponse = if let fromMoment {
                 try await api.request(MomentPlanEndpoints.start(momentId: fromMoment, body), as: MomentPlanStartedResponse.self).plan

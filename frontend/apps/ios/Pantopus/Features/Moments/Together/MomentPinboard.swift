@@ -141,16 +141,14 @@ final class PinboardPrompt {
     /// How the board looked before its piece played: it opens again in it, not in the viewer's dark that may linger on
     /// the screen as the viewer leaves. Nil the rest of the time.
     private(set) var returnScheme: ColorScheme?
-    /// The new Pulse's window over the map, while it is on a screen wide enough for one (PHASE-6 §8 O): a board opens
-    /// in it, and its pieces play in it.
-    @ObservationIgnored weak var window: ReinventedPostWindowModel?
 
     func isPiece(_ model: MomentsViewerModel) -> Bool {
         piece == ObjectIdentifier(model)
     }
 
-    /// A tap on a piece of the board `startId`, read and ready to play; `scheme` is how the board looks now.
-    func play(_ session: MomentsWatchSession, from startId: String, scheme: ColorScheme) {
+    /// A tap on a piece of the board `startId`, read and ready to play; `scheme` is how the board looks now, `window` the
+    /// one over the map it shows in, if any: its pieces play there.
+    func play(_ session: MomentsWatchSession, from startId: String, scheme: ColorScheme, in window: ReinventedPostWindowModel?) {
         piece = ObjectIdentifier(session.model)
         if let window, window.board != nil {
             window.play(session)
@@ -201,10 +199,11 @@ final class PinboardPrompt {
         piece = nil
     }
 
-    /// A Moment of a pinboard opens the board (switch on); anything else opens as before.
-    func opens(_ moment: MomentDTO) -> Bool {
+    /// A Moment of a pinboard opens the board (switch on), in that Pulse's own window over the map on a screen wide enough
+    /// for one (PHASE-6 §8 O); anything else opens as before.
+    func opens(_ moment: MomentDTO, in window: ReinventedPostWindowModel) -> Bool {
         guard PulseReinventedFlags.shared.isOn, let board = moment.together.pinboard else { return false }
-        if window?.open(board: board.startId) == true { return true }
+        if window.open(board: board.startId) { return true }
         fromList = Open(id: board.startId)
         return true
     }
@@ -225,16 +224,17 @@ final class PinboardPrompt {
 /// Pulse's list opens a pinboard here (`ReinventedPulseView`).
 struct MomentPinboardListSheet: ViewModifier {
     @State private var prompt = PinboardPrompt.shared
+    @Environment(\.appSceneID) private var sceneID
     @State private var viewer = ReinventedViewerPresenter.shared
 
     func body(content: Content) -> some View {
         content
             .sheet(
-                item: $prompt.fromList,
+                item: AppScenes.shared.oneWindow($prompt.fromList, "moments.pinboard.list", in: sceneID),
                 onDismiss: { prompt.boardClosed() },
                 content: { open in
                     MomentPinboardView(id: open.id) { prompt.addPiece(to: $0) }
-                        .presentationDetents([.large])
+                        .presentationSizingPageOnIPad()
                         .presentationDragIndicator(.visible)
                         .preferredColorScheme(prompt.returnScheme)
                 }
@@ -246,6 +246,8 @@ struct MomentPinboardListSheet: ViewModifier {
 /// The pinboard: its prompt, who started it, its pieces newest first, and "Add your piece" while it is open.
 struct MomentPinboardView: View {
     let id: String
+    /// The new Pulse's window over the map, when the board shows in it.
+    var window: ReinventedPostWindowModel?
     let onAdd: (PinboardDTO) -> Void
     @State private var board: PinboardDTO?
     @State private var failed = false
@@ -255,7 +257,12 @@ struct MomentPinboardView: View {
     /// A piece that has ended for everyone: it stays, so it opens as its kept card (`MomentPinboardKeptPiece`).
     @State private var endedPiece: PinboardDTO.Piece?
     @State private var prompt = PinboardPrompt.shared
+    @Environment(\.appSceneID) private var sceneID
     @Environment(\.colorScheme) private var colorScheme
+
+    private var overBoard: Binding<MomentsWatchSession?> {
+        Binding(get: { prompt.overBoard }, set: { if $0 == nil { prompt.closeOverBoard() } })
+    }
 
     var body: some View {
         ScrollView {
@@ -289,7 +296,7 @@ struct MomentPinboardView: View {
         .accessibilityIdentifier("together.pinboard")
         // Over a viewer the piece plays over the board (from the list it plays in the Pulse tab's viewer instead).
         .sheet(
-            item: Binding(get: { prompt.overBoard }, set: { if $0 == nil { prompt.closeOverBoard() } }),
+            item: AppScenes.shared.oneWindow(overBoard, "moments.pinboard.piece", in: sceneID),
             onDismiss: { prompt.overBoardGone() },
             content: { session in
                 MomentsViewer(
@@ -302,7 +309,7 @@ struct MomentPinboardView: View {
                     onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
                     onClose: { prompt.closeOverBoard() }
                 )
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationBackground(.black)
             }
         )
@@ -310,8 +317,9 @@ struct MomentPinboardView: View {
         .background {
             Color.clear.sheet(item: $endedPiece) { piece in
                 MomentPinboardKeptPiece(piece: piece, prompt: board?.prompt ?? "") { endedPiece = nil }
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
+                    // Page-wide on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns), and as
+                    // tall as they are.
+                    .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
             }
         }
     }
@@ -346,7 +354,9 @@ struct MomentPinboardView: View {
     }
 
     private func pieces(_ pieces: [PinboardDTO.Piece]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone (288–408 pt inside the sheet's margins); as many as fit in the page-sized sheet on
+        // an iPad and on the open Duo.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: Spacing.s2)], spacing: Spacing.s2) {
             ForEach(pieces) { piece in
                 Button { open(piece) } label: { tile(piece) }
                     .buttonStyle(.plain)
@@ -394,7 +404,7 @@ struct MomentPinboardView: View {
                 if case let .signedIn(user) = AuthManager.shared.state { me = user.id }
                 let ring = MomentRingDTO(moment: moment, mine: moment.author.id == me)
                 let session = MomentsWatchSession(request: MomentsWatchRequest(rings: [ring], start: 0, newOnly: false)) { _ in }
-                prompt.play(session, from: startId, scheme: colorScheme)
+                prompt.play(session, from: startId, scheme: colorScheme, in: window)
             } catch {
                 let failure = error as? MomentsFailure
                 // Ended for everyone, a piece still stays (LEAD-9 16:2x): its kept card, never "ended".
@@ -431,6 +441,7 @@ struct MomentPinboardView: View {
 struct MomentPinboardChip: View {
     let model: MomentsViewerModel
     @State private var prompt = PinboardPrompt.shared
+    @Environment(\.appSceneID) private var sceneID
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
@@ -454,14 +465,14 @@ struct MomentPinboardChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the pinboard's pieces")
             .accessibilityIdentifier("moments.viewer.pinboard")
-            .sheet(item: $prompt.inViewer) { open in
+            .sheet(item: AppScenes.shared.oneWindow($prompt.inViewer, "moments.pinboard.viewer", in: sceneID)) { open in
                 MomentPinboardView(id: open.id) { board in
                     model.close()
                     // The Pulse tab presents the Studio: from a viewer over another tab nothing opened until Pulse did.
                     if rootTabs?.selected != RootTab.pulseHome { rootTabs?.selected = RootTab.pulseHome }
                     prompt.addPiece(to: board)
                 }
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
             }
         }

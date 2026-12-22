@@ -13,23 +13,18 @@ import UIKit
 
 @MainActor
 enum AppWindow {
-    /// The app's window height, or nil before its scene is up.
+    /// The height of the app's window (the one in use, of several on an iPad), or nil before its scene is up.
     static var height: CGFloat? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        return scene?.coordinateSpace.bounds.height
+        AppScenes.current?.coordinateSpace.bounds.height
     }
 
     /// Whatever is on top now (a sheet over a cover over a tab), to present over.
     @MainActor static var topViewController: UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-        let windowScene = (scenes.first { $0.activationState == .foregroundActive } as? UIWindowScene)
-            ?? scenes.first as? UIWindowScene
-        let window = windowScene?.windows.first { $0.isKeyWindow } ?? windowScene?.windows.first
-        return window?.rootViewController.map(topMost)
+        AppScenes.currentWindow?.rootViewController.map(topMost)
     }
 
-    @MainActor private static func topMost(of controller: UIViewController) -> UIViewController {
+    /// What is on top of `controller` (a sheet over a cover over a tab): to present over, in that controller's window.
+    @MainActor static func topMost(of controller: UIViewController) -> UIViewController {
         if let presented = controller.presentedViewController { return topMost(of: presented) }
         if let nav = controller as? UINavigationController, let visible = nav.visibleViewController { return topMost(of: visible) }
         if let tab = controller as? UITabBarController, let selected = tab.selectedViewController { return topMost(of: selected) }

@@ -46,7 +46,7 @@ struct MessageTemplateLibraryView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .bottomTrailing) { fab }
-        .overlay(alignment: .bottom) { toast }
+        .overlay(alignment: .bottom) { toast.besideFold() }
         .task { await model.load() }
         .task(id: model.actionError) {
             // Android-parity auto-dismiss (2.2s warning AutoToast).
@@ -101,8 +101,17 @@ struct MessageTemplateLibraryView: View {
     private var loadedBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if !model.visibleStarters.isEmpty { starterGroup }
-                myTemplatesGroup
+                // Where the screen holds two phone-wide columns: the starters beside your own templates; elsewhere
+                // one column in this order.
+                WideColumns {
+                    if !model.visibleStarters.isEmpty { starterGroup.schedulingSection(.leading, order: 0, spacing: 18) }
+                    myTemplatesGroup.schedulingSection(
+                        .trailing,
+                        order: 1,
+                        spacing: 18,
+                        isFirst: model.visibleStarters.isEmpty
+                    )
+                }
                 Color.clear.frame(height: 80)
             }
             .padding(.horizontal, Spacing.s3)

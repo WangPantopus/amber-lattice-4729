@@ -28,6 +28,9 @@ struct QuoteDetailSheet: View {
         book.card(id: quoteId) ?? detail?.card
     }
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 640
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -68,7 +71,8 @@ struct QuoteDetailSheet: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteDetail")
         // Read again when the card changes (a deposit paid, accepted elsewhere): what is owed goes with it.
         .task(id: card) {

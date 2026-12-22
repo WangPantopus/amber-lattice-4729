@@ -11,6 +11,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import SwiftUI
 import UIKit
 
 extension HolidayCardFlowViewModel {
@@ -168,5 +169,71 @@ enum CardPhotoCrop {
             width: max(0, (size.width * scale - place.width) / 2),
             height: max(0, (size.height * scale - place.height) / 2)
         )
+    }
+}
+
+extension HolidayCardPhotoCardSpec.Shape {
+    var title: String {
+        switch id {
+        case "portrait": "Portrait"
+        case "square": "Square"
+        case "landscape": "Landscape"
+        default: id.capitalized
+        }
+    }
+}
+
+/// The photo's place: a rectangle, Winter Arch's rounded top, or a style's mask, over the window inside the cut.
+struct PhotoPlaceShape: Shape {
+    let window: CGRect
+    let frame: CardPhotoFrame
+    let style: CardPhotoStyle?
+    let u: CGFloat
+
+    func path(in _: CGRect) -> Path {
+        CardPhotoFrontLayout.outline(window, frame: frame, style: style, u: u)
+    }
+}
+
+/// "Make a photo card" under the Pick a card heading: one quiet cream-paper pill with a small frame.
+struct HolidayCardPhotoCardPill: View {
+    /// "photo card", or the server's name for the year-round one.
+    var name = "photo card"
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.s2) {
+                Icon(.image, size: 16, strokeWidth: 1.8, color: MailPaper.cardTextSoft)
+                Text("Make \(HolidayCardWords.withArticle(name).lowercased())")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(MailPaper.cardText)
+            }
+            .padding(.horizontal, Spacing.s4)
+            .frame(minHeight: 40)
+            .background(MailPaper.cardNote, in: Capsule())
+            .overlay(Capsule().strokeBorder(MailPaper.cardRowEdge, lineWidth: 1))
+            .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("sendCardMakePhotoCard")
+    }
+}
+
+/// The studio over the send flow while "Make a photo card" is open.
+struct HolidayCardPhotoStudioCover: ViewModifier {
+    @Bindable var viewModel: HolidayCardFlowViewModel
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(isPresented: Binding(
+            get: { viewModel.makesPhotoCard && viewModel.photoCardSpec != nil },
+            set: { if !$0 { viewModel.makesPhotoCard = false } }
+        )) {
+            if let spec = viewModel.photoCardSpec {
+                HolidayCardPhotoStudio(viewModel: viewModel, spec: spec, year: viewModel.photoCardYear)
+            }
+        }
     }
 }

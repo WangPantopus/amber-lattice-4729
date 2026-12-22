@@ -46,6 +46,7 @@ public struct AddGuestFormView: View {
                 AddGuestFormContent(viewModel: viewModel)
             }
         )
+        .livePreview { AddGuestPreview(viewModel: viewModel) }
         .hidesTabBar()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("addGuestForm")
@@ -201,7 +202,7 @@ private struct GuestDateRangeSheet: View {
             .accessibilityIdentifier("customRange_done")
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
     }
 }
 

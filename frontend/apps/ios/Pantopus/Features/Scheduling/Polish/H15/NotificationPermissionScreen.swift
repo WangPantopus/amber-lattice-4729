@@ -21,6 +21,7 @@ struct NotificationPermissionScreenView: View {
 
     var body: some View {
         NotificationChannelPromptView(viewModel: viewModel, showsCloseButton: false)
+            .readableColumnBesideFold()
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.onAppear() }

@@ -46,15 +46,26 @@ public final class CeremonialMailViewModel: WizardModel {
 
     private let api: APIClient
     private let multipart: MultipartUploader
+    /// The letter the assistant wrote that the wizard opened on.
+    private let draft: AILetterDraft?
     private var lastSearchTask: Task<Void, Never>?
     private var isSubmitting: Bool = false
 
+    /// `draft` ("Open in Mail" in the Pantopus AI thread): who it is to (a row of the recipient search, as picking them
+    /// by hand gives), the kind of letter and the letter. The address step, paper, ink, seal and "Seal and send" stay
+    /// the writer's.
     init(
         api: APIClient = .shared,
-        multipart: MultipartUploader = .shared
+        multipart: MultipartUploader = .shared,
+        draft: AILetterDraft? = nil
     ) {
         self.api = api
         self.multipart = multipart
+        self.draft = draft
+        guard let draft else { return }
+        selectRecipient(draft.recipient)
+        intent = draft.intent ?? .sayHello
+        bodyText = draft.body
     }
 
     // MARK: - Step 1: decide
@@ -274,7 +285,13 @@ public final class CeremonialMailViewModel: WizardModel {
 
     private var stepDirty: Bool {
         switch step {
-        case .decide: selectedRecipient != nil || !recipientQuery.isEmpty
+        // The assistant's draft as it came isn't the writer's own change: it is still in the thread.
+        case .decide:
+            if let draft {
+                selectedRecipient != draft.recipient || bodyText != draft.body
+            } else {
+                selectedRecipient != nil || !recipientQuery.isEmpty
+            }
         case .verify, .compose, .commit: true
         case .success: false
         }
@@ -349,5 +366,31 @@ public final class CeremonialMailViewModel: WizardModel {
     private func displayName(_ recipient: MailRecipientDTO?) -> String {
         guard let recipient else { return "" }
         return recipient.name ?? recipient.username ?? "Recipient"
+    }
+}
+
+// MARK: - Big screens
+
+extension CeremonialMailViewModel: WizardStepNaming {
+    /// The four steps by name, listed down the left of the wizard on a big screen (`WizardShell`).
+    public var stepNames: [String] {
+        ["Porch call", "Address it", "Write it", "Seal and send"]
+    }
+
+    /// The letter as written so far, as its reader will get it: for the preview beside the step on a big screen.
+    func draftLetter(from senderName: String) -> CeremonialMailLetter {
+        CeremonialMailLetter(
+            mailId: "",
+            sender: CeremonialSenderCard(displayName: senderName, handle: nil, trustLabel: nil, avatarUrl: nil),
+            category: "letter",
+            subject: subjectFromIntent(),
+            bodyParagraphs: CeremonialMailLetter.paragraphs(in: bodyText),
+            stationery: CeremonialMailStationeryTone(wire: stationery.rawValue),
+            ink: CeremonialMailInkTone(wire: ink.rawValue),
+            seal: CeremonialMailSealTone(wire: seal.rawValue),
+            voicePostscriptUri: nil,
+            receivedAt: nil,
+            outcomeCtas: []
+        )
     }
 }

@@ -162,7 +162,7 @@ function withoutGiftFunds(tool) {
 function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
-  letterDrafts = false, cardDrafts = false, dispatch = false,
+  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false,
 } = {}) {
   const draftsFor = {
     momentDrafts: composeToolOffered('draft_moment', { momentDrafts, moments }),
@@ -192,7 +192,7 @@ function launchScopedChatInstructions({
     ...draftsFor,
     buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch }) : '',
     guide: appGuide({
-      identity, chats: chatReading(), moments, ...draftsFor,
+      identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
     }),
   });
@@ -528,6 +528,8 @@ async function streamChat({
   const playdatesRead = isFeatureEnabled('plans_playdates', viewer).catch(() => false);
   // Moments is a per-person flag: its lookups and guide exist only for people who have the tab.
   const momentsRead = isFeatureEnabled('moments', viewer).catch(() => false);
+  // "Pulse, reinvented" is per person too: the guide describes the Pulse this person has.
+  const reinventedRead = isFeatureEnabled('pulse_reinvented', viewer).catch(() => false);
   // Real-world dispatch is per person too: its tools and guide exist only for people who have it.
   const dispatchRead = isFeatureEnabled(DISPATCH_FLAG, viewer).catch(() => false);
 
@@ -609,7 +611,7 @@ async function streamChat({
   const momentsLine = momentsEnabled ? null : "- Moments: not available to them yet; don't offer or describe it.";
   // The guide describes the phones first; someone on the web hears where things are on the web.
   const webLine = clientKind === 'web'
-    ? '- They are using the web app, not a phone. When you say where something is, say where it is on the web, as HOW PANTOPUS WORKS describes it: in the sidebar, or on their profile (the Wallet, My homes, Support trains, My tasks). Never tell them to tap a tab or open the side menu. The web has no Suggestions from Pantopus switch: briefings and suggestions arrive on the phones.'
+    ? '- They are using the web app, not a phone. When you say where something is, say where it is on the web, as HOW PANTOPUS WORKS describes it: in the sidebar, or on their profile (Support trains, My tasks, Saved places). Never tell them to tap a tab or open the side menu. The web has no Suggestions from Pantopus switch: briefings and suggestions arrive on the phones.'
     : null;
   const context = {
     timeZone: homeContext.timeZone,
@@ -693,6 +695,9 @@ async function streamChat({
     momentDrafts: shown.has('moment'),
     letterDrafts: shown.has('letter'),
     cardDrafts: shown.has('christmas_card'),
+    // The side menu of December 20, 2026: apps that have it list "new_menu"; the web always does. Without it, the older rows.
+    newMenu: clientKind === 'web' || shown.has('new_menu'),
+    reinvented: await reinventedRead,
     // Real-world dispatch: the person has it and this app shows its cards.
     dispatch: toolContext.dispatchEnabled,
   };

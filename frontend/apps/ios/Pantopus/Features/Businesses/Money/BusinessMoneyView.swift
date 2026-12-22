@@ -19,7 +19,6 @@ public struct BusinessMoneyView: View {
     @State private var sendModel: BusinessSendViewModel?
     @State private var paymentTarget: MoneyPaymentTarget?
     @State private var voidTarget: BusinessInvoiceRow?
-    @State private var shareItem: MoneyShareItem?
 
     private let onOpenInvoices: @MainActor () -> Void
     private let onOpenStatement: @MainActor () -> Void
@@ -75,9 +74,6 @@ public struct BusinessMoneyView: View {
                     paymentId: target.id,
                     canRefund: viewModel.canRefund
                 ) { Task { await viewModel.refresh() } }
-            }
-            .sheet(item: $shareItem) { item in
-                SystemShareSheet(items: item.items)
             }
             .confirmationDialog(
                 voidTarget?.voidWords.title ?? "Void invoice?",
@@ -172,15 +168,25 @@ public struct BusinessMoneyView: View {
                         payoutsBanner
                             .padding(.top, Spacing.s3)
                     }
-                    invoicesSection
-                    if viewModel.showsPayments {
-                        BusinessMoneyPaymentsSection(viewModel: viewModel) { paymentTarget = MoneyPaymentTarget(id: $0) }
+                    // On a wide window: invoices in one column, payments and the rest beside them, under the overview.
+                    // Elsewhere one column, in this order, as on a phone.
+                    WideColumns {
+                        invoicesSection
+                            .placeColumn(.leading, order: 0)
+                        VStack(alignment: .leading, spacing: Spacing.s0) {
+                            if viewModel.showsPayments {
+                                BusinessMoneyPaymentsSection(viewModel: viewModel) { paymentTarget = MoneyPaymentTarget(id: $0) }
+                            }
+                            moreSection
+                        }
+                        .placeColumn(.trailing, order: 1)
                     }
-                    moreSection
                 }
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins(Spacing.s4)
                 .padding(.bottom, Spacing.s10)
             }
+            // On a window that holds two columns the hub takes the window's whole width (`WideColumns`).
+            .wideColumnsScreen()
         }
     }
 
@@ -236,10 +242,8 @@ public struct BusinessMoneyView: View {
                             showsPayLinks: viewModel.showsPayLinks,
                             showsExtras: true,
                             onVoid: voidAction,
-                            onOpenPayment: openPaymentAction,
-                            onCopied: { viewModel.toast = ToastMessage(text: "Link copied.", kind: .success) },
-                            onShare: { shareItem = $0 }
-                        )
+                            onOpenPayment: openPaymentAction
+                        ) { viewModel.toast = ToastMessage(text: "Link copied.", kind: .success) }
                     }
                 }
             }

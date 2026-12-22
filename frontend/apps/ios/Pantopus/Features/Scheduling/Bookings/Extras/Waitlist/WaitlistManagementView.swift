@@ -55,7 +55,9 @@ struct WaitlistManagementView: View {
 
     private var loaded: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            // Where the screen holds two phone-wide columns: the numbered waitlist on the left, the capacity beside
+            // it; elsewhere one column in this order.
+            WideColumns {
                 CapacityHeaderCard(
                     filled: viewModel.displayedFilled,
                     total: viewModel.seatTotal,
@@ -63,12 +65,12 @@ struct WaitlistManagementView: View {
                     accent: theme.accent
                 )
                 .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s3)
+                .schedulingSection(.trailing, order: 0)
 
                 ExtrasOverline(text: viewModel.sectionOverline)
                     .padding(.horizontal, Spacing.s4 + 2)
-                    .padding(.top, Spacing.s4)
                     .padding(.bottom, Spacing.s2 + 1)
+                    .schedulingSection(.leading, order: 1)
 
                 VStack(spacing: Spacing.s2 + 1) {
                     ForEach(viewModel.entries) { person in
@@ -87,13 +89,15 @@ struct WaitlistManagementView: View {
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
+                .schedulingSection(.leading, order: 2, spacing: Spacing.s0)
 
                 if let actionError = viewModel.actionError {
                     ExtrasInlineError(message: actionError)
                         .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s3)
+                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
             }
+            .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s8)
         }
     }

@@ -11,6 +11,10 @@ import SwiftUI
 @MainActor
 struct PunchCardSetupView: View {
     @State private var model: PunchCardSetupModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The screen's width, for the side-by-side layout on a wide window.
+    @State private var width: CGFloat = 0
+    @State private var asksToDiscard = false
     private let onBack: @MainActor () -> Void
 
     init(businessId: String, onBack: @escaping @MainActor () -> Void) {
@@ -20,7 +24,7 @@ struct PunchCardSetupView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Punch card", onBack: onBack, action: nil)
+            ContentDetailTopBar(title: "Punch card", onBack: { if holdsChanges { asksToDiscard = true } else { onBack() } }, action: nil)
             content
         }
         .background(Theme.Color.appBg)
@@ -35,7 +39,17 @@ struct PunchCardSetupView: View {
         }
         .task { await model.load() }
         .toolbar(.hidden, for: .navigationBar)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // On a window that holds two columns the screen takes the window's whole width: the card beside its settings.
+        .wideColumnsScreen()
+        .swipeBackDisabled(holdsChanges)
+        .discardQuestion(isPresented: $asksToDiscard, discard: onBack)
         .accessibilityIdentifier("punchCardSetup")
+    }
+
+    /// On a big screen the menu is one tap away: it, and Back, ask before changes are dropped. A phone is as before.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && model.isDirty
     }
 
     @ViewBuilder private var content: some View {
@@ -59,22 +73,59 @@ struct PunchCardSetupView: View {
             )
             .frame(maxHeight: .infinity)
         case .loaded:
-            form
+            let wide = WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+            // A wide window: the card as customers see it stays in view on the left while its settings change on the
+            // right. The form keeps its place either way, so turning or resizing the window keeps where it was scrolled
+            // to and the field being typed in; only the card's pane comes and goes.
+            HStack(alignment: .top, spacing: Spacing.s0) {
+                if wide {
+                    previewPane
+                    Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
+                }
+                form(showsPreview: !wide)
+            }
         }
     }
 
-    private var form: some View {
-        Form {
-            Section {
-                PunchCardView(card: model.preview)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            } header: {
+    /// The live card beside the settings on a wide window.
+    private var previewPane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text("How customers see it")
-            } footer: {
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    if let stats = model.stats, stats.enrolled > 0 { Text(words(stats)) }
-                    if !model.canEdit { Text("Only people who can edit the catalog can change it.") }
+                    .font(.footnote)
+                    .textCase(.uppercase)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityAddTraits(.isHeader)
+                PunchCardView(card: model.preview)
+                previewNotes
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            .frame(maxWidth: 440, alignment: .leading)
+            .padding(Spacing.s5)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(width: max(380, (width * 0.42).rounded()))
+    }
+
+    private var previewNotes: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            if let stats = model.stats, stats.enrolled > 0 { Text(words(stats)) }
+            if !model.canEdit { Text("Only people who can edit the catalog can change it.") }
+        }
+    }
+
+    private func form(showsPreview: Bool) -> some View {
+        Form {
+            if showsPreview {
+                Section {
+                    PunchCardView(card: model.preview)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                } header: {
+                    Text("How customers see it")
+                } footer: {
+                    previewNotes
                 }
             }
             Group {

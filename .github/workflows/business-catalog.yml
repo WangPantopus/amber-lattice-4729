@@ -36,6 +36,8 @@ on:
       - scripts/business-catalog/**
       - backend/services/businessCatalog/**
       - backend/services/publicRecords/**
+      - backend/services/propertyRecords/addressKey.js
+      - backend/services/propertyRecords/compactKey.js
       - backend/config/publicRecordSources.js
       - backend/utils/poBoxDetect.js
       - backend/utils/businessTieRule.js
@@ -136,6 +138,13 @@ jobs:
       # Florida's public SFTP login (dos.fl.gov publishes it); read only once the source's terms are cleared.
       FL_SUNBIZ_SFTP_USER: ${{ secrets.FL_SUNBIZ_SFTP_USER }}
       FL_SUNBIZ_SFTP_PASSWORD: ${{ secrets.FL_SUNBIZ_SFTP_PASSWORD }}
+      # Optional compact Address Registry Parquet for build-time NAD validation (Step 4); skips cleanly if unset.
+      PROPERTY_INDEX_BUCKET: ${{ vars.PROPERTY_INDEX_BUCKET }}
+      PROPERTY_INDEX_REGION: ${{ vars.PROPERTY_INDEX_REGION }}
+      PROPERTY_INDEX_AWS_ACCESS_KEY_ID: ${{ secrets.PROPERTY_INDEX_AWS_ACCESS_KEY_ID }}
+      PROPERTY_INDEX_AWS_SECRET_ACCESS_KEY: ${{ secrets.PROPERTY_INDEX_AWS_SECRET_ACCESS_KEY }}
+      # Optional Web Data Commons schema.org LocalBusiness Parquet for stale-address repair (Step 7a); skips cleanly if unset.
+      WDC_PARQUET_S3_URI: ${{ vars.WDC_PARQUET_S3_URI }}
       # The runner has 16 GB of memory and 4 cores; DuckDB spills past this to the disk.
       BUSINESS_CATALOG_DUCK_MEMORY: 10GB
     steps:

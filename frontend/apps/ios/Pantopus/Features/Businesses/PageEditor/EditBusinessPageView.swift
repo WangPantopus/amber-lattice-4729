@@ -98,6 +98,8 @@ public struct EditBusinessPageView: View {
             onDismiss: { Task { await viewModel.refreshServices() } },
             content: {
                 BusinessCatalogView(businessId: businessId) { viewModel.showsCatalog = false }
+                    // A whole section in a sheet: page-sized on an iPad; phones keep their sheet.
+                    .presentationSizingPageOnIPad()
             }
         )
         .alert(
@@ -141,8 +143,7 @@ public struct EditBusinessPageView: View {
                 onCancel: { viewModel.closeCancelled() },
                 onConfirm: { await viewModel.closeBusiness() }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             .interactiveDismissDisabled(viewModel.isClosing)
         }
         .onChange(of: viewModel.didClose) { _, closed in
@@ -434,7 +435,10 @@ public struct EditBusinessPageLoadedView: View {
             )
             stripUnderTopBar
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
+                // On a wide window: who the business is (pictures, name, description) and how to reach it (contact,
+                // location) in one column, its hours, services and the page's state beside them. Elsewhere one column,
+                // in this order, as on a phone.
+                WideColumns {
                     EditBusinessBannerLogoEditor(
                         banner: content.banner,
                         logo: content.logo,
@@ -443,27 +447,40 @@ public struct EditBusinessPageLoadedView: View {
                     )
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s4)
+                    .placeColumn(.leading, order: 0)
 
                     nameAndTaglineSection
                         .disabled(!canEditProfile)
+                        .sectionGap(.leading, order: 1)
                     descriptionSection
                         .disabled(!canEditProfile)
+                        .sectionGap(.leading, order: 2)
+                    // Beside the pictures it starts level with them.
                     hoursSection
+                        .padding(.top, Spacing.s5)
+                        .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5 - Spacing.s4)
                     servicesSection
+                        .sectionGap(.trailing, order: 4)
                     // No gallery backend yet: the Gallery section only held add
                     // tiles that did nothing, so it stays hidden until one exists.
                     contactSection
                         .disabled(!canEditProfile)
+                        .sectionGap(.leading, order: 5)
                     locationSection
                         .disabled(!canEditProfile || !canEditLocation)
+                        .sectionGap(.leading, order: 6)
                     if let onUnpublish {
                         unpublishSection(onUnpublish)
+                            .sectionGap(.trailing, order: 7)
                     }
                     if let onCloseBusiness {
                         closeBusinessSection(onCloseBusiness)
+                            .sectionGap(.trailing, order: 8)
                     }
                 }
             }
+            // On a window that holds two columns the editor takes the window's whole width (`WideColumns`).
+            .wideColumnsScreen()
             .contentMargins(.bottom, Spacing.s4, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
@@ -835,6 +852,13 @@ private struct EditBusinessTopBar: View {
 }
 
 // MARK: - Section wrapper
+
+private extension View {
+    /// A section after the first, with the gap the one-column stack had above it, in its column on a wide window.
+    func sectionGap(_ column: PlaceColumn, order: Int) -> some View {
+        padding(.top, Spacing.s5).placeColumn(column, order: order)
+    }
+}
 
 private struct EditBusinessSection<Content: View>: View {
     let overline: String

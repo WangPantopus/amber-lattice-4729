@@ -50,14 +50,18 @@ struct BookingLandingView: View {
 
     // MARK: - Landing scaffold (banner + header + middle + footer)
 
-    private func landing(_ page: PublicPageView, @ViewBuilder middle: () -> some View) -> some View {
+    private func landing(_ page: PublicPageView, @ViewBuilder middle: @escaping () -> some View) -> some View {
         let ownerType = page.ownerType
         return ScrollView {
             VStack(spacing: Spacing.s0) {
                 banner(ownerType)
-                VStack(spacing: Spacing.s3) {
+                // Where the screen holds two phone-wide columns: the host's card on the left, the services and
+                // packages on the right, both over the banner; elsewhere one column in this order.
+                WideColumns {
                     headerCard(page, ownerType: ownerType)
-                    middle()
+                        .schedulingSection(.leading, order: 0, spacing: Spacing.s3, alignment: .center)
+                    Group { middle() }
+                        .schedulingSection(.trailing, order: 1, spacing: Spacing.s3, alignment: .center)
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, -34) // overlap the banner
@@ -219,7 +223,7 @@ struct BookingLandingView: View {
             .padding(.top, Spacing.s2)
             Spacer(minLength: Spacing.s0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .overlay(alignment: .topLeading) { backButton }
     }

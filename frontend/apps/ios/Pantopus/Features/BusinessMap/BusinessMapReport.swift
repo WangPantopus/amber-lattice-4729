@@ -60,3 +60,179 @@ struct BusinessMapReportDialog: ViewModifier {
         }
     }
 }
+
+/// Lightweight sheet for suggesting a missing physical commercial storefront (`POST /api/businesses/listings/submissions`,
+/// business-catalog-v2 Step 6a). Server blocks residential addresses and duplicates within 100 m before admin review.
+struct BusinessMapSuggestSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var group: BusinessMapGroup = .foodDrink
+    @State private var street = ""
+    @State private var city = ""
+    @State private var stateCode = ""
+    @State private var zipcode = ""
+    @State private var phone = ""
+    @State private var website = ""
+    @State private var note = ""
+    @State private var sending = false
+    @State private var errorMessage: String?
+    @State private var submittedName: String?
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
+
+    init(initialName: String? = nil) {
+        _name = State(initialValue: initialName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+    }
+
+    private var cleanState: String {
+        stateCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    }
+
+    private var cleanZip: String {
+        zipcode.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isReady: Bool {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
+            && street.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3
+            && city.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
+            && cleanState.count == 2 && cleanState.allSatisfy(\.isLetter)
+            && cleanZip.count == 5 && cleanZip.allSatisfy(\.isNumber)
+    }
+
+    var body: some View {
+        NavigationStack {
+            if let submittedName {
+                VStack(spacing: Spacing.s4) {
+                    Spacer()
+                    Icon(.store, size: 36, strokeWidth: 2, color: Theme.Color.primaryTint)
+                    Text("Thanks for suggesting \(submittedName)")
+                        .pulseFont(sized: 18, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .multilineTextAlignment(.center)
+                    Text("We review each suggestion to confirm it\u{2019}s a public commercial storefront before adding it to the map.")
+                        .pulseFont(sized: 14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, Spacing.s5)
+                    Button("Done") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                        .padding(.top, Spacing.s2)
+                    Spacer()
+                }
+                .padding(Spacing.s5)
+                .navigationTitle("Suggest a business")
+                .navigationBarTitleDisplayMode(.inline)
+            } else {
+                Form {
+                    Section {
+                        TextField("Business name", text: $name)
+                            .textInputAutocapitalization(.words)
+                        Picker("Category", selection: $group) {
+                            ForEach(BusinessMapGroup.allCases) { item in
+                                Text(item == .other ? "Other business" : item.label).tag(item)
+                            }
+                        }
+                    } footer: {
+                        Text("Only public commercial storefronts can be suggested. Residential addresses are not listed.")
+                    }
+
+                    Section("Storefront address") {
+                        TextField("Street address (e.g. 1700 Main St)", text: $street)
+                            .textContentType(.streetAddressLine1)
+                        TextField("City", text: $city)
+                            .textContentType(.addressCity)
+                        HStack(spacing: Spacing.s3) {
+                            TextField("State (WA)", text: $stateCode)
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .onChange(of: stateCode) { _, next in
+                                    let letters = String(next.uppercased().filter(\.isLetter).prefix(2))
+                                    if letters != next { stateCode = letters }
+                                }
+                            TextField("ZIP (98671)", text: $zipcode)
+                                .keyboardType(.numberPad)
+                                .onChange(of: zipcode) { _, next in
+                                    let digits = String(next.filter(\.isNumber).prefix(5))
+                                    if digits != next { zipcode = digits }
+                                }
+                        }
+                    }
+
+                    Section("Optional details") {
+                        TextField("Phone", text: $phone)
+                            .keyboardType(.phonePad)
+                        TextField("Website (https://…)", text: $website)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        TextField("Note (optional)", text: $note, axis: .vertical)
+                            .lineLimit(2...4)
+                    }
+
+                    if let errorMessage {
+                        Section {
+                            Text(errorMessage)
+                                .pulseFont(sized: 13, weight: .medium)
+                                .foregroundStyle(Theme.Color.errorSolid)
+                        }
+                    }
+                }
+                .navigationTitle("Suggest a business")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(sending ? "Sending…" : "Submit") { submit() }
+                            .disabled(!isReady || sending)
+                    }
+                }
+            }
+        }
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
+        .accessibilityIdentifier("businessMap.suggestSheet")
+    }
+
+    private func submit() {
+        guard isReady, !sending else { return }
+        sending = true
+        errorMessage = nil
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimOrNil: (String) -> String? = { value in
+            let t = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : t
+        }
+        let body = BusinessListingSubmissionBody(
+            name: trimmedName,
+            categoryGroup: group.rawValue,
+            street: street.trimmingCharacters(in: .whitespacesAndNewlines),
+            city: city.trimmingCharacters(in: .whitespacesAndNewlines),
+            state: cleanState,
+            zipcode: cleanZip,
+            phone: trimOrNil(phone),
+            website: trimOrNil(website),
+            note: trimOrNil(note)
+        )
+        Task { @MainActor in
+            defer { sending = false }
+            do {
+                _ = try await APIClient.shared.request(
+                    BusinessMapEndpoints.submitMissingBusiness(body),
+                    as: BusinessListingSubmissionResponse.self
+                )
+                submittedName = trimmedName
+            } catch let apiError as APIError {
+                if case let .clientError(_, message) = apiError, let message, !message.isEmpty {
+                    errorMessage = message
+                } else {
+                    errorMessage = "Could not send your suggestion. Check the address and try again."
+                }
+            } catch {
+                errorMessage = "Could not send your suggestion. Try again."
+            }
+        }
+    }
+}

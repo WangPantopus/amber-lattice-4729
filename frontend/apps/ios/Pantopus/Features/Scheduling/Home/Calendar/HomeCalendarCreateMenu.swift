@@ -87,7 +87,6 @@ struct HomeCalendarCreateMenu: View {
         }
         .padding(.horizontal, Spacing.s2)
         .padding(.bottom, Spacing.s4)
-        .presentationDetents([.height(340)])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.height(340)], dragIndicator: .visible)
     }
 }

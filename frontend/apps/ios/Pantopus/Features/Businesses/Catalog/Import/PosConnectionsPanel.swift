@@ -32,7 +32,17 @@ struct PosConnectionsPanel: View {
                 StorefrontNotice(icon: .wifiOff, text: message, tone: .error)
                 GhostButton(title: "Try again") { await model.load() }
             case .loaded:
-                ForEach(model.providers) { provider in card(provider) }
+                // One card a row on every iPhone, and in a wide import sheet, where it is one of two columns; two across
+                // where there is room (about 608 pt in the import sheet on an upright iPad and the open Duo). No grid
+                // without providers: an empty grid still adds the stack's spacing.
+                if !model.providers.isEmpty {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
+                        spacing: Spacing.s3
+                    ) {
+                        ForEach(model.providers) { provider in card(provider) }
+                    }
+                }
                 Text(
                     "Prices and what's sold out follow your POS. Orders sent to it carry a first name and the order number, nothing else."
                 )

@@ -13,13 +13,14 @@
 import SwiftUI
 import UIKit
 
-/// How far down its page the reader scrolled, as a share of the page's height: a fold re-wraps the page at another
+/// How far down its page the reader scrolled, as a share of its body's height: a fold re-wraps the page at another
 /// width, and the same share keeps about the same part of it in view. Kept by a screen's model; the page applies
 /// `keepsScrollPlace(_:)`.
 @MainActor
 public final class ScrollPlace {
-    /// 0 at the top of the page.
-    fileprivate var share: CGFloat = 0
+    /// From the top of the page's body: 0 there, 1 at its end, and under 0 in a header above it (-1 at the header's top).
+    /// Nil at the top of the page.
+    fileprivate var share: CGFloat?
 
     public init() {}
 }
@@ -27,10 +28,12 @@ public final class ScrollPlace {
 public extension View {
     /// For the content of a vertical `ScrollView`: notes in `place` where the reader scrolls to, opens a new screen
     /// for the same model there, and goes back there when the page changes width. Nil does nothing.
+    /// `bodyTop`: how far down the body starts, for a page whose header moves out of it on a wide screen: the place is
+    /// kept in the body then, and one in the header is the body's top where the header is gone.
     @ViewBuilder
-    func keepsScrollPlace(_ place: ScrollPlace?) -> some View {
+    func keepsScrollPlace(_ place: ScrollPlace?, bodyTop: CGFloat = 0) -> some View {
         if let place {
-            modifier(KeepsScrollPlace(place: place))
+            modifier(KeepsScrollPlace(place: place, bodyTop: bodyTop))
         } else {
             self
         }
@@ -39,6 +42,7 @@ public extension View {
 
 private struct KeepsScrollPlace: ViewModifier {
     let place: ScrollPlace
+    let bodyTop: CGFloat
     @State private var page = ScrollPlacePage()
 
     func body(content: Content) -> some View {
@@ -48,6 +52,7 @@ private struct KeepsScrollPlace: ViewModifier {
                     .frame(width: 0, height: 0)
                     .accessibilityHidden(true)
             }
+            .onChange(of: bodyTop, initial: true) { _, top in page.bodyTop = top }
             // The page moves as it scrolls. Only the reader's scrolling counts: a fold lays the old screen out at
             // the new size before it goes, which moves its page too.
             .onGeometryChange(for: CGFloat.self) { proxy in
@@ -69,6 +74,7 @@ private struct KeepsScrollPlace: ViewModifier {
 @MainActor
 private final class ScrollPlacePage {
     weak var scrollView: UIScrollView?
+    var bodyTop: CGFloat = 0
 
     /// A finger is on the page, or the page is still moving from a flick.
     private var isScrolledByReader: Bool {
@@ -77,22 +83,29 @@ private final class ScrollPlacePage {
     }
 
     func note(in place: ScrollPlace) {
-        guard isScrolledByReader, let scrollView, scrollView.contentSize.height > 0 else { return }
+        guard isScrolledByReader, let scrollView, scrollView.contentSize.height > bodyTop else { return }
         let offset = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
-        place.share = max(0, offset) / scrollView.contentSize.height
+        if offset <= 0 {
+            place.share = nil
+        } else if offset < bodyTop {
+            place.share = offset / bodyTop - 1
+        } else {
+            place.share = (offset - bodyTop) / (scrollView.contentSize.height - bodyTop)
+        }
     }
 
     /// Scrolls the page to `place` over its first frames (a new screen lays out over a few), unless the reader is
     /// scrolling it.
     func returnTo(_ place: ScrollPlace) async {
-        guard place.share > 0 else { return }
         for delayMs: UInt64 in [16, 80, 250] {
             try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
-            guard !Task.isCancelled, !isScrolledByReader else { return }
-            guard let scrollView, scrollView.contentSize.height > 0 else { continue }
+            // Read each time: the reader may have scrolled and let go in between.
+            guard !Task.isCancelled, !isScrolledByReader, let share = place.share else { return }
+            guard let scrollView, scrollView.contentSize.height > bodyTop else { continue }
             let inset = scrollView.adjustedContentInset
             let lowest = scrollView.contentSize.height + inset.bottom - scrollView.bounds.height
-            let offset = min(place.share * scrollView.contentSize.height, lowest + inset.top) - inset.top
+            let down = share < 0 ? bodyTop * (1 + share) : bodyTop + share * (scrollView.contentSize.height - bodyTop)
+            let offset = min(down, lowest + inset.top) - inset.top
             scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: max(-inset.top, offset)), animated: false)
         }
     }

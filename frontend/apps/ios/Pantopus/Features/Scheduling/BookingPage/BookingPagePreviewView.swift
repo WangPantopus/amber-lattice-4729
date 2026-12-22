@@ -71,18 +71,20 @@ public struct BookingPagePreviewView: View {
 
     private func publicRender(page: PublicPageView, eventTypes: [PublicEventTypeView]) -> some View {
         ScrollView {
-            VStack(spacing: Spacing.s4) {
-                PublicHeader(page: page, accent: viewModel.theme.accent)
+            // Where the window holds two phone-wide columns, whose page it is on the left and what can be booked on the
+            // right.
+            WideColumns {
+                BookingPublicHeader(page: page, accent: viewModel.theme.accent)
+                    .placeColumn(.leading, order: 0)
                 VStack(spacing: Spacing.s4) {
                     ForEach(Array(eventTypes.enumerated()), id: \.element.id) { index, eventType in
-                        PublicEventTypeCard(
-                            eventType: eventType,
-                            isSelected: index == 0
-                        )
+                        BookingPublicServiceCard(eventType: eventType, isSelected: index == 0)
                     }
                 }
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
             // Clear the sticky "Pick a time" bar (design render bottom inset).
             .padding(.bottom, Spacing.s16 + Spacing.s5)
@@ -93,6 +95,7 @@ public struct BookingPagePreviewView: View {
             BookingMgmtStickyCTA()
                 .allowsHitTesting(false)
         }
+        .wideColumnsScreen()
         .accessibilityIdentifier("bookingPagePreview.rendered")
     }
 }
@@ -126,31 +129,37 @@ private struct BookingPreviewBar: View {
         .background(Theme.Color.appText)
         // Dark under white words in dark mode too (appText is near white there).
         .environment(\.colorScheme, .light)
+        // On an iPad the exit x sits in the window's corner and the dark bar runs the window's width.
+        .topBarSpansWindow()
     }
 }
 
 // MARK: - Public header
 
-private struct PublicHeader: View {
-    let page: PublicPageView
+/// Whose page it is. The setup wizards' live preview draws the page being made with it too.
+struct BookingPublicHeader: View {
+    let name: String
+    let avatarURL: String?
+    let tagline: String?
+    let intro: String?
     let accent: Color
 
     var body: some View {
         VStack(spacing: Spacing.s1) {
-            BookingPageAvatar(name: page.title ?? "Host", imageURLString: page.avatarURL, size: 64, accent: accent)
+            BookingPageAvatar(name: name, imageURLString: avatarURL, size: 64, accent: accent)
                 .padding(.bottom, Spacing.s1)
             // JSX PublicHeader name: fontSize 18 / weight 700 (not h3=20).
-            Text(page.title ?? "Host")
+            Text(name)
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
-            if let tagline = page.tagline, !tagline.isEmpty {
+            if let tagline, !tagline.isEmpty {
                 // JSX headline: fontSize 12.5 / weight 600 / color blue700.
                 Text(tagline)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.primary700)
                     .multilineTextAlignment(.center)
             }
-            if let intro = page.intro, !intro.isEmpty {
+            if let intro, !intro.isEmpty {
                 Text(intro)
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -163,16 +172,31 @@ private struct PublicHeader: View {
     }
 }
 
+extension BookingPublicHeader {
+    init(page: PublicPageView, accent: Color) {
+        self.init(
+            name: page.title ?? "Host",
+            avatarURL: page.avatarURL,
+            tagline: page.tagline,
+            intro: page.intro,
+            accent: accent
+        )
+    }
+}
+
 // MARK: - Event-type card
 
-private struct PublicEventTypeCard: View {
-    let eventType: PublicEventTypeView
+/// One thing to book on the page. The setup wizards' live preview draws the page being made with it too.
+struct BookingPublicServiceCard: View {
+    let name: String
+    let minutes: Int
+    let locationMode: String?
     var isSelected: Bool = false
 
     var body: some View {
         HStack(spacing: Spacing.s3) {
             Icon(
-                BookingLocationMode.icon(eventType.locationMode),
+                BookingLocationMode.icon(locationMode),
                 size: 18,
                 // JSX unselected tile glyph uses fg2 (appTextStrong), not fg3.
                 color: isSelected ? Theme.Color.primaryInk : Theme.Color.appTextStrong
@@ -182,12 +206,17 @@ private struct PublicEventTypeCard: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 // JSX event-type name: fontSize 14 / weight 600 (not body=16).
-                Text(eventType.name)
+                Text(name)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
-                HStack(spacing: Spacing.s2) {
-                    BookingMgmtDurationLabel(eventType: eventType)
-                    LocationChip(mode: eventType.locationMode)
+                if WideLayout.isBigScreen {
+                    // A card a column wide may not hold both on a line: the place goes under the length there.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Spacing.s2) { lengthAndPlace }
+                        VStack(alignment: .leading, spacing: Spacing.s1) { lengthAndPlace }
+                    }
+                } else {
+                    HStack(spacing: Spacing.s2) { lengthAndPlace }
                 }
             }
             Spacer(minLength: Spacing.s2)
@@ -211,15 +240,32 @@ private struct PublicEventTypeCard: View {
         )
         .pantopusShadow(.sm)
     }
+
+    @ViewBuilder
+    private var lengthAndPlace: some View {
+        BookingMgmtDurationLabel(minutes: minutes)
+        LocationChip(mode: locationMode)
+    }
+}
+
+extension BookingPublicServiceCard {
+    init(eventType: PublicEventTypeView, isSelected: Bool) {
+        self.init(
+            name: eventType.name,
+            minutes: eventType.defaultDuration ?? eventType.durations?.first ?? 30,
+            locationMode: eventType.locationMode,
+            isSelected: isSelected
+        )
+    }
 }
 
 private struct BookingMgmtDurationLabel: View {
-    let eventType: PublicEventTypeView
+    let minutes: Int
     var body: some View {
         // JSX duration line: fontSize 11.5 / weight 500 / color fg3, gap 4, clock 11.
         HStack(spacing: Spacing.s1) {
             Icon(.clock, size: 11, color: Theme.Color.appTextSecondary)
-            Text(BookingDuration.label(eventType.defaultDuration ?? eventType.durations?.first ?? 30))
+            Text(BookingDuration.label(minutes))
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
@@ -260,6 +306,9 @@ private struct BookingMgmtStickyCTA: View {
         .background(Theme.Color.primarySolid)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .pantopusShadow(.primary)
+        // On a big screen a button's width; half folded like a book, beside the Duo's fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s4)
@@ -299,7 +348,7 @@ private struct PageOffNotice: View {
                 .frame(maxWidth: 220)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("bookingPagePreview.pageOff")
     }
 
@@ -337,7 +386,7 @@ private struct AllHiddenNotice: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Spacing.s4) {
-                PublicHeader(page: page, accent: accent)
+                BookingPublicHeader(page: page, accent: accent)
                 VStack(spacing: Spacing.s2) {
                     // JSX FrameHidden tile glyph is `calendar-off`.
                     Icon(.calendarOff, size: 20, strokeWidth: 1.9, color: Theme.Color.appTextSecondary)
@@ -413,7 +462,7 @@ private struct PreviewErrorView: View {
                 .frame(maxWidth: 240)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("bookingPagePreview.error")
     }
 }

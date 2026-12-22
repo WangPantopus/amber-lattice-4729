@@ -26,6 +26,10 @@ public struct ViewAsView: View {
     private let onBack: @MainActor () -> Void
     private let onManagePrivacy: @MainActor () -> Void
     private let onEdit: @MainActor () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var width: CGFloat = 0
+    /// The Duo's fold where it runs down the page (held sideways).
+    @State private var hinge: PlaceHinge?
 
     public init(
         viewModel: ViewAsViewModel = ViewAsViewModel(),
@@ -46,12 +50,45 @@ public struct ViewAsView: View {
                 selection: viewModel.selected,
                 title: "Preview your profile as"
             ) { viewModel.select($0) }
-            content
+            // The one preview and the previews beside each other are different pages with nothing typed or open in
+            // either, so a fold or a resize may swap them; the picked audience stays in view.
+            Group {
+                if let columns, !viewModel.nothingLoaded {
+                    beside(columns)
+                } else {
+                    content
+                }
+            }
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .readsPlaceHinge($hinge)
         }
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("viewAs")
+        .readableColumnWidens(from: allowsColumns ? WideLayout.minimumScreenWidth : .infinity)
         .task { await viewModel.load() }
+        .task(id: columns != nil) {
+            if columns != nil { await viewModel.loadOthers() }
+        }
+    }
+
+    private var allowsColumns: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+    }
+
+    /// The previews side by side, on a big screen that holds two or three; nil shows the chosen one alone.
+    private var columns: ViewAsPreviewColumns? {
+        allowsColumns ? ViewAsPreviewColumns(width: width, hinge: hinge) : nil
+    }
+
+    private func beside(_ columns: ViewAsPreviewColumns) -> some View {
+        VStack(spacing: Spacing.s0) {
+            ViewAsPreviewsBeside(viewModel: viewModel, columns: columns)
+            if let text = viewModel.footerText {
+                ViewAsPrivacyFooter(text: text, onManagePrivacy: onManagePrivacy)
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -60,7 +97,11 @@ public struct ViewAsView: View {
             ViewAsLoadingLayout()
         case .failed:
             ErrorState(headline: "Couldn't load this preview") {
-                await viewModel.load()
+                if columns != nil {
+                    await viewModel.reloadAll()
+                } else {
+                    await viewModel.load()
+                }
             }
         case let .loaded(loaded):
             VStack(spacing: Spacing.s0) {
@@ -137,31 +178,43 @@ struct ViewAsTopBar: View {
 struct ViewAsLoadingLayout: View {
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 44, cornerRadius: Radii.lg)
-                HStack(spacing: Spacing.s3) {
-                    Shimmer(width: 60, height: 60, cornerRadius: 30)
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Shimmer(width: 150, height: 18, cornerRadius: Radii.sm)
-                        Shimmer(width: 110, height: 12, cornerRadius: Radii.sm)
-                    }
-                    Spacer(minLength: Spacing.s0)
-                }
-                Shimmer(height: 26, cornerRadius: Radii.pill)
-                ForEach(0..<5, id: \.self) { _ in
-                    Shimmer(height: 46, cornerRadius: Radii.md)
-                }
-            }
-            .padding(Spacing.s5)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                    .stroke(Theme.Color.appBorder, lineWidth: 1)
-            )
-            .padding(Spacing.s4)
+            ViewAsLoadingCard()
+                .padding(Spacing.s4)
         }
         .accessibilityIdentifier("viewAsLoading")
+    }
+}
+
+/// One preview while it loads.
+@MainActor
+struct ViewAsLoadingCard: View {
+    /// As tall as the row of previews it is in.
+    var fillsHeight = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Shimmer(height: 44, cornerRadius: Radii.lg)
+            HStack(spacing: Spacing.s3) {
+                Shimmer(width: 60, height: 60, cornerRadius: 30)
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    Shimmer(width: 150, height: 18, cornerRadius: Radii.sm)
+                    Shimmer(width: 110, height: 12, cornerRadius: Radii.sm)
+                }
+                Spacer(minLength: Spacing.s0)
+            }
+            Shimmer(height: 26, cornerRadius: Radii.pill)
+            ForEach(0..<5, id: \.self) { _ in
+                Shimmer(height: 46, cornerRadius: Radii.md)
+            }
+        }
+        .padding(Spacing.s5)
+        .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
     }
 }
 
@@ -170,6 +223,8 @@ struct ViewAsLoadingLayout: View {
 @MainActor
 struct ViewAsPreviewCard: View {
     let render: ViewAsRender
+    /// As tall as the row of previews it is in.
+    var fillsHeight = false
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -182,6 +237,7 @@ struct ViewAsPreviewCard: View {
             .padding(.horizontal, Spacing.s4)
             ViewAsContextStrip(note: render.note)
         }
+        .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(

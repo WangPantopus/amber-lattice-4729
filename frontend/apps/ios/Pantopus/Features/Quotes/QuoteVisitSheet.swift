@@ -145,6 +145,7 @@ struct QuoteVisitSheet: View {
         }
         .interactiveDismissDisabled(viewModel.isSending)
         .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("quoteVisit")
     }
 }

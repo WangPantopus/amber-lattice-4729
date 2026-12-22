@@ -50,6 +50,7 @@ struct MomentsComposer: View {
                     case .text: MomentsTextCardEditor(model: model, onClose: close)
                     }
                 }
+                .takesDroppedPhoto(model)
                 .environment(\.colorScheme, .dark)
             }
         }
@@ -67,7 +68,7 @@ struct MomentsComposer: View {
         }
         .sheet(isPresented: Binding(get: { model.asksAdult }, set: { model.asksAdult = $0 })) {
             MomentsAdultSheet(model: model, onDecline: close)
-                .presentationDetents([.height(300)])
+                .presentationDetentsFittingContentOnIPad([.height(300)])
                 .interactiveDismissDisabled()
         }
         .alert(
@@ -297,24 +298,28 @@ struct MomentsComposeGate: View {
             }
             .padding(.horizontal, Spacing.s2)
             .frame(height: 48)
-            Spacer(minLength: 0)
-            switch model.gate {
-            case .needsLocation:
-                locationCard
-            case .locating:
-                Text("Finding where you are…")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.8))
-            case .openingBusiness:
-                Text("Getting your storefront ready…")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.8))
-            case .businessUnavailable:
-                businessCard
-            case .needsAdult, .open:
-                EmptyView()
+            // Centered below the Close row; half folded like a book, on the larger page beside the fold, not across it.
+            Group {
+                switch model.gate {
+                case .needsLocation:
+                    locationCard
+                case .locating:
+                    Text("Finding where you are…")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.8))
+                case .openingBusiness:
+                    Text("Getting your storefront ready…")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.8))
+                case .businessUnavailable:
+                    businessCard
+                case .needsAdult, .open:
+                    EmptyView()
+                }
             }
-            Spacer(minLength: 0)
+            .centeredClearOfFold()
+            // The rest of the screen under the Close row even with nothing in it (the 18+ question's step).
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // Back from Settings with location allowed: carry on.
         .onChange(of: scenePhase) { _, phase in

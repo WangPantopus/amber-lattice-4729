@@ -183,6 +183,8 @@ public enum RootTab: Hashable, CaseIterable {
 enum MailTabRequest: Equatable {
     case top
     case route(HubRoute)
+    /// Mail's search, over what is open there (⌘F).
+    case search
 }
 
 /// Observable state for the root tab view. Holds the selected tab and a
@@ -244,16 +246,56 @@ public final class RootTabModel {
     /// "See it in Today" after a pickup schedule is saved on Place: the Today tab shows
     /// "Coming up at home" with this Home's next pickup lit once, then clears it.
     public var todayPickupLitHomeId: String?
+    /// The window these tabs are in (`\.appSceneID`, handed on to each tab's own hosting controller): with more than
+    /// one window on an iPad, a link opens in the one the person is using (`AppScenes`).
+    var sceneID: String?
     /// The side menu is open (each tab's menu button sets it; the drawer,
-    /// hosted by `RootTabView`, clears it when it closes).
-    public var showsNavigationMenu = false
+    /// hosted by `RootTabView`, clears it when it closes). Where the menu is a sidebar, ☰ folds that instead.
+    public var showsNavigationMenu = false {
+        didSet {
+            guard showsNavigationMenu, sidebarFits else { return }
+            showsNavigationMenu = false
+            sidebarFolded.toggle()
+        }
+    }
+
+    /// The window has the room for the side menu as a sidebar beside the tabs (kept current by `RootSideMenuHost`).
+    var sidebarFits = false {
+        didSet {
+            // Open over the tabs as the window widened: it is the sidebar now.
+            if sidebarFits, showsNavigationMenu { showsNavigationMenu = false }
+        }
+    }
+
+    /// ☰ folded the sidebar away; kept on this iPad.
+    var sidebarFolded = UserDefaults.standard.bool(forKey: "navSidebar.folded") {
+        didSet { UserDefaults.standard.set(sidebarFolded, forKey: "navSidebar.folded") }
+    }
+
+    /// A pick in the menu, or a second tap on a tab, that would take an unfinished screen away, while the person is asked.
+    var heldSidebarPick: HeldSidebarPick?
+    /// The tabs' container, for what their stacks hold (`RootTabContainerController` sets it).
+    @ObservationIgnored weak var container: RootTabContainerController?
+    /// The sub-tabs of the Business Mode tab the sidebar lists (`businessSidebarTab`), given by that tab's screen.
+    var businessSidebar: BusinessSidebarSection?
+    /// What is open in the Place, Mail and Business Mode tabs' stacks: the sidebar lights the row of the screen on view.
+    var openRoutes: [RootTab: [HubRoute]] = [:]
     /// "Create or ask" is up (+ on Today and Pulse, Today's Post pill, the menu's "Post or ask"): `RootTabView` presents
     /// it above every tab (spec 2.1, 2026-12-20).
     public var showsCreateSheet = false
     /// Business Mode (spec 3.1, R6): the business the bar's five tabs act for; nil in Personal.
-    public var businessMode: BusinessModeState?
+    public var businessMode: BusinessModeState? {
+        didSet {
+            // The sidebar's sub-tabs go with it, and the tab screen they hold on to.
+            if businessMode == nil, businessSidebar != nil { businessSidebar = nil }
+        }
+    }
+
     /// A sub-tab or screens asked for in a Business Mode tab, taken by that tab's stack.
     var businessRequest: BusinessTabRequest?
+    /// The person's businesses are read, or the wait for them is over (about 4 s). Until then a business's link (a push
+    /// or a link that opened the app) stays pending, so it can open in Business Mode once they are known (spec 3.1).
+    var businessesKnown = false
     /// What a "Create or ask" tile opens once the sheet has gone.
     var pendingCreate: CreateOrAskTile?
     /// "Post to Pulse": the composer every other "post" opens, above every tab.
@@ -262,6 +304,8 @@ public final class RootTabModel {
     var askingForHelp = false
     /// A "Create or ask" tile picked elsewhere (the new Pulse's own + chooser): `RootTabView` opens it.
     var createRequest: CreateOrAskTile?
+    /// A draft the assistant wrote, its button tapped in the Pantopus AI thread: `RootTabView` opens its composer.
+    var assistantDraft: AIComposerDraft?
     /// The person's first business, for "Posting for <Business>?" lines outside the side menu.
     var ownerBusiness: NavigationDrawerSwitchTarget?
     /// A side-menu choice waiting for the Place tab's stack (`HubTabRoot`),
@@ -269,6 +313,10 @@ public final class RootTabModel {
     var pendingMenuAction: NavigationMenuAction?
     /// A screen for the Mail tab's stack, taken when the Mail tab shows.
     var pendingMailRequest: MailTabRequest?
+    /// A key pressed in Messages, taken by its stack (`RootTabView.Keys`).
+    var messagesRequest: MessagesTabRequest?
+    /// What the pages that are showing do on ⌘F and ⌘N, the newest last (`offersKeys(search:create:)`).
+    var pageKeys: [RootTabPageKeys] = []
     /// Screens showing that hide the drawn bar (`hidesTabBar()`).
     var barHiders: Set<UUID> = []
     /// The drawn bar has slid away while a page scrolls down
@@ -383,6 +431,8 @@ public struct RootTabView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var layoutDirection
+    /// This window, for the tabs' model: which window opens a link (`AppScenes`).
+    @Environment(\.appSceneID) private var appSceneID
     /// Nearby Plans' two server flags, read at launch and on foreground.
     @State private var plansFlags = PlansFlags.shared
     /// The Moments switch, read the same way.
@@ -394,6 +444,9 @@ public struct RootTabView: View {
     /// The side menu's model, made once (a view model made in `body` can
     /// write observed state while the bar draws: the Xcode 16.4 render loop).
     @State private var drawerModel = NavigationDrawerViewModel(context: .personal(name: ""))
+    /// A personal link or push (not Messages) opened since launch: a relaunch kept in Business Mode stays in Personal,
+    /// as such a link leaves Business Mode while the app is open.
+    @State private var openedPersonalLink = false
     private let mailBadgeStore = MailBadgeStore.shared
 
     public init() {}
@@ -407,8 +460,8 @@ public struct RootTabView: View {
             .environment(model)
             // A tapped link to pay a business or book with one opens in the app (PA-13), not in the browser.
             .environment(\.openURL, CheckoutLinks.openURL)
-            // The side menu, above every tab and the bar (founder, 2026-10-20).
-            .overlay { navigationMenu }
+            // The side menu, above every tab and the bar (founder, 2026-10-20); a sidebar beside them on a wide iPad window.
+            .modifier(sideMenuHost)
             .background {
                 if signedInUserID != nil, !AppLockManager.shared.isLocked,
                    !showProfile, pendingInviteToken == nil {
@@ -476,6 +529,7 @@ public struct RootTabView: View {
                 Task { await cardDoors.refresh(account: signedInUserID) }
                 // Mail may have come while the app was away.
                 mailBadgeStore.refresh()
+                if model.showsSidebar { readSidebar() }
             }
             .onChange(of: plansFlags.plans) { _, isOn in
                 // The Plans tab goes with the switch; a reader on it lands on Pulse
@@ -510,7 +564,8 @@ public struct RootTabView: View {
             .onChange(of: chatBadgeStore.unreadMessages) { _, unread in
                 model.messagesBadge = unread
             }
-            .onChange(of: router.pending) { _, pending in
+            .onChange(of: appSceneID, initial: true) { _, id in model.sceneID = id }
+            .onChange(of: pendingLink) { _, pending in
                 // No guidance card over a link or notification that is opening.
                 GuidanceCenter.shared.noteLinkOpening()
                 consumeInviteDeepLinkIfNeeded(pending: pending)
@@ -521,7 +576,7 @@ public struct RootTabView: View {
                 presentProfile(at: YouTabRoot.route(for: destination))
             }
             .task {
-                consumeInviteDeepLinkIfNeeded(pending: router.pending)
+                consumeInviteDeepLinkIfNeeded(pending: pendingLink)
             }
             .fullScreenCover(
                 isPresented: $showProfile,
@@ -560,9 +615,7 @@ public struct RootTabView: View {
     // A flat switch over every destination: one case per tab hand-off is
     // clearer than a lookup table for the reader chasing a mis-routed link.
     // swiftlint:disable:next cyclomatic_complexity
-    private func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
-        guard let pending, pending == router.pending else { return }
-        guard isInThisBuild(pending), !opensInBusinessMode(pending) else { return }
+    private func dispatchLink(_ pending: DeepLinkRouter.Destination) {
         // The profile cover sits above every tab: close it for a link that
         // lands in a tab (or presents its own cover), or the destination
         // opens hidden underneath.
@@ -678,7 +731,7 @@ public struct RootTabView: View {
     /// than dropping the plan someone was sent.
     private func openPlans(_ route: PlansRoute?) {
         _ = router.consume()
-        Task { @MainActor in
+        AppScenes.shared.handsOver {
             await plansFlags.ready(account: signedInUserID)
             guard plansFlags.plans else { return }
             if let route {
@@ -743,7 +796,7 @@ public struct RootTabView: View {
 
     /// A link is waiting to open in the signed-in tabs, or its invitation is showing.
     private var linkIsOpening: Bool {
-        router.pending.map(WaitingCardLanding.opens) == true || pendingInviteToken != nil
+        pendingLink.map(WaitingCardLanding.opens) == true || pendingInviteToken != nil
     }
 
     /// Links that leave the profile cover in place: the monthly receipt
@@ -789,6 +842,11 @@ public struct RootTabView: View {
 }
 
 private extension RootTabView {
+    /// The waiting link, while this window is the one to open it.
+    var pendingLink: DeepLinkRouter.Destination? {
+        router.pending(in: model.sceneID)
+    }
+
     /// First-launch scope: a link (URL, push tap, in-app) into a feature hidden for the first launch is dropped, and
     /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it. For any
     /// other screen, a checkout that is open steps aside first: its window is above the tabs.
@@ -806,19 +864,29 @@ private extension RootTabView {
 // MARK: - The side menu
 
 extension RootTabView {
+    private var sideMenuHost: some ViewModifier {
+        RootSideMenuHost(
+            model: model,
+            sidebar: { sideMenu(asSidebar: true) },
+            menu: { sideMenu(asSidebar: false) },
+            readSidebar: readSidebar
+        )
+    }
+
     /// The side menu over every tab (founder decision 2026-10-20). Its pill
     /// drops down the switcher (founder, 2026-12-03): Personal, each Home and
     /// each Business. A Home or Business opens its overview in the Place
     /// stack and the menu's rows become that Home's or Business's; Personal
     /// returns to Place. The person's own profile is the Profile tab's.
-    private var navigationMenu: some View {
+    /// As a sidebar it is the same menu, beside the tabs and always open (`RootSideMenuHost`).
+    private func sideMenu(asSidebar: Bool) -> some View {
         // "Send a Christmas card" above Manage while cards are open (TABCARD).
         let sendCard: (@MainActor () -> Void)? = cardDoors.isOpen ? sendChristmasCardFromMenu : nil
         return NavigationDrawerView(
             viewModel: drawerModel,
             isPresented: Binding(
-                get: { model.showsNavigationMenu },
-                set: { model.showsNavigationMenu = $0 }
+                get: { asSidebar || model.showsNavigationMenu },
+                set: { if !asSidebar { model.showsNavigationMenu = $0 } }
             ),
             onSelect: selectFromMenu,
             onSwitch: switchFromMenu,
@@ -832,7 +900,14 @@ extension RootTabView {
                 }
             },
             onSwitcherOpened: { Task { await drawerModel.loadSwitchTargets() } },
-            onSendChristmasCard: sendCard
+            onSendChristmasCard: sendCard,
+            pinned: asSidebar,
+            litRow: asSidebar ? model.litMenuRow(of: drawerModel) : nil,
+            onBusinessSubTab: { subTab in
+                if let section = model.listedBusinessSidebar { model.openFromSidebar(subTab, of: section) }
+            },
+            businessSubTabs: asSidebar ? model.listedBusinessSidebar : nil,
+            onClearing: model.pickInMenu
         )
     }
 
@@ -847,10 +922,10 @@ extension RootTabView {
             model.showsNavigationMenu = false
             startAddingHome()
         default:
-            // Business Mode's setup rows open in the tab on screen (spec 3.3).
+            // Business Mode's setup rows open in the tab on screen (spec 3.3), or the one Messages is open over.
             if model.businessMode != nil, case .business = drawerModel.context,
                let route = HubTabRoot.route(forDrawer: destination, context: drawerModel.context) {
-                let tab = model.selected.isBusinessTab ? model.selected : .businessHome
+                let tab = model.barSelection.isBusinessTab ? model.barSelection : .businessHome
                 model.openBusinessTab(tab, routes: [route])
                 return
             }
@@ -862,6 +937,25 @@ extension RootTabView {
     /// active now, the businesses for the chip).
     private func menuOpened() {
         drawerModel.isMoreOpen = false
+        readMenu()
+    }
+
+    /// The sidebar has no opening to read on: it reads when it comes into view, and when the app comes back.
+    private func readSidebar() {
+        // While the launch reads the rest itself: Business Mode comes back on its read of the businesses. A read that
+        // failed then is made again here once the launch has stopped waiting for it (`businessesKnown`).
+        guard drawerModel.homesLoaded || drawerModel.businessesLoaded || model.businessesKnown else {
+            drawerModel.signedIn(account: signedInUserID)
+            Task { await drawerModel.loadSupportTrains() }
+            return
+        }
+        readMenu()
+        ToPayCountStore.shared.refresh()
+        Task { await drawerModel.loadAccess() }
+        Task { await RewardsOffer.shared.refresh(account: signedInUserID) }
+    }
+
+    private func readMenu() {
         ActiveNowStore.shared.refresh()
         Task {
             async let trains: Void = drawerModel.loadSupportTrains()
@@ -932,21 +1026,43 @@ extension RootTabView {
     }
 
     /// A cold launch kept on a business: Business Mode again only while the person still has access there (R6); while
-    /// that is read the app is in Personal, and a refusal or failed read stays there.
+    /// that is read the app is in Personal, and a refusal or failed read stays there. A launch that opened a personal
+    /// link or push stays in Personal too (with the app open, such a link leaves Business Mode).
     private func restoreBusinessMode() async {
         guard model.businessMode == nil, case let .business(id, _, _) = drawerModel.context else { return }
-        guard let target = drawerModel.businesses.first(where: { $0.id == id }) else {
+        guard !openedPersonalLink, let target = drawerModel.businesses.first(where: { $0.id == id }) else {
             drawerModel.pick(.personal)
             return
         }
         let read = await NavigationDrawerAccess.read(for: drawerModel.context)
         guard model.businessMode == nil, case .business = drawerModel.context else { return }
-        guard let read, read.hasAccess else {
+        guard !openedPersonalLink, let read, read.hasAccess else {
             drawerModel.pick(.personal)
             return
         }
         drawerModel.accessByContext["business:\(id)"] = read
         enterBusiness(target)
+    }
+
+    /// A link or push waiting in the router: a business's link waits for the person's businesses, then opens in Business
+    /// Mode where they have a seat (spec 3.1); any other is handed to its tab, and a personal one (not Messages) keeps a
+    /// relaunch kept in Business Mode in Personal.
+    func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
+        guard let pending, pending == pendingLink else { return }
+        guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
+        dispatchLink(pending)
+        if !pending.isBusinessLink, model.selected != .messages { openedPersonalLink = true }
+    }
+
+    /// The person's businesses are known (read, or the wait is over): a business link held for them opens in Business
+    /// Mode where the person has a seat, before the tabs may take it the old way; any other then opens as before.
+    func businessesAreKnown() {
+        guard !model.businessesKnown else { return }
+        if let pending = pendingLink, pending.isBusinessLink, isInThisBuild(pending) {
+            _ = opensInBusinessMode(pending)
+        }
+        model.businessesKnown = true
+        consumeInviteDeepLinkIfNeeded(pending: pendingLink)
     }
 
     /// A business's link (a push, a notice, a universal link) for a business the person has a seat in opens Business
@@ -1064,6 +1180,32 @@ extension RootTabView {
             if let target = drawerModel.businesses.first(where: { $0.id == id }) { enterBusiness(target) }
         }
     }
+
+    /// "Open in Moments", "Open in Mail" or "Open the card" on a draft the assistant wrote: the app's own composer with
+    /// the draft filled in, where the person sends it. A Moment opens where Moments are for this person: Pulse's Studio
+    /// while "Pulse, reinvented" is on, else the composer over the Moments tab. A letter and a card open in the Mail
+    /// tab, behind its Face ID, as every way into Mail does. Choosing one of those tabs closes Business Mode.
+    private func openAssistantDraft(_ draft: AIComposerDraft) {
+        // The profile cover sits above every tab: it closes, or the composer would open hidden under it.
+        showProfile = false
+        switch draft {
+        case let .moment(moment) where ShareInCoordinator.studioIsPulse:
+            model.selected = RootTab.pulseHome
+            Task { @MainActor in
+                await Task.yield()
+                ReinventedCreateSwitch.shared.openMoment(from: moment)
+            }
+        case let .moment(moment):
+            MomentsNavigator.shared.pendingDraft = moment
+            model.selected = .moments
+        case let .letter(letter):
+            model.pendingMailRequest = .route(.ceremonialMail(draft: letter))
+            model.selected = .mail
+        case let .christmasCard(card):
+            model.pendingMailRequest = .route(.christmasCards(draft: card))
+            model.selected = .mail
+        }
+    }
 }
 
 /// "Create or ask" and the screens its tiles open, above every tab.
@@ -1076,8 +1218,7 @@ private struct CreateOrAskHost: ViewModifier {
         content
             .sheet(isPresented: $model.showsCreateSheet, onDismiss: openPicked) {
                 CreateOrAskSheet(business: business) { model.pendingCreate = $0 }
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
             .fullScreenCover(isPresented: $model.composingPost) {
                 PulseComposeFlowView(
@@ -1122,13 +1263,30 @@ extension RootTabView {
                 model.createRequest = nil
                 openCreated(tile)
             }
+            .onChange(of: model.assistantDraft) { _, draft in
+                guard let draft else { return }
+                model.assistantDraft = nil
+                openAssistantDraft(draft)
+            }
             .onChange(of: drawerModel.businesses, initial: true) { _, businesses in model.ownerBusiness = businesses.first }
             .onChange(of: model.showsNavigationMenu) { _, open in if open { menuOpened() } }
             // The side menu's "To pay" number (money loop) and whether Rewards shows.
             .toPayCount(drawer: drawerModel, menuOpen: model.showsNavigationMenu, account: signedInUserID)
             .rewardsOffer(menuOpen: model.showsNavigationMenu, account: signedInUserID)
             // Back in Business Mode after a relaunch, only while the person still has access (R6).
-            .onChange(of: drawerModel.businessesLoaded) { _, loaded in if loaded { Task { await restoreBusinessMode() } } }
+            .onChange(of: drawerModel.businessesLoaded) { _, loaded in
+                guard loaded else { return }
+                businessesAreKnown()
+                Task { await restoreBusinessMode() }
+            }
+            // A business's link that opened the app waits for the person's businesses, up to about 4 s; a failed or
+            // slow read lets it open as before.
+            .task(id: signedInUserID) {
+                model.businessesKnown = false
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                businessesAreKnown()
+            }
             // A personal screen asked for in Business Mode (a link, a push): back to Personal, on that tab.
             .onChange(of: model.selected) { _, tab in
                 guard model.businessMode != nil, !tab.isBusinessTab, tab != .messages else { return }
@@ -1175,6 +1333,8 @@ extension RootTabView {
         // The keyboard covers the bar, as it covers the system one; each
         // tab's screens make room for it in their own hosting controller.
         .ignoresSafeArea(.keyboard)
+        // A hardware keyboard's ⌘1–⌘9, ⌘F and ⌘N.
+        .modifier(Keys(model: model, onBar: onBar, select: select))
         // Another tab, or the bar back after a screen that hid it, starts
         // with the bar and the header in view.
         .onChange(of: model.selected) { _, _ in showChrome() }
@@ -1242,11 +1402,13 @@ extension RootTabView {
             model.selected = tab
             return
         }
-        if tab == .place, model.placeAtRoot { model.placeReselectedAtRoot = UUID() }
-        if tab == .today { model.todayReselected = UUID() }
-        if tab == RootTab.pulseHome { model.pulseHomeReselected = UUID() }
-        if tab == .profile { model.profileReselected = UUID() }
-        model.reselection = RootTabReselection(tab: tab)
+        model.tapAgain(tab) {
+            if tab == .place, model.placeAtRoot { model.placeReselectedAtRoot = UUID() }
+            if tab == .today { model.todayReselected = UUID() }
+            if tab == RootTab.pulseHome { model.pulseHomeReselected = UUID() }
+            if tab == .profile { model.profileReselected = UUID() }
+            model.reselection = RootTabReselection(tab: tab)
+        }
     }
 
     /// The Profile tab on your own page: from another tab it opens where you left it; from the Profile tab, back to
@@ -1254,8 +1416,10 @@ extension RootTabView {
     func openProfileTab() {
         model.showsNavigationMenu = false
         if model.selected == .profile {
-            model.reselection = RootTabReselection(tab: .profile)
-            model.profileReselected = UUID()
+            model.tapAgain(.profile) {
+                model.reselection = RootTabReselection(tab: .profile)
+                model.profileReselected = UUID()
+            }
         } else {
             model.selected = .profile
         }
@@ -1341,14 +1505,14 @@ public struct TodayTabRoot: View {
         }
         .id(generation)
         .sheet(item: $systemSheet) { request in request.makeView() }
-        .onChange(of: router.pending) { _, pending in
+        .onChange(of: router.pending(in: rootTabs.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }
         .onChange(of: rootTabs.selected) { _, _ in
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
         }
         .task {
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
         }
     }
 

@@ -36,13 +36,14 @@ struct DefaultRemindersView: View {
             AutoSheetHeader(
                 title: "Default reminders",
                 subhead: "Times come from each event you own. Per-event overrides stay.",
+                spansWindow: true,
                 onClose: close
             )
             content
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .overlay(alignment: .bottom) { savedToast }
+        .overlay(alignment: .bottom) { savedToast.besideFold() }
         .task { await model.load() }
         .accessibilityIdentifier("scheduling.reminders")
     }

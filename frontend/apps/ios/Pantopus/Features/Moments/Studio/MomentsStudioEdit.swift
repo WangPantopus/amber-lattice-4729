@@ -177,6 +177,9 @@ struct MomentsStudioEdit: View {
     let onSaved: (MomentDTO) -> Void
     let onClose: () -> Void
     @FocusState private var writing: Bool
+    /// How the screen is held: on the open Duo sideways and a wide iPad window the picture keeps the left half and the
+    /// controls the right, as in the Studio (`MomentsStudioDuo`).
+    @State private var duo = MomentsDuoScreen()
 
     init(moment: MomentDTO, picture: UIImage?, onSaved: @escaping (MomentDTO) -> Void, onClose: @escaping () -> Void) {
         _model = State(initialValue: MomentsStudioEditModel(moment: moment))
@@ -195,10 +198,14 @@ struct MomentsStudioEdit: View {
 
     var body: some View {
         GeometryReader { geo in
-            let full = CGSize(
+            let screen = CGSize(
                 width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                 height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             )
+            // Beside the fold (or a big window's middle) the picture has the left half and the controls the right.
+            let divide = duo.pose.isWide ? duo.divide.flatMap { $0.minX > 120 ? $0 : nil } : nil
+            let full = divide.map { CGSize(width: $0.minX, height: screen.height) } ?? screen
+            let controlsLeading = divide.map { $0.maxX + 7.5 } ?? 0
             // Whole as posted (phase 5 A), else today's fill: the stamps sit on the frame the picture is drawn in.
             let frame = MomentsStudioEditWhole.frame(of: model.moment, picture: pictureSize, in: full)
             let aspect = frame.width / max(frame.height, 1)
@@ -239,13 +246,18 @@ struct MomentsStudioEdit: View {
                 }
             }
             .frame(width: full.width, height: full.height)
-            .overlay(alignment: .top) { topRow(safeTop: geo.safeAreaInsets.top) }
+            .frame(width: screen.width, height: screen.height, alignment: .leading)
+            .background(Color.black)
+            .overlay(alignment: .top) { topRow(safeTop: geo.safeAreaInsets.top).padding(.leading, controlsLeading) }
             .onChange(of: frame, initial: true) { _, _ in model.placing = StudioEditPlacing(startScale: startScale, safe: safe) }
-            .overlay(alignment: .bottom) { lower(safeBottom: geo.safeAreaInsets.bottom) }
+            .overlay(alignment: .bottom) { lower(safeBottom: geo.safeAreaInsets.bottom).padding(.leading, controlsLeading) }
             .ignoresSafeArea()
         }
         .environment(\.colorScheme, .dark)
-        .sheet(isPresented: $model.showsTray) { tray }
+        // The stamps tray: a sheet on phones, a panel over the controls' half on big screens (`studioToolSheet`).
+        .studioToolSheet(isPresented: $model.showsTray, detents: [.medium]) { MomentsStudioEditTray(model: model) }
+        .environment(\.momentsDuoScreen, duo)
+        .readsMomentsDuoScreen($duo)
         .alert("Discard your changes?", isPresented: $model.asksDiscard) {
             Button("Discard", role: .destructive) { onClose() }
                 .accessibilityIdentifier("moments.edit.discard")
@@ -425,16 +437,6 @@ struct MomentsStudioEdit: View {
         .buttonStyle(.plain)
         .disabled(!model.changed || model.isSaving)
         .accessibilityIdentifier("moments.edit.save")
-    }
-
-    // MARK: - The tray: the stamps an edit may place
-
-    private var tray: some View {
-        MomentsStudioEditTray(model: model)
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
-            .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-            .environment(\.colorScheme, .dark)
     }
 }
 

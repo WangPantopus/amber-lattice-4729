@@ -33,9 +33,13 @@ public struct MailTaskListView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             topBar
+            // Out of the reading column on a big iPad window (`wideColumnsScreen`), up to three tasks across.
             content
+                .mailPadFormWidth(MailPadLayout.cardScreenWidth)
         }
         .background(Theme.Color.appBg)
+        // An iPad window wide enough gives the tasks its width.
+        .wideColumnsScreen()
         .accessibilityIdentifier("mailTaskList")
         .task { await viewModel.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -88,6 +92,7 @@ public struct MailTaskListView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .mailWordHighlight()
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailTaskList_back")
@@ -120,6 +125,8 @@ public struct MailTaskListView: View {
     private var content: some View {
         if viewModel.mode == .create {
             createFrame
+                // A form: half folded like a book, the iPhone Duo keeps it on the page beside the fold.
+                .readableColumnBesideFold()
         } else {
             switch viewModel.state {
             case .loading:
@@ -186,18 +193,21 @@ public struct MailTaskListView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
     }
 
     /// The tasks one under another; on an iPad, as many across as fit at a phone card's width.
     @ViewBuilder
     private func taskCards(_ rows: [MailTaskRow]) -> some View {
-        if WideLayout.isPad {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
-                spacing: Spacing.s3
-            ) {
-                ForEach(rows) { row in
-                    taskCard(row)
+        if WideLayout.mayBeBigScreen {
+            if !rows.isEmpty {
+                LazyVGrid(
+                    columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
+                    spacing: Spacing.s3
+                ) {
+                    ForEach(rows) { row in
+                        taskCard(row)
+                    }
                 }
             }
         } else {
@@ -221,6 +231,7 @@ public struct MailTaskListView: View {
                 )
             }
             .frame(minHeight: 44)
+            .mailRowHover()
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailTaskList_completedToggle")
@@ -235,6 +246,7 @@ public struct MailTaskListView: View {
                         size: 22,
                         color: row.isDone ? Theme.Color.success : Theme.Color.appTextSecondary
                     )
+                    .mailWordHighlight(vertical: 6, cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44, alignment: .leading)
                 })
                 .buttonStyle(.plain)
@@ -298,6 +310,7 @@ public struct MailTaskListView: View {
                     .frame(height: 40)
                     .background(Theme.Color.businessBg)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
                 })
                 .buttonStyle(.plain)
                 .disabled(viewModel.convertingTaskId == row.id)
@@ -312,6 +325,7 @@ public struct MailTaskListView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .pointerCardHover(cornerRadius: Radii.xl)
         .contentShape(Rectangle())
         .onTapGesture { viewModel.openTask(row) }
         .accessibilityIdentifier("mailTaskList_row_\(row.id)")
@@ -389,6 +403,7 @@ public struct MailTaskListView: View {
                     .padding(.vertical, 14)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
                 })
                 .buttonStyle(.plain)
                 .disabled(viewModel.isCreating)
@@ -408,6 +423,7 @@ public struct MailTaskListView: View {
                         .padding(.vertical, Spacing.s3)
                         .background(Theme.Color.businessBg)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
                     })
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("mailTaskList_postAsNeighborTask")
@@ -421,6 +437,7 @@ public struct MailTaskListView: View {
                         .padding(.vertical, 11)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
                 })
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mailTaskList_seeAll")
@@ -467,6 +484,7 @@ public struct MailTaskListView: View {
                 .padding(.vertical, 9)
                 .background(selected ? priority.background : Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailTaskList_priority_\(priority.rawValue)")

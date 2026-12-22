@@ -127,25 +127,25 @@ public struct PulseTabRoot: View {
             .sheet(item: $presentedSurface) { surface in
                 surfaceRoot(surface)
             }
-            .onChange(of: router.pending) { _, pending in
+            .onChange(of: pendingLink) { _, pending in
                 consumeDeepLinkIfNeeded(pending: pending)
             }
-            .onChange(of: door.pendingSurface) { _, pending in
+            .onChange(of: pendingSurface) { _, pending in
                 presentPendingSurfaceIfNeeded(pending)
             }
             .onChange(of: rootTabs.selected) { _, selected in
                 // A link owned by another tab selects it underneath a presented
                 // surface sheet; close the sheet so the destination is visible.
                 if selected != .pulse { presentedSurface = nil }
-                consumeDeepLinkIfNeeded(pending: router.pending)
-                presentPendingSurfaceIfNeeded(door.pendingSurface)
+                consumeDeepLinkIfNeeded(pending: pendingLink)
+                presentPendingSurfaceIfNeeded(pendingSurface)
             }
             .task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
                 navigationReady = true
-                consumeDeepLinkIfNeeded(pending: router.pending)
-                presentPendingSurfaceIfNeeded(door.pendingSurface)
+                consumeDeepLinkIfNeeded(pending: pendingLink)
+                presentPendingSurfaceIfNeeded(pendingSurface)
             }
             // The person's made-up name, read before the composer opens so its Post button doesn't move once there.
             .task { await PenNameStore.shared.load() }
@@ -158,7 +158,7 @@ public struct PulseTabRoot: View {
     private var navigationLayout: some View {
         Group {
             if isSideBySide {
-                PulseSplitView(path: $path) {
+                PulseSplitView(path: $path, map: mapBeside) {
                     feedPage
                 } destination: { route in
                     destination(for: route)
@@ -166,6 +166,7 @@ public struct PulseTabRoot: View {
                 .onChange(of: path.routes, initial: true) { _, routes in
                     routesBeside = routes
                 }
+                .onChange(of: feedViewMode) { _, mode in if mode == .map { uncoverMapBeside() } }
             } else {
                 NavigationStack(path: navigationPathBinding) {
                     feedPage
@@ -284,7 +285,7 @@ public struct PulseTabRoot: View {
 
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         // The bar's Pulse tab, whichever root hosts it (launch cut #11 on or off).
-        guard navigationReady, rootTabs.selected == RootTab.pulseHome, let pending, pending == router.pending else { return }
+        guard navigationReady, rootTabs.selected == RootTab.pulseHome, let pending, pending == pendingLink else { return }
         // With the redesign off, /nearby opens "Verified homes nearby" in the
         // Place stack: leave it to the root dispatcher, which can run after us.
         if pending == .pulse, !LaunchFeatures.pulseRedesign { return }
@@ -409,6 +410,18 @@ public struct PulseTabRoot: View {
     }
 }
 
+private extension PulseTabRoot {
+    /// The link waiting, while this window is the one to open it.
+    var pendingLink: DeepLinkRouter.Destination? {
+        router.pending(in: rootTabs.sceneID)
+    }
+
+    /// The surface to present, while this window is the one to open it.
+    var pendingSurface: NeighborhoodDoorStore.Surface? {
+        AppScenes.shared.waiting(door.pendingSurface, in: rootTabs.sceneID)
+    }
+}
+
 extension PulseTabRoot {
     /// "Repost with your words" from a feed card, on this stack as ✎'s composer is: a composer the feed presented
     /// itself lost every sheet it opened (the photo picker closed again at once).
@@ -464,7 +477,7 @@ private final class PulseDetailModels {
     func model(postId: String, userId: String) -> PulsePostDetailViewModel {
         if self.userId != userId { retain(routes: [], userId: userId) }
         if let model = models[postId] { return model }
-        let model = PulsePostDetailViewModel(postId: postId, currentUserId: userId.isEmpty ? nil : userId)
+        let model = UnsentReplies.shared.page(postId: postId, viewerId: userId.isEmpty ? nil : userId)
         models[postId] = model
         return model
     }
@@ -504,6 +517,23 @@ private final class PulseDetailModels {
         return model
     }
 
+    /// Whether something still being written is open on these routes: a post, a reply or a message.
+    func holdsUnsent(in routes: [PulseRoute]) -> Bool {
+        routes.contains { route in
+            switch route {
+            case .compose, .quote, .editPost: true
+            case let .post(postId): Self.isWritten(models[postId]?.composerText) || models[postId]?.selectedReplyAttachment != nil
+            case let .chatConversation(chat):
+                Self.isWritten(conversations[chat]?.composerText) || conversations[chat]?.queuedAttachments.isEmpty == false
+            case .publicProfile, .myPosts: false
+            }
+        }
+    }
+
+    private static func isWritten(_ text: String?) -> Bool {
+        text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
     /// The tab was picked, or another one was.
     func tabSelected(_ isSelected: Bool) {
         selectedSince = isSelected ? Date() : nil
@@ -540,9 +570,21 @@ private final class PulseDetailModels {
         .environment(RootTabModel())
 }
 
-// MARK: - Guidance cards
+// MARK: - The feed's map beside it, and its guidance cards
 
 private extension PulseTabRoot {
+    /// The feed's map for the column beside it, while Map is picked; a pin's post opens there as a card's does.
+    var mapBeside: AnyView? {
+        guard feedViewMode == .map else { return nil }
+        return AnyView(FeedMapBeside(feed: feed, map: feedMap) { path.open(.post(postId: $0), sideBySide: true) })
+    }
+
+    /// Map picked beside the feed: the map takes the place of what was open there, as another card's post does. What is
+    /// being written stays, and the map shows once it closes.
+    func uncoverMapBeside() {
+        if !detailModels.holdsUnsent(in: path.routes) { path.replace(with: []) }
+    }
+
     var feedPage: some View {
         feedPageContent
             // The Pulse tab's card and its pointers, once the feed has loaded.

@@ -104,8 +104,7 @@ public struct DeliveryProofSheetView: View {
             }
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents(submitted ? [.medium] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(submitted ? [.medium] : [.large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deliveryProofSheet")
         .photosPicker(
@@ -175,7 +174,7 @@ public struct DeliveryProofSheetView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             overline("Photo proof *")
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 3),
+                columns: WideLayout.gridColumns(phone: 3, minimum: 96, spacing: Spacing.s2),
                 spacing: Spacing.s2
             ) {
                 ForEach(photos) { photo in

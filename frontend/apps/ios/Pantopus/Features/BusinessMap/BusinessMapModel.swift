@@ -66,6 +66,8 @@ final class BusinessMapModel {
     private(set) var searchPins: [BusinessMapItem]?
     /// Where distances are measured from: the person's home, else the phone.
     private(set) var origin: (coordinate: CLLocationCoordinate2D, home: Bool)?
+    /// Street address or city/ZIP located from autocomplete (drops a pin for street addresses & shifts distance origin).
+    var searchedAddress: BusinessMapSearchedAddress?
 
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var glidingUntil: Date?
@@ -86,6 +88,10 @@ final class BusinessMapModel {
 
     /// A town's few streets: listing pins from the first frame.
     static let townSpan = MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
+    /// Tight street-level span for a chosen street address or business pin.
+    static let addressSpan = MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+    /// Wider town/ZIP span when locating a city or postal area.
+    static let areaSpan = MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
 
     convenience init(api: APIClient = .shared, defaults: UserDefaults = .standard) {
         self.init(api: api, defaults: defaults, accountId: Self.activeAccountId())
@@ -147,6 +153,7 @@ final class BusinessMapModel {
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(legacyKeptKey) {
             defaults.removeObject(forKey: key)
         }
+        BusinessMapSuggestModel.signedOut(defaults: defaults)
     }
 
     /// Where the map was left on this phone for this signed-in account, without leaking across users.
@@ -405,10 +412,18 @@ final class BusinessMapModel {
             }
         }
     }
+}
 
+extension BusinessMapModel {
     /// "0.4 mi from home" / "0.4 mi away", when there is somewhere to measure from.
     func distanceLine(to coordinate: CLLocationCoordinate2D?) -> String? {
-        guard let origin, let coordinate else { return nil }
+        guard let coordinate else { return nil }
+        if let addr = searchedAddress {
+            let meters = CLLocation(latitude: addr.latitude, longitude: addr.longitude)
+                .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
+            return BusinessMapWords.distance(meters: meters) + " from here"
+        }
+        guard let origin else { return nil }
         let meters = CLLocation(latitude: origin.coordinate.latitude, longitude: origin.coordinate.longitude)
             .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
         return BusinessMapWords.distance(meters: meters) + (origin.home ? " from home" : " away")
@@ -428,5 +443,23 @@ final class BusinessMapModel {
 
     var largestCell: Int {
         cells.map(\.count).max() ?? 0
+    }
+
+    /// Locate a street address or city/ZIP chosen from autocomplete.
+    func flyToAddress(_ address: BusinessMapSearchedAddress) {
+        searchedAddress = address
+        chosen = nil
+        searchPins = nil
+        let span = address.isAddress ? Self.addressSpan : Self.areaSpan
+        fly(MKCoordinateRegion(center: address.coordinate, span: span))
+    }
+
+    func clearSearchedAddress() {
+        searchedAddress = nil
+    }
+
+    /// Fly to a single business or listing picked from autocomplete (street-level zoom).
+    func flyToSpot(_ coordinate: CLLocationCoordinate2D) {
+        fly(MKCoordinateRegion(center: coordinate, span: Self.addressSpan))
     }
 }

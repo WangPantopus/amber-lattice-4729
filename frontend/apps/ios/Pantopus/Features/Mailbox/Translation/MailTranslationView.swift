@@ -99,6 +99,9 @@ public struct MailTranslationView: View {
                 .padding(.horizontal, WideLayout.margin)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s16)
+                // Original and translation side by side take a big window's width beside the panel, instead of two
+                // narrow columns in the reading column; read on paper, the letter keeps the column's reading width.
+                .readableColumnWidens(from: content.viewMode == .side ? WideLayout.minimumScreenWidth : .infinity)
             }
             .background(Theme.Color.appBg)
         } narrow: {
@@ -236,6 +239,7 @@ private struct TranslationNav: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mailbox")
@@ -266,6 +270,7 @@ private struct TranslationNav: View {
                     Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextStrong)
                         .frame(width: iconButtonSize, height: iconButtonSize)
                         .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .accessibilityLabel("More actions")
                 .accessibilityIdentifier("translation_nav_more")
@@ -285,6 +290,7 @@ private struct TranslationNav: View {
             Icon(icon, size: 18, color: Theme.Color.appTextStrong)
                 .frame(width: iconButtonSize, height: iconButtonSize)
                 .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

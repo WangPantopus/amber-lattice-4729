@@ -71,7 +71,8 @@ extension MomentsViewerModel {
 /// on and the Moment is a guess-the-spot one.
 struct MomentsViewerPills: View {
     let model: MomentsViewerModel
-    private let prompt = MomentGuessPrompt.shared
+    @State private var prompt = MomentGuessPrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         if let meta = model.metaPills {
@@ -89,14 +90,14 @@ struct MomentsViewerPills: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 58)
                 .padding(.top, 2)
-                .sheet(item: Binding(get: { prompt.open }, set: { prompt.open = $0 })) { opened in
+                .sheet(item: AppScenes.shared.oneWindow($prompt.open, "moments.guess", in: sceneID)) { opened in
                     MomentGuessSheet(moment: opened) { result in
                         prompt.open = nil
                         model.guessed(result, momentId: opened.id)
                     } onClose: {
                         prompt.open = nil
                     }
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                 }
         }
         // "Pulse, reinvented" phase 2: the Moment's voice or place sound (`MomentSoundLayer`).
@@ -168,30 +169,37 @@ struct MomentGuessSheet: View {
     @State private var sending = false
     @State private var answer: (result: MomentGuessResultDTO, spot: CLLocationCoordinate2D?)?
     @State private var error: String?
+    /// The sheet's width under its bar.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The Moment's picture (a video's first frame).
+    private var pictureURL: URL? {
+        moment.kind == .video ? moment.poster : moment.media
+    }
+
+    /// The sheet holds two phone-wide halves edge to edge (`WideColumns`' two columns, less their margins).
+    private var showsMoment: Bool {
+        pictureURL != nil && WideLayout.splits(width: width + 2 * WideLayout.margin, dynamicTypeSize: dynamicTypeSize)
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                MapReader { proxy in
-                    Map(position: $position) {
-                        if let pin {
-                            Annotation("Your guess", coordinate: pin) { GuessPinMark(color: Theme.Color.primarySolid) }
-                        }
-                        if let spot = answer?.spot {
-                            Annotation("The spot", coordinate: spot) { GuessPinMark(color: Theme.Color.success) }
-                        }
-                    }
-                    .onTapGesture { point in
-                        guard answer == nil, !sending, let tapped = proxy.convert(point, from: .local) else { return }
-                        pin = tapped
-                        error = nil
-                    }
-                    .accessibilityIdentifier("moments.guess.map")
+            // Where the sheet is wide enough (a page sheet on an iPad), the Moment stays in view on the left half while the
+            // map takes the guess on the right; elsewhere the map alone, as before.
+            HStack(spacing: 0) {
+                if showsMoment {
+                    picture
+                        .frame(width: (width / 2).rounded(.down))
                 }
-                footer
+                guessColumn
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .navigationTitle("Where is this?")
             .navigationBarTitleDisplayMode(.inline)
+            // Over the two halves the bar has its own background: the map runs up under it on its half only, and the title
+            // would sit across the edge. Elsewhere as before.
+            .toolbarBackground(showsMoment ? .visible : .automatic, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(answer == nil ? "Cancel" : "Done") { finish() }
@@ -201,6 +209,42 @@ struct MomentGuessSheet: View {
         }
         .onAppear(perform: startCamera)
         .interactiveDismissDisabled(sending)
+    }
+
+    /// The Moment being guessed, fitted on black.
+    private var picture: some View {
+        AsyncImage(url: pictureURL) { image in
+            image.resizable().scaledToFit()
+        } placeholder: {
+            Color.black
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Black under the picture only, not up under the sheet's bar.
+        .background(Color.black, ignoresSafeAreaEdges: [])
+        .accessibilityLabel(moment.caption ?? "The Moment")
+    }
+
+    /// The map that takes the guess, with the answer and the button under it.
+    private var guessColumn: some View {
+        VStack(spacing: 0) {
+            MapReader { proxy in
+                Map(position: $position) {
+                    if let pin {
+                        Annotation("Your guess", coordinate: pin) { GuessPinMark(color: Theme.Color.primarySolid) }
+                    }
+                    if let spot = answer?.spot {
+                        Annotation("The spot", coordinate: spot) { GuessPinMark(color: Theme.Color.success) }
+                    }
+                }
+                .onTapGesture { point in
+                    guard answer == nil, !sending, let tapped = proxy.convert(point, from: .local) else { return }
+                    pin = tapped
+                    error = nil
+                }
+                .accessibilityIdentifier("moments.guess.map")
+            }
+            footer
+        }
     }
 
     private var footer: some View {

@@ -603,6 +603,12 @@ class GigDetailViewModel
         /** True when the signed-in viewer owns this gig. */
         fun viewerIsOwner(): Boolean = viewerIsOwner
 
+        /** Wave 4 (Step 6b): true when the gig is completed and the signed-in viewer was the assigned worker. */
+        fun isCompletedWorker(): Boolean = rawGig?.status == "completed" && viewerIsWorker
+
+        /** Wave 4 (Step 6b): true when the gig is completed and the signed-in viewer posted the gig. */
+        fun isCompletedOwner(): Boolean = rawGig?.status == "completed" && viewerIsOwner
+
         /**
          * Launch cut #4 (Open Gigs): true when the viewer posted or works this task, or acts for the business that
          * posted it. A business's owner and staff see its task as a visitor does, without the poster's actions.

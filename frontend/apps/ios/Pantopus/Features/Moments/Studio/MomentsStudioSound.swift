@@ -204,9 +204,7 @@ enum MomentsSoundRefusalAlert {
     }
 
     private static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes
-        let scene = (scenes.first { $0.activationState == .foregroundActive } as? UIWindowScene) ?? scenes.first as? UIWindowScene
-        var top = (scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first)?.rootViewController
+        var top = AppScenes.currentWindow?.rootViewController
         while let presented = top?.presentedViewController, !presented.isBeingDismissed {
             top = presented
         }
@@ -262,6 +260,8 @@ struct MomentsStudioSoundSheet: View {
         // While the voice's words are being heard (up to 30 seconds) the sheet stays, and so Post, under it, waits:
         // closed then, the Moment went without its voice.
         .interactiveDismissDisabled(recorder.state == .hearing)
+        // Beside the canvas on a big screen, the panel's X waits the same way (`MomentsStudioToolPanel`).
+        .studioPanelClosable(recorder.state != .hearing)
         // Closed (a swipe down included): a recording in progress is let go, and what was playing stops.
         .onDisappear {
             recorder.cancel()

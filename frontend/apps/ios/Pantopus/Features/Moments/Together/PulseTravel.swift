@@ -200,7 +200,7 @@ struct ReinventedPassItOn: View {
                     writing = false
                     passed = true
                 }
-                .presentationDetents([.medium])
+                .presentationDetentsFittingContentOnIPad([.medium])
             }
         }
     }

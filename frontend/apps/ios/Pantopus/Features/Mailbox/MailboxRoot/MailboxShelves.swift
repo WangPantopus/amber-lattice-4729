@@ -71,6 +71,7 @@ private struct MailCounterRow: View {
             .accessibilityIdentifier("mailCounterPiece.\(item.id)")
             // The letter opens out of this piece and goes back into it.
             .itemZoomSource(.mailPiece, id: item.id)
+            .mailRowEffects(id: item.id)
             HStack(alignment: .center, spacing: Spacing.s2) {
                 (Text(item.lineTitle).fontWeight(.semibold)
                     + Text(item.lineDetail.map { " · \($0)" } ?? "")
@@ -90,6 +91,7 @@ private struct MailCounterRow: View {
                             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mailCounterAction.\(item.id)")
@@ -141,6 +143,12 @@ struct MailVaultShelf: View {
     /// The search box has the keyboard: a tap on the shelf below only closes it.
     @FocusState private var searchFocused: Bool
 
+    /// The folders two across on a phone; on a big screen as many across as fit at a phone folder's width, instead of
+    /// two stretched folders.
+    private static var folderColumns: [GridItem] {
+        WideLayout.gridColumns(phone: 2, minimum: 170, spacing: Spacing.s3)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             searchField
@@ -159,6 +167,7 @@ struct MailVaultShelf: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
                             .frame(minHeight: 44)
+                            .mailWordHighlight()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("mailVaultAllFolders")
@@ -208,6 +217,7 @@ struct MailVaultShelf: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -232,6 +242,7 @@ struct MailVaultShelf: View {
                 Button("Try again") { Task { await viewModel.refresh() } }
                     .font(.system(size: 14, weight: .semibold))
                     .frame(minHeight: 44)
+                    .mailWordHighlight()
                     .accessibilityIdentifier("mailVaultRetry")
             }
         } else if !viewModel.vaultCabinets.isEmpty {
@@ -239,10 +250,7 @@ struct MailVaultShelf: View {
                 ForEach(viewModel.vaultCabinets) { cabinet in
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         if let title = cabinet.title { sectionTitle(title) }
-                        LazyVGrid(
-                            columns: [GridItem(.flexible(), spacing: Spacing.s3), GridItem(.flexible(), spacing: Spacing.s3)],
-                            spacing: 14
-                        ) {
+                        LazyVGrid(columns: Self.folderColumns, spacing: 14) {
                             ForEach(cabinet.folders) { folder in
                                 MailVaultFolder(folder: folder) { viewModel.openVaultFolder(folder) }
                             }
@@ -331,6 +339,7 @@ private struct MailVaultFolder: View {
                 .shadow(color: .black.opacity(0.08), radius: 1, x: 0, y: 1)
             }
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(folder.label), \(folder.itemCount ?? 0) filed")
@@ -375,6 +384,7 @@ struct MailClosedHomeDrawer: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
+                    .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s1)
@@ -413,6 +423,7 @@ struct MailHomeWaitingBanner: View {
             .frame(minHeight: 44)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailHomeWaiting")
@@ -480,6 +491,7 @@ struct MailHoldBanner: View {
             .padding(Spacing.s3)
             .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(Theme.Color.infoLight, lineWidth: 1))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

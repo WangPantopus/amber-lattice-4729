@@ -439,6 +439,7 @@ private struct MailSentBackButton: View {
             .padding(.trailing, Spacing.s2)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Back to Sent")
@@ -516,6 +517,7 @@ private extension MailSentPieceView {
                     .frame(minHeight: 44)
                     .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.wax, lineWidth: 1.5))
                     .contentShape(Rectangle())
+                    .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .disabled(viewModel.takingBack)

@@ -39,58 +39,104 @@ struct HolidayCardPhotoStudio: View {
     @GestureState private var drag: CGSize = .zero
     @State private var cutting = false
     @State private var failed: String?
-    @State private var width: CGFloat = 0
+    @State private var size: CGSize = .zero
+    /// The card's column where there are two: on the open Duo the fold makes it narrower than half the width.
+    @State private var cardColumn: CGFloat = 0
+    /// The half-folded Duo's fold where it runs down the studio: one column keeps to its larger side.
+    @State private var fold: CGRect?
     @FocusState private var typing: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The frame and the style the studio opened with.
+    private let openedFrame: CardPhotoFrame
+    private let openedStyleId: String?
 
     private static let maxZoom: CGFloat = 4
+    /// What the window keeps above and below the card in two columns: the status bar, the title row and its gap, and
+    /// a bottom margin.
+    private static let aboveAndBelowCard: CGFloat = 150
 
     init(viewModel: HolidayCardFlowViewModel, spec: HolidayCardPhotoCardSpec, year: Int) {
         self.viewModel = viewModel
         self.spec = spec
         self.year = year
         _image = State(initialValue: viewModel.photoCardSource)
-        _frame = State(initialValue: CardPhotoFrame(viewModel.photoFront?.frame ?? spec.defaultFrame))
+        openedFrame = CardPhotoFrame(viewModel.photoFront?.frame ?? spec.defaultFrame)
+        _frame = State(initialValue: openedFrame)
         let kept = viewModel.photoFront?.style
-        _styleId = State(initialValue: viewModel.photoCardStyles.contains { $0.id == kept } ? kept : nil)
+        openedStyleId = viewModel.photoCardStyles.contains { $0.id == kept } ? kept : nil
+        _styleId = State(initialValue: openedStyleId)
         _caption = State(initialValue: viewModel.photoFront?.caption ?? "")
     }
 
     var body: some View {
+        // Wide enough for two columns (an iPad window): the crop canvas large in one, everything done to it beside it
+        // in the other; elsewhere the phone's one column, 560 wide at most, in the same written order.
+        let split = isSplit
         ScrollView {
             VStack(spacing: Spacing.s5) {
+                // Across the screen, not the column: Close stays in the top-left corner of a big window.
                 top
-                card(width: max(0, min(width - Spacing.s8 * 2, 340)))
-                    .padding(.top, Spacing.s2)
-                if let style, CardPhotoStyles.group(of: style).count > 1 {
-                    HolidayCardPhotoWordChoice(chosen: style, offered: viewModel.photoCardStyles) { styleId = $0.id }
+                    .padding(.horizontal, Spacing.s4)
+                WideColumns {
+                    card(width: shownCardWidth)
+                        .padding(.top, Spacing.s2)
+                        .frame(maxWidth: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardColumn = $0 }
+                        .placeColumn(.leading, order: 0)
+                    VStack(spacing: Spacing.s5) {
+                        if let style, CardPhotoStyles.group(of: style).count > 1 {
+                            HolidayCardPhotoWordChoice(chosen: style, offered: viewModel.photoCardStyles) { styleId = $0.id }
+                        }
+                        if image != nil { photoControls }
+                        styles
+                        captionField
+                        if let failed {
+                            Text(verbatim: failed)
+                                .font(.system(size: 13))
+                                .foregroundStyle(HolidayCardDesk.muted(.dark))
+                                .accessibilityIdentifier("photoStudioFailed")
+                        }
+                        let useTitle = "Use this \(viewModel.photoCardName)"
+                        HolidayCardWaxButton(title: useTitle, isLoading: cutting, isEnabled: image != nil && !cutting) { use() }
+                            .accessibilityIdentifier("photoStudioUse")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s5)
                 }
-                if image != nil { photoControls }
-                styles
-                captionField
-                if let failed {
-                    Text(verbatim: failed)
-                        .font(.system(size: 13))
-                        .foregroundStyle(HolidayCardDesk.muted(.dark))
-                        .accessibilityIdentifier("photoStudioFailed")
-                }
-                let useTitle = "Use this \(viewModel.photoCardName)"
-                HolidayCardWaxButton(title: useTitle, isLoading: cutting, isEnabled: image != nil && !cutting) { use() }
-                    .accessibilityIdentifier("photoStudioUse")
+                .frame(maxWidth: split ? HolidayCardPad.twoColumnsWidth : 560)
+                .padding(.horizontal, split ? WideLayout.margin : Spacing.s4)
+                .padding(.bottom, Spacing.s8)
+                .frame(maxWidth: .infinity)
+                // One column on the Duo half folded like a book (the accessibility sizes, where the columns don't
+                // split): on the larger side of the fold, not across it. Two columns already sit either side of it.
+                .padding(.leading, foldInsets.leading)
+                .padding(.trailing, foldInsets.trailing)
+                .readsActiveFold($fold)
             }
-            .frame(maxWidth: 560)
-            .padding(.horizontal, Spacing.s4)
-            .padding(.bottom, Spacing.s8)
-            .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        // Turned or resized into a card of another size: the crop keeps showing the same part of the photo.
+        .onChange(of: shownCardWidth) { old, new in
+            guard old > 0, new > 0 else { return }
+            offset = CGSize(width: offset.width * new / old, height: offset.height * new / old)
+        }
         .background { HolidayCardTableCloth(table: viewModel.photoCardDesign(id: spec.design).table) }
         .environment(\.colorScheme, .dark)
         .photosPicker(isPresented: $picking, selection: $picked, matching: .images, preferredItemEncoding: .current)
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
-            read(item)
+            read { try? await item.loadTransferable(type: Data.self) }
+        }
+        .acceptsDroppedPhotos(limit: 1, enabled: !reading && !cutting) { photos in
+            read { photos.first?.data }
+        }
+        // Esc leaves the caption's box, then closes as ✕ does, but not while the photo, its crop, its look or the words would go.
+        .closesOnEscape(enabled: typing || (losesNothing && !cutting)) {
+            if typing { typing = false } else { viewModel.makesPhotoCard = false }
         }
         .task { await CardTableSmallArt.shared.load() }
         .task(id: image.map(ObjectIdentifier.init)) { rowPhoto = await HolidayCardPhotoShapes.small(image) }
@@ -99,6 +145,29 @@ struct HolidayCardPhotoStudio: View {
     }
 
     // MARK: Parts
+
+    private var isSplit: Bool {
+        WideLayout.splits(width: size.width, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    /// The room left beside the one column so it sits on the larger side of a fold running down the studio (the leading
+    /// side when they match, as `besideFold()` picks); none in two columns, for a fold across it and everywhere else.
+    private var foldInsets: (leading: CGFloat, trailing: CGFloat) {
+        guard !isSplit, let fold, fold.height > fold.width, fold.minX > 0, fold.maxX < size.width else { return (0, 0) }
+        return fold.minX >= size.width - fold.maxX ? (0, size.width - fold.minX) : (fold.maxX, 0)
+    }
+
+    /// The card's width: up to 340 in the phone's column; in two columns as wide as its column (up to 520), and short
+    /// enough to show whole under the title.
+    private var shownCardWidth: CGFloat {
+        guard isSplit else { return max(0, min(size.width - Spacing.s8 * 2, 340)) }
+        // The column as laid out (each side of the Duo's fold there), else half the room before it is measured.
+        let half = (min(HolidayCardPad.twoColumnsWidth, size.width - 2 * WideLayout.margin) - WideLayout.gap) / 2
+        let column = cardColumn > 0 ? min(cardColumn, half) : half
+        // The window's height, not the screen's: the keyboard coming up for the caption leaves the card as it is.
+        let byHeight = ((AppWindow.height ?? size.height) - Self.aboveAndBelowCard) * CardTableShape.aspect
+        return max(min(340, column), min(column, 520, byHeight)).rounded(.down)
+    }
 
     private var top: some View {
         ZStack {
@@ -111,6 +180,7 @@ struct HolidayCardPhotoStudio: View {
                     Icon(.x, size: 20, color: HolidayCardDesk.text(.dark))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -251,7 +321,7 @@ struct HolidayCardPhotoStudio: View {
         VStack(spacing: Spacing.s3) {
             HStack(spacing: Spacing.s2) {
                 ForEach(shapes) { each in
-                    HolidayCardPaperButton(title: Self.shapeTitle(each.id), isPressed: each.id == shape?.id) {
+                    HolidayCardPaperButton(title: each.title, isPressed: each.id == shape?.id) {
                         shapeId = each.id
                         zoom = 1
                         offset = .zero
@@ -362,13 +432,10 @@ struct HolidayCardPhotoStudio: View {
 
     // MARK: Doing
 
-    private static func shapeTitle(_ id: String) -> String {
-        switch id {
-        case "portrait": "Portrait"
-        case "square": "Square"
-        case "landscape": "Landscape"
-        default: id.capitalized
-        }
+    /// Closing would lose nothing: the photo, its crop, shape, frame, style and caption are as the studio opened with them.
+    private var losesNothing: Bool {
+        image === viewModel.photoCardSource && zoom == 1 && offset == .zero && shapeId == nil
+            && frame == openedFrame && styleId == openedStyleId && caption == viewModel.photoFront?.caption ?? ""
     }
 
     private func clampZoom(_ value: CGFloat) -> CGFloat {
@@ -383,12 +450,13 @@ struct HolidayCardPhotoStudio: View {
         )
     }
 
-    private func read(_ item: PhotosPickerItem) {
+    /// The photo picked or dropped here, as it loads.
+    private func read(_ load: @escaping () async -> Data?) {
         reading = true
         failed = nil
         Task {
             defer { reading = false }
-            guard let data = try? await item.loadTransferable(type: Data.self),
+            guard let data = await load(),
                   let photo = await Task.detached(priority: .userInitiated, operation: { CardPhotoCrop.prepared(data) }).value
             else {
                 failed = "Couldn’t read that photo. Try another one."
@@ -402,9 +470,9 @@ struct HolidayCardPhotoStudio: View {
     }
 
     private func use() {
-        guard let image, width > 0 else { return }
-        let cardWidth = max(0, min(width - Spacing.s8 * 2, 340))
-        let u = cardWidth / 100
+        guard let image, size.width > 0 else { return }
+        // The card as it shows: the crop's offset is in its points.
+        let u = shownCardWidth / 100
         let box = CardPhotoFrontLayout.cutBox(frame: frame, style: style, aspect: aspect)
         let place = CGSize(width: box.width * u, height: box.height * u)
         let zoom = zoom
@@ -425,60 +493,6 @@ struct HolidayCardPhotoStudio: View {
             }
             viewModel.photoCardSource = image
             viewModel.usePhotoCard(photo: data, frame: frame, style: style, caption: caption)
-        }
-    }
-}
-
-/// The photo's place: a rectangle, Winter Arch's rounded top, or a style's mask, over the window inside the cut.
-private struct PhotoPlaceShape: Shape {
-    let window: CGRect
-    let frame: CardPhotoFrame
-    let style: CardPhotoStyle?
-    let u: CGFloat
-
-    func path(in _: CGRect) -> Path {
-        CardPhotoFrontLayout.outline(window, frame: frame, style: style, u: u)
-    }
-}
-
-/// "Make a photo card" under the Pick a card heading: one quiet cream-paper pill with a small frame.
-struct HolidayCardPhotoCardPill: View {
-    /// "photo card", or the server's name for the year-round one.
-    var name = "photo card"
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Spacing.s2) {
-                Icon(.image, size: 16, strokeWidth: 1.8, color: MailPaper.cardTextSoft)
-                Text("Make \(HolidayCardWords.withArticle(name).lowercased())")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(MailPaper.cardText)
-            }
-            .padding(.horizontal, Spacing.s4)
-            .frame(minHeight: 40)
-            .background(MailPaper.cardNote, in: Capsule())
-            .overlay(Capsule().strokeBorder(MailPaper.cardRowEdge, lineWidth: 1))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("sendCardMakePhotoCard")
-    }
-}
-
-/// The studio over the send flow while "Make a photo card" is open.
-struct HolidayCardPhotoStudioCover: ViewModifier {
-    @Bindable var viewModel: HolidayCardFlowViewModel
-
-    func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: Binding(
-            get: { viewModel.makesPhotoCard && viewModel.photoCardSpec != nil },
-            set: { if !$0 { viewModel.makesPhotoCard = false } }
-        )) {
-            if let spec = viewModel.photoCardSpec {
-                HolidayCardPhotoStudio(viewModel: viewModel, spec: spec, year: viewModel.photoCardYear)
-            }
         }
     }
 }

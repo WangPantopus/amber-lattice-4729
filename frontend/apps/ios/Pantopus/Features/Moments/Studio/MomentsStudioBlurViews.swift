@@ -295,7 +295,8 @@ struct MomentsStudioBlurSheetHost: ViewModifier {
     @Binding var byHand: Bool
 
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $shows) {
+        // A sheet on phones, a panel beside the picture on big screens: the spots it lists stay in view.
+        content.studioToolSheet(isPresented: $shows) {
             // Closed by a swipe with a hand-drawn box not blurred in yet: it is blurred in (never while going to draw one).
             guard !byHand else { return }
             Task { await model.blurWhatWaits() }
@@ -306,10 +307,6 @@ struct MomentsStudioBlurSheetHost: ViewModifier {
             } onDone: {
                 shows = false
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-            .environment(\.colorScheme, .dark)
         }
     }
 }

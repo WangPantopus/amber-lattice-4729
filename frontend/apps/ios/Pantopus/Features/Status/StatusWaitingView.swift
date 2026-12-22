@@ -50,6 +50,9 @@ public struct StatusWaitingView: View {
                 }
                 .padding(Spacing.s4)
                 .frame(maxWidth: .infinity)
+                // Signed out on a big screen ("Check your email", the reset link's page): a form's column in the room
+                // beside the brand panel, on this page's own colour across that room.
+                .fillsRoomBesideAuthBrand(centred: false)
             }
             bottomChrome
         }
@@ -120,6 +123,8 @@ public struct StatusWaitingView: View {
                     .accessibilityIdentifier("statusSecondaryCta")
                 }
             }
+            // A button, not a banner, across a wide iPad window (560 pt, centered).
+            .padBottomActionWidth()
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
             .besideFold()
             .padding(.horizontal, Spacing.s4)

@@ -51,9 +51,24 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// The result at the top of the list, kept by a caller whose search
     /// outlives this screen: the rebuilt list opens there, not at its top.
     private let topResult: Binding<Result?>?
+    /// The results' columns on an iPad and the Duo (`WideLayout.gridColumns`), nil for one list. `row` then gives one
+    /// view for each result, with its own margins; the narrowest column holds those too.
+    private let resultColumns: [GridItem]?
+    /// Under the results, across all their columns ("Show more").
+    private let resultsFooter: AnyView?
     /// `topResult` as this screen was made, before its own first layout
     /// moves it: where the rebuilt list goes back to.
     @State private var returnTopResult: Result?
+    /// How a result opens beside the results on a big screen, nil where it always pushes (`opensBeside`).
+    private var beside: Beside?
+    /// The result open beside the results.
+    @State private var openedResult: OpenedResult?
+    /// The open result, just changed from its own screen: when that takes it out of the results, it stays open this once.
+    @State private var openedChange: OpenedResultChange?
+    /// The last change the results were read again for.
+    @State private var readChange: OpenedResultChange?
+    /// Results showed before the ones being read now, so the note beside them doesn't blink with every letter typed.
+    @State private var hadResults = false
 
     /// 250ms-debounced echo of `query`. The shell uses this to gate
     /// the transition from "typing-shimmer" to "show empty" so the user
@@ -75,11 +90,15 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         emptyState: EmptyStateContent,
         focusesOnOpen: Bool = true,
         topResult: Binding<Result?>? = nil,
+        resultColumns: [GridItem]? = nil,
+        resultsFooter: AnyView? = nil,
         @ViewBuilder row: @escaping (Result) -> Row,
         onCancel: @escaping () -> Void
     ) {
         self.focusesOnOpen = focusesOnOpen
         self.topResult = topResult
+        self.resultColumns = resultColumns
+        self.resultsFooter = resultsFooter
         _returnTopResult = State(initialValue: topResult?.wrappedValue)
         self.placeholder = placeholder
         _query = query
@@ -93,14 +112,39 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         self.onCancel = onCancel
     }
 
+    /// On a big screen wide enough, the search keeps a column and a result opens beside it (`ListBesideDetail`) with the
+    /// view `detail` gives for it; a result it gives none for pushes as before, as every result does on phones and in
+    /// narrow windows. A `ListRowCard` row opens beside by itself. A row of the search's own asks
+    /// `@Environment(\.searchResultOpener)` first, `if opener?(result) != true { push(result) }`, and tints itself while
+    /// `opener?.isOpen == true`.
+    /// - Parameters:
+    ///   - searchFailed: the last search couldn't be read (offline), so having no results doesn't close the open one.
+    ///   - onItemChanged: the open result changed, was deleted or closed itself (`\.besideList`): read the results of
+    ///     the same search again, and return once they are read.
+    public func opensBeside(
+        placeholder: String = "Pick a result to see it here.",
+        searchFailed: Bool = false,
+        onItemChanged: @escaping @MainActor () async -> Void,
+        _ detail: @escaping @MainActor (Result) -> AnyView?
+    ) -> Self where Result: Identifiable {
+        var copy = self
+        copy.beside = Beside(
+            placeholder: placeholder,
+            searchFailed: searchFailed,
+            id: { AnyHashable($0.id) },
+            onItemChanged: onItemChanged,
+            detail: detail
+        )
+        return copy
+    }
+
     public var body: some View {
-        VStack(spacing: Spacing.s0) {
-            header
-            Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
-            if let filters {
-                filters
+        Group {
+            if let beside {
+                resultsBesideDetail(beside)
+            } else {
+                searchColumn(opensBeside: false)
             }
-            phaseBody
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("searchListShell")
@@ -119,6 +163,23 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         }
     }
 
+    /// The bar, the filters and the results. `opensBeside`: a result opens beside them, else it pushes.
+    private func searchColumn(opensBeside: Bool) -> some View {
+        VStack(spacing: Spacing.s0) {
+            header
+            Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
+            if let filters {
+                filters
+            }
+            switch phase {
+            case .recent: recentSection
+            case .typing: shimmerSection
+            case .results: resultsSection(opensBeside: opensBeside)
+            case .empty: emptySection
+            }
+        }
+    }
+
     // MARK: - Header (cancel + search field + clear)
 
     private var header: some View {
@@ -127,6 +188,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Cancel search")
@@ -150,6 +212,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                         Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                             .frame(width: 32, height: 32)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
@@ -197,15 +260,6 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         return .typing
     }
 
-    @ViewBuilder private var phaseBody: some View {
-        switch phase {
-        case .recent: recentSection
-        case .typing: shimmerSection
-        case .results: resultsSection
-        case .empty: emptySection
-        }
-    }
-
     // MARK: - Phases
 
     private var recentSection: some View {
@@ -248,36 +302,32 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
 
     private var shimmerSection: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            SearchResultRows(columns: resultColumns) {
                 ForEach(0..<6, id: \.self) { _ in
-                    HStack(spacing: Spacing.s3) {
-                        Shimmer(width: 40, height: 40, cornerRadius: Radii.pill)
-                        VStack(alignment: .leading, spacing: Spacing.s1) {
-                            Shimmer(width: 180, height: 14)
-                            Shimmer(width: 120, height: 12)
-                        }
-                        Spacer()
-                    }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                    SearchResultShimmerRow()
                 }
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4 - Spacing.s3 / 2)
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("searchListShimmer")
     }
 
-    private var resultsSection: some View {
+    private func resultsSection(opensBeside: Bool) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: Spacing.s0) {
-                    ForEach(results, id: \.self) { result in
-                        row(result)
+                VStack(spacing: Spacing.s0) {
+                    SearchResultRows(columns: resultColumns) {
+                        ForEach(results, id: \.self) { result in
+                            row(result)
+                                .environment(\.searchResultOpener, opensBeside ? opener(ownResult: result) : nil)
+                        }
+                    }
+                    .scrollTargetLayout(isEnabled: topResult != nil)
+                    if let resultsFooter {
+                        resultsFooter
                     }
                 }
-                .scrollTargetLayout(isEnabled: topResult != nil)
                 // While the field has the keyboard, a tap on the results only
                 // closes it (founder request 2026-10-29); tap again to open one.
                 .closesKeyboardFirst(fieldFocused)
@@ -312,46 +362,137 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     }
 }
 
-/// Keeps the results list's place in the caller's `topResult`, when it has one.
-private struct SearchListTopResult<Result: Hashable>: ViewModifier {
-    let topResult: Binding<Result?>?
+// MARK: - The result open beside the results
 
-    func body(content: Content) -> some View {
-        if let topResult {
-            content.scrollPosition(id: topResult, anchor: .top)
-        } else {
-            content
+private extension SearchListShell {
+    /// What `opensBeside` was given.
+    struct Beside {
+        let placeholder: String
+        let searchFailed: Bool
+        let id: (Result) -> AnyHashable
+        let onItemChanged: @MainActor () async -> Void
+        let detail: @MainActor (Result) -> AnyView?
+    }
+
+    /// The result open beside the results, the same one while its id is.
+    struct OpenedResult: Hashable {
+        let result: Result
+        let id: AnyHashable
+
+        static func == (lhs: OpenedResult, rhs: OpenedResult) -> Bool {
+            lhs.id == rhs.id
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(id)
         }
     }
-}
 
-// MARK: - iPad: a field in a bar that spans the window
-
-extension View {
-    /// For a field (or switch) in a screen's top bar that runs the window's width on an iPad (`topBarSpansWindow()`):
-    /// it keeps the width it had in the reading column, so it stays over the content while the bar's buttons go to the
-    /// window's corners. `besides`: what the bar's other items, gaps and margins take beside it in the column. Centered
-    /// in the room the bar leaves it, which puts it where it was. Elsewhere (a phone, a sheet, a screen that has the
-    /// window's width) nothing changes.
-    func keepsColumnWidthInSpanningBar(besides: CGFloat, alignment: Alignment = .center) -> some View {
-        modifier(ColumnWidthInSpanningBar(besides: besides, alignment: alignment))
+    /// The open result changed from its own screen. A later change, of the same result too, is another one.
+    struct OpenedResultChange: Equatable {
+        let id: AnyHashable
+        private let token = UUID()
     }
-}
 
-private struct ColumnWidthInSpanningBar: ViewModifier {
-    let besides: CGFloat
-    let alignment: Alignment
-    @Environment(\.readableColumnInsets) private var insets
+    /// The results as the screen has them now, with the change they were read again for: seen together, so a change is
+    /// never judged by the results from before it.
+    struct ReadResults: Equatable {
+        let ids: [AnyHashable]?
+        let change: OpenedResultChange?
+    }
 
-    func body(content: Content) -> some View {
-        let width = insets.column.width - besides
-        if insets.leading > 0 || insets.trailing > 0, width > 0 {
-            content
-                .frame(maxWidth: .infinity, alignment: alignment)
-                .frame(maxWidth: width)
-                .frame(maxWidth: .infinity)
-        } else {
-            content
+    func resultsBesideDetail(_ beside: Beside) -> some View {
+        ListBesideDetail(
+            opened: $openedResult,
+            hasRows: phase == .results || (phase == .typing && hadResults),
+            onItemChanged: { openedItemChanged(beside) },
+            // The bar goes with the results: the field stays over them, not across the window.
+            list: { isBeside in
+                searchColumn(opensBeside: isBeside)
+                    // The open item covers the field in a narrower window: its keyboard goes too.
+                    .onChange(of: isBeside) { if !isBeside, openedResult != nil { fieldFocused = false } }
+            },
+            detail: { opened in beside.detail(opened.result) ?? AnyView(besideNote(beside.placeholder)) },
+            placeholder: { besideNote(beside.placeholder) }
+        )
+        .onChange(of: ReadResults(ids: readResultIDs(beside), change: readChange)) { before, now in
+            guard let ids = now.ids else { return }
+            let changeIsRead = openedChange != nil && openedChange == now.change
+            if ids != before.ids || changeIsRead { closeOpenedResultOnceGone(from: ids) }
+            // Still found: nothing to let pass.
+            if changeIsRead { openedChange = nil }
         }
+        .onChange(of: query) {
+            // Another search closes an item it doesn't find, though its own change had left it open.
+            openedChange = nil
+            if let ids = readResultIDs(beside) { closeOpenedResultOnceGone(from: ids) }
+        }
+        .onChange(of: phase) { before, now in keepHadResults(before: before, now: now) }
+    }
+
+    /// Results stay "there" while the next ones are read.
+    private func keepHadResults(before: BodyPhase, now: BodyPhase) {
+        switch now {
+        case .results: hadResults = true
+        case .typing: hadResults = hadResults || before == .results
+        case .recent, .empty: hadResults = false
+        }
+    }
+
+    func opener(ownResult: Result) -> SearchResultOpener {
+        SearchResultOpener(
+            open: { any in (any.base as? Result).map(openBeside) ?? false },
+            openOwn: { openBeside(ownResult) },
+            isOpen: openedResult.map { $0.id == beside?.id(ownResult) } ?? false
+        )
+    }
+
+    /// Opens a result beside the results when the screen has a view for it; false for one that pushes as before.
+    func openBeside(_ result: Result) -> Bool {
+        guard let beside, beside.detail(result) != nil else { return false }
+        openedResult = OpenedResult(result: result, id: beside.id(result))
+        fieldFocused = false
+        return true
+    }
+
+    /// The ids the last search found; nil while there is no answer to go by: results being read, no word, or a search
+    /// that failed.
+    func readResultIDs(_ beside: Beside) -> [AnyHashable]? {
+        switch phase {
+        case .results: results.map(beside.id)
+        case .empty: beside.searchFailed ? nil : []
+        case .recent, .typing: nil
+        }
+    }
+
+    /// The open result closes when a search (or a filter) no longer finds it. It stays while the results are read, and
+    /// when its own change took it out of them, until the next search.
+    func closeOpenedResultOnceGone(from ids: [AnyHashable]) {
+        guard let id = openedResult?.id, !ids.contains(id) else { return }
+        if openedChange?.id == id {
+            openedChange = nil
+        } else {
+            openedResult = nil
+        }
+    }
+
+    /// The open result changed from its own screen, or closed itself: the results are read again.
+    func openedItemChanged(_ beside: Beside) {
+        let change = openedResult.map { OpenedResultChange(id: $0.id) }
+        openedChange = change
+        Task {
+            await beside.onItemChanged()
+            // The shell held here still has the results from before: the screen looks at the new ones (`ReadResults`).
+            readChange = change
+        }
+    }
+
+    func besideNote(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 15))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .padding(Spacing.s6)
+            .accessibilityIdentifier("searchListBesidePlaceholder")
     }
 }

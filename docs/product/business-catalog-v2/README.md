@@ -1,6 +1,6 @@
 # Business Catalog v2: Accuracy, Coverage & High-Performance Serving
 
-December 20, 2026 · **Status: plan, architecture, contracts, and serving spec ready for step-by-step execution on `dev`.**
+December 21, 2026 · **Status: Steps 1, 1.5, 2, 3, 4, 6a, 6b, and 7a are merged on `dev` (9 PRs); see [06-handoff-and-status.md](06-handoff-and-status.md) for remaining founder/legal-gated tracks.**
 
 This folder defines the next phase of Pantopus's business catalog and business discovery map: eliminating stale or displaced addresses, surpassing Uber / Uber Eats and other open map providers on local business breadth and freshness, and re-engineering the serving/caching layer for low latency, high efficiency, high availability, and horizontal scalability.
 
@@ -21,6 +21,7 @@ It builds directly on:
 | [03-serving-caching-and-reliability.md](03-serving-caching-and-reliability.md) | Concrete performance SLOs, worker-pool concurrency, versioned snapshot push, L0/L1/L2 caching + single-flight coalescing, local SSD mirror for OSM, 100 GB swap sizing, fail-open matrix, observability & load-test merge gate |
 | [04-build-plan-and-step-specs.md](04-build-plan-and-step-specs.md) | Step-by-step execution playbook (Steps 1 through 8 + Step 1.5), PR boundaries, exact files touched, algorithmic rules, edge cases, effort estimates, and "Done When" verification checklists |
 | [05-session-briefs.md](05-session-briefs.md) | Ready-to-paste kickoff briefs for engineers / parallel sessions, one per step, with standing rules, file ownership, and acceptance gates |
+| [06-handoff-and-status.md](06-handoff-and-status.md) | Live status ledger (9 merged PRs on `dev`), founder infra/rollout checklist, remaining gated tracks (Step 5, Step 7b, Step 8), and next-session kickoff guide |
 
 ---
 
@@ -54,17 +55,17 @@ All recommendations in this folder are grounded in live measurements of Overture
 
 ## Roadmap at a glance
 
-| Step | Deliverable | Target Effort | Blocker / Gate |
+| Step | Deliverable | Status on `dev` | Blocker / Next Action |
 | --- | --- | --- | --- |
-| **Step 1** | Freshness-aware merge rules (`build.cjs`) + Foursquare OS Places activation | 1–1.5 days | Merge fix: **none (ready now)**. Foursquare: founder adds free `FSQ_PORTAL_TOKEN` secret. |
-| **Step 1.5** | Worker pool, versioned `ex` snapshot push, SQLite tuning, pre-swap warmup, Prometheus metrics, load-test gate, 100 GB gp3 volume | 2–3 days | Volume resize is a founder infra step before Foursquare national publish. |
-| **Step 2** | Actionable `wrong_place` overrides + L1 LRU / `singleFlight` / Postgres `LISTEN/NOTIFY` invalidation + HTTP `ETag` | 2.5–3.5 days (+1d web admin UI) | Founder approval on `BusinessListingOverride` table (vs. columns on `BusinessListingReport`). |
-| **Step 3** | Read-time OSM storefront fallback layer + local SSD/S3 mirror for `venues.bin` (off GitHub Releases) | 3–4 days | **None.** |
-| **Step 4** | Build-time Address Registry (NAD) validation, bad-pin snapping & ghost-duplicate collapsing | 3–5 days | Catalog workflow read access to `PROPERTY_INDEX_BUCKET` (compact registry export). |
-| **Step 5** | Pin verified commercial storefronts from public permits & inspections (with 5-gate privacy firewall) | 4–6 days (+1–2d/metro batch) | Founder legal sign-off on unclaimed commercial registry pins & no-label portals. |
-| **Step 6** | Community loop: neighbor "Add a missing business" + Wave 4 sole-proprietor conversion prompts | 4–6 days (6a) + 3–4 days (6b) | Founder approval on `BusinessListingSubmission` table & Wave 4 prompt triggers. |
-| **Step 7** | Website `schema.org` JSON-LD verification (7a: WDC bulk join; 7b: targeted polite fetcher reusing `businessEnrichment`) | 3–5 days (7a) / 5–8 days (7b) | 7b requires lawyer sign-off ([07-data-design.md](../business-graph/07-data-design.md)). |
-| **Step 8** | Optional commercial POI benchmark (Foursquare Commercial / Data Axle / SafeGraph / TomTom) | Decision gate | Only if Steps 1–7 leave gaps; requires founder spend approval. |
+| **Step 1** | Freshness-aware merge rules (`build.cjs`) + Foursquare OS Places activation | **Code merged (`#6415`)** | Founder adds free `FSQ_PORTAL_TOKEN` secret & triggers catalog publish on `master`. |
+| **Step 1.5** | Worker pool, versioned `ex` snapshot push, SQLite tuning, pre-swap warmup, Prometheus metrics, load-test gate, 100 GB gp3 volume | **Code merged (`#6423`)** | Founder resizes API EC2 EBS gp3 volume to >=100 GB before Foursquare national publish. |
+| **Step 2** | Actionable `wrong_place` overrides + L1 LRU / `singleFlight` / Postgres `LISTEN/NOTIFY` invalidation + HTTP `ETag` | **Merged (`#6432`)** | Optional Web admin UI for entering overrides; live real-app verification on staging. |
+| **Step 3** | Read-time OSM storefront fallback layer + local SSD/S3 mirror for `venues.bin` (off GitHub Releases) | **Merged (`#6433`)** | Run `places-index.yml` (`publish: true`) on `master` after promotion to seed S3 mirror. |
+| **Step 4** | Build-time Address Registry (NAD) validation, bad-pin snapping & ghost-duplicate collapsing | **Merged (`#6434`)** | Founder sets `PROPERTY_INDEX_*` vars/secrets and runs `address-registry.yml` compact export. |
+| **Step 5** | Pin verified commercial storefronts from public permits & inspections (with 5-gate privacy firewall) | **Pending** | Founder/legal sign-off on unclaimed commercial registry pins & no-label portals. |
+| **Step 6** | Community loop: neighbor "Add a missing business" (`#6438`) + Wave 4 sole-proprietor conversion prompts (`#6440`) | **Merged (`#6438`, `#6440`)** | Optional Web admin queue UI for submissions; live real-app verification on staging. |
+| **Step 7** | Website `schema.org` JSON-LD verification (7a: WDC bulk join; 7b: targeted polite fetcher reusing `businessEnrichment`) | **7a merged (`#6435`)** / **7b pending** | 7a: set `WDC_PARQUET_S3_URI`. 7b: lawyer sign-off ([07-data-design.md](../business-graph/07-data-design.md)). |
+| **Step 8** | Optional commercial POI benchmark (Foursquare Commercial / Data Axle / SafeGraph / TomTom) | **Deferred decision gate** | Re-benchmark only after Steps 1–7a (+ Step 5) are live in target metros; requires spend approval. |
 
 ---
 

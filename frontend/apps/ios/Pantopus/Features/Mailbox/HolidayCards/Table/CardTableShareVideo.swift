@@ -52,6 +52,7 @@ struct CardShareModeChoice: View {
                             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                         )
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: 9)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(each == mode ? [.isButton, .isSelected] : .isButton)
@@ -133,6 +134,7 @@ struct CardShareVideoSection: View {
             }
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .top)
             .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .disabled(!usable)

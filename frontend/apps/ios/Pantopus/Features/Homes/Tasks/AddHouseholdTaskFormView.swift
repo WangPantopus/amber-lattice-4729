@@ -155,7 +155,10 @@ public struct AddHouseholdTaskFormView: View {
                     }
                 }
                 .tint(Theme.Color.primaryInk)
-                .presentationDetents([.medium, .large])
+                // The card's height on an iPad: the calendar and its bar, whether or not the stack passes its content's
+                // height through. Phones keep their detents.
+                .cardIdealHeight(470)
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .task {
                 guard focusDueDate, !didFocusDueDate else { return }

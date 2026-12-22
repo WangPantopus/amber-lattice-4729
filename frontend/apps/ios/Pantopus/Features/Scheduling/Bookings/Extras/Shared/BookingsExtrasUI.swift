@@ -31,6 +31,7 @@ struct ExtrasDialog<Content: View>: View {
                 .onTapGesture { if isDismissable { onDismiss() } }
             card
                 .padding(.horizontal, Spacing.s5)
+                .centeredClearOfFold()
         }
         .transition(.opacity)
     }
@@ -170,14 +171,21 @@ struct ExtrasInlineError: View {
 // MARK: - Bottom-sheet chrome (E7 / E9 / E11 / E13 join)
 
 /// Grabber pill shown at the top of a custom bottom-sheet body.
+/// None on a card in the middle of an iPad window (`presentationDetentsFittingContentOnIPad`), which isn't dragged.
 struct ExtrasSheetGrabber: View {
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+
     var body: some View {
-        Capsule()
-            .fill(Theme.Color.appBorderStrong)
-            .frame(width: 36, height: 5)
-            .padding(.top, Spacing.s2)
-            .padding(.bottom, Spacing.s1)
-            .accessibilityHidden(true)
+        if isFittedCard {
+            Color.clear.frame(height: Spacing.s2)
+        } else {
+            Capsule()
+                .fill(Theme.Color.appBorderStrong)
+                .frame(width: 36, height: 5)
+                .padding(.top, Spacing.s2)
+                .padding(.bottom, Spacing.s1)
+                .accessibilityHidden(true)
+        }
     }
 }
 

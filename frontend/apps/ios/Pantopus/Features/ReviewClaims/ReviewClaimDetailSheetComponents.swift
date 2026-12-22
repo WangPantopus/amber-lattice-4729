@@ -11,6 +11,8 @@ import SwiftUI
 
 struct ChallengeComposerSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// A card in the middle of an iPad window isn't dragged from an edge, so it shows no handle.
+    @Environment(\.sheetIsFittedCard) private var fittedCard
     @FocusState private var questionFocused: Bool
     @ScaledMetric(relativeTo: .body) private var editorHeight = 104.0
     let claimantFirstName: String
@@ -29,14 +31,18 @@ struct ChallengeComposerSheet: View {
         NavigationStack {
             content.toolbar(.hidden, for: .navigationBar)
         }
+        // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
+        .cardIdealHeight(600)
     }
 
     private var content: some View {
         VStack(spacing: Spacing.s4) {
-            Capsule()
-                .fill(Theme.Color.appBorderStrong)
-                .frame(width: 38, height: 4)
-                .padding(.top, Spacing.s2)
+            if !fittedCard {
+                Capsule()
+                    .fill(Theme.Color.appBorderStrong)
+                    .frame(width: 38, height: 4)
+                    .padding(.top, Spacing.s2)
+            }
 
             if dynamicTypeSize.isAccessibilitySize {
                 ScrollView {
@@ -58,8 +64,10 @@ struct ChallengeComposerSheet: View {
         .padding(.bottom, Spacing.s6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large])
-        .presentationDragIndicator(.hidden)
+        .presentationDetentsFittingContentOnIPad(
+            dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large],
+            dragIndicator: .hidden
+        )
         .toolbar {
             // At standard sizes the actions sit just above the keyboard, where its floating Done covered Save
             // request on the closed iPhone Duo, so Done is in the header; at accessibility sizes the header scrolls.
@@ -335,6 +343,8 @@ struct ReviewClaimNoteCaptureSheet: View {
         NavigationStack {
             content.toolbar(.hidden, for: .navigationBar)
         }
+        // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
+        .cardIdealHeight(420)
     }
 
     private var content: some View {
@@ -402,7 +412,7 @@ struct ReviewClaimNoteCaptureSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()

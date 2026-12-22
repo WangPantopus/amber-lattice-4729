@@ -65,6 +65,10 @@ const listSchema = Joi.object({
   east: Joi.number().min(-180).max(180),
   // Posts and Moments without a place after the placed ones (CONTRACT 11b).
   no_place: Joi.boolean().truthy('1').falsy('0'),
+  // With the map's box: `place` lists what is there in Around me's own order (founder, 2026-12-21). `first`: the reader's own
+  // new post or Moment leads. A value this server doesn't know asks for nothing, and never fails the list.
+  order: Joi.string().allow(''),
+  first: Joi.string().allow(''),
 }).and('latitude', 'longitude');
 
 const BOX_SIDES = ['south', 'west', 'north', 'east'];
@@ -909,11 +913,13 @@ router.post('/town-film', async (req, res) => {
   }
 });
 
-// ─── Ask the map and Atlas search (CONTRACT 9b) ──────────────────────────────
+// ─── Ask the map, unified suggest, and Atlas search (CONTRACT 9b) ─────────────
 
 const search = require('../services/pulse/search');
+const pulseSuggest = require('../services/pulse/suggest');
+const mapAsk = require('../services/pulse/mapAsk');
 
-// A search is limited per person (LEAD-3 08:17): 30 a minute, for both routes together.
+// A search is limited per person (LEAD-3 08:17): 30 a minute, for Ask + Atlas together.
 const searchLimiter = require('express-rate-limit')({
   windowMs: 60 * 1000,
   limit: 30,
@@ -921,6 +927,16 @@ const searchLimiter = require('express-rate-limit')({
   legacyHeaders: false,
   keyGenerator: (req) => `pulse-search:${req.user.id}`,
   message: { error: "You're searching very quickly. Try again in a minute.", code: 'SEARCH_LIMIT' },
+});
+
+// Live typeahead suggestions fire as the person types: 90/min per user, never logged.
+const suggestLimiter = require('express-rate-limit')({
+  windowMs: 60 * 1000,
+  limit: 90,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `pulse-suggest:${req.user.id}`,
+  message: { error: 'Slow down a moment and try again.', code: 'SUGGEST_LIMIT' },
 });
 
 // The words go in the body, never in the address, and nothing of them is logged (CONTRACT 9b).
@@ -933,7 +949,31 @@ const askSchema = Joi.object({
   time: Joi.string().valid(...pulseMap.TIMES).default('live'),
 });
 
-/** POST /map/ask — { q, south, west, north, east, time }: the pins in view whose words match, to light. */
+const suggestSchema = Joi.object({
+  q: Joi.string().max(100).allow('').default(''),
+  south: Joi.number().min(-90).max(90),
+  west: Joi.number().min(-180).max(180),
+  north: Joi.number().min(-90).max(90),
+  east: Joi.number().min(-180).max(180),
+  time: Joi.string().valid(...pulseMap.TIMES).default('live'),
+});
+
+/** POST /suggest — unified 5-type autocomplete (places, businesses, posts/moments, plans, people) + starter chips. */
+router.post('/suggest', suggestLimiter, async (req, res) => {
+  try {
+    const { error, value } = suggestSchema.validate(req.body || {}, { abortEarly: true, stripUnknown: true });
+    if (error) return res.status(400).json({ error: 'Invalid search input.', code: 'SEARCH_INVALID' });
+    const { q, time, south, west, north, east } = value;
+    const hasBox = [south, west, north, east].every((n) => typeof n === 'number' && Number.isFinite(n))
+      && south < north && west < east;
+    const box = hasBox ? { south, west, north, east } : null;
+    res.json(await pulseSuggest.suggest(req.user, { q, box, time }));
+  } catch (error) {
+    sendError(res, error, 'pulse_suggest');
+  }
+});
+
+/** POST /map/ask — { q, south, west, north, east, time }: smart intent lighting + grounded neighborhood answer card. */
 router.post('/map/ask', searchLimiter, async (req, res) => {
   try {
     const { error, value } = askSchema.validate(req.body || {}, { abortEarly: true, stripUnknown: true });
@@ -942,7 +982,7 @@ router.post('/map/ask', searchLimiter, async (req, res) => {
     if (box.south >= box.north || box.west >= box.east) {
       return res.status(400).json({ error: 'Send a map area with south < north and west < east.', code: 'SEARCH_INVALID' });
     }
-    res.json(await search.askMap(req.user, { q, box, time }));
+    res.json(await mapAsk.askMapEnhanced(req.user, { q, box, time }));
   } catch (error) {
     sendError(res, error, 'map_ask');
   }

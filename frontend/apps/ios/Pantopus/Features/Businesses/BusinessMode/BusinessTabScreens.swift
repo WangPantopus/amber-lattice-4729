@@ -85,7 +85,8 @@ struct BusinessTabHeader: View {
 
 // MARK: - A tab with sub-tabs
 
-/// A Business Mode tab whose sub-tabs sit under its header (Orders, Catalog, Money, Customers).
+/// A Business Mode tab whose sub-tabs sit under its header (Orders, Catalog, Money, Customers). On a wide iPad window
+/// they are down the left instead: in the side menu while it stays open there, else in the tab's own sidebar.
 struct BusinessSubTabHub<Content: View>: View {
     let tab: RootTab
     let title: String
@@ -94,6 +95,10 @@ struct BusinessSubTabHub<Content: View>: View {
     @State private var selected: BusinessSubTab?
     /// The sub-tabs opened so far stay alive, so going back keeps where each was.
     @State private var opened: Set<BusinessSubTab> = []
+    /// The tab's width in the window, for where the sub-tabs go.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     private var shown: [BusinessSubTab] {
         context.access?.subTabs(of: tab) ?? []
@@ -106,55 +111,100 @@ struct BusinessSubTabHub<Content: View>: View {
     }
 
     var body: some View {
+        let inMenu = rootTabs?.businessSidebarTab == tab
+        let inSidebar = shown.count > 1 && !inMenu && WideLayout.showsSidebar(width: width, dynamicTypeSize: dynamicTypeSize)
         VStack(spacing: Spacing.s0) {
             BusinessTabHeader(tab: tab, title: title, businessName: context.businessName)
             if shown.count > 1 {
-                TabStrip(
-                    tabs: shown.map { ListOfRowsTab(id: $0.rawValue, label: $0.label) },
-                    selected: Binding(
-                        get: { current?.rawValue ?? "" },
-                        set: { id in
-                            guard let sub = BusinessSubTab(rawValue: id) else { return }
-                            opened.insert(sub)
-                            selected = sub
-                        }
-                    )
-                )
-                .background(Theme.Color.appSurface)
-                .accessibilityIdentifier("business.\(tab.id).subTabs")
+                if !inMenu, !inSidebar { strip }
                 Divider().background(Theme.Color.appBorderSubtle)
             }
-            ZStack {
-                if context.access == nil {
-                    VStack(spacing: Spacing.s3) {
-                        ForEach(0..<3, id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
-                    }
-                    .padding(Spacing.s4)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                } else if let current {
-                    ForEach(Array(opened.union([current])), id: \.self) { sub in
-                        content(sub)
-                            .opacity(sub == current ? 1 : 0)
-                            .allowsHitTesting(sub == current)
-                            .accessibilityHidden(sub != current)
-                    }
-                } else {
-                    EmptyState(
-                        icon: .lock,
-                        headline: "Nothing here for your role",
-                        subcopy: "Ask an owner if you need to open this part of the business."
-                    )
+            // The screens keep their place in the tree with or without the sidebar, so turning the iPad or resizing the
+            // window keeps where each one was.
+            HStack(spacing: Spacing.s0) {
+                if inSidebar {
+                    BusinessSubTabSidebar(tab: tab, shown: shown, current: current, onSelect: show)
+                    Divider().background(Theme.Color.appBorderSubtle)
                 }
+                screens
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // The header and the sub-tabs take the window's width, ☰ in its corner; each screen below has its own column.
+        .readableColumnWidens(from: 0)
         .onChange(of: context.requestedSubTab) { _, asked in
-            if let asked {
-                opened.insert(asked)
-                selected = asked
+            if let asked { show(asked) }
+        }
+        // The one a tab first shows stays open behind the others too: what was typed in it, and where it was, are kept.
+        .onChange(of: current, initial: true) { _, shown in if let shown { opened.insert(shown) } }
+        // What the side menu lists: said again whenever it turns to this tab, since the last tab on screen said its own.
+        .onChange(of: inMenu ? menuSection : nil, initial: true) { _, section in
+            if let section { rootTabs?.businessSidebar = section }
+        }
+    }
+
+    private var menuSection: BusinessSidebarSection {
+        BusinessSidebarSection(
+            tab: tab,
+            businessId: context.businessId,
+            title: title,
+            shown: shown,
+            current: current,
+            select: show
+        )
+    }
+
+    private func show(_ sub: BusinessSubTab) {
+        opened.insert(sub)
+        selected = sub
+    }
+
+    private var strip: some View {
+        TabStrip(
+            tabs: shown.map { ListOfRowsTab(id: $0.rawValue, label: $0.label) },
+            selected: Binding(
+                get: { current?.rawValue ?? "" },
+                set: { id in
+                    if let sub = BusinessSubTab(rawValue: id) { show(sub) }
+                }
+            )
+        )
+        .background(Theme.Color.appSurface)
+        .accessibilityIdentifier("business.\(tab.id).subTabs")
+    }
+
+    private var screens: some View {
+        ZStack {
+            if context.access == nil {
+                VStack(spacing: Spacing.s3) {
+                    ForEach(0..<3, id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
+                }
+                .padding(Spacing.s4)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .readableColumn()
+            } else if let current {
+                ForEach(Array(opened.union([current])), id: \.self) { sub in
+                    content(sub)
+                        // Its own reading column: a screen kept open behind this one can take the window's width (two
+                        // columns, a list beside what it opens) without widening the one that shows.
+                        .readableColumn()
+                        .opacity(sub == current ? 1 : 0)
+                        .allowsHitTesting(sub == current)
+                        .keysRest(while: sub != current)
+                        .accessibilityHidden(sub != current)
+                        .environment(\.isHiddenSubTab, sub != current)
+                }
+            } else {
+                EmptyState(
+                    icon: .lock,
+                    headline: "Nothing here for your role",
+                    subcopy: "Ask an owner if you need to open this part of the business."
+                )
+                .centeredClearOfFold()
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

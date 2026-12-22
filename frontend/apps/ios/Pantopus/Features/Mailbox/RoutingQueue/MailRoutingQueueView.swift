@@ -15,7 +15,13 @@ import SwiftUI
 @MainActor
 struct MailRoutingQueueView: View {
     @State private var viewModel: MailRoutingQueueViewModel
+    /// The page's width: the piece goes beside its choices where it holds two columns.
+    @State private var pageWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let onClose: @MainActor () -> Void
+
+    /// The page's content at most where the piece sits beside its choices: two columns of about a phone's width.
+    private static let twoColumnsWidth: CGFloat = 880
 
     /// Split init (see `GigsFeedView` / `MailboxRootView`): avoids the
     /// Swift 6.1.2 / Xcode 16.4 SILGen crash in the defaulted-view-model
@@ -52,6 +58,8 @@ struct MailRoutingQueueView: View {
             }
         }
         .background(Theme.Color.appBg)
+        // Measured while the queue loads too, so the loaded page is laid out at its width from the start.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .accessibilityIdentifier("mailRoutingQueue")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toastOverlay }
@@ -123,37 +131,51 @@ struct MailRoutingQueueView: View {
 
     // MARK: - Loaded
 
+    /// The piece (the name it carries, its sender, and on a big screen the rest of the queue) in one column and the
+    /// drawer to route it to in the other where the page holds two (`WideColumns`); one column in this order elsewhere.
     private func loadedBody(_ entry: MailRoutingQueueEntry) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                Text("Who is this mail for?")
-                    .pantopusTextStyle(.h2)
-                    .foregroundStyle(Theme.Color.appText)
-                    .accessibilityAddTraits(.isHeader)
-                Text("We received mail addressed to:")
-                    .pantopusTextStyle(.small)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-            nameCard(entry)
-            if !entry.previewText.isEmpty || !entry.senderDisplay.isEmpty {
-                previewCard(entry)
-            }
-            Text("Is this for:", style: .overline)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: Spacing.s2) {
-                ForEach(MailRoutingDrawerOption.allCases) { option in
-                    optionRow(option)
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    Text("Who is this mail for?")
+                        .pantopusTextStyle(.h2)
+                        .foregroundStyle(Theme.Color.appText)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("We received mail addressed to:")
+                        .pantopusTextStyle(.small)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                nameCard(entry)
+                if !entry.previewText.isEmpty || !entry.senderDisplay.isEmpty {
+                    previewCard(entry)
                 }
             }
-            if viewModel.showsAliasToggle {
-                aliasRow
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Text("Is this for:", style: .overline)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(spacing: Spacing.s2) {
+                    ForEach(MailRoutingDrawerOption.allCases) { option in
+                        optionRow(option)
+                    }
+                }
+                if viewModel.showsAliasToggle {
+                    aliasRow
+                }
             }
+            .padding(.top, Spacing.s4)
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+            // Under the piece, read after the choices.
+            RoutingQueueUpNext(viewModel: viewModel)
         }
-        // A form's width on an iPad, centered.
-        .mailPadFormWidth()
-        .padding(.horizontal, Spacing.s4)
+        // A form's width on an iPad, centered; wider where the piece sits beside its choices.
+        .mailPadFormWidth(WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
+            ? Self.twoColumnsWidth : MailPadLayout.formWidth)
+        .wideColumnsMargins()
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The two columns across an iPad window wide enough (the loading and empty states keep the reading column).
+        .wideColumnsScreen()
     }
 
     private func nameCard(_ entry: MailRoutingQueueEntry) -> some View {
@@ -236,6 +258,7 @@ struct MailRoutingQueueView: View {
                     )
             )
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -279,6 +302,8 @@ struct MailRoutingQueueView: View {
             ) { await viewModel.submit() }
                 // Not stretched across an iPad window.
                 .mailPadBarWidth()
+                // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s4)
                 .accessibilityIdentifier("mailRoutingQueueConfirm")
@@ -298,6 +323,80 @@ struct MailRoutingQueueView: View {
                     viewModel.toast = nil
                 }
         }
+    }
+}
+
+/// The rest of the queue under the piece where the piece and its choices sit in two columns (`WideColumns`), so a big
+/// screen shows what is still to route without a tap; read-only, as the queue is routed in its order. One column
+/// (phones, narrow windows) leaves it out, as before.
+private struct RoutingQueueUpNext: View {
+    let viewModel: MailRoutingQueueViewModel
+    @Environment(\.wideColumnsSplit) private var split
+
+    /// The most listed; the rest are counted under them.
+    private static let shown = 6
+
+    var body: some View {
+        if split {
+            let entries = viewModel.upNext
+            if !entries.isEmpty {
+                list(entries)
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.leading, order: 2, trimsTop: Spacing.s4)
+            }
+        }
+    }
+
+    private func list(_ entries: [MailRoutingQueueEntry]) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("Up next", style: .overline)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: Spacing.s0) {
+                let listed = Array(entries.prefix(Self.shown))
+                ForEach(Array(listed.enumerated()), id: \.element.id) { index, entry in
+                    row(entry)
+                    if index < listed.count - 1 {
+                        Rectangle()
+                            .fill(Theme.Color.appBorderSubtle)
+                            .frame(height: 1)
+                            .padding(.leading, Spacing.s3)
+                    }
+                }
+            }
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            if entries.count > Self.shown {
+                Text("and \(entries.count - Self.shown) more")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextMuted)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("mailRoutingQueueUpNext")
+    }
+
+    private func row(_ entry: MailRoutingQueueEntry) -> some View {
+        HStack(spacing: Spacing.s3) {
+            Icon(.mail, size: 16, color: Theme.Color.appTextMuted)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\u{201C}\(entry.recipientName)\u{201D}")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text(entry.senderDisplay)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: Spacing.s0)
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .combine)
     }
 }
 

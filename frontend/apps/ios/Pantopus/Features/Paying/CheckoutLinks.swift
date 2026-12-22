@@ -82,14 +82,14 @@ enum CheckoutLinks {
     ) -> AnyView? {
         switch destination {
         case let .payLink(token, coupon, stopsEmails):
-            return AnyView(PayLinkCheckoutView(token: token, coupon: coupon, stopsEmails: stopsEmails, onClose: onClose).readableColumn())
+            return AnyView(PayLinkCheckoutView(token: token, coupon: coupon, stopsEmails: stopsEmails, onClose: onClose))
         case let .counterPay(username, coupon):
-            return AnyView(CounterPayDoor(username: username, coupon: coupon, onClose: onClose).readableColumn())
+            return AnyView(CounterPayDoor(username: username, coupon: coupon, onClose: onClose))
         case let .bookPage(slug):
             return AnyView(ServiceBookingFlow(start: .page(slug: slug), onClose: onClose))
         case let .bookService(slug, service, coupon, slot):
             if let slot { BookingSlotAsk.want(slot, slug: slug, eventTypeSlug: service) }
-            if let coupon {
+            let riding = coupon.map { coupon in
                 BookingCoupon.shared.attach(BookingCoupon.Attached(
                     pageSlug: slug,
                     eventTypeSlug: service,
@@ -101,14 +101,14 @@ enum CheckoutLinks {
             let start = ServiceBookingStart.service(BusinessServiceBooking(pageSlug: slug, eventTypeSlug: service, payText: nil))
             return AnyView(ServiceBookingFlow(start: start) {
                 onClose()
-                if let coupon { releaseCoupon(coupon) }
+                if let riding { releaseCoupon(riding) }
             })
         case let .bookOnce(token):
             return AnyView(ServiceBookingFlow(start: .once(token: token), onClose: onClose))
         case let .manageBooking(token):
             return AnyView(ServiceBookingFlow(start: .booked(token: token), onClose: onClose))
         case let .claimReceipt(token):
-            return AnyView(ClaimReceiptView(token: token, onClose: onClose).readableColumn())
+            return AnyView(ClaimReceiptView(token: token, onClose: onClose))
         default:
             return nil
         }
@@ -116,8 +116,8 @@ enum CheckoutLinks {
 
     /// The booking flow closed: the coupon stops riding along, and one a checkout still holds is let go. A used one
     /// stays used; the server knows which.
-    private static func releaseCoupon(_ coupon: DeepLinkRouter.LinkCoupon) {
-        BookingCoupon.shared.clear()
+    private static func releaseCoupon(_ coupon: BookingCoupon.Attached) {
+        BookingCoupon.shared.clear(coupon)
         Task {
             _ = try? await APIClient.shared.request(
                 MailOffersEndpoints.release(deliveryId: coupon.deliveryId),
@@ -171,6 +171,8 @@ struct CounterPayDoor: View {
                     }
                 }
                 .background(Theme.Color.appBg)
+                // Inside the stack, where it reaches the page: Cancel stays in the window's corner.
+                .readableColumn()
                 .navigationTitle("Pay")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

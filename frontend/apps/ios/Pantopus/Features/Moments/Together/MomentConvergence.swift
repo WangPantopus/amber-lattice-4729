@@ -156,11 +156,12 @@ final class ConvergencePrompt {
 /// Pulse's list opens a piece here (`ReinventedPulseView`).
 struct MomentConvergenceListSheet: ViewModifier {
     @State private var prompt = ConvergencePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.sheet(item: $prompt.fromList) { open in
+        content.sheet(item: AppScenes.shared.oneWindow($prompt.fromList, "moments.sky.list", in: sceneID)) { open in
             MomentConvergenceView(id: open.id)
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
     }
@@ -215,11 +216,11 @@ struct MomentConvergenceView: View {
             switch item {
             case let .scene(open):
                 MomentCrowdView(id: open.id)
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
             case let .profile(profile):
                 MomentsProfilePage(profile: profile) { shown = nil }
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
                     .presentationBackground(Theme.Color.appBg)
             }
@@ -262,7 +263,9 @@ struct MomentConvergenceView: View {
     }
 
     private func photos(_ moments: [MomentDTO]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone (288–408 pt inside the sheet's margins); as many as fit in the page-sized sheet on
+        // an iPad and on the open Duo.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: Spacing.s2)], spacing: Spacing.s2) {
             ForEach(moments) { moment in
                 VStack(alignment: .leading, spacing: 4) {
                     Color.clear
@@ -381,6 +384,7 @@ enum SkyBand {
 struct MomentConvergenceChip: View {
     let model: MomentsViewerModel
     @State private var prompt = ConvergencePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let sky = model.moment?.together.convergence {
@@ -403,9 +407,9 @@ struct MomentConvergenceChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens every photo of this sky")
             .accessibilityIdentifier("moments.viewer.convergence")
-            .sheet(item: $prompt.inViewer) { open in
+            .sheet(item: AppScenes.shared.oneWindow($prompt.inViewer, "moments.sky.viewer", in: sceneID)) { open in
                 MomentConvergenceView(id: open.id)
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
             }
         }

@@ -46,6 +46,7 @@ public struct HomePhotosView: View {
                 }
                 .buttonStyle(.plain)
                 // Half folded like a book, on one side of the iPhone Duo's fold.
+                .padBottomActionWidth()
                 .besideFold()
             }
         )

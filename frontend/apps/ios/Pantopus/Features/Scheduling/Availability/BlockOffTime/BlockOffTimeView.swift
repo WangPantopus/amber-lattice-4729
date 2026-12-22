@@ -18,7 +18,7 @@ struct BlockOffTimeView: View {
         _viewModel = State(wrappedValue: viewModel)
     }
 
-    /// View-local target for a date / start / end picker sheet.
+    /// View-local target for a date / start / end picker (a popover on its field on iPad, a sheet on phones).
     private enum BlockPicker: String, Identifiable {
         case date, start, end
         var id: String {
@@ -59,9 +59,6 @@ struct BlockOffTimeView: View {
         )
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.blockOffTime")
-        .sheet(item: $activePicker) { picker in
-            pickerSheet(picker)
-        }
         .alert("Couldn't save", isPresented: saveErrorPresented) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -105,6 +102,7 @@ struct BlockOffTimeView: View {
                     disabled: viewModel.isSaving
                 ) { activePicker = .date }
                     .accessibilityIdentifier("scheduling.blockOff.dateField")
+                    .pickerPopover(isPresented: pickerShown(.date)) { pickerSheet(.date) }
             }
             // Design `DetailsCard` renders this as a `ToggleRow icon="sun"` —
             // a 30pt leading tile, not a bare labelled switch.
@@ -126,6 +124,7 @@ struct BlockOffTimeView: View {
                             disabled: viewModel.isSaving
                         ) { activePicker = .start }
                             .accessibilityIdentifier("scheduling.blockOff.startField")
+                            .pickerPopover(isPresented: pickerShown(.start)) { pickerSheet(.start) }
                     }
                     VStack(alignment: .leading, spacing: Spacing.s1) {
                         AvailabilityFieldLabel(text: "Ends")
@@ -136,6 +135,7 @@ struct BlockOffTimeView: View {
                             disabled: viewModel.isSaving
                         ) { activePicker = .end }
                             .accessibilityIdentifier("scheduling.blockOff.endField")
+                            .pickerPopover(isPresented: pickerShown(.end)) { pickerSheet(.end) }
                     }
                 }
                 if !viewModel.isValid {
@@ -201,6 +201,14 @@ struct BlockOffTimeView: View {
         }
         .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("scheduling.blockOff.savingBar")
+    }
+
+    /// Whether `picker` is open: a popover on its field on iPad, a sheet on phones (`pickerPopover`).
+    private func pickerShown(_ picker: BlockPicker) -> Binding<Bool> {
+        Binding(
+            get: { activePicker == picker },
+            set: { if !$0, activePicker == picker { activePicker = nil } }
+        )
     }
 
     @ViewBuilder
@@ -294,8 +302,7 @@ private struct BlockDatePickerSheet: View {
             Spacer(minLength: 0)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 }
 
@@ -327,7 +334,6 @@ private struct BlockTimePickerSheet: View {
             Spacer(minLength: 0)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.height(320)])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.height(320)], dragIndicator: .visible)
     }
 }

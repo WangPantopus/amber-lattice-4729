@@ -39,8 +39,7 @@ struct NoShowReportView: View {
                 memberOptions: [],
                 accent: model.accent
             ) { applied in Task { await model.apply(applied) } }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
@@ -61,17 +60,19 @@ struct NoShowReportView: View {
 
     private var loadedBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                headerCard
-                breakdownCard
-                if !model.recentRows.isEmpty { recentCard }
-                policyCallout
-                Color.clear.frame(height: Spacing.s6)
+            // Two columns on a window wide enough: the rate and breakdown left, recent no-shows and the policy right.
+            WideColumns {
+                headerCard.schedulingSection(.leading, order: 0)
+                breakdownCard.schedulingSection(.leading, order: 1)
+                if !model.recentRows.isEmpty { recentCard.schedulingSection(.trailing, order: 2) }
+                policyCallout.schedulingSection(.trailing, order: 3)
             }
-            .padding(.horizontal, Spacing.s3)
+            .padding(.bottom, Spacing.s4 + Spacing.s6)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
+        .wideColumnsScreen()
     }
 
     // MARK: Header
@@ -216,7 +217,7 @@ struct NoShowReportView: View {
                 .frame(maxWidth: 280)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s6)
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .combine)

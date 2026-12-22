@@ -80,22 +80,25 @@ struct RecurringSetupView: View {
 
     private var configuring: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // Where the screen holds two phone-wide columns: the weekday, time and count on the left, the dates
+            // they make on the right; elsewhere one column in this order.
+            WideColumns {
                 Text("Book the whole series in one go. We'll find the same time each week and flag any that's taken.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
 
                 if viewModel.conflictHint {
-                    conflictBanner
+                    conflictBanner.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 }
-                controlsCard
-                seriesStrip
-                EdgeOverline(text: viewModel.occurrenceOverline)
+                controlsCard.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                seriesStrip.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
+                EdgeOverline(text: viewModel.occurrenceOverline).schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                 ForEach(viewModel.occurrences, id: \.index) { occurrence in
-                    occurrenceRow(occurrence)
+                    occurrenceRow(occurrence).schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
                 }
-                summaryChip
+                summaryChip.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
             }
             .padding(Spacing.s4)
         }
@@ -112,10 +115,11 @@ struct RecurringSetupView: View {
 
     private var recap: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                recapHeader
-                recapCard
-                recapTotalRow
+            // Where the screen holds two phone-wide columns: the series on the left, the totals on the right.
+            WideColumns {
+                recapHeader.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                recapCard.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                recapTotalRow.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
             }
             .padding(Spacing.s4)
         }
@@ -655,6 +659,7 @@ struct RecurringSetupView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s5)
+        .centeredClearOfFold()
         .safeAreaInset(edge: .bottom) {
             EdgeDock { PrimaryButton(title: "Done") { dismiss() } }
         }

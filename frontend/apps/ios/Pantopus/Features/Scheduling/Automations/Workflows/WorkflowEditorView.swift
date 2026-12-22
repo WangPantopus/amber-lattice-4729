@@ -69,6 +69,7 @@ struct WorkflowEditorView: View {
                 channel: model.previewDraft.channel
             ) { model.showPreview = false }
                 .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
         .confirmationDialog(
@@ -114,19 +115,25 @@ struct WorkflowEditorView: View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    nameSection
-                    triggerSection
-                    actionSection
-                    messageSection
-                    enableSection
-                    if let saveError = model.saveError {
-                        AutoNote(tone: .error, icon: .alertTriangle, text: saveError)
-                    }
-                    if let deleteError = model.deleteError {
-                        AutoNote(tone: .error, icon: .alertTriangle, text: deleteError)
-                    }
-                    if !model.isNew {
-                        deleteWorkflowButton
+                    // Where the screen holds two phone-wide columns: the name, trigger and action on the left, the
+                    // message and its switch on the right; elsewhere one column in this order.
+                    WideColumns {
+                        nameSection.schedulingSection(.leading, order: 0, spacing: 16)
+                        triggerSection.schedulingSection(.leading, order: 1, spacing: 16)
+                        actionSection.schedulingSection(.leading, order: 2, spacing: 16)
+                        messageSection.schedulingSection(.trailing, order: 3, spacing: 16)
+                        enableSection.schedulingSection(.trailing, order: 4, spacing: 16)
+                        if let saveError = model.saveError {
+                            AutoNote(tone: .error, icon: .alertTriangle, text: saveError)
+                                .schedulingSection(.trailing, order: 5, spacing: 16)
+                        }
+                        if let deleteError = model.deleteError {
+                            AutoNote(tone: .error, icon: .alertTriangle, text: deleteError)
+                                .schedulingSection(.trailing, order: 6, spacing: 16)
+                        }
+                        if !model.isNew {
+                            deleteWorkflowButton.schedulingSection(.leading, order: 7, spacing: 16)
+                        }
                     }
                     Color.clear.frame(height: Spacing.s4)
                 }

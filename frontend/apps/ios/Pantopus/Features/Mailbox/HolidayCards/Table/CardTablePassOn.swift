@@ -30,11 +30,7 @@ struct CardTablePassOnPage: View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
                 HolidayCardTableCloth(table: model.content.table)
-                if case let .sideways(hingeX, true) = CardTableFoldReader.fold(geo, insets: EdgeInsets()) {
-                    book(hingeX: hingeX, size: geo.size)
-                } else {
-                    phone(width: geo.size.width)
-                }
+                page(geo)
                 HStack {
                     CardTableRoundButton(icon: .x, label: "Back to the card", identifier: "cardPassOnClose") { onClose(false) }
                     Spacer(minLength: 0)
@@ -44,12 +40,12 @@ struct CardTablePassOnPage: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        .mailClosesOnEscape("Back to the card", dropsWords: !(model.message.isEmpty && model.email.isEmpty)) { onClose(false) }
         .task { await model.load() }
         .onAppear { model.done = { onClose(true) } }
         .sheet(isPresented: $model.asksTown) {
             CardTravelTownSheet(onChosen: model.townChosen) { model.asksTown = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .fullScreenCover(item: Binding(
             get: { model.sealing.map(SealingItem.init) },
@@ -61,50 +57,55 @@ struct CardTablePassOnPage: View {
         .accessibilityIdentifier("cardPassOn")
     }
 
-    /// The card at the top, the sheet over its printed strip and on down; the whole scrolls, keyboard and all, under
-    /// the ✕'s strip. While a name or address is typed, "Who gets it next" rises to the top so the matches show above
-    /// the keyboard.
-    private func phone(width: CGFloat) -> some View {
-        let cardWidth = max(140, min(width - 120, 260))
-        return VStack(spacing: 0) {
-            Color.clear.frame(height: 56)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 0) {
-                        card(width: cardWidth)
-                        CardPassOnSheet(model: model)
-                            .padding(.top, -cardWidth * 1.2 * (1 - Self.sheetTop))
-                            .frame(maxWidth: 520)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .scrollBounceBehavior(.basedOnSize)
-                .clipped()
-                .onChange(of: model.searching) { _, searching in
-                    guard searching else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
-                        proxy.scrollTo(CardPassOnSheet.whoAnchor, anchor: .top)
-                    }
-                }
-            }
+    /// On a phone (and everywhere the room isn't a book), the card at the top and the sheet over its printed strip
+    /// and on down; the whole scrolls, keyboard and all, under the ✕'s strip. Half folded like a book (the open Duo
+    /// held sideways), the card on the left page and the sheet on the right. While a name or address is typed, "Who
+    /// gets it next" rises to the top so the matches show above the keyboard. The sheet stays in one place whichever
+    /// way the room is laid out, so folding the Duo keeps the keyboard and where the sheet is scrolled.
+    private func page(_ geo: GeometryProxy) -> some View {
+        let size = geo.size
+        let hingeX: CGFloat? = if case let .sideways(hinge, true) = CardTableFoldReader.fold(geo, insets: EdgeInsets()) {
+            hinge
+        } else {
+            nil
         }
-    }
-
-    /// The open Duo: the card on the left page, the sheet on the right.
-    private func book(hingeX: CGFloat, size: CGSize) -> some View {
-        let page = max(0, min(hingeX, size.width - hingeX))
-        let cardWidth = max(140, min(page - 48, (size.height - 80) / 1.2, 360))
+        let phoneCard = max(140, min(size.width - 120, 260))
         return HStack(spacing: 0) {
-            card(width: cardWidth)
-                .frame(width: hingeX, height: size.height)
-            ScrollView {
-                CardPassOnSheet(model: model)
-                    .padding(.top, 56)
+            if let hingeX {
+                let pageWidth = max(0, min(hingeX, size.width - hingeX))
+                card(width: max(140, min(pageWidth - 48, (size.height - 80) / 1.2, 360)))
+                    .frame(width: hingeX, height: size.height)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .frame(width: size.width - hingeX)
+            VStack(spacing: 0) {
+                if hingeX == nil {
+                    Color.clear.frame(height: 56)
+                }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            if hingeX == nil {
+                                card(width: phoneCard)
+                            }
+                            CardPassOnSheet(model: model)
+                                .padding(.top, hingeX == nil ? -phoneCard * 1.2 * (1 - Self.sheetTop) : 56)
+                                .frame(maxWidth: 520)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .clipped()
+                    .onChange(of: model.searching) { _, searching in
+                        guard searching else { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
+                            proxy.scrollTo(CardPassOnSheet.whoAnchor, anchor: .top)
+                        }
+                    }
+                }
+            }
+            .frame(width: hingeX.map { max(0, size.width - $0) })
         }
+        .frame(width: size.width, height: size.height, alignment: .top)
     }
 
     private func card(width: CGFloat) -> some View {
@@ -171,6 +172,7 @@ private struct CardPassOnSheet: View {
             HolidayCardWaxButton(title: "Send it on", isLoading: model.checking, isEnabled: model.canSend) {
                 Task { await model.sendItOn() }
             }
+            .sendsOnCommandReturn("Send it on", enabled: model.canSend) { Task { await model.sendItOn() } }
             .padding(.top, Spacing.s4)
             .accessibilityIdentifier("cardPassOnSend")
             Text(model.freeLine)
@@ -273,6 +275,7 @@ private struct CardPassOnPicker: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(MailPaper.cardLink)
                 .frame(minHeight: 44)
+                .mailWordHighlight()
                 .accessibilityLabel("Change who gets it next")
                 .accessibilityIdentifier("cardPassOnChange")
         }
@@ -371,6 +374,7 @@ private struct CardPassOnPicker: View {
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("cardPassOnPerson.\(person.userId)")
@@ -430,69 +434,9 @@ private struct CardPassOnPicker: View {
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
+            .mailRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
-    }
-}
-
-/// The table while the passed-on card is sealed by hand, and Take it back's question over it.
-private struct CardPassOnSealPage: View {
-    let model: CardTablePassOnModel
-    let table: CardTableModel
-    let onClose: (_ sent: Bool) -> Void
-
-    var body: some View {
-        CardTableScreen(model: table, menuItems: [], isSender: true, closeLabel: closeLabel, canShare: false, onClose: close)
-            .sheet(isPresented: Binding(get: { table.linkShareText != nil }, set: { if !$0 { table.linkShareText = nil } })) {
-                SystemShareSheet(items: [table.linkShareText ?? ""])
-            }
-            .confirmationDialog(
-                "Take it back?",
-                isPresented: Binding(get: { table.asksTakeBack }, set: { table.asksTakeBack = $0 }),
-                titleVisibility: .visible
-            ) {
-                Button("Take it back", role: .destructive) {
-                    Task {
-                        if let refusal = await model.takeBack() {
-                            table.showToast(refusal)
-                        } else {
-                            onClose(true)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("cardPassOnTakeBackConfirm")
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(takeBackMessage)
-            }
-    }
-
-    /// As a card's take-back says it.
-    private var takeBackMessage: String {
-        switch model.pick {
-        case .link: "Your link will say you took it back."
-        case .email: "The link in their email will say you took it back."
-        default: "It won’t go out with the morning mail."
-        }
-    }
-
-    private var closeLabel: String {
-        switch table.sending {
-        case .addressing, .gone: "Done"
-        default: "Back to Pass it on"
-        }
-    }
-
-    /// ✕: before the seal, back to the sheet with nothing sent; once it's sent, the same as Done.
-    private func close() {
-        switch table.sending {
-        case .sealing:
-            break
-        case .addressing, .gone:
-            onClose(true)
-        default:
-            model.sealing = nil
-        }
     }
 }

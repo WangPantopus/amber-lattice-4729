@@ -287,7 +287,7 @@ private struct ChangeEmailSheet: View {
         }
         .padding(Spacing.s4)
         .onAppear { draft = current }
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
     }
 }
 

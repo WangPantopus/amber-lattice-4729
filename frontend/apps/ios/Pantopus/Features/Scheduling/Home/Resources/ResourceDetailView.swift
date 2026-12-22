@@ -55,15 +55,17 @@ struct ResourceDetailView: View {
     private var loadedBody: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    headerCard
+                // Where the screen holds two phone-wide columns: the resource and its rules on the left, requests
+                // and bookings on the right; elsewhere one column in this order.
+                WideColumns {
+                    headerCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
                     if viewModel.isFullyBooked {
-                        fullyBookedBanner
+                        fullyBookedBanner.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                     }
                     if !viewModel.approvals.isEmpty {
-                        approvalQueueCard
+                        approvalQueueCard.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
                     }
-                    bookingsSection
+                    Group { bookingsSection }.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
                 .padding(Spacing.s3)
                 .padding(.bottom, Spacing.s10)
@@ -275,12 +277,15 @@ struct ResourceDetailView: View {
                 }
             }
         }
+        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).topBarSpansWindow()
         }
     }
 
@@ -315,7 +320,7 @@ struct ResourceDetailView: View {
             .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var actionErrorPresented: Binding<Bool> {

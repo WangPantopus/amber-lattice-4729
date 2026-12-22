@@ -22,6 +22,8 @@
  * `expect.tools` names tools the turn must have called and `expect.noTools` ones it must not (read from
  * the chat's status events), `expect.maxChars` caps the reply's length and `expect.noDraft` allows no
  * draft of any kind. `--show` prints every reply, not only the failed ones.
+ * Where things are: `client` is the app that asks ("web", "ios", "android"), sent as the apps send it, and `cards` with
+ * "new_menu" an app with the side menu of December 20, 2026.
  */
 const fs = require('fs');
 const path = require('path');
@@ -133,7 +135,11 @@ async function ask(question) {
   if (context) body.context = context;
   const res = await fetch(`${API}/api/ai/chat`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token(question.as)}` },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await token(question.as)}`,
+      ...(question.client ? { 'X-Client-Platform': question.client } : {}),
+    },
     body: JSON.stringify(body),
   });
   const raw = await res.text();

@@ -61,13 +61,24 @@ struct InviteeConfirmedView: View {
 
     private var loadedScroll: some View {
         ScrollView {
-            VStack(spacing: Spacing.s4) {
-                hero
-                if let money = viewModel.money { BookingMoneyCard(money: money) }
-                if viewModel.stage == .requested { timelineCard }
+            // Where the screen holds two phone-wide columns: the news and what's next on the left, the money, booking
+            // and receipt on the right; elsewhere one column in this order.
+            WideColumns {
+                hero.schedulingSection(.leading, order: 0, alignment: .center)
+                if let money = viewModel.money {
+                    BookingMoneyCard(money: money).schedulingSection(.trailing, order: 1, alignment: .center)
+                }
+                if viewModel.stage == .requested {
+                    timelineCard.schedulingSection(.trailing, order: 2, alignment: .center)
+                }
                 BookingSummaryCard(summary: viewModel.summary, hostPrefix: true, showPillar: false)
-                if viewModel.showsReceipt { receiptCapsule }
-                if viewModel.stage != .off { manageNote }
+                    .schedulingSection(.trailing, order: 3, alignment: .center)
+                if viewModel.showsReceipt {
+                    receiptCapsule.schedulingSection(.trailing, order: 4, alignment: .center)
+                }
+                if viewModel.stage != .off {
+                    manageNote.schedulingSection(.leading, order: 5, alignment: .center)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s2)
@@ -311,7 +322,7 @@ struct InviteeConfirmedView: View {
             Shimmer(height: 120, cornerRadius: Radii.xl).padding(.horizontal, Spacing.s4)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityLabel("Loading confirmation")
     }
 
@@ -426,15 +437,27 @@ struct ConfettiBurst: View {
 struct ICSShareItem: Identifiable {
     let id = UUID()
     let data: Data
+    /// The `.ics` in a temp file, written once, when the share starts; nil if that failed.
+    private let file: URL?
+
+    init(data: Data) {
+        self.data = data
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("invite.ics")
+        file = (try? data.write(to: url, options: .atomic)) == nil ? nil : url
+    }
+
+    /// The file, as the share sheet takes it (the raw data if there is none): for `ICSShareSheet`, or for
+    /// `systemShareSheet(item:)` on the button it opens from (a popover pointing at it on an iPad).
+    var activityItems: [Any] {
+        if let file { [file] } else { [data] }
+    }
 }
 
 struct ICSShareSheet: UIViewControllerRepresentable {
     let item: ICSShareItem
 
     func makeUIViewController(context _: Context) -> UIActivityViewController {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("invite.ics")
-        try? item.data.write(to: url)
-        return UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        UIActivityViewController(activityItems: item.activityItems, applicationActivities: nil)
     }
 
     func updateUIViewController(_: UIActivityViewController, context _: Context) {}

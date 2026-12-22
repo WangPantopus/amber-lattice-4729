@@ -180,32 +180,45 @@ struct PlanPastPeopleEntry: View {
     }
 }
 
-/// Board 30: the host's past plans, then one plan's names with a check each.
+/// Board 30: the host's past plans, then one plan's names with a check each; on a wide sheet the plans stay on the left
+/// and the chosen one's names open beside them.
 struct PlanPastPeopleScreen: View {
     @Bindable var model: PlanPastPeopleModel
     let onSent: (PlanInviteListDTO) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
 
     var body: some View {
+        let beside = WideLayout.isBigScreen && !typeSize.isAccessibilitySize && width >= PlaceColumnsSplit.minimumScreenWidth
         VStack(spacing: 0) {
-            PlanNavBar(title: model.chosenPlan?.title ?? "People from a past plan", leading: .back) { model.back() }
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
+            if beside {
+                PlanNavBar(title: "People from a past plan", leading: .back) { model.isOpen = false }
+                HStack(spacing: 0) {
+                    page { plansList }
+                        .frame(maxWidth: .infinity)
+                        // The answer to one plan's invitations never lands under another's names.
+                        .disabled(model.isSending)
+                    Divider().overlay(Theme.Color.appBorder)
+                    chosenPane
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                PlanNavBar(title: model.chosenPlan?.title ?? "People from a past plan", leading: .back) { model.back() }
+                page {
                     if let plan = model.chosenPlan {
                         PlanPastNames(model: model, plan: plan)
                     } else {
                         plansList
                     }
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
-                .padding(.bottom, Spacing.s6)
+                if model.chosenPlan != nil, model.namesPhase == .loaded { sendBar }
             }
-            if model.chosenPlan != nil, model.namesPhase == .loaded { sendBar }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Color.appSurfaceMuted.ignoresSafeArea())
-        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        // Past plans and their people: page-sized on an iPad.
+        .presentationSizingPageOnIPad()
         .alert("Share your address?", isPresented: $model.asksAboutAddress) {
             Button("Invite") { Task { await model.agreeToShareAddress(onSent: onSent) } }
             Button("Not now", role: .cancel) {}
@@ -214,6 +227,38 @@ struct PlanPastPeopleScreen: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPastPeople")
+    }
+
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s4) { content() }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s2)
+                .padding(.bottom, Spacing.s6)
+        }
+    }
+
+    /// Beside the plans: the chosen plan's names under its title, and the button that invites them.
+    @ViewBuilder private var chosenPane: some View {
+        if let plan = model.chosenPlan {
+            VStack(spacing: 0) {
+                page {
+                    Text(plan.title)
+                        .planFont(.h4)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    PlanPastNames(model: model, plan: plan)
+                }
+                if model.namesPhase == .loaded { sendBar }
+            }
+        } else {
+            Text("Pick a plan to see who came.")
+                .planFont(.small)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("planPastPickOne")
+        }
     }
 
     private var plansList: some View {
@@ -262,13 +307,27 @@ struct PlanPastPeopleScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
-            Button("Invite all") { model.choose(plan) }
-                .planButton(.secondary, size: .small)
-                .fixedSize()
-                .accessibilityLabel("Invite all from \(plan.title)")
-                .accessibilityIdentifier("planPastInviteAll")
+            // Its names are open beside the list.
+            .accessibilityAddTraits(model.chosenPlan?.postId == plan.postId ? .isSelected : [])
+            Button("Invite all") {
+                // Its names are already open beside the list: who was taken out stays out.
+                guard model.chosenPlan?.postId != plan.postId || model.done != nil else { return }
+                model.choose(plan)
+            }
+            .planButton(.secondary, size: .small)
+            .fixedSize()
+            .accessibilityLabel("Invite all from \(plan.title)")
+            .accessibilityIdentifier("planPastInviteAll")
         }
         .padding(.vertical, 10)
+        .background {
+            // Its names are open beside the list.
+            if model.chosenPlan?.postId == plan.postId {
+                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                    .fill(Theme.Color.primary50)
+                    .padding(.horizontal, -Spacing.s2)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPastPlanRow")
     }

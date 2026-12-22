@@ -17,6 +17,8 @@ final class MomentRepliesModel {
     /// Non-nil when the signed-in team manager may answer as the Business Moment's verified business.
     let businessAuthorId: String?
     let businessAuthorName: String?
+    /// Who writes, and in which window: whose half-typed reply waits (`UnsentReplies`).
+    let writer: UnsentReplies.Writer
     var replyAsBusiness = true
     private(set) var replies: [MomentReplyDTO] = []
     private(set) var loading = true
@@ -25,13 +27,22 @@ final class MomentRepliesModel {
     /// The last read of the replies failed: the list says so, where it said "No replies yet." for a read that never came.
     private(set) var readFailed = false
     var error: String?
-    var draft = ""
+    var draft = "" {
+        didSet { UnsentReplies.shared.typed(in: self) }
+    }
+
     private(set) var sending = false
 
-    init(momentId: String, businessAuthorId: String? = nil, businessAuthorName: String? = nil) {
+    init(
+        momentId: String,
+        businessAuthorId: String? = nil,
+        businessAuthorName: String? = nil,
+        writer: UnsentReplies.Writer? = nil
+    ) {
         self.momentId = momentId
         self.businessAuthorId = businessAuthorId
         self.businessAuthorName = businessAuthorName
+        self.writer = writer ?? UnsentReplies.writer
     }
 
     func load() async {
@@ -126,14 +137,14 @@ struct MomentRepliesSheet: View {
         let bizId = moment.author.kind == .business && moment.viewerCount != nil
             ? (moment.business?.id ?? moment.author.id) : nil
         let bizName = bizId != nil ? moment.author.name : nil
-        _model = State(initialValue: MomentRepliesModel(
-            momentId: moment.id,
-            businessAuthorId: bizId,
-            businessAuthorName: bizName
-        ))
+        _model = State(initialValue: UnsentReplies.shared.replies(toMoment: moment.id, businessId: bizId, businessName: bizName))
     }
 
     var body: some View {
+        reportDialog(page, at: .screen)
+    }
+
+    private var page: some View {
         VStack(spacing: Spacing.s0) {
             header
             Divider()
@@ -143,9 +154,18 @@ struct MomentRepliesSheet: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.load() }
-        .confirmationDialog(
+        // Typed on the closed Duo, a reply waits once the Duo has opened.
+        .onChange(of: WideLayout.isBigScreen, initial: true) { _, isBig in
+            if isBig { UnsentReplies.shared.typed(in: model) }
+        }
+        .accessibilityIdentifier("moments.replies")
+    }
+
+    /// The report reasons: over the sheet on phones, from the reply's own Report on a big screen.
+    private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Why are you reporting this reply?",
-            isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),
+            isPresented: place.isPresented($reporting),
             titleVisibility: .visible,
             presenting: reporting
         ) { reply in
@@ -154,7 +174,6 @@ struct MomentRepliesSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-        .accessibilityIdentifier("moments.replies")
     }
 
     private var header: some View {
@@ -260,6 +279,7 @@ struct MomentRepliesSheet: View {
                 } else {
                     Button("Report") { reporting = reply }
                         .accessibilityIdentifier("moments.replies.report")
+                        .dialogsOpenHere { reportDialog($0, at: .button(reply.id)) }
                 }
             }
         }
@@ -309,6 +329,9 @@ struct MomentRepliesSheet: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(model.sending || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .sendsOnCommandReturn(
+                        enabled: !model.sending && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) { Task { await model.send() } }
                     .accessibilityIdentifier("moments.replies.send")
                 }
             } else {

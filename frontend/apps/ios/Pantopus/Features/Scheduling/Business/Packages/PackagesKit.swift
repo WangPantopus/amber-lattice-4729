@@ -122,6 +122,7 @@ struct PkgTopBar<Trailing: View>: View {
                     Icon(.chevronLeft, size: 21, color: Theme.Color.appText).frame(width: 36, height: 36)
                 }
                 .accessibilityLabel("Back")
+                .backHiddenBesideList()
             } else {
                 Color.clear.frame(width: 36, height: 36)
             }
@@ -198,7 +199,7 @@ struct PkgRowCard<Content: View>: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) { content }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, PkgRowCardInset.side)
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             .overlay(
@@ -207,6 +208,11 @@ struct PkgRowCard<Content: View>: View {
             )
             .pantopusShadow(.sm)
     }
+}
+
+/// The room `PkgRowCard` keeps each side of its rows: a marked row's fill reaches out over it, to the card's edges.
+enum PkgRowCardInset {
+    static let side: CGFloat = 14
 }
 
 // MARK: - Status chip (package active/archived, invoice status)
@@ -505,11 +511,14 @@ struct PkgDock<Content: View>: View {
 
     var body: some View {
         HStack(spacing: Spacing.s2) { content }
+            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, 14)
             .padding(.top, 10)
             .padding(.bottom, 22)
             .background(.ultraThinMaterial)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+            .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1).topBarSpansWindow() }
     }
 }
 
@@ -565,7 +574,7 @@ struct PkgStripeGate: View {
             Spacer()
         }
         .padding(.horizontal, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
     }
 }
@@ -593,7 +602,7 @@ struct PkgComingSoon: View {
                 .frame(maxWidth: 260)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
     }
 }
@@ -630,7 +639,7 @@ struct PkgErrorState: View {
             .buttonStyle(.plain)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }

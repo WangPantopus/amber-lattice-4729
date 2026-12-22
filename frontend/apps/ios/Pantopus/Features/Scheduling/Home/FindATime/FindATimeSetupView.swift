@@ -40,7 +40,6 @@ struct FindATimeSetupView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
             .accessibilityIdentifier("scheduling.findATimeSetup")
-            .sheet(isPresented: $viewModel.showDateSheet) { dateSheet }
             .alert("Couldn't check times", isPresented: computeErrorPresented) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -86,14 +85,18 @@ struct FindATimeSetupView: View {
         if let message = viewModel.noOverlapMessage {
             noOverlapBanner(message)
         }
-        titleCard
-        whosNeededSection
-        howItWorksSection
-        if viewModel.mode == .roundRobin {
-            ruleSection
+        // Where the form holds two phone-wide columns, the title and who's needed sit beside the options; elsewhere one
+        // column in this order, at the form's spacing.
+        WideColumns {
+            titleCard.schedulingSection(.leading, order: 0, spacing: Spacing.s5)
+            whosNeededSection.schedulingSection(.leading, order: 1, spacing: Spacing.s5)
+            howItWorksSection.schedulingSection(.trailing, order: 2, spacing: Spacing.s5)
+            if viewModel.mode == .roundRobin {
+                ruleSection.schedulingSection(.trailing, order: 3, spacing: Spacing.s5)
+            }
+            durationSection.schedulingSection(.trailing, order: 4, spacing: Spacing.s5)
+            dateWindowSection.schedulingSection(.trailing, order: 5, spacing: Spacing.s5)
         }
-        durationSection
-        dateWindowSection
     }
 
     // MARK: Explainer
@@ -252,7 +255,9 @@ struct FindATimeSetupView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
             Spacer(minLength: Spacing.s2)
+            // In a column on a big screen a long name wraps, not the toggle's words.
             requirementToggle(row)
+                .fixedSize(horizontal: WideLayout.isBigScreen, vertical: false)
         }
         .padding(.vertical, Spacing.s1)
     }
@@ -443,6 +448,8 @@ struct FindATimeSetupView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.findATimeSetup.dateWindow")
+            // Points at the field on iPad; the half sheet on phones.
+            .pickerPopover(isPresented: $viewModel.showDateSheet, idealHeight: 240) { dateSheet }
             if !viewModel.dateRangeValid {
                 FindATimeInlineError(message: "End date is before the start date")
             }
@@ -482,7 +489,7 @@ struct FindATimeSetupView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
     }
 
     // MARK: Computing

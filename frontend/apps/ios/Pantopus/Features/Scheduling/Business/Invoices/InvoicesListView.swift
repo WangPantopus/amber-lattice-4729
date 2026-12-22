@@ -22,6 +22,29 @@ struct InvoicesListView: View {
     }
 
     var body: some View {
+        @Bindable var model = model
+        // On a big screen the list keeps a column and the invoice opens beside it; elsewhere the list alone, and a
+        // tap pushes the invoice as before.
+        return ListBesideDetail(
+            opened: $model.openedInvoiceId,
+            hasRows: model.mayHaveRows,
+            list: { beside in
+                invoices
+                    .onChange(of: beside, initial: true) { _, isBeside in model.opensBeside = isBeside }
+            },
+            detail: { invoiceId in
+                SchedulingRouter.destination(
+                    for: .invoiceDetail(owner: model.owner, invoiceId: invoiceId),
+                    owner: model.owner
+                ) { model.open($0) }
+                    .readableColumn()
+            },
+            placeholder: { SchedulingPickNote(icon: .receipt, text: "Pick an invoice") }
+        )
+        .accessibilityIdentifier("scheduling.invoices.list")
+    }
+
+    private var invoices: some View {
         VStack(spacing: Spacing.s0) {
             PkgTopBar(title: "Invoices", onBack: { dismiss() }, trailing: {
                 PkgTopBarIconButton(icon: .search, accessibilityLabel: "Search", tint: Theme.Color.appText) {
@@ -34,7 +57,6 @@ struct InvoicesListView: View {
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .accessibilityIdentifier("scheduling.invoices.list")
     }
 
     @ViewBuilder
@@ -93,7 +115,8 @@ struct InvoicesListView: View {
                                 service: model.service(invoice),
                                 amount: model.amount(invoice),
                                 status: invoice.shownStatus,
-                                ownerType: model.theme.title.lowercased()
+                                ownerType: model.theme.title.lowercased(),
+                                isOpened: model.openedInvoiceId == invoice.id
                             ) { model.openInvoice(invoice) }
                             if index < section.invoices.count - 1 { Divider().background(Theme.Color.appBorder) }
                         }
@@ -223,6 +246,8 @@ private struct InvoiceRow: View {
     /// `InvoiceDTO.shownStatus`; nil (no pill) on an old row without one.
     var status: String?
     let ownerType: String
+    /// Its invoice is open beside the list (a big screen).
+    var isOpened = false
     let onTap: () -> Void
 
     private var spokenLabel: String {
@@ -264,9 +289,14 @@ private struct InvoiceRow: View {
                 }
             }
             .padding(.vertical, 11)
+            .background {
+                // Out to the card's edges: the card (`PkgRowCard`) keeps this much each side of its rows.
+                if isOpened { Theme.Color.primary50.padding(.horizontal, -PkgRowCardInset.side) }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(spokenLabel)
+        .accessibilityAddTraits(isOpened ? .isSelected : [])
     }
 }

@@ -121,28 +121,31 @@ struct ProfileWhoSeesWhat: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let share = model.share {
-                    legend
-                    // A save the server refused, in its own words (the web's line above the tracks).
-                    if let error = model.reachError {
-                        Text(error)
-                            .scaledFont(13)
-                            .foregroundStyle(Theme.Color.error)
-                            .fixedSize(horizontal: false, vertical: true)
+                // The tracks, with "See your profile as" beside them where both fit.
+                ProfileHalves {
+                    if let share = model.share {
+                        legend
+                        // A save the server refused, in its own words (the web's line above the tracks).
+                        if let error = model.reachError {
+                            Text(error)
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.Color.error)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        tracks(share)
                     }
-                    tracks(share)
-                    if let onPreviewAs { seeAs(onPreviewAs) }
+                } trailing: {
+                    if model.share != nil, let onPreviewAs { seeAs(onPreviewAs) }
+                    Text(Self.addressNote)
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(Spacing.s3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                Text(Self.addressNote)
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(Spacing.s3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .padding(Spacing.s4)
-            .readableWidth()
             .frame(maxWidth: .infinity)
         }
         .background(Theme.Color.appBg)
@@ -479,22 +482,5 @@ struct ProfileSharePartRow: View {
                     })
             }
         }
-    }
-}
-
-/// "Who sees what" in Share your profile (board 15): while the server sends each part's `choices` (this app names
-/// `distances`).
-struct ProfileShareWhoSeesWhatRow: View {
-    let onOpen: () -> Void
-
-    var body: some View {
-        ProfileBlockCard(padded: false) {
-            ProfileTileRow(
-                title: "Who sees what",
-                detail: "Choose how far each part travels, from your connections to anyone with the link.",
-                action: onOpen
-            )
-        }
-        .accessibilityIdentifier("profileShareWhoSeesWhat")
     }
 }

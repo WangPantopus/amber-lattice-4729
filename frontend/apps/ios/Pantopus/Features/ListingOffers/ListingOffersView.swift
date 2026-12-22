@@ -14,6 +14,7 @@ import SwiftUI
 
 public struct ListingOffersView: View {
     @State private var viewModel: ListingOffersViewModel
+    @Environment(\.openBeside) private var openBeside
 
     public init(viewModel: ListingOffersViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -22,6 +23,10 @@ public struct ListingOffersView: View {
     public var body: some View {
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel)
+            .opensBeside(openBeside, placeholder: "Pick an offer to see who made it.") { row in
+                guard let buyerId = viewModel.buyerId(ofOffer: row.id) else { return [] }
+                return [HubRoute.publicProfile(userId: buyerId), YouRoute.publicProfile(userId: buyerId)]
+            }
             .accessibilityIdentifier("listing-offers")
             .sheet(item: $bindable.counterTarget) { target in
                 CounterOfferSheet(
@@ -31,7 +36,7 @@ public struct ListingOffersView: View {
                         Task { await viewModel.confirmCounter(amount: amount, message: message, target: target) }
                     }
                 )
-                .presentationDetents([.medium])
+                .presentationDetentsFittingContentOnIPad([.medium])
             }
             .sheet(item: $bindable.leaveReviewTarget) { target in
                 TransactionReviewSheetView(
@@ -41,7 +46,7 @@ public struct ListingOffersView: View {
                     },
                     onClose: { viewModel.cancelLeaveReview() }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .confirmationDialog(
                 declineTitle,

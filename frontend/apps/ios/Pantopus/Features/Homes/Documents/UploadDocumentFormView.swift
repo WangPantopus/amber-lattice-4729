@@ -60,6 +60,7 @@ public struct UploadDocumentFormView: View {
                 visibilitySection
             }
         )
+        .livePreview { UploadDocumentPreview(viewModel: viewModel) }
         .formShakeOnChange(of: viewModel.shakeTrigger)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("uploadDocumentShell")
@@ -74,6 +75,8 @@ public struct UploadDocumentFormView: View {
             LinkedEntityPickerSheet(viewModel: viewModel) {
                 showsLinkPicker = false
             }
+            // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+            .presentationDetentsFittingContentOnIPad([.large])
         }
         .overlay(alignment: .bottom) { toastOverlay }
         .onChange(of: viewModel.shouldDismiss) { _, dismissNow in

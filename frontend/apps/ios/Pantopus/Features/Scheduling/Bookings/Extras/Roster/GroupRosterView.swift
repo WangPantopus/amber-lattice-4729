@@ -123,7 +123,7 @@ struct GroupRosterView: View {
                 Task { await viewModel.refresh() }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8 - 2)
     }
 
@@ -140,7 +140,9 @@ struct GroupRosterView: View {
 
     private var loaded: some View {
         ScrollView {
-            VStack(spacing: 0) {
+            // Where the screen holds two phone-wide columns: the capacity and who's seated on the left, the waitlist
+            // and the host's controls on the right; elsewhere one column in this order.
+            WideColumns {
                 CapacityHeaderCard(
                     filled: viewModel.filled,
                     total: viewModel.seatTotal,
@@ -151,7 +153,7 @@ struct GroupRosterView: View {
                     accent: theme.accent
                 )
                 .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s3)
+                .schedulingSection(.leading, order: 0, alignment: .center)
 
                 if !viewModel.seated.isEmpty {
                     section("Seated · \(viewModel.filled)") {
@@ -167,6 +169,7 @@ struct GroupRosterView: View {
                             ) { showNudge = true }
                         }
                     }
+                    .schedulingSection(.leading, order: 1, alignment: .center)
                 }
 
                 if !viewModel.waitlist.isEmpty {
@@ -186,16 +189,18 @@ struct GroupRosterView: View {
                             )
                         }
                     }
+                    .schedulingSection(.trailing, order: 2, alignment: .center)
                 }
 
-                hostControls
+                hostControls.schedulingSection(.trailing, order: 3, spacing: Spacing.s4 - 1, alignment: .center)
 
                 if let actionError = viewModel.actionError {
                     ExtrasInlineError(message: actionError)
                         .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s3)
+                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
                 }
             }
+            .padding(.top, Spacing.s3)
             .padding(.bottom, 96)
         }
         .overlay(alignment: .bottomTrailing) { messageAllFAB }
@@ -207,16 +212,6 @@ struct GroupRosterView: View {
             return "Waitlist · \(viewModel.waitingCount) · \(open) seat\(open == 1 ? "" : "s") open"
         }
         return "Waitlist · \(viewModel.waitingCount)"
-    }
-
-    private func section(_ overline: String, @ViewBuilder rows: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2 + 1) {
-            ExtrasOverline(text: overline)
-                .padding(.horizontal, Spacing.s4 + 2)
-            VStack(spacing: Spacing.s2 + 1) { rows() }
-                .padding(.horizontal, Spacing.s4)
-        }
-        .padding(.top, Spacing.s4)
     }
 
     // MARK: Host controls
@@ -257,7 +252,6 @@ struct GroupRosterView: View {
             }
         }
         .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s4 - 1)
     }
 
     private func iconTile(_ icon: PantopusIcon, background: Color, foreground: Color) -> some View {
@@ -360,5 +354,16 @@ private extension View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
+    }
+}
+
+private extension GroupRosterView {
+    func section(_ overline: String, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2 + 1) {
+            ExtrasOverline(text: overline)
+                .padding(.horizontal, Spacing.s4 + 2)
+            VStack(spacing: Spacing.s2 + 1) { rows() }
+                .padding(.horizontal, Spacing.s4)
+        }
     }
 }

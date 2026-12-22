@@ -22,6 +22,10 @@ struct LocalOfferDetailView: View {
     @State private var confirmsStop = false
     @State private var showsFinePrint = false
     @State private var isVisible = false
+    /// The page's width: the ticket goes beside its actions where it holds two columns.
+    @State private var pageWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     /// The saved copy in the Vault, for an offer that is no longer there to open.
@@ -49,6 +53,8 @@ struct LocalOfferDetailView: View {
             topBar
             content
         }
+        // Measured in every state, so the loaded offer is laid out at its width from the start.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -77,10 +83,13 @@ struct LocalOfferDetailView: View {
         .sheet(item: $viewModel.checkout, onDismiss: { Task { await viewModel.reread() } }, content: { target in
             CounterPaySheet(target: target)
         })
-        .sheet(item: $viewModel.booking) { start in
+        .sheet(item: $viewModel.booking, onDismiss: { viewModel.bookingClosed() }, content: { start in
             // The business's own booking flow; the coupon rides along (`BookingCoupon`) and comes off at payment.
-            ServiceBookingFlow(start: start) { viewModel.bookingClosed() }
-        }
+            ServiceBookingFlow(start: start) { viewModel.booking = nil }
+                // Its steps (a calendar, times, details, payment) in a page-sized sheet on an iPad, not a tall narrow
+                // card; phones keep their sheet.
+                .presentationSizingPageOnIPad()
+        })
         .onChange(of: DeepLinkRouter.shared.pending) { _, link in
             // What a link opens would be under the storefront: it makes way.
             if link != nil { viewModel.storefront = nil }
@@ -127,6 +136,7 @@ struct LocalOfferDetailView: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mailbox")
@@ -177,6 +187,8 @@ struct LocalOfferDetailView: View {
                 Spacer()
             }
             .padding(Spacing.s4)
+            // A form's width on a big window, as the page it stands in for.
+            .mailPadFormWidth()
             .accessibilityLabel("Loading this offer")
         case .gone:
             VStack(spacing: Spacing.s4) {
@@ -206,8 +218,13 @@ struct LocalOfferDetailView: View {
                 ScrollView {
                     loaded(offer)
                         .padding(Spacing.s4)
-                        .mailPadFormWidth()
+                        // A form's width in one column; wider where the ticket sits beside its actions.
+                        .mailPadFormWidth(WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
+                            ? MailPadLayout.twoColumnsWidth : MailPadLayout.formWidth)
                 }
+                // The ticket beside its actions across an iPad window wide enough; the other states keep the reading
+                // column.
+                .wideColumnsScreen()
                 // The code opens under the ticket, below the fold when the offer has a photo: bring it into view.
                 .onChange(of: viewModel.showsQR) { _, shows in
                     guard shows else { return }
@@ -221,50 +238,70 @@ struct LocalOfferDetailView: View {
 // MARK: - The offer
 
 private extension LocalOfferDetailView {
+    /// The ticket, its facts and words in one column, and what to do with it (order, the code, links, the fine print,
+    /// stopping offers) in the other where the page holds two (`WideColumns`); one column in this order elsewhere.
     func loaded(_ offer: LocalOfferDTO) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            LocalOfferTicket(model: ticket(for: offer))
-            LocalOfferFacts(offer: offer)
-            if offer.isRedeemed {
-                banner(icon: .circleCheck, text: redeemedLine(offer), ink: Theme.Color.successDk, fill: Theme.Color.successBg)
-                    .accessibilityIdentifier("localOfferDetail.redeemed")
-            } else if offer.isExpired {
-                banner(icon: .clock, text: "This offer has expired.", ink: Theme.Color.error, fill: Theme.Color.errorBg)
-                    .accessibilityIdentifier("localOfferDetail.expired")
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                offerFace(offer)
             }
-            if let body = offer.creative.body, !body.isEmpty {
-                Text(body)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.Color.appTextStrong)
-                    .lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true)
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                offerActions(offer)
             }
-            if offer.creative.isCoupon, !offer.isRedeemed, !offer.isExpired {
-                actionBar(offer)
-                if viewModel.showsQR, let qr = viewModel.qr {
-                    LocalOfferQRPanel(qr: qr, isLive: viewModel.qrIsLive, businessName: offer.business.name)
-                        .id(Self.qrAnchor)
-                }
-            }
-            if let label = offer.creative.ctaLabel, let link = offer.creative.ctaUrl.flatMap(URL.init(string:)) {
-                Link(destination: link) {
-                    Text(label)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                                .stroke(Theme.Color.appBorder, lineWidth: 1)
-                        )
-                }
-                .accessibilityIdentifier("localOfferDetail.cta")
-            }
-            secondaryRow(offer)
-            if let finePrint = offer.creative.finePrint, !finePrint.isEmpty {
-                finePrintCard(finePrint)
-            }
-            footer(offer)
+            .padding(.top, Spacing.s4)
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
         }
+    }
+
+    @ViewBuilder
+    func offerFace(_ offer: LocalOfferDTO) -> some View {
+        LocalOfferTicket(model: ticket(for: offer))
+        LocalOfferFacts(offer: offer)
+        if offer.isRedeemed {
+            banner(icon: .circleCheck, text: redeemedLine(offer), ink: Theme.Color.successDk, fill: Theme.Color.successBg)
+                .accessibilityIdentifier("localOfferDetail.redeemed")
+        } else if offer.isExpired {
+            banner(icon: .clock, text: "This offer has expired.", ink: Theme.Color.error, fill: Theme.Color.errorBg)
+                .accessibilityIdentifier("localOfferDetail.expired")
+        }
+        if let body = offer.creative.body, !body.isEmpty {
+            Text(body)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.Color.appTextStrong)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    func offerActions(_ offer: LocalOfferDTO) -> some View {
+        if offer.creative.isCoupon, !offer.isRedeemed, !offer.isExpired {
+            actionBar(offer)
+            if viewModel.showsQR, let qr = viewModel.qr {
+                LocalOfferQRPanel(qr: qr, isLive: viewModel.qrIsLive, businessName: offer.business.name)
+                    .id(Self.qrAnchor)
+            }
+        }
+        if let label = offer.creative.ctaLabel, let link = offer.creative.ctaUrl.flatMap(URL.init(string:)) {
+            Link(destination: link) {
+                Text(label)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                            .stroke(Theme.Color.appBorder, lineWidth: 1)
+                    )
+                    .pointerHighlight()
+            }
+            .accessibilityIdentifier("localOfferDetail.cta")
+        }
+        secondaryRow(offer)
+        if let finePrint = offer.creative.finePrint, !finePrint.isEmpty {
+            finePrintCard(finePrint)
+        }
+        footer(offer)
     }
 
     func ticket(for offer: LocalOfferDTO) -> LocalOfferTicketModel {
@@ -296,21 +333,6 @@ private extension LocalOfferDetailView {
         )
     }
 
-    func stubLabel(_ offer: LocalOfferDTO) -> String {
-        if offer.isRedeemed { return "Redeemed" }
-        if offer.isExpired { return "Expired" }
-        return offer.creative.isCoupon ? "Single use" : "Local mail"
-    }
-
-    /// "Redeemed at Brass Owl Bakery · Saved $6.13".
-    func redeemedLine(_ offer: LocalOfferDTO) -> String {
-        var line = "Redeemed at \(offer.business.name)"
-        if let cents = offer.redemption?.discountAppliedCents, cents > 0 {
-            line += " \u{00B7} Saved \(CounterPayViewModel.dollars(cents))"
-        }
-        return line
-    }
-
     @ViewBuilder
     func actionBar(_ offer: LocalOfferDTO) -> some View {
         let label = offer.creative.discountLabel ?? "your coupon"
@@ -337,11 +359,6 @@ private extension LocalOfferDetailView {
         }
     }
 
-    /// "25% OFF" on a button reads "25% off".
-    static func spoken(_ pill: String) -> String {
-        pill.lowercased()
-    }
-
     func secondaryRow(_ offer: LocalOfferDTO) -> some View {
         HStack(spacing: Spacing.s2) {
             if offer.creative.isCoupon, !offer.isExpired {
@@ -366,38 +383,6 @@ private extension LocalOfferDetailView {
         }
     }
 
-    func quietAction(
-        icon: PantopusIcon,
-        title: String,
-        identifier: String,
-        enabled: Bool = true,
-        action: @escaping @MainActor () -> Void
-    ) -> some View {
-        Button { action() } label: {
-            VStack(spacing: Spacing.s1) {
-                Icon(icon, size: 18, color: enabled ? Theme.Color.primaryInk : Theme.Color.success)
-                Text(title)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(enabled ? Theme.Color.appText : Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-            }
-            .frame(maxWidth: .infinity, minHeight: 60)
-            .padding(.horizontal, Spacing.s1)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                    .stroke(Theme.Color.appBorder, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityIdentifier(identifier)
-    }
-
     func finePrintCard(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Button {
@@ -412,6 +397,7 @@ private extension LocalOfferDetailView {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .mailRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("localOfferDetail.finePrint")
@@ -445,6 +431,7 @@ private extension LocalOfferDetailView {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isStopping)
@@ -458,26 +445,13 @@ private extension LocalOfferDetailView {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("localOfferDetail.settings")
             }
         }
         .padding(.top, Spacing.s2)
-    }
-
-    func banner(icon: PantopusIcon, text: String, ink: Color, fill: Color) -> some View {
-        HStack(spacing: Spacing.s2) {
-            Icon(icon, size: 18, color: ink)
-            Text(text)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(ink)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Spacing.s0)
-        }
-        .padding(Spacing.s3)
-        .background(fill)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
     @ViewBuilder var toast: some View {

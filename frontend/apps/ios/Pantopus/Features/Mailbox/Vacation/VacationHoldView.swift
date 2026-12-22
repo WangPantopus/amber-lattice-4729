@@ -148,6 +148,7 @@ public struct VacationHoldView: View {
                     label: {
                         Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                             .frame(width: 44, height: 44)
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                 )
                 .accessibilityLabel("Back")
@@ -160,6 +161,7 @@ public struct VacationHoldView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(viewModel.trailingActionTint)
                             .frame(minWidth: 60, minHeight: 44)
+                            .pointerHighlight()
                     }
                 )
                 .disabled(!viewModel.trailingActionEnabled)
@@ -190,8 +192,8 @@ private struct VacationSchedulingBody: View {
     let onTapEmergency: () -> Void
 
     var body: some View {
-        if WideLayout.isPad {
-            // Two columns on an iPad window wide enough: the dates, and what a hold does beside them.
+        if WideLayout.mayBeBigScreen {
+            // Two columns on a big screen wide enough (one each side of the open Duo's fold): the dates, and what a hold does beside them.
             WideColumns {
                 whenSection
                     .placeColumn(.leading, order: 0)
@@ -354,8 +356,8 @@ private struct VacationActiveBody: View {
     let onEndHold: () -> Void
 
     var body: some View {
-        if WideLayout.isPad {
-            // Two columns on an iPad window wide enough: the hold, and ending it beside it.
+        if WideLayout.mayBeBigScreen {
+            // Two columns on a big screen wide enough: the hold, and ending it beside it.
             WideColumns {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
                     holdStatus
@@ -517,6 +519,7 @@ private struct VacationDateRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -638,6 +641,7 @@ private struct VacationChevronRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -681,6 +685,7 @@ private struct VacationDestructiveRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

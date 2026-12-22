@@ -30,6 +30,7 @@ struct BookingFollowUpSheet: View {
         }
         .background(Theme.Color.appSurface)
         .presentationDetents([.large])
+        .presentationSizingPageOnIPad()
         .presentationDragIndicator(.hidden)
         .accessibilityIdentifier("scheduling.followUp")
         .task(id: viewModel.didSend) {
@@ -181,8 +182,10 @@ struct BookingFollowUpSheet: View {
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(Color.white)
             }
+            .centeredClearOfFold()
             successToast
                 .padding(.horizontal, Spacing.s4)
+                .besideFold()
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, Spacing.s8)
         }

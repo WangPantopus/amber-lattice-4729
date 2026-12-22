@@ -8,7 +8,8 @@
 //  with All / Unread / Bronze+ / Flagged. Avatar-first row list reusing
 //  the visual language of `ConversationRow` plus a tier chip + flagged
 //  indicator. Tap a row to push the persona-DM thread (`PersonaDmThreadView`),
-//  addressed by thread id — not generic chat.
+//  addressed by thread id — not generic chat. On a big screen wide enough the
+//  thread opens beside the list instead (`ListBesideDetail`), as Messages'.
 //
 
 // swiftlint:disable file_length type_body_length
@@ -23,8 +24,16 @@ private struct CreatorInboxPromptContent {
     let cta: String
 }
 
+/// A thread open beside the list, by the two ids it is read with.
+private struct CreatorInboxOpenedThread: Hashable {
+    let personaId: String
+    let threadId: String
+}
+
 public struct CreatorInboxView: View {
     @State private var viewModel: CreatorInboxViewModel
+    /// The thread open beside the list; nil on phones, where a tap pushes it.
+    @State private var openedThread: CreatorInboxOpenedThread?
     private let onBack: @MainActor () -> Void
     private let onOpenThread: @MainActor (CreatorInboxRowContent) -> Void
     /// Opens the broadcast composer for the given Beacon (persona) id.
@@ -48,12 +57,54 @@ public struct CreatorInboxView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             topBar
-            content
+            // Around every state, so the open thread stays while the list loads again.
+            ListBesideDetail(
+                opened: $openedThread,
+                list: { beside in content(beside: beside) },
+                detail: { thread in
+                    PersonaDmThreadView(viewModel: viewModel.threadModel(personaId: thread.personaId, threadId: thread.threadId))
+                        .onThreadChanged { Task { await viewModel.refreshThreads() } }
+                        .readableColumn()
+                },
+                placeholder: { besidePlaceholder }
+            )
         }
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
+        .onChange(of: openedThread) { _, thread in viewModel.shownThreadId = thread?.threadId }
+        .overlay(alignment: .bottom) {
+            if let toast = viewModel.toast {
+                ToastView(message: toast)
+                    .padding(.bottom, Spacing.s6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityIdentifier("creatorInboxToast")
+                    .dismissToast(after: toast) { viewModel.toast = nil }
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: viewModel.toast)
         .accessibilityIdentifier("creatorInbox")
+    }
+
+    /// Beside the list while no thread is open.
+    @ViewBuilder private var besidePlaceholder: some View {
+        switch viewModel.state {
+        case .loaded:
+            ChatConversationPlaceholder(listIsEmpty: false)
+        case .empty:
+            ChatConversationPlaceholder(listIsEmpty: true, emptyNote: "When a fan messages you, the chat opens here.")
+        case .loading, .error:
+            Color.clear
+        }
+    }
+
+    private func open(_ row: CreatorInboxRowContent, beside: Bool) {
+        // In a window made narrow, a thread with words not sent yet opens over the list, where they are; a pushed one
+        // starts empty.
+        guard beside || viewModel.holdsWords(threadId: row.id) else { return onOpenThread(row) }
+        let thread = viewModel.threadDestination(for: row)
+        openedThread = CreatorInboxOpenedThread(personaId: thread.personaId, threadId: thread.threadId)
+        viewModel.threadOpenedBeside(id: row.id)
     }
 
     // MARK: - Top bar
@@ -111,12 +162,13 @@ public struct CreatorInboxView: View {
 
     // MARK: - Content
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder
+    private func content(beside: Bool) -> some View {
         switch viewModel.state {
         case .loading:
             loadingFrame
         case let .loaded(loaded):
-            loadedFrame(loaded)
+            loadedFrame(loaded, beside: beside)
         case .empty:
             emptyFrame
         case let .error(message):
@@ -138,11 +190,11 @@ public struct CreatorInboxView: View {
         .accessibilityIdentifier("creatorInboxLoading")
     }
 
-    private func loadedFrame(_ loaded: CreatorInboxLoaded) -> some View {
+    private func loadedFrame(_ loaded: CreatorInboxLoaded, beside: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
             countsBanner(loaded.counts)
             filterStrip(chips: loaded.chips)
-            threadsList(rows: loaded.rows, isCrossPersona: loaded.header.isCrossPersona)
+            threadsList(rows: loaded.rows, isCrossPersona: loaded.header.isCrossPersona, beside: beside)
         }
     }
 
@@ -281,7 +333,7 @@ public struct CreatorInboxView: View {
 
     // MARK: - Threads list
 
-    private func threadsList(rows: [CreatorInboxRowContent], isCrossPersona: Bool) -> some View {
+    private func threadsList(rows: [CreatorInboxRowContent], isCrossPersona: Bool, beside: Bool) -> some View {
         Group {
             if rows.isEmpty {
                 filteredEmptyState
@@ -289,7 +341,12 @@ public struct CreatorInboxView: View {
                 ScrollView {
                     VStack(spacing: Spacing.s0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            threadRow(row, isLast: index == rows.count - 1, isCrossPersona: isCrossPersona)
+                            threadRow(
+                                row,
+                                isLast: index == rows.count - 1,
+                                isCrossPersona: isCrossPersona,
+                                beside: beside
+                            )
                         }
                     }
                     .background(Theme.Color.appSurface)
@@ -466,10 +523,12 @@ public struct CreatorInboxView: View {
     private func threadRow(
         _ row: CreatorInboxRowContent,
         isLast: Bool,
-        isCrossPersona: Bool
+        isCrossPersona: Bool,
+        beside: Bool
     ) -> some View {
-        Button {
-            onOpenThread(row)
+        let isOpen = beside && openedThread?.threadId == row.id
+        return Button {
+            open(row, beside: beside)
         } label: {
             HStack(alignment: .top, spacing: Spacing.s3) {
                 avatar(row)
@@ -486,7 +545,7 @@ public struct CreatorInboxView: View {
             .padding(.vertical, Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: 56)
-            .background(Theme.Color.appSurface)
+            .background(isOpen ? Theme.Color.primary50 : Theme.Color.appSurface)
             .overlay(alignment: .bottom) {
                 if !isLast {
                     Rectangle()
@@ -499,7 +558,7 @@ public struct CreatorInboxView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(rowAccessibilityLabel(row))
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("creatorInboxRow_\(row.id)")
     }
 

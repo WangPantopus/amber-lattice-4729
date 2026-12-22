@@ -55,8 +55,14 @@ public extension View {
 
     /// For a screen inside `readableColumn()` that lays out its own readable columns on a wide screen: where the
     /// screen is at least `width` wide, the column leaves this screen the whole width.
+    ///
+    /// Asks combine, and the narrowest one wins, whichever view it is on: `.infinity` says only that this view asks for
+    /// nothing, and never switches off the ask of a layout inside it. (`preference(key:value:)` would: it replaces what
+    /// the views inside set, so on the open Duo `wideColumnsScreen()` kept the sections in it to one column.)
     func readableColumnWidens(from width: CGFloat) -> some View {
-        preference(key: ReadableColumnWidensKey.self, value: width)
+        transformPreference(ReadableColumnWidensKey.self) { asked in
+            asked = min(asked ?? width, width)
+        }
     }
 
     /// For a screen inside `readableColumn()` that is one column of fields and buttons: while the iPhone Duo is half
@@ -66,17 +72,30 @@ public extension View {
         preference(key: ReadableColumnBesideFoldKey.self, value: true)
     }
 
-    /// A screen's own top bar (its Back or Close, title and buttons) on an iPad: it runs the window's whole width
-    /// instead of the reading column's, so Back sits in the window's top-left corner and the buttons in its top-right,
-    /// where the system's bar puts them, while the content below stays in the column (founder, 2026-11-23: "the left up
-    /// arrow button in the middle of the up screen instead of left up corner"). Put it on the bar itself, inside the
-    /// screen. Phones and the iPhone Duo keep the bar in the column, as before.
+    /// For a page a hub keeps alive behind the one it shows (in a ZStack at opacity 0, so it keeps its state): while
+    /// `hidden`, the page's asks of the reading column (`readableColumnWidens(from:)`, `readableColumnBesideFold()`,
+    /// and the lists and shells that use them) don't reach the column, so the page shown decides the column alone.
+    func readableColumnPreferencesHidden(_ hidden: Bool) -> some View {
+        transformPreference(ReadableColumnWidensKey.self) { value in
+            if hidden { value = nil }
+        }
+        .transformPreference(ReadableColumnBesideFoldKey.self) { value in
+            if hidden { value = false }
+        }
+    }
+
+    /// A screen's own top bar (its Back or Close, title and buttons) on a big screen (an iPad, the open iPhone Duo): it
+    /// runs the window's whole width instead of the reading column's, so Back sits in the window's top-left corner and
+    /// the buttons in its top-right, where the system's bar puts them, while the content below stays in the column
+    /// (founder, 2026-11-23: "the left up arrow button in the middle of the up screen instead of left up corner"). Put
+    /// it on the bar itself, inside the screen. Phones and the closed Duo keep the bar in the column, as before.
     func topBarSpansWindow() -> some View {
         modifier(TopBarSpansWindow())
     }
 }
 
-/// The room the reading column leaves on each side of a screen in it, on an iPad; zero elsewhere and outside a column.
+/// The room the reading column leaves on each side of a screen in it, on a big screen; zero elsewhere and outside a
+/// column.
 struct ReadableColumnInsets: Equatable {
     var leading: CGFloat = 0
     var trailing: CGFloat = 0
@@ -91,12 +110,18 @@ struct ReadableColumnInsets: Equatable {
     }
 }
 
+extension EnvironmentValues {
+    /// The width of the reading column around this view, at this text size; infinite outside a column. A screen that
+    /// lays out its own columns asks for the screen's width where its columns don't fit in this (`WideColumns`).
+    @Entry var readableColumnWidth: CGFloat = .infinity
+}
+
 private struct ReadableColumnInsetsKey: EnvironmentKey {
     static let defaultValue = ReadableColumnInsets.zero
 }
 
 extension EnvironmentValues {
-    /// The room the reading column around this screen leaves on each side, on an iPad (`topBarSpansWindow()`).
+    /// The room the reading column around this screen leaves on each side, on a big screen (`topBarSpansWindow()`).
     var readableColumnInsets: ReadableColumnInsets {
         get { self[ReadableColumnInsetsKey.self] }
         set { self[ReadableColumnInsetsKey.self] = newValue }
@@ -204,7 +229,7 @@ private struct ReadableColumn: ViewModifier {
                 .safeAreaPadding(EdgeInsets(top: 0, leading: insets.leading, bottom: 0, trailing: insets.trailing))
                 .environment(
                     \.readableColumnInsets,
-                    WideLayout.isPad
+                    WideLayout.isBigScreen
                         ? ReadableColumnInsets(
                             leading: insets.leading,
                             trailing: insets.trailing,
@@ -212,6 +237,7 @@ private struct ReadableColumn: ViewModifier {
                         )
                         : .zero
                 )
+                .environment(\.readableColumnWidth, readableWidth)
                 // Centered, as the screen is without the reader.
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }

@@ -61,6 +61,40 @@ public enum BusinessMapEndpoints {
         Endpoint(method: .get, path: "/api/businesses/listings/\(pathSafe(id))")
     }
 
+    /// `GET /api/businesses/suggest?q=&lat=&lng=` — fast instant typeahead across Pantopus businesses,
+    /// catalog listings, OSM fallback, categories, and optional addresses.
+    /// Route `backend/routes/businessDiscovery.js` (`/suggest`).
+    public static func suggest(
+        q: String,
+        lat: Double? = nil,
+        lng: Double? = nil,
+        south: Double? = nil,
+        west: Double? = nil,
+        north: Double? = nil,
+        east: Double? = nil,
+        filters: Filters = Filters(),
+        includeAddresses: Bool = false,
+        limit: Int = 10
+    ) -> Endpoint {
+        var query: [String: String] = [
+            "q": q,
+            "limit": String(limit)
+        ]
+        if let lat, let lng {
+            query["lat"] = String(format: "%.5f", lat)
+            query["lng"] = String(format: "%.5f", lng)
+        }
+        if let south, let west, let north, let east {
+            query["south"] = String(format: "%.5f", south)
+            query["west"] = String(format: "%.5f", west)
+            query["north"] = String(format: "%.5f", north)
+            query["east"] = String(format: "%.5f", east)
+        }
+        if includeAddresses { query["include_addresses"] = "1" }
+        filters.apply(to: &query)
+        return Endpoint(method: .get, path: "/api/businesses/suggest", query: query)
+    }
+
     /// `GET /api/businesses/search?listings=1&south=&west=&north=&east=` — the list: Pantopus businesses in `results`,
     /// then the listings the box holds, nearest first, or those matching `q` (a name or a kind). Route
     /// `backend/routes/businessDiscovery.js` (`/search`).
@@ -99,14 +133,41 @@ public enum BusinessMapEndpoints {
         )
     }
 
+    /// `POST /api/businesses/listings/submissions` — neighbor suggestion for a missing commercial storefront (Step 6a).
+    public static func submitMissingBusiness(_ body: BusinessListingSubmissionBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/listings/submissions", body: body)
+    }
+
     /// `GET /api/businesses/find?candidate=cat:<id>` — Find's own answer holding exactly that candidate (or none), for
     /// a claim opened from the map's card. Route `backend/routes/businessClaim.js` (`/find`).
     public static func findCandidate(_ candidateId: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/businesses/find", query: ["candidate": candidateId])
     }
 
+    /// `GET /api/businesses/owner-prompt` — Wave 4 sole-proprietor prompt eligibility (Step 6b).
+    public static func ownerPrompt() -> Endpoint {
+        Endpoint(method: .get, path: "/api/businesses/owner-prompt")
+    }
+
     private static func pathSafe(_ id: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.:"))
         return id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+    }
+}
+
+/// `GET /api/businesses/owner-prompt` response (Wave 4 sole-proprietor prompts, Step 6b).
+public struct BusinessOwnerPromptResponse: Decodable, Sendable, Hashable {
+    public let hasBusiness: Bool
+    public let receivedPersonPayments: Int
+    public let completedGigsAsWorker: Int
+    public let showGigPrompt: Bool
+    public let showWalletPrompt: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case hasBusiness = "has_business"
+        case receivedPersonPayments = "received_person_payments"
+        case completedGigsAsWorker = "completed_gigs_as_worker"
+        case showGigPrompt = "show_gig_prompt"
+        case showWalletPrompt = "show_wallet_prompt"
     }
 }

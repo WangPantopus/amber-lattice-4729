@@ -76,17 +76,21 @@ struct PolicyBlockedView: View {
 
     private func loaded(_ response: ManageBookingResponse, policy: PolicyState) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // Where the screen holds two phone-wide columns: the booking on the left, the policy and what they can
+            // still do on the right; elsewhere one column in this order.
+            WideColumns {
                 SchedulingStatusPill(status: response.booking.status)
-                summaryCard(response)
-                policyNote(response, policy: policy)
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                summaryCard(response).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                policyNote(response, policy: policy).schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
                 if case let .withinPolicy(canReschedule, canCancel, freeUntil) = policy {
                     manageRows(response, canReschedule: canReschedule, canCancel: canCancel, freeUntil: freeUntil)
+                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
                 if case let .rescheduleCutoff(_, cancelUntil) = policy, cancelUntil != nil {
-                    cancelInsteadLink
+                    cancelInsteadLink.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                 }
-                seePolicyLink
+                seePolicyLink.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
             }
             .padding(Spacing.s4)
         }
@@ -96,7 +100,7 @@ struct PolicyBlockedView: View {
                 policy: viewModel.policyDisplay(response),
                 accent: EdgeOwnerTheme.accent(forOwnerType: response.page?.ownerType)
             ) { viewModel.showPolicySheet = false }
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
     }
 
@@ -300,6 +304,7 @@ struct PolicyBlockedView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s5)
+        .centeredClearOfFold()
         .safeAreaInset(edge: .bottom) {
             EdgeDock { PrimaryButton(title: "Done") { dismiss() } }
         }

@@ -300,10 +300,10 @@ app.use(compression({
 // Public bearer-code URLs are redacted before logging: a fridge card,
 // (case-INSENSITIVE, because Express routing is — /API/Public/... reaches
 // the same handler and must not log the code either.)
-// residency claim/letter, or invite opt-out code IS the credential, and
-// writing it next to an IP + user agent would turn the log stream into
-// a directory of live codes.
-const BEARER_CODE_PATH = /^(\/api\/public\/(?:fridge-cards|residency-claims|residency-letters|block-invites\/opt-out))\/[^/]+/i;
+// residency claim/letter, invite opt-out code or a card's short link
+// (/c/<code> on the web) IS the credential, and writing it next to an IP +
+// user agent would turn the log stream into a directory of live codes.
+const BEARER_CODE_PATH = /^(\/api\/public\/(?:fridge-cards|residency-claims|residency-letters|block-invites\/opt-out)|\/api\/mailbox\/claim\/code)\/[^/]+/i;
 
 // Paths where the REQUEST ITSELF is the sensitive fact, so no caller
 // identifiers are recorded alongside it.
@@ -644,7 +644,9 @@ app.use('/api/admin/verification', require('./routes/adminVerification')); // Ad
 app.use('/api/admin/reports', require('./routes/adminReports')); // Admin report review queue
 app.use('/api/admin/payment-ops', require('./routes/paymentOps')); // Payment ops (stuck detection, manual triggers)
 app.use('/api/admin/around-sources', require('./routes/adminAroundSources')); // Around you: sources for a new county (review)
-app.use('/api/admin/business-listing-reports', require('./routes/adminBusinessListingReports')); // The business map: listing reports (accept hides a listing)
+app.use('/api/admin/business-listing-reports', require('./routes/adminBusinessListingReports')); // The business map: listing reports (accept hides a listing or attaches an override)
+app.use('/api/admin/business-listing-overrides', require('./routes/adminBusinessListingReports').overridesRouter); // The business map: direct admin listing overrides
+app.use('/api/admin/business-listing-submissions', require('./routes/adminBusinessListingReports').submissionsRouter); // The business map: neighbor-submitted storefronts review queue
 app.use('/api/internal/briefing', require('./routes/internalBriefing')); // Lambda briefing scheduler (must be before /api/internal)
 app.use('/api/internal', require('./routes/internal'));       // Internal/cron triggers
 app.use('/api/ai', aiRoutes);                                // AI Agent (chat, drafts, place brief)

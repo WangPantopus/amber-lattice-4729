@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.feed.reinvented
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.api.net.safeApiCall
+import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.ui.screens.feed.living.LivingFoundPlace
 import app.pantopus.android.ui.screens.feed.living.LivingPlacesViewModel
@@ -46,6 +50,10 @@ import app.pantopus.android.ui.screens.feed.living.findPlaces
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.delay
 
 /*
@@ -57,14 +65,21 @@ import kotlinx.coroutines.delay
  * of view (the person panned away) drops it. A fresh open of the app starts around the person.
  */
 
-/** A place searched in the lens: its name with its region, and its point. */
+/** A place or street address searched in the lens: its name with its region, and its point. */
 data class ReinventedSearchedPlace(
     val label: String,
     val latitude: Double,
     val longitude: Double,
+    val isAddress: Boolean = false,
 ) {
-    /** The town's name alone ("Seattle"), for the pill. */
+    /** The town's or street's short name alone, for the pill. */
     val name: String get() = label.substringBefore(",")
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+private interface ReinventedGeoEntryPoint {
+    fun geoApi(): GeoApi
 }
 
 /** Whether a place is inside this box. */
@@ -89,11 +104,11 @@ internal fun ReinventedLensPlaces(
             return@LaunchedEffect
         }
         delay(FIND_WAIT_MS)
-        found = findPlaces(context, words).take(MOST_PLACES)
+        found = fetchMergedPlaces(context, words)
     }
     found.forEach { place ->
         val label = if (place.line.isEmpty()) place.label else "${place.label}, ${place.line.substringBefore(",")}"
-        val searched = ReinventedSearchedPlace(label, place.latitude, place.longitude)
+        val searched = ReinventedSearchedPlace(label, place.latitude, place.longitude, isAddress = place.isAddress)
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -111,7 +126,12 @@ internal fun ReinventedLensPlaces(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                PantopusIconImage(icon = PantopusIcon.MapPin, contentDescription = null, size = 16.dp, tint = PantopusColors.primary600)
+                PantopusIconImage(
+                    icon = if (place.isAddress) PantopusIcon.Navigation else PantopusIcon.MapPin,
+                    contentDescription = null,
+                    size = 16.dp,
+                    tint = PantopusColors.primary600,
+                )
                 Text(
                     label,
                     fontSize = 14.sp,
@@ -121,10 +141,12 @@ internal fun ReinventedLensPlaces(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            FollowChip(label, following[label]) {
-                following[label] = false
-                tried = true
-                places.follow(place.label, place.latitude, place.longitude) { following[label] = true }
+            if (!place.isAddress) {
+                FollowChip(label, following[label]) {
+                    following[label] = false
+                    tried = true
+                    places.follow(place.label, place.latitude, place.longitude) { following[label] = true }
+                }
             }
         }
     }
@@ -190,7 +212,12 @@ internal fun ReinventedPlacePill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        PantopusIconImage(icon = PantopusIcon.MapPin, contentDescription = null, size = 13.dp, tint = PantopusColors.primary600)
+        PantopusIconImage(
+            icon = if (place.isAddress) PantopusIcon.Navigation else PantopusIcon.MapPin,
+            contentDescription = null,
+            size = 13.dp,
+            tint = PantopusColors.primary600,
+        )
         Text(
             place.name,
             fontSize = 13.sp,
@@ -233,3 +260,37 @@ internal fun ReinventedPlaceRow(
 
 private const val FIND_WAIT_MS = 400L
 private const val MOST_PLACES = 4
+
+private suspend fun fetchMergedPlaces(
+    context: Context,
+    words: String,
+): List<LivingFoundPlace> {
+    val local = findPlaces(context, words)
+    if (words.length < 3 || local.size >= MOST_PLACES) return local.take(MOST_PLACES)
+    val geo =
+        runCatching {
+            EntryPointAccessors.fromApplication(context.applicationContext, ReinventedGeoEntryPoint::class.java).geoApi()
+        }.getOrNull()
+    val remote =
+        if (geo != null) {
+            val res = safeApiCall { geo.autocomplete(words) }
+            (res as? NetworkResult.Success)?.data?.suggestions.orEmpty().mapNotNull { s ->
+                val lat = s.latitude
+                val lng = s.longitude
+                if (lat == null || lng == null) {
+                    null
+                } else {
+                    LivingFoundPlace(
+                        label = s.primaryText.ifBlank { s.label },
+                        line = s.secondaryText.orEmpty(),
+                        latitude = lat,
+                        longitude = lng,
+                        isAddress = s.kind == "address",
+                    )
+                }
+            }
+        } else {
+            emptyList()
+        }
+    return (local + remote).distinctBy { it.label.lowercase() + "|" + it.line.lowercase() }.take(MOST_PLACES)
+}

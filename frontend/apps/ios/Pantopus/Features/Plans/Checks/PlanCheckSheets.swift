@@ -61,8 +61,7 @@ struct PlanSendCheckSheet: View {
                 .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planSendCheckSheet")
     }
@@ -97,7 +96,7 @@ struct PlanRefundCheckSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             PlanNavBar(title: row.name, leading: .close) { dismiss() }
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            PlanFittedCardScroll { VStack(alignment: .leading, spacing: Spacing.s4) {
                 if let check = row.check {
                     HStack {
                         Text(check.text ?? "").planFont(.bodyStrong).monospacedDigit().foregroundStyle(Theme.Color.appText)
@@ -131,10 +130,10 @@ struct PlanRefundCheckSheet: View {
                 }
             }
             .padding(Spacing.s4)
+            }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .alert("Refund all of it?", isPresented: $confirmsAll) {
             Button("Refund all", role: .destructive) { run(nil) }
             Button("Not now", role: .cancel) {}

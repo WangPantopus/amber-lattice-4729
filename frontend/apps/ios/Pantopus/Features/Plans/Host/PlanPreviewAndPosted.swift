@@ -21,44 +21,7 @@ struct PlanPreviewScreen: View {
             PlanNavBar(title: "Preview", leading: .back, trailing: step, onLeading: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Text.planOverline(model.isBusiness ? "What guests see" : "What others see")
-                    if model.isBusiness { PlanBusinessPreviewCard(model: model) } else { neighborsCard }
-                    Text.planOverline(
-                        model.isBusiness ? "People who are in also see"
-                            : model.kind == .playdate ? "Families you accept also see" : "People you accept also see"
-                    )
-                    .padding(.top, Spacing.s1)
-                    // A business's place is public: guests see it before they're in, so its card starts with the note.
-                    if model.isBusiness { businessPrivate } else { PlanFormCard {
-                        if model.isOnline {
-                            privateRow(icon: .video, text: "The link: \(model.onlineLink?.host ?? "the link you added")")
-                        } else {
-                            privateRow(
-                                icon: model.whereKind == .home ? .home : .mapPin,
-                                text: model.whereKind == .home ? "Your address" : "The exact spot: \(model.place?.name ?? "your place")"
-                            )
-                        }
-                        if !model.guestNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Divider().overlay(Theme.Color.appBorder)
-                            privateRow(
-                                icon: .lock,
-                                text: "Your note: \u{201C}\(model.guestNote.trimmingCharacters(in: .whitespacesAndNewlines))\u{201D}"
-                            )
-                        }
-                        if model.kind == .playdate {
-                            Divider().overlay(Theme.Color.appBorder)
-                            privateRow(icon: .clock, text: "The exact time")
-                        }
-                        Divider().overlay(Theme.Color.appBorder)
-                        privateRow(icon: .users, text: "Who's going, and the group chat")
-                    } }
-                    Text(
-                        "You can change or cancel it any time. If you move the time or the \(model.isOnline ? "link" : "place"), "
-                            + "everyone who's in is asked \u{201C}Still coming?\u{201D}"
-                    )
-                    .planFont(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    PlanPreviewPanel(model: model)
                     if let error = model.postError {
                         Text(error)
                             .planFont(.small)
@@ -71,11 +34,13 @@ struct PlanPreviewScreen: View {
                 .padding(.top, Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
+            .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
             Button { Task { _ = await model.post() } } label: {
                 PlanButtonLabel(title: "Post plan", kind: .primary, isLoading: model.isPosting)
             }
             .planButton(.primary)
             .disabled(model.isPosting)
+            .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)
@@ -86,6 +51,65 @@ struct PlanPreviewScreen: View {
         .task { await model.loadPreviewArea() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPreview")
+    }
+}
+
+/// What the preview shows (board H7): what others see, what people who are in also see, and that it can change. The
+/// preview step draws it, and on a big screen it sits beside the details form, following what is typed.
+struct PlanPreviewPanel: View {
+    let model: PlanComposerModel
+
+    var body: some View {
+        // One column in a phone's width and beside the details form; the two halves side by side where both fit (the
+        // preview step on a wide screen).
+        PlaceColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Text.planOverline(model.isBusiness ? "What guests see" : "What others see")
+                if model.isBusiness { PlanBusinessPreviewCard(model: model) } else { neighborsCard }
+            }
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Text.planOverline(
+                    model.isBusiness ? "People who are in also see"
+                        : model.kind == .playdate ? "Families you accept also see" : "People you accept also see"
+                )
+                // A business's place is public: guests see it before they're in, so its card starts with the note.
+                if model.isBusiness { businessPrivate } else { PlanFormCard {
+                    if model.isOnline {
+                        privateRow(icon: .video, text: "The link: \(model.onlineLink?.host ?? "the link you added")")
+                    } else {
+                        privateRow(
+                            icon: model.whereKind == .home ? .home : .mapPin,
+                            text: model.whereKind == .home ? "Your address" : "The exact spot: \(model.place?.name ?? "your place")"
+                        )
+                    }
+                    if !model.guestNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Divider().overlay(Theme.Color.appBorder)
+                        privateRow(
+                            icon: .lock,
+                            text: "Your note: \u{201C}\(model.guestNote.trimmingCharacters(in: .whitespacesAndNewlines))\u{201D}"
+                        )
+                    }
+                    if model.kind == .playdate {
+                        Divider().overlay(Theme.Color.appBorder)
+                        privateRow(icon: .clock, text: "The exact time")
+                    }
+                    Divider().overlay(Theme.Color.appBorder)
+                    privateRow(icon: .users, text: "Who's going, and the group chat")
+                } }
+                Text(
+                    "You can change or cancel it any time. If you move the time or the \(model.isOnline ? "link" : "place"), "
+                        + "everyone who's in is asked \u{201C}Still coming?\u{201D}"
+                )
+                .planFont(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .modifier(PlaceColumnGap(oneColumn: Spacing.s4 + Spacing.s1, twoColumns: 0))
+            .placeColumn(.trailing, order: 1)
+        }
+        // The halves' reading order stays among themselves: what follows them (a failed post's words) is read after both.
+        .accessibilityElement(children: .contain)
     }
 
     /// A business's plan: what only people who are in see (its note, who's going and the chat).
@@ -149,6 +173,8 @@ struct PlanPreviewScreen: View {
             .mapStyle(.standard(pointsOfInterest: .excludingAll))
             .frame(height: 120)
             .allowsHitTesting(false)
+            // Beside the details form the place can change: the map opens on the new one.
+            .id("\(point.latitude),\(point.longitude)")
         } else if model.isOnline {
             // No area to show for an online plan: the kind's tile with the video glyph (board Online).
             PlanOnlineHero(kind: model.kind, height: 120)
@@ -180,6 +206,43 @@ struct PlanPreviewScreen: View {
         .padding(.vertical, 10)
         .frame(minHeight: 52)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The plan's preview beside the details form on a big screen, following what is typed: what others see and what
+/// people who are in also see (board H7's panel), or, for a private plan, what the people the host invites see, as the
+/// Preview step shows it.
+struct PlanDetailsPreviewColumn: View {
+    let model: PlanComposerModel
+
+    /// A plan card as the list shows it.
+    static let width: CGFloat = 400
+    /// The form's width beside it: a phone's form, a little roomier.
+    static let formWidth: CGFloat = 600
+
+    var body: some View {
+        ScrollView {
+            Group {
+                if model.isPrivate {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Text.planOverline("What the people you invite see")
+                        PlanPrivatePreviewCard(model: model)
+                    }
+                } else {
+                    PlanPreviewPanel(model: model)
+                }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s6)
+        }
+        .frame(width: Self.width)
+        .background(Theme.Color.appSurfaceSunken)
+        .overlay(alignment: .leading) { Divider().overlay(Theme.Color.appBorder) }
+        // The area's name ("Near Camas") for the picked place, as the preview step reads it.
+        .task(id: model.placePoint.map { "\($0.latitude),\($0.longitude)" }) { await model.loadPreviewArea() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("planDetailsPreview")
     }
 }
 
@@ -215,6 +278,10 @@ struct PlanPostedScreen: View {
                 }
                 sheet
                     .frame(height: max(geo.size.height * 0.53, 420))
+                    // In the reading column on a big screen, over the whole map; a phone's screen is narrower. Half
+                    // folded like a book, the iPhone Duo's larger side beside the fold, so its buttons keep off it.
+                    .readableWidth()
+                    .besideFold()
             }
             .ignoresSafeArea(edges: .bottom)
         }

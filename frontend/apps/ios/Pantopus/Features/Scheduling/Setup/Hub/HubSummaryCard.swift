@@ -21,10 +21,13 @@ struct HubSummaryCard: View {
     let content: Content
     let owner: SchedulingOwner
     let nameFor: (String) -> String?
-    let onShare: () -> Void
+    /// What "Share booking link" shares; it opens the share sheet from itself (on an iPad a popover pointing at the
+    /// button). Without it the button does nothing.
+    let shareURL: URL?
     let onRetry: () -> Void
     let onInsights: () -> Void
     var readOnly = false
+    @State private var sharing = false
 
     private var theme: SchedulingIdentityTheme {
         owner.theme
@@ -207,11 +210,16 @@ struct HubSummaryCard: View {
                     owner: owner,
                     height: 44,
                     fontSize: 13.5,
-                    action: onShare
+                    action: share
                 )
+                .systemShareSheet(isPresented: $sharing) { shareURL.map { [$0] } ?? [] }
                 .padding(.top, 14)
             }
         }
+    }
+
+    private func share() {
+        if shareURL != nil { sharing = true }
     }
 
     // MARK: Error

@@ -74,7 +74,8 @@ public struct BusinessInsightsView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     stateBody
                 }
-                .padding(.horizontal, Spacing.s4)
+                // A wider margin around the two columns on a wide window (`WideColumns`); phones keep 16 pt.
+                .wideColumnsMargins(Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s10)
             }
@@ -83,9 +84,12 @@ public struct BusinessInsightsView: View {
         }
         // No `.offlineBanner` here: this frame always renders inside `BusinessOwnerView`, which carries it.
         .background(Theme.Color.appBg)
+        // On a window that holds two columns the tiles and cards take the window's whole width (`WideColumns`). Not as
+        // Business Mode's Customers · Insights: the tab keeps sub-tabs it opened alive behind the one shown, and a
+        // hidden Insights would take the column from the others too. There its two columns sit in the column.
+        .modifier(InsightsWidensScreen(isOn: !embedded))
         .accessibilityIdentifier("insights.screen")
         .task { await viewModel.load() }
-        .sheet(item: $sharing) { SystemShareSheet(items: [$0.text]) }
     }
 
     // MARK: - The window
@@ -178,33 +182,53 @@ public struct BusinessInsightsView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityIdentifier("insights.staleNote")
         }
-        if response.isWaveF, response.hasNoActivity {
-            // Nothing yet: one warm card, never a wall of zeros.
-            emptyCard
-        } else {
+        let isEmpty = response.isWaveF && response.hasNoActivity
+        if !isEmpty {
             Text("\(period.heading). Trends compare with the \(period.spoken) before.")
                 .scaledFont(12.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             BizInsightsKPIGrid(tiles: response.kpis(for: period), period: period)
-            cards(response, period: period)
         }
-        if response.isWaveF {
-            BizInsightsLocalPotentialCard(
-                potential: viewModel.localPotential,
-                radiusMiles: $viewModel.radiusMiles,
-                onSendMailer: onSendMailer
-            )
+        // On a wide window: traffic (views, how people reach you, Moments and Pulse) in one column, the business it
+        // brings (quotes and bookings, customers, revenue, homes near you) beside it. Elsewhere one column, in this
+        // order, as on a phone.
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if isEmpty {
+                    // Nothing yet: one warm card, never a wall of zeros.
+                    emptyCard
+                } else {
+                    trafficCards(response, period: period)
+                }
+            }
+            .placeColumn(.leading, order: 0)
+            if response.isWaveF {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    if !isEmpty {
+                        businessCards(response, period: period)
+                    }
+                    BizInsightsLocalPotentialCard(
+                        potential: viewModel.localPotential,
+                        radiusMiles: $viewModel.radiusMiles,
+                        onSendMailer: onSendMailer
+                    )
+                }
+                // In one column the gap between the two groups is the cards' own gap; beside the other column it is
+                // left out.
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+            }
         }
     }
 
+    /// How people found the business: page views, how they reach you, Moments and Pulse.
     @ViewBuilder
-    private func cards(_ response: BusinessInsightsResponse, period: BusinessInsightsPeriod) -> some View {
-        let capabilities = response.capabilities
+    private func trafficCards(_ response: BusinessInsightsResponse, period: BusinessInsightsPeriod) -> some View {
         if response.views != nil || response.isWaveF {
             BizInsightsViewsCard(views: response.views, period: period, timezone: response.timezone)
         }
-        if response.isWaveF, let capabilities {
+        if response.isWaveF, let capabilities = response.capabilities {
             BizInsightsFunnelCard(funnel: response.funnel, views: response.views, showsMap: capabilities.businessMapOn, period: period)
             if capabilities.businessMomentsOn || capabilities.businessPulseRepliesOn {
                 BizInsightsPresenceCard(
@@ -215,6 +239,13 @@ public struct BusinessInsightsView: View {
                     onOpenAsks: onOpenAsks
                 )
             }
+        }
+    }
+
+    /// What it brought: quotes and bookings, customers, and revenue with `finance.view`.
+    @ViewBuilder
+    private func businessCards(_ response: BusinessInsightsResponse, period: BusinessInsightsPeriod) -> some View {
+        if response.isWaveF, let capabilities = response.capabilities {
             BizInsightsServicesCard(
                 services: response.services,
                 reviews: response.reviews,
@@ -245,6 +276,7 @@ public struct BusinessInsightsView: View {
                 BizInsightsCardButton(title: "Share your page link", icon: .share, identifier: "insights.empty.share") {
                     sharing = BizInsightsShareText(text: shareText)
                 }
+                .systemShareSheet(item: $sharing) { [$0.text] }
             }
             if let onShareMoment {
                 BizInsightsCardButton(
@@ -269,6 +301,19 @@ public struct BusinessInsightsView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("insights.empty")
+    }
+}
+
+/// `wideColumnsScreen()` where Insights is its own screen.
+private struct InsightsWidensScreen: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.wideColumnsScreen()
+        } else {
+            content
+        }
     }
 }
 

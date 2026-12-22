@@ -435,6 +435,10 @@ struct AutoSheetHeader: View {
     let title: String
     var subhead: String?
     var trailing: AnyView?
+    /// A screen that is pushed as well as shown in a sheet (Default reminders): pushed, the bar spans the window on
+    /// iPad so Close sits in its top-right corner, as the other Automations bars do. Sheet-only screens keep the bar
+    /// at the sheet's width.
+    var spansWindow = false
     let onClose: () -> Void
 
     var body: some View {
@@ -466,6 +470,22 @@ struct AutoSheetHeader: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s2)
+        .modifier(AutoSheetHeaderSpan(spans: spansWindow))
+        // Esc on an iPad's keyboard does what Close does.
+        .closesOnEscape { onClose() }
+    }
+}
+
+/// `topBarSpansWindow()` for an `AutoSheetHeader` that asks for it.
+private struct AutoSheetHeaderSpan: ViewModifier {
+    let spans: Bool
+
+    func body(content: Content) -> some View {
+        if spans {
+            content.topBarSpansWindow()
+        } else {
+            content
+        }
     }
 }
 
@@ -654,7 +674,7 @@ struct AutoErrorView: View {
             .accessibilityIdentifier("automationsRetry")
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }

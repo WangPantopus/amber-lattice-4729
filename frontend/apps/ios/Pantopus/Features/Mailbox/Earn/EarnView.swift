@@ -75,11 +75,9 @@ public struct EarnView: View {
             }
         }
         .background(Theme.Color.appBg)
-        // The earnings dashboard lays its sections in two columns across an iPad window wide enough; the offers
-        // keep the reading column.
-        .readableColumnWidens(
-            from: WideLayout.isPad && selectedTab == .earnings ? WideLayout.minimumScreenWidth : .infinity
-        )
+        // The earnings dashboard lays its sections in two columns across an iPad window wide enough, and the offers
+        // as many cards across as fit (three at most).
+        .wideColumnsScreen()
         .accessibilityIdentifier("earn")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         // The earnings dashboard only pays for its fetch once the user
@@ -124,7 +122,7 @@ public struct EarnView: View {
 
     @ViewBuilder
     private func populatedScroll(_ content: EarnContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             populatedColumns(content)
         } else {
             populatedList(content)
@@ -268,7 +266,7 @@ public struct EarnView: View {
 
     @ViewBuilder
     private func emptyScroll(_ waysToEarn: [EarnWayToEarn]) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             emptyColumns(waysToEarn)
         } else {
             emptyList(waysToEarn)
@@ -413,6 +411,7 @@ public struct EarnView: View {
                         Text(action)
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
+                            .mailWordHighlight(vertical: 4)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("earnSectionAction-\(overline)")
@@ -443,6 +442,8 @@ public struct EarnView: View {
             content()
                 // Not stretched across an iPad window.
                 .mailPadBarWidth()
+                // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s5)
                 .padding(.top, Spacing.s2)
@@ -488,6 +489,7 @@ private struct EarnTopBar: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -507,6 +509,7 @@ private struct EarnTopBar: View {
                 Icon(.helpCircle, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Earn help")
@@ -551,6 +554,7 @@ private struct CashOutCTA: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
             .pantopusShadow(.primary)
+            .pointerLift(cornerRadius: Radii.lg + 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Cash out $\(amount)")
@@ -576,6 +580,7 @@ private struct BrowseCTA: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.lg + 2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("earnBrowseTasksButton")

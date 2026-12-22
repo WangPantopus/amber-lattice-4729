@@ -25,6 +25,8 @@ struct BusinessCommandCenter: View {
     let pendingOrders: Int
     let actions: BusinessHomeActions
     let onPostMoment: (@MainActor () -> Void)?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
 
     private struct Tile: Identifiable {
         let icon: PantopusIcon
@@ -70,7 +72,12 @@ struct BusinessCommandCenter: View {
         return tiles
     }
 
-    private static let columns = [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)]
+    /// Two across, as on a phone; on a big screen all of them in one row where each keeps a phone tile's width.
+    private func columns(for count: Int) -> [GridItem] {
+        let oneRow = CGFloat(count) * 150 + CGFloat(count - 1) * Spacing.s2
+        let fits = WideLayout.isBigScreen && !typeSize.isAccessibilitySize && width >= oneRow
+        return Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: fits ? max(2, count) : 2)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -94,9 +101,10 @@ struct BusinessCommandCenter: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("business.home.urgent")
             }
-            LazyVGrid(columns: Self.columns, spacing: Spacing.s2) {
+            LazyVGrid(columns: columns(for: tiles.count), spacing: Spacing.s2) {
                 ForEach(tiles) { tile in tileView(tile) }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
         .padding(.top, 14)
         .accessibilityElement(children: .contain)

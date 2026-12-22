@@ -125,6 +125,7 @@ struct MomentsViewer: View {
             // drag, and what opened the viewer shows through.
             .modifier(MomentsDragFollow(motion: motion, fades: !isCard))
             .modifier(MomentsCoverBackdrop(isCover: !isCard))
+            .modifier(MomentAnswersBeside(session: session, isCard: isCard, holdsColumn: holdsColumn))
             // Watching is always dark. A card is inside the tab, so only the card goes dark, not the app.
             .environment(\.colorScheme, .dark)
             .preferredColorScheme(isCard ? nil : .dark)
@@ -140,8 +141,7 @@ struct MomentsViewer: View {
             .onChange(of: session.showsReactions) { _, open in model.replying = open || replyFocused }
             // `initial`: a screen built again by a fold starts with nothing covering the Moment.
             .onChange(of: covered, initial: true) { _, isCovered in model.covered = isCovered }
-            // A reply half-typed for one person is never left in the next person's box.
-            .onChange(of: model.brief?.id) { _, _ in session.replyText = "" }
+            .modifier(MomentsReplyWaits(session: session))
             // Another watching in the same place starts where a viewer rests, not where the last one was left.
             .onChange(of: session.id) { _, _ in motion = MomentsViewerMotion() }
             // Another app, a call or the notification shade: it waits, and picks up where it was.
@@ -164,13 +164,13 @@ struct MomentsViewer: View {
                 set: { if $0 || showsSeenBySheet { session.showsSeenBy = $0 } }
             )) {
                 MomentsSeenBySheet(model: model)
-                    .presentationDetents([.fraction(0.56), .large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.fraction(0.56), .large], dragIndicator: .visible)
                     .presentationBackground(Theme.Color.appSurface)
                     .environment(\.colorScheme, systemScheme)
                     .preferredColorScheme(systemScheme)
             }
             .momentsViewerProfile(session: session, systemScheme: systemScheme)
+            .background { MomentsViewerKeys(session: session) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("moments.viewer")
     }
@@ -456,7 +456,7 @@ extension MomentsViewer {
         let text = session.replyText
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         Task {
-            if await model.reply(text) {
+            if await session.reply(text) {
                 session.replyText = ""
                 closeReply()
             }

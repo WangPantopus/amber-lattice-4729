@@ -45,10 +45,15 @@ struct ReinventedReachDial: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView { choices }
-                .navigationDestination(for: ReinventedCircleRoute.self) { route in destination(route) }
+                .readableColumn()
+                .navigationDestination(for: ReinventedCircleRoute.self) { route in destination(route).readableColumn() }
                 .toolbar(.hidden, for: .navigationBar)
         }
-        .presentationDetents([.medium, .large], selection: $detent)
+        // On an iPad window, a page-wide card as tall as a list sheet: the choices fit, and the circles' pages lay out
+        // their columns and scroll in it (a navigation stack has no height of its own). Phones and the Duo keep half
+        // height for the choices and full height for the circles' pages.
+        .frame(idealHeight: MomentsSheetHeight.list)
+        .presentationSizingPageFittedOnIPad([.medium, .large], selection: $detent)
         .onChange(of: path) { _, pages in if !pages.isEmpty { detent = .large } }
         .task(id: reach == "close") { if reach == "close" { await circles.read() } }
         .onDisappear {
@@ -62,13 +67,31 @@ struct ReinventedReachDial: View {
                 .pulseFont(20, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            option(
-                "close",
-                title: "Close circle",
-                icon: .users,
-                line: circle.map { "Only \($0.name). Newest first." } ?? "The people you're connected with. Newest first."
-            )
-            if reach == "close" { circleChoices }
+            // Page-wide on an iPad, the circles stand beside the other two; in one column, the same order and gaps as ever.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    option(
+                        "close",
+                        title: "Close circle",
+                        icon: .users,
+                        line: circle.map { "Only \($0.name). Newest first." } ?? "The people you're connected with. Newest first."
+                    )
+                    if reach == "close" { circleChoices }
+                }
+                .placeColumn(.leading, order: 0)
+                elsewhere
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Spacing.s5)
+        .accessibilityIdentifier("reinventedPulse.dial")
+    }
+
+    /// Around me with its miles, Explore, and the rules.
+    private var elsewhere: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 option(
                     "around",
@@ -102,10 +125,7 @@ struct ReinventedReachDial: View {
                 .accessibilityIdentifier("reinventedPulse.dial.rules")
             }
             .padding(.top, Spacing.s2)
-            Spacer(minLength: 0)
         }
-        .padding(Spacing.s5)
-        .accessibilityIdentifier("reinventedPulse.dial")
     }
 
     /// A pick closes the dial, but Close circle stays open so one of the person's circles can be chosen (or made).

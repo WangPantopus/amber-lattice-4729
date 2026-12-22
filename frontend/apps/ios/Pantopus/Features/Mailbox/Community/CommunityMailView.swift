@@ -24,10 +24,16 @@ public struct CommunityMailView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             header
-            filterChips
-            content
+            // Out of the reading column on a big iPad window (`wideColumnsScreen`), up to three cards across.
+            Group {
+                filterChips
+                content
+            }
+            .mailPadFormWidth(MailPadLayout.cardScreenWidth)
         }
         .background(Theme.Color.appBg)
+        // An iPad window wide enough gives the cards its width.
+        .wideColumnsScreen()
         .navigationBarBackButtonHidden(true)
         .accessibilityIdentifier("communityMail")
         .task { await viewModel.load() }
@@ -65,6 +71,7 @@ public struct CommunityMailView: View {
             Button(action: { viewModel.tapBack() }, label: {
                 Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerHighlight(cornerRadius: Radii.pill)
             })
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mailbox")
@@ -119,6 +126,7 @@ public struct CommunityMailView: View {
                         .padding(.vertical, 6)
                         .background(active ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                     })
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("communityMail_filter_\(filter.rawValue)")
@@ -177,10 +185,10 @@ public struct CommunityMailView: View {
     private func feed(_ items: [CommunityFeedItem]) -> some View {
         ScrollView {
             Group {
-                if WideLayout.isPad {
-                    // On an iPad, as many items across as fit at a phone card's width.
+                if WideLayout.mayBeBigScreen {
+                    // On a big screen (an iPad window, the open Duo), as many items across as fit at a phone card's width.
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
+                        columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
                         spacing: Spacing.s3
                     ) {
                         feedCards(items)
@@ -195,6 +203,7 @@ public struct CommunityMailView: View {
             .padding(.bottom, Spacing.s10)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
         .accessibilityIdentifier("communityMail_feed")
     }
 

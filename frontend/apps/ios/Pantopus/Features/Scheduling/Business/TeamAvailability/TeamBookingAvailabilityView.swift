@@ -53,8 +53,7 @@ struct TeamBookingAvailabilityView: View {
                 onSelect: { model.chooseAssignment($0) },
                 onClose: { model.showAssignmentPicker = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .sheet(item: Binding(get: { model.assignmentTarget }, set: { model.assignmentTarget = $0 })) { target in
             if target.collective {
@@ -103,34 +102,47 @@ struct TeamBookingAvailabilityView: View {
     private var loadedBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                BizNote(
-                    tone: .info,
-                    icon: .info,
-                    text: "Customers can book while you're open. Someone with hours of their own is booked only when those are free too."
-                )
+                // Where the screen holds two phone-wide columns: the team on the left, how booking works and the
+                // hours' coverage on the right; elsewhere one column in this order.
+                WideColumns {
+                    BizNote(
+                        tone: .info,
+                        icon: .info,
+                        text: "Customers can book while you're open. "
+                            + "Someone with hours of their own is booked only when those are free too."
+                    )
+                    .schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
 
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    BizOverline(text: "Team")
-                    BizCard {
-                        VStack(spacing: Spacing.s0) {
-                            ForEach(Array(model.rows.enumerated()), id: \.element.id) { idx, row in
-                                rosterRow(row)
-                                if idx < model.rows.count - 1 { BizRowDivider() }
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        BizOverline(text: "Team")
+                        BizCard {
+                            VStack(spacing: Spacing.s0) {
+                                ForEach(Array(model.rows.enumerated()), id: \.element.id) { idx, row in
+                                    rosterRow(row)
+                                    if idx < model.rows.count - 1 { BizRowDivider() }
+                                }
                             }
                         }
                     }
-                }
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
 
-                coverageView
+                    Group { coverageView }.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
 
-                if model.isGated {
-                    HStack(spacing: 7) {
-                        Icon(.lock, size: 13, color: Theme.Color.appTextMuted)
-                        Text("Only admins can change booking hours (team.manage).")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Theme.Color.appTextMuted)
+                    if let week = model.weekHours {
+                        // Its gap is its own, so one column, where it draws nothing, has none.
+                        TeamWeekHeatMapBeside(week: week).schedulingSection(.trailing, order: 3, isFirst: true)
                     }
-                    .padding(.horizontal, Spacing.s1)
+
+                    if model.isGated {
+                        HStack(spacing: 7) {
+                            Icon(.lock, size: 13, color: Theme.Color.appTextMuted)
+                            Text("Only admins can change booking hours (team.manage).")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Theme.Color.appTextMuted)
+                        }
+                        .padding(.horizontal, Spacing.s1)
+                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                    }
                 }
 
                 Color.clear.frame(height: Spacing.s6)
@@ -260,7 +272,7 @@ struct TeamBookingAvailabilityView: View {
             }
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }

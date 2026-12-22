@@ -26,7 +26,7 @@ public struct KnownBusinessesView: View {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     content
                 }
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins(Spacing.s4)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s10)
             }
@@ -46,8 +46,7 @@ public struct KnownBusinessesView: View {
                 onConfirm: { await viewModel.confirmHide() },
                 onCancel: { viewModel.cancelHide() }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .interactiveDismissDisabled(viewModel.isHiding)
         }
         .overlay(alignment: .bottom) {
@@ -104,22 +103,41 @@ public struct KnownBusinessesView: View {
     }
 
     private func list(_ businesses: [KnownBusinessDTO]) -> some View {
-        VStack(spacing: Spacing.s0) {
-            ForEach(Array(businesses.enumerated()), id: \.element.id) { index, business in
-                if index > 0 {
-                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+        Group {
+            if WideLayout.isBigScreen {
+                // A card for each, two side by side where they fit.
+                WideColumns {
+                    ForEach(Array(businesses.enumerated()), id: \.element.id) { index, business in
+                        card { row(business) }
+                            .padding(.bottom, Spacing.s3)
+                            .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                    }
                 }
-                row(business)
+                // On an iPad window that holds two columns the cards take the window's whole width.
+                .wideColumnsScreen()
+            } else {
+                card {
+                    ForEach(Array(businesses.enumerated()), id: \.element.id) { index, business in
+                        if index > 0 {
+                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+                        }
+                        row(business)
+                    }
+                }
             }
         }
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("knownBusinesses.list")
+    }
+
+    private func card(@ViewBuilder rows: () -> some View) -> some View {
+        VStack(spacing: Spacing.s0) { rows() }
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
     }
 
     private func row(_ business: KnownBusinessDTO) -> some View {

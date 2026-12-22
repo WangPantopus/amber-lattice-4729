@@ -43,6 +43,7 @@ struct MomentDeckStrip: View {
     let model: MomentsViewerModel
     @State private var flags = PulseReinventedFlags.shared
     private let saves = MomentDeckSaves.shared
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         if flags.isOn, model.load == .ready, let moment = model.moment, let deck = moment.layers.deck {
@@ -68,11 +69,16 @@ struct MomentDeckStrip: View {
             .accessibilityIdentifier("moments.viewer.deck")
             // A step opened by itself (from Pulse's list or a link) brings the deck's other steps into the ring.
             .task(id: moment.id) { await model.joinDeck(deck, showing: moment.id) }
-            .sheet(isPresented: Binding(get: { saves.guideFrom == moment.id }, set: { if !$0 { saves.guideFrom = nil } })) {
+            // Named by its Moment: another window may show another step.
+            .sheet(isPresented: AppScenes.shared.oneWindow(guiding(moment.id), "moments.deck.guide.\(moment.id)", in: sceneID)) {
                 MomentsFieldGuide { saves.guideFrom = nil }
                     .overViewerSheet()
             }
         }
+    }
+
+    private func guiding(_ id: String) -> Binding<Bool> {
+        Binding(get: { saves.guideFrom == id }, set: { if !$0 { saves.guideFrom = nil } })
     }
 
     /// One bar per step this reader may see; the one showing is filled. A tap or a drag opens a step that plays here.
@@ -156,6 +162,8 @@ struct MomentDeckStrip: View {
 /// A saved deck in the reader's field guide: each step's words, in order.
 struct MomentsSavedDeckRow: View {
     let deck: SavedDeckDTO
+    /// "Let it go" as a swipe too, where the deck has its row to itself.
+    var swipes = true
     let onLetGo: () -> Void
 
     var body: some View {
@@ -187,7 +195,7 @@ struct MomentsSavedDeckRow: View {
         }
         .padding(.vertical, 4)
         .swipeActions {
-            Button("Let it go", role: .destructive, action: onLetGo)
+            if swipes { Button("Let it go", role: .destructive, action: onLetGo) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.fieldGuide.deck")

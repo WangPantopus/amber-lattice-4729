@@ -15,6 +15,7 @@ import SwiftUI
 /// use protected reviewed sender commands; membership actions remain separate.
 public struct MembersListView: View {
     @State private var viewModel: MembersListViewModel
+    @Environment(\.openBeside) private var openBeside
     @State private var invitationTarget: HomeInvitationSenderTarget?
     @State private var invitationResult: String?
     @State private var showingResidencyReview = false
@@ -76,6 +77,10 @@ public struct MembersListView: View {
                     .accessibilityIdentifier("membersListRemovalResult")
             }
             ListOfRowsView(dataSource: viewModel)
+                .opensBeside(openBeside, placeholder: "Pick someone to see their profile here.") { row in
+                    guard let userId = viewModel.profile(ofRow: row.id) else { return [] }
+                    return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
+                }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
@@ -114,11 +119,15 @@ public struct MembersListView: View {
                     }
                 }
             }
+            // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+            .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(isPresented: $showingResidencyReview, onDismiss: { Task { await viewModel.refresh() } }, content: {
             NavigationStack {
                 HomeClaimReviewView(homeId: homeId, initialTab: .residency) { showingResidencyReview = false }
             }
+            // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+            .presentationSizingPageOnIPad()
         })
         .onChange(of: removalPresentation?.id) { _, id in
             if id != nil { viewModel.suspend() } else { savedAttempts = .current() }
@@ -133,6 +142,8 @@ public struct MembersListView: View {
                         ? (left ? "You left this Home." : "Member removed.") : "Nothing changed."
                 }
             }
+            // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+            .presentationDetentsFittingContentOnIPad([.large])
         })
         .modifier(MemberActionsDialogs(
             viewModel: viewModel,

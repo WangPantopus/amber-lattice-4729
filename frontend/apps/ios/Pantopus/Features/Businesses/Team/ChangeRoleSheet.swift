@@ -31,6 +31,9 @@ public struct ChangeRoleSheet: View {
         self.onPick = onPick
     }
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 560
+
     public var body: some View {
         NavigationStack {
             ScrollView {
@@ -73,6 +76,8 @@ public struct ChangeRoleSheet: View {
             }
         }
         .accessibilityIdentifier("businessTeam.changeRoleSheet")
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 }
 

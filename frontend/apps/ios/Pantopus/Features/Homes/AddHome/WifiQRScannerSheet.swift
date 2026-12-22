@@ -113,6 +113,8 @@ struct WifiQRScannerSheet: View {
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity)
         .background(Color.black.opacity(0.55))
+        // A caption over the camera, not a strip across a wide iPad window.
+        .padBottomActionWidth()
         .accessibilityIdentifier("addHome_scannerHint")
     }
 
@@ -207,6 +209,7 @@ final class WifiQRScannerController: UIViewController,
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer.frame = view.bounds
+        previewLayer.turnsWithScreen(of: view)
     }
 
     deinit {
@@ -241,6 +244,11 @@ final class WifiQRScannerController: UIViewController,
             session.commitConfiguration()
             isConfigured = true
             session.startRunning()
+            // The preview's connection exists now: turn it to the screen as it is.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                previewLayer.turnsWithScreen(of: view)
+            }
         }
     }
 

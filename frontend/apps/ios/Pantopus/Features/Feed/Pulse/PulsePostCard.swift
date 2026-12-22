@@ -181,6 +181,8 @@ public struct PulsePostCardContent: Sendable, Hashable, Identifiable {
     /// Written under a made-up name: the "Made-up name" mark, and a tap on the name opens the small card, never a
     /// profile (contract "What each app builds", 4 and 5). Nil for every other post.
     public var madeUp: PulseMadeUpAuthor?
+    /// The kind as stored, for the new Pulse's line over the card (`intent` groups types, and drops those it doesn't know).
+    var postKind = ReinventedPostKind()
     public var isCurator: Bool {
         origin == "curator"
     }
@@ -287,6 +289,8 @@ public struct PulsePostCard: View {
     /// The story behind "Read at …", open in the browser sheet.
     @State private var openedSource: PostSource?
     private let content: PulsePostCardContent
+    /// False where a line over the card already says the kind (the new Pulse's lists): no chip, and VoiceOver hears it once.
+    private let showsKind: Bool
     private let onTap: @MainActor () -> Void
     /// An emoji picked in the reaction picker (picking the viewer's own takes it away).
     private let onPickReaction: @MainActor (PostReactionEmoji) -> Void
@@ -294,6 +298,8 @@ public struct PulsePostCard: View {
     /// Opens the card's overflow menu (save / repost / share / hide /
     /// mute / report / delete). `nil` hides the affordance.
     private let onOverflow: (@MainActor () -> Void)?
+    /// The dialogs of that menu on a big screen, on a clear view that sits behind the ⋯. `nil`: the screen presents them.
+    private let optionsDialogs: AnyView?
     /// Dismisses a cold-start seeded fact. `nil` hides the affordance.
     private let onDismissSeeded: (@MainActor () -> Void)?
     /// Save toggle in the engagement strip. `nil` hides the affordance.
@@ -313,10 +319,12 @@ public struct PulsePostCard: View {
 
     public init(
         content: PulsePostCardContent,
+        showsKind: Bool = true,
         onTap: @escaping @MainActor () -> Void,
         onPickReaction: @escaping @MainActor (PostReactionEmoji) -> Void,
         onRSVP: (@MainActor () -> Void)? = nil,
         onOverflow: (@MainActor () -> Void)? = nil,
+        optionsDialogs: AnyView? = nil,
         onDismissSeeded: (@MainActor () -> Void)? = nil,
         onToggleSave: (@MainActor () -> Void)? = nil,
         onToggleRepost: (@MainActor () -> Void)? = nil,
@@ -328,10 +336,12 @@ public struct PulsePostCard: View {
         self.repostChooser = repostChooser
         self.onReply = onReply
         self.content = content
+        self.showsKind = showsKind
         self.onTap = onTap
         self.onPickReaction = onPickReaction
         self.onRSVP = onRSVP
         self.onOverflow = onOverflow
+        self.optionsDialogs = optionsDialogs
         self.onDismissSeeded = onDismissSeeded
         self.onToggleSave = onToggleSave
         self.onToggleRepost = onToggleRepost
@@ -351,7 +361,7 @@ public struct PulsePostCard: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("pulsePostCard_\(content.id)")
         } else {
-            Button(action: onTap) { card }
+            Button(action: onTap) { card.pointerRowHover() }
                 .buttonStyle(.plain)
                 // One element with one label; its controls are named actions, so VoiceOver reaches each one
                 // (combining would leave that to how SwiftUI merges nested buttons).
@@ -368,7 +378,7 @@ public struct PulsePostCard: View {
         HStack(alignment: .center, spacing: 9) {
             authorIdentity
             Spacer(minLength: Spacing.s2)
-            PulseIntentChip(intent: content.intent, label: content.story?.topic ?? content.chipLabel)
+            if showsKind { PulseIntentChip(intent: content.intent, label: kindLabel) }
             headerTrailingControl
         }
     }
@@ -462,6 +472,7 @@ public struct PulsePostCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Post options")
             .accessibilityIdentifier("pulsePostOverflow_\(content.id)")
+            .background { optionsDialogs }
         }
     }
 
@@ -587,8 +598,14 @@ public struct PulsePostCard: View {
     /// the live feed has no per-attendee identity, fixtures echo the design).
     private static let attendeeTints: [FeedAvatarTint] = [.orange, .sky, .violet, .green]
 
+    /// The chip's word: a story's topic, else the post's kind.
+    private var kindLabel: String {
+        content.story?.topic ?? content.chipLabel
+    }
+
     private var a11yLabel: String {
-        var parts = [content.story?.outlet ?? content.authorName, content.story?.topic ?? content.chipLabel]
+        var parts = [content.story?.outlet ?? content.authorName]
+        if showsKind { parts.append(kindLabel) }
         if let repostedBy = content.repostedBy { parts.insert(repostedBy, at: 0) }
         if content.isCurator { parts.append("Pantopus curator") }
         if content.isVisitor { parts.append("Visitor") }

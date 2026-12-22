@@ -11,6 +11,7 @@ import SwiftUI
 
 struct ReinventedPulseTopLine: View {
     let model: ReinventedPulseModel
+    let placeSearched: ReinventedSearchedPlace.Place?
     let inAtlas: Bool
     /// Filters and When apply (not in My Atlas or Explore).
     let filtering: Bool
@@ -26,7 +27,7 @@ struct ReinventedPulseTopLine: View {
 
     /// The place searched in the lens, while Around me shows it.
     private var searched: ReinventedSearchedPlace.Place? {
-        inAtlas || model.reach != "around" ? nil : ReinventedSearchedPlace.shared.place
+        inAtlas || model.reach != "around" ? nil : placeSearched
     }
 
     var body: some View {
@@ -203,12 +204,15 @@ struct ReinventedPulsePills: View {
         return (filtered ? 1 : 0) + (askedLine(map: map) == nil ? 0 : 1)
     }
 
-    /// "3 lit for "cafe"", that nothing here matched, or why it couldn't ask.
+    /// "3 lit for "cafe"", the grounded answer headline, that nothing here matched, or why it couldn't ask.
     static func askedLine(map: ReinventedMapModel) -> String? {
         let ask = ReinventedMapAsk.shared
         if let error = ask.error { return error }
         guard let lit = ask.lit else { return nil }
         let shown = map.items.filter { lit.pins[$0.id] != nil }.count
+        if let answer = lit.answer, !answer.headline.isEmpty {
+            return shown > 0 ? "\(answer.headline) \u{00B7} \(shown) lit" : answer.headline
+        }
         guard shown > 0 else { return "Nothing here for \u{201C}\(lit.q)\u{201D}" }
         return "\(shown) lit for \u{201C}\(lit.q)\u{201D}" + (lit.more ? ", and more" : "")
     }

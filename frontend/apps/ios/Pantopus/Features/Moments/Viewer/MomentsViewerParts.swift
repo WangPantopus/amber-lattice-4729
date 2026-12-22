@@ -167,6 +167,8 @@ struct MomentsViewerHeader: View {
                         id: "moments.viewer.more",
                         action: onMore
                     )
+                    // Its options point at it on a big screen (`MomentsViewer.menuDialogs`).
+                    .anchorPreference(key: MomentsMoreAnchorKey.self, value: .bounds) { $0 }
                 }
             }
             if showsButtons {
@@ -275,6 +277,7 @@ struct MomentsReplyBar: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .sendsOnCommandReturn(enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, perform: onSend)
                 .accessibilityLabel("Send")
                 .accessibilityIdentifier("moments.viewer.send")
             } else if showsReact {
@@ -434,5 +437,15 @@ struct MomentsReactionPop: View {
                     opacity = 0
                 }
             }
+    }
+}
+
+/// Where the viewer's More button is: on the open Duo and an iPad the Moment's options open as a bubble from it, not
+/// from the middle of the screen (`MomentsViewer.menuDialogs`).
+struct MomentsMoreAnchorKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
     }
 }

@@ -608,12 +608,7 @@ extension GigComposeViewModel {
         guard let attachment = attachments.first(where: { $0.id == attachmentId }) else { return }
         do {
             let response = try await uploader.uploadFile(
-                MultipartFile(
-                    fieldName: "file",
-                    filename: "gig-\(attachmentId.prefix(6)).jpg",
-                    mimeType: "image/jpeg",
-                    data: attachment.imageData
-                ),
+                .photo(attachment.imageData, name: "gig-\(attachmentId.prefix(6))"),
                 formFields: ["file_type": "gig_photo"]
             )
             guard let index = attachments.firstIndex(where: { $0.id == attachmentId }) else { return }
@@ -1532,4 +1527,15 @@ public struct GigChecklistLink: Hashable, Sendable {
         self.homeId = homeId
         self.itemId = itemId
     }
+}
+
+// MARK: - Steps listed beside the wizard on a big screen
+
+extension GigComposeViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    var stepNames: [String] {
+        Self.stepNameList
+    }
+
+    private static let stepNameList = ["Describe it", "Details", "Budget", "Review"]
 }

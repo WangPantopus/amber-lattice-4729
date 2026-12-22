@@ -29,7 +29,7 @@ extension MomentsCameraScreen {
                 ZStack(alignment: .topLeading) {
                     Color.black
                     if camera.ready == true {
-                        MomentsCameraPreview(session: camera.controller.session)
+                        MomentsCameraPreview(controller: camera.controller)
                     }
                     // Outside the tall frame the picture is shaded: only what is inside becomes the Moment.
                     Color.black.opacity(0.58)

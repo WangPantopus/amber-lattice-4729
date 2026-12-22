@@ -101,6 +101,8 @@ final class ProfilePageModel {
     var selectedTab: ProfileSourcesTab.Key = .person
     /// The month opened on the Record chart, and what the server sent for it.
     var openedMonth: ProfileRingMonth?
+    /// The chart has the month beside it on the page (two columns), so no card opens for it.
+    var monthIsBesideChart = false
     private(set) var monthLines: ProfileMonthDTO?
     private(set) var monthLoading = false
     /// The piece opened from Work.
@@ -192,6 +194,7 @@ final class ProfilePageModel {
                 scrollsToTabs = tab != .person
             }
             if previewAs == nil { watchPage() }
+            if monthIsBesideChart, let openedMonth { await readLines(of: openedMonth, again: true) }
             if content.isOwner, previewAs == nil {
                 async let pieces: ProfileMyPiecesDTO? = try? await client.request(ProfilePageEndpoints.myPieces())
                 async let asked = readAsks()
@@ -218,15 +221,21 @@ final class ProfilePageModel {
 
     /// Opens a month of the rings (board 13). A month the server doesn't answer closes the sheet (CONTRACT §1).
     func open(month: ProfileRingMonth) async {
+        // Beside its chart, the open month can be tapped again.
+        guard openedMonth != month else { return }
         openedMonth = month
         monthLines = nil
         monthLoading = true
         defer { monthLoading = false }
-        if let answer = await read(month), openedMonth == month {
-            monthLines = answer
-        } else if openedMonth == month {
-            closeMonth()
-        }
+        await readLines(of: month)
+    }
+
+    /// `again`, with the page: a read that fails keeps the lines shown, and only a month no longer answered closes.
+    private func readLines(of month: ProfileRingMonth, again: Bool = false) async {
+        var (answer, isGone): (ProfileMonthDTO?, Bool) = (nil, !again)
+        do { answer = try await read(month) } catch APIError.notFound { isGone = true } catch {}
+        guard openedMonth == month else { return }
+        if let answer { monthLines = answer } else if isGone { closeMonth() }
     }
 
     /// The month before or after with something this viewer may open; the sheet stays on this month when there is none.
@@ -236,7 +245,7 @@ final class ProfilePageModel {
         defer { monthLoading = false }
         for _ in 0..<24 {
             guard let next = ProfileMonthSheet.nextMonth(from: candidate, by: delta, rings: rings) else { return }
-            if let answer = await read(next) {
+            if let answer = try? await read(next) {
                 guard openedMonth == month else { return }
                 openedMonth = next
                 monthLines = answer
@@ -246,9 +255,9 @@ final class ProfilePageModel {
         }
     }
 
-    private func read(_ month: ProfileRingMonth) async -> ProfileMonthDTO? {
+    private func read(_ month: ProfileRingMonth) async throws -> ProfileMonthDTO {
         let key = String(format: "%04d-%02d", month.year, month.month + 1)
-        return try? await client.request(
+        return try await client.request(
             ProfilePageEndpoints.month(identifier: userId ?? identifier, month: key, previewAs: previewAs)
         )
     }

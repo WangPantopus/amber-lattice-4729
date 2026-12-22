@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  "Pulse, reinvented" phase 6 (PHASE-6 §2 E and §8 M, the founder's points 8 and 9 and his words of 16:35): on a
-//  screen 700 pt wide or more (an iPad either way up, the open iPhone Duo) the map is the whole screen and the list is a
+//  screen 660 pt wide or more (an iPad either way up, the open iPhone Duo) the map is the whole screen and the list is a
 //  window floating on it: 380 pt wide (340 on an iPad upright under 800 pt), rounded and frosted, from 12 pt under the
 //  top line to 12 pt above the bottom, at the left to begin with. Its header is its handle: dragged, the window follows
 //  the finger anywhere over the map and stays where it is let go (`ReinventedPulseWindowArea` holds it on the screen
@@ -14,7 +14,7 @@
 //  28 pt tab with the count stays at that edge (a tap brings it back). A swipe in from the right edge brings Filters
 //  (`onFilters`). The rail of round buttons stays at the right; only the part of the map the window leaves uncovered
 //  counts as "on the map". Narrower (a phone upright, an
-//  iPad window beside another app under 700 pt) Pulse keeps the phone's sheet (`ReinventedPulseSheet`). Only drawn
+//  iPad window beside another app under 660 pt) Pulse keeps the phone's sheet (`ReinventedPulseSheet`). Only drawn
 //  while `pulse_reinvented` is on.
 //
 
@@ -22,7 +22,14 @@ import SwiftUI
 
 /// From what width the list is a window over the map.
 enum ReinventedPulseColumns {
+    /// A Moment or post opened from the new Pulse plays in its own window over the map from here (its card needs a
+    /// phone's 375 pt beside or over its column); the Business map's panel uses it too.
     static let panelFrom: CGFloat = 700
+    /// The new Pulse's list as a window over the map: from 660 pt, set from the measured widths (big screens build,
+    /// 2026-12-20), so the open iPhone Duo held upright (669 pt) and a 13-inch iPad's half of the screen held sideways
+    /// (683 pt) get it as wider screens do; narrower iPad windows (600 pt and under) and phones keep the phone's sheet.
+    /// Moments there still open in today's viewer (`panelFrom`).
+    static let listWindowFrom: CGFloat = 660
     static let margin: CGFloat = 12
     static let peek: CGFloat = 28
 
@@ -30,9 +37,14 @@ enum ReinventedPulseColumns {
         width >= panelFrom
     }
 
+    /// The new Pulse's list floats as a window over the map (`listWindowFrom`).
+    static func listWindowFits(width: CGFloat) -> Bool {
+        width >= listWindowFrom
+    }
+
     /// From what screen width the tab's reading column leaves the new Pulse the whole width.
     static var widensFrom: CGFloat {
-        panelFrom
+        listWindowFrom
     }
 }
 
@@ -54,6 +66,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     let add: Add
     /// The rail of round buttons at the map's right edge.
     let rail: Rail
+    let place: ReinventedPulseWindowPlace
     /// A swipe in from the screen's right edge: Filters as a card at the right (PHASE-6 §8 N).
     let onFilters: () -> Void
 
@@ -72,7 +85,6 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     @State private var duo = MomentsDuoScreen()
     /// Put away at the right edge (else the left).
     @State private var awayRight = false
-    private let place = ReinventedPulseWindowPlace.shared
     /// Made with the panel, so it hears the keyboard's first show.
     private let keyboard = ReinventedPulseKeyboard.shared
 
@@ -104,7 +116,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         .onChange(of: folded) { _, _ in report(in: self.area) }
         .onDisappear { place.rested(nil) }
         // ⌘L on an iPad with a keyboard: the list in and out.
-        .pulseShortcut("Show or put away the list", KeyboardShortcut("l")) { folded ? bringIn() : putAway(right: awayRight) }
+        .unseenShortcut("Show or put away the list", KeyboardShortcut("l")) { folded ? bringIn() : putAway(right: awayRight) }
     }
 
     // MARK: - Where it is

@@ -112,6 +112,7 @@ struct MailboxEmptyHero: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             .shadow(color: Theme.Color.primary600.opacity(0.30), radius: 12, x: 0, y: 8)
+            .pointerLift(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Scan today's stack")
@@ -290,6 +291,7 @@ struct YesterdayRecapCard: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("See full history")
@@ -402,6 +404,7 @@ private struct NudgeRow: View {
                         .frame(height: 1)
                 }
             }
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(nudge.title). \(nudge.subtitle)")

@@ -13,20 +13,12 @@ import SwiftUI
 
 struct WeeklyHoursEditorView: View {
     @State private var viewModel: WeeklyHoursEditorViewModel
-    @State private var editingRange: TimeRangeEdit?
+    /// The range whose picker is open (a popover on its button on iPad, a sheet on phones).
+    @State private var editingRangeID: UUID?
     @Environment(\.dismiss) private var dismiss
 
     init(viewModel: WeeklyHoursEditorViewModel) {
         _viewModel = State(wrappedValue: viewModel)
-    }
-
-    /// View-local target for the time-range picker sheet (which day + range).
-    private struct TimeRangeEdit: Identifiable {
-        let weekday: Int
-        let range: TimeRange
-        var id: UUID {
-            range.id
-        }
     }
 
     private var isReady: Bool {
@@ -55,16 +47,12 @@ struct WeeklyHoursEditorView: View {
                     onSelect: { viewModel.changeTimezone($0) },
                     onDone: { viewModel.showTimezoneSheet = false }
                 )
-            }
-            .sheet(item: $editingRange) { target in
-                TimeRangePickerSheet(range: target.range) { start, end in
-                    viewModel.updateStart(target.weekday, target.range.id, start)
-                    viewModel.updateEnd(target.weekday, target.range.id, end)
-                }
+                // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(item: $viewModel.activeSheet) { sheet in
                 sheetContent(sheet)
-                    .presentationDragIndicator(.visible)
             }
             .alert("Couldn't save", isPresented: saveErrorPresented) {
                 Button("OK", role: .cancel) {}
@@ -115,10 +103,14 @@ struct WeeklyHoursEditorView: View {
                         if viewModel.allOff {
                             NoHoursWarningCard { viewModel.applyNineToFiveDefault() }
                         }
-                        nameGroup
-                        timezoneGroup
-                        weeklyHoursGroup
-                        linkGroup
+                        // Where the form holds two phone-wide columns, the week's hours sit beside the name,
+                        // timezone and links; elsewhere one column in this order.
+                        WideColumns {
+                            nameGroup.schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
+                            timezoneGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                            weeklyHoursGroup.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                            linkGroup.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                        }
                     }
                 }
             }
@@ -203,10 +195,14 @@ struct WeeklyHoursEditorView: View {
                 WeekdayHoursRow(
                     day: day,
                     disabled: viewModel.isSaving,
+                    rangePicker: WeekdayRangePicker(openRange: $editingRangeID) { range, start, end in
+                        viewModel.updateStart(day.weekday, range.id, start)
+                        viewModel.updateEnd(day.weekday, range.id, end)
+                    },
                     onToggle: { viewModel.setEnabled(day.weekday, $0) },
                     onAddRange: { viewModel.addRange(day.weekday) },
                     onCopy: { viewModel.copyHours(from: day.weekday, to: $0) },
-                    onEditRange: { editingRange = TimeRangeEdit(weekday: day.weekday, range: $0) },
+                    onEditRange: { _ in },
                     onRemoveRange: { viewModel.removeRange(day.weekday, $0) }
                 )
                 if index < viewModel.days.count - 1 {
@@ -240,8 +236,13 @@ struct WeeklyHoursEditorView: View {
         switch sheet {
         case .dateOverrides:
             DateOverridesView(viewModel: viewModel.makeDateOverridesViewModel())
+                // Page-sized on an iPad, so the month sits beside the overrides and holidays.
+                .presentationSizingPageOnIPad()
+                .presentationDragIndicator(.visible)
         case .blockOff:
             BlockOffTimeView(viewModel: viewModel.makeBlockOffViewModel())
+                // A card sized to the short form on iPad (no handle there); the phone keeps its sheet and handle.
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
     }
 
@@ -271,5 +272,35 @@ struct WeeklyHoursEditorView: View {
 
     private var saveErrorPresented: Binding<Bool> {
         Binding(get: { viewModel.saveError != nil }, set: { if !$0 { viewModel.saveError = nil } })
+    }
+}
+
+// MARK: - Range pickers on their buttons
+
+/// A day row's range picker opened from the range's own button: which range is open, and what Done does.
+struct WeekdayRangePicker {
+    let openRange: Binding<UUID?>
+    let onCommit: (TimeRange, TimeOfDay, TimeOfDay) -> Void
+}
+
+/// The range's picker as a popover on its button on iPad, a sheet on phones; nothing when the row opens pickers
+/// through `onEditRange`.
+struct WeekdayRangePickerPopover: ViewModifier {
+    let range: TimeRange
+    let picker: WeekdayRangePicker?
+
+    func body(content: Content) -> some View {
+        if let picker {
+            content.pickerPopover(
+                isPresented: Binding(
+                    get: { picker.openRange.wrappedValue == range.id },
+                    set: { if !$0, picker.openRange.wrappedValue == range.id { picker.openRange.wrappedValue = nil } }
+                )
+            ) {
+                TimeRangePickerSheet(range: range) { start, end in picker.onCommit(range, start, end) }
+            }
+        } else {
+            content
+        }
     }
 }

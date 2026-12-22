@@ -2,7 +2,7 @@
 // ADMIN ENDPOINTS — Platform admin operations
 // ============================================================
 
-import apiClient, { get, post } from '../client';
+import apiClient, { del, get, post, put } from '../client';
 import type { ClaimReviewApproval } from './homeOwnership';
 
 export interface AdminClaim {
@@ -334,6 +334,50 @@ export async function giveCreatorCode(userId: string, code: string): Promise<{ a
   return post('/api/admin/creators', { user_id: userId, code });
 }
 
+// ── Households of a Crew Day arranged by hand (platform admins) ──
+
+/** Someone Pantopus brought to the crew. The words are the server's: where their invoice stands and what Pantopus keeps. */
+export interface CrewDayHousehold {
+  user_id: string;
+  name: string | null;
+  username: string | null;
+  /** Marked here and not paid yet. Someone Pantopus brought another way, or who has paid, stays as they are. */
+  can_take_back: boolean;
+  text: string;
+}
+
+export interface CrewDay {
+  crew: { id: string; name: string | null; username: string | null };
+  /** What Pantopus keeps of a marked household's first invoice, as the crew's own send form will show it. */
+  rate: { fee_pct: number; text: string };
+  households: CrewDayHousehold[];
+}
+
+/** What came of one line typed: who it matched, and whether they were marked. */
+export interface CrewDayMark {
+  typed: string;
+  outcome: 'marked' | 'already' | 'no_account' | 'several' | 'not_a_person' | 'team' | 'hidden' | 'blocked' | 'paid_before' | 'quoted';
+  text: string;
+  name: string | null;
+}
+
+const crewDayPath = (crew: string) => `/api/admin/crew-days/${encodeURIComponent(crew)}`;
+
+/** A crew by its exact business username, with everyone Pantopus brought it. */
+export async function getCrewDay(crew: string): Promise<CrewDay> {
+  return get(crewDayPath(crew));
+}
+
+/** Marks people (exact email addresses or usernames, sent in the body) as brought by Pantopus to this crew. */
+export async function markCrewDayHouseholds(crew: string, people: string[]): Promise<CrewDay & { results: CrewDayMark[] }> {
+  return post(`${crewDayPath(crew)}/households`, { people });
+}
+
+/** Takes a mark back, until they have paid the crew. */
+export async function unmarkCrewDayHousehold(crew: string, userId: string): Promise<CrewDay> {
+  return del(`${crewDayPath(crew)}/households/${encodeURIComponent(userId)}`);
+}
+
 // ── Funnel summary (platform admins) ───────────────────────────
 
 /** Book sizes (5, 20, 50) to how many; null when the books couldn't be read. */
@@ -341,6 +385,18 @@ export type FunnelBookCounts = Record<string, number> | null;
 
 /** Christmas cards for a window or one UTC day. Counts only: nobody is listed. */
 export interface FunnelCardCounts {
+  /**
+   * The steps before a card is sent, by distinct visitor (absent from older servers): looked at a public card page, wrote
+   * on a card, laid it on the table, handed its link on.
+   */
+  looked?: number;
+  wrote?: number;
+  on_table?: number;
+  handed_on?: number;
+  /** Cards made without an account, in `cards_sent` too; and cards opened from a link or email without signing in. */
+  guest_sent?: number;
+  opened?: number;
+  reported?: number;
   senders: number;
   cards_sent: number;
   cards_per_sender: number | null;
@@ -387,6 +443,21 @@ export interface FunnelLadder {
   record_opens?: number; ask_opens?: number; ends_reached?: number;
 }
 
+type PulseStep = 'list_opened' | 'started' | 'refused' | 'left' | 'sent';
+/** The new Pulse (Pulse step 1), for the window: counts only. */
+export interface FunnelPulse {
+  events: Record<PulseStep, number>;
+  /** Distinct people per step. */
+  people: Record<PulseStep, number>;
+  opened_by: Record<'swipe' | 'header' | 'remembered', number>;
+  /** What a refused post still needed. */
+  refused_for: Record<'kind' | 'place' | 'title' | 'words' | 'details' | 'server', number>;
+  /** Where one was closed without posting. */
+  left_at: Record<'where' | 'what_for' | 'form' | 'studio', number>;
+  /** Only what happened. `rate`: posted over begun, 0 to 1. */
+  made: { kind: string; platform: string; started: number; sent: number; rate: number | null }[];
+}
+
 export interface FunnelSummary {
   days: number;
   since: string;
@@ -405,6 +476,8 @@ export interface FunnelSummary {
   cards: FunnelCardCounts & { days: (FunnelCardCounts & { day: string })[] };
   /** Null when it couldn't be read; absent from older servers. */
   around_you?: { last_7_days: FunnelAroundYouCounts; last_30_days: FunnelAroundYouCounts } | null;
+  /** Absent from older servers. */
+  pulse?: FunnelPulse;
 }
 
 export async function getFunnelSummary(days = 30): Promise<FunnelSummary> {
@@ -564,4 +637,155 @@ export async function approveAroundSource(
 
 export async function rejectAroundSource(id: string): Promise<{ source: AroundSource }> {
   return post(`/api/admin/around-sources/sources/${encodeURIComponent(id)}/reject`, {});
+}
+
+// ---------- The business map's review queue (/app/admin/listings) ----------
+
+/** One listing as its source has it today, without any correction of ours. */
+export interface AdminListing {
+  id: string;
+  name: string;
+  category: string | null;
+  street: string | null;
+  city: string | null;
+  state: string | null;
+  zipcode: string | null;
+  lat: number | null;
+  lng: number | null;
+  phone_e164: string | null;
+  website: string | null;
+  source_label: string | null;
+  source_date: string | null;
+  open_status: string | null;
+  serves_area: boolean;
+}
+
+export interface ListingLookupResult extends AdminListing {
+  hidden: boolean;
+  claimed: boolean;
+  corrected: boolean;
+}
+
+/** What an admin sends to correct a listing. A field left out keeps the listing's own value. */
+export interface ListingCorrection {
+  name?: string;
+  street?: string;
+  city?: string;
+  state?: string;
+  zipcode?: string;
+  /** Left out with an address, the server places it from the address records. */
+  lat?: number;
+  lng?: number;
+  serves_area?: boolean;
+  phone_e164?: string;
+  website?: string;
+  note?: string;
+  /** The admin's word that an address our records call a home is a public storefront or office. */
+  confirm_storefront?: boolean;
+}
+
+export interface ListingOverride {
+  pantopus_id: string;
+  name: string | null;
+  street: string | null;
+  city: string | null;
+  state: string | null;
+  zipcode: string | null;
+  lat: number | null;
+  lng: number | null;
+  serves_area: boolean | null;
+  phone_e164: string | null;
+  website: string | null;
+  source: 'admin' | 'report' | 'website_verified';
+  source_report_id: string | null;
+  note: string | null;
+  updated_at: string | null;
+  updated_by: string | null;
+  listing?: AdminListing | null;
+}
+
+export type ListingReportKind = 'closed' | 'wrong_place' | 'not_a_business' | 'duplicate' | 'remove_my_listing' | 'other';
+export type ListingReportStatus = 'open' | 'accepted' | 'rejected';
+
+export interface ListingReport {
+  id: string;
+  pantopus_id: string;
+  /** Null when the account that sent it is gone. */
+  reporter_user_id: string | null;
+  kind: ListingReportKind;
+  note: string | null;
+  status: ListingReportStatus;
+  created_at: string;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  /** On an open report, a correction that waits for a decision. */
+  override: ListingOverride | null;
+  listing: AdminListing | null;
+}
+
+export async function getListingReports(status: ListingReportStatus = 'open'): Promise<{ reports: ListingReport[] }> {
+  return get('/api/admin/business-listing-reports', { status });
+}
+
+export async function acceptListingReport(id: string, override?: ListingCorrection): Promise<{ report: ListingReport; override?: ListingOverride }> {
+  return post(`/api/admin/business-listing-reports/${encodeURIComponent(id)}/accept`, override ? { override } : {});
+}
+
+export async function rejectListingReport(id: string): Promise<{ report: ListingReport }> {
+  return post(`/api/admin/business-listing-reports/${encodeURIComponent(id)}/reject`, {});
+}
+
+/** Undoes an accept or a reject: the report waits again and nothing it did stays live. */
+export async function reopenListingReport(id: string): Promise<{ report: ListingReport }> {
+  return post(`/api/admin/business-listing-reports/${encodeURIComponent(id)}/reopen`, {});
+}
+
+export async function getListingOverrides(): Promise<{ overrides: ListingOverride[] }> {
+  return get('/api/admin/business-listing-overrides', { limit: 200 });
+}
+
+export async function findListings(params: { q: string; city?: string; state?: string }): Promise<{ listings: ListingLookupResult[] }> {
+  return get('/api/admin/business-listing-overrides/lookup', params);
+}
+
+export async function saveListingOverride(pantopusId: string, override: ListingCorrection): Promise<{ override: ListingOverride }> {
+  return put(`/api/admin/business-listing-overrides/${encodeURIComponent(pantopusId)}`, { override });
+}
+
+export async function deleteListingOverride(pantopusId: string): Promise<{ deleted: boolean }> {
+  return del(`/api/admin/business-listing-overrides/${encodeURIComponent(pantopusId)}`);
+}
+
+export type ListingSubmissionStatus = 'open' | 'approved' | 'rejected' | 'superseded';
+
+export interface ListingSubmission {
+  id: string;
+  pantopus_id: string;
+  name: string;
+  category_group: string;
+  category: string | null;
+  street: string;
+  city: string;
+  state: string;
+  zipcode: string;
+  lat: number;
+  lng: number;
+  phone_e164: string | null;
+  website: string | null;
+  note: string | null;
+  status: ListingSubmissionStatus;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export async function getListingSubmissions(status: ListingSubmissionStatus = 'open'): Promise<{ submissions: ListingSubmission[] }> {
+  return get('/api/admin/business-listing-submissions', { status, limit: 200 });
+}
+
+export async function approveListingSubmission(id: string): Promise<{ submission: ListingSubmission }> {
+  return post(`/api/admin/business-listing-submissions/${encodeURIComponent(id)}/approve`, {});
+}
+
+export async function rejectListingSubmission(id: string): Promise<{ submission: ListingSubmission }> {
+  return post(`/api/admin/business-listing-submissions/${encodeURIComponent(id)}/reject`, {});
 }

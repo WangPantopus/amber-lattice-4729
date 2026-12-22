@@ -77,15 +77,25 @@ public struct HomeClaimReviewView: View {
         .onChange(of: queue.isCurrent) { _, current in if !current { queue.suspend() } }
         .sheet(item: $evidenceTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             PrivateClaimEvidenceView(model: target)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
         })
         .sheet(item: $relationshipTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             HomeRelationshipView(model: target)
+                // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
+                // doesn't pass its content's height to the card); the full sheet on phones, as before.
+                .frame(idealHeight: 760)
+                .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(item: $residencyTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             HomeResidencyReviewView(model: target)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
         })
         .sheet(isPresented: $showingResidencyHistory, onDismiss: { Task { await viewModel.refresh() } }, content: {
             HomeResidencyHistoryView(homeId: viewModel.homeId) { showingResidencyHistory = false }
+                // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+                .presentationDetentsFittingContentOnIPad([.large])
         })
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
@@ -324,40 +334,65 @@ public struct HomeClaimReviewView: View {
             .accessibilityIdentifier("homeClaimReview_ownershipEmpty")
         } else {
             ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    ForEach(items) { item in
-                        HomeClaimOwnershipCard(
-                            item: item,
-                            isBusy: viewModel.actionLoading?.hasPrefix("\(item.id):") ?? false,
-                            onVerdict: { verdict in
-                                Task {
-                                    if let snapshot = await viewModel.prepareReview(claimId: item.id, action: verdict) {
-                                        verdictConfirm = VerdictConfirm(snapshot: snapshot, verdict: verdict)
-                                    }
-                                }
-                            },
-                            onRelationship: { action in
-                                if action == .inviteToHousehold {
-                                    relationshipConfirm = RelationshipConfirm(
-                                        claimId: item.id, action: action, isOwnerClaim: item.claimType == "owner"
+                Group {
+                    if items.count > 1 {
+                        // Where the page holds two columns, the claims sit side by side, each in turn; one column
+                        // (phones, narrow windows) is the list as before.
+                        WideColumns {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                                ownershipClaim(item)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.top, index == 0 ? 0 : Spacing.s3)
+                                    .placeColumn(
+                                        index.isMultiple(of: 2) ? .leading : .trailing,
+                                        order: index,
+                                        trimsTop: index == 0 ? 0 : Spacing.s3
                                     )
-                                } else {
-                                    relationshipTarget = HomeRelationshipViewModel(
-                                        homeId: viewModel.homeId,
-                                        claimId: item.id,
-                                        action: action == .flagUnknownPerson ? .flag : .decline
-                                    )
-                                }
                             }
-                        )
-                        Button("Review private documents") {
-                            Task { evidenceTarget = await viewModel.makeEvidenceViewModel(claimId: item.id) }
-                        }.disabled(viewModel.actionLoading != nil)
+                        }
+                    } else {
+                        // One claim keeps the page's whole width.
+                        VStack(spacing: Spacing.s3) {
+                            ForEach(items) { ownershipClaim($0) }
+                        }
                     }
                 }
                 .padding(Spacing.s4)
             }
             .refreshable { await viewModel.refresh() }
+        }
+    }
+
+    /// One ownership claim: its card, and its private documents.
+    private func ownershipClaim(_ item: HomeClaimReviewOwnershipItem) -> some View {
+        VStack(spacing: Spacing.s3) {
+            HomeClaimOwnershipCard(
+                item: item,
+                isBusy: viewModel.actionLoading?.hasPrefix("\(item.id):") ?? false,
+                onVerdict: { verdict in
+                    Task {
+                        if let snapshot = await viewModel.prepareReview(claimId: item.id, action: verdict) {
+                            verdictConfirm = VerdictConfirm(snapshot: snapshot, verdict: verdict)
+                        }
+                    }
+                },
+                onRelationship: { action in
+                    if action == .inviteToHousehold {
+                        relationshipConfirm = RelationshipConfirm(
+                            claimId: item.id, action: action, isOwnerClaim: item.claimType == "owner"
+                        )
+                    } else {
+                        relationshipTarget = HomeRelationshipViewModel(
+                            homeId: viewModel.homeId,
+                            claimId: item.id,
+                            action: action == .flagUnknownPerson ? .flag : .decline
+                        )
+                    }
+                }
+            )
+            Button("Review private documents") {
+                Task { evidenceTarget = await viewModel.makeEvidenceViewModel(claimId: item.id) }
+            }.disabled(viewModel.actionLoading != nil)
         }
     }
 

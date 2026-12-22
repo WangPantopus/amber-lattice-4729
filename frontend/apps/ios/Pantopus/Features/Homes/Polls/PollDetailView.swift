@@ -217,6 +217,7 @@ private struct LoadingShell: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 }
 
@@ -236,7 +237,7 @@ private struct ErrorShell: View {
                     subcopy: message,
                     cta: EmptyState.CTA(title: "Try again") { onRetry() }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -264,20 +265,22 @@ private struct LoadedShell: View {
             title: "Poll",
             onBack: onBack,
             header: {
-                PollHeader(
-                    poll: poll,
-                    projection: projection
-                )
-                .padding(.horizontal, Spacing.s4)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    PollHeader(
+                        poll: poll,
+                        projection: projection
+                    )
+                    .padding(.horizontal, Spacing.s4)
+                    HomeDetailPart(.panel) {
+                        description
+                        PollMetaGrid(poll: poll, projection: projection)
+                            .padding(.horizontal, Spacing.s4)
+                    }
+                }
             },
             body: {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
-                    if let description = poll.description, !description.isEmpty {
-                        Text(description)
-                            .pantopusTextStyle(.body)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .padding(.horizontal, Spacing.s4)
-                    }
+                    HomeDetailPart(.page) { description }
                     VStack(spacing: Spacing.s2) {
                         ForEach(poll.options) { option in
                             let votes = poll.optionCounts[option.id]
@@ -307,15 +310,29 @@ private struct LoadedShell: View {
                             .padding(.horizontal, Spacing.s4)
                             .accessibilityIdentifier("pollDetail_voteError")
                     }
-                    PollMetaGrid(poll: poll, projection: projection)
-                        .padding(.horizontal, Spacing.s4)
+                    HomeDetailPart(.page) {
+                        PollMetaGrid(poll: poll, projection: projection)
+                            .padding(.horizontal, Spacing.s4)
+                    }
                 }
             }
         )
+        // On a big screen: the question and its facts in a panel, the answers and their counts beside it.
+        .headerBeside()
+    }
+
+    @ViewBuilder private var description: some View {
+        if let description = poll.description, !description.isEmpty {
+            Text(description)
+                .pantopusTextStyle(.body)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .padding(.horizontal, Spacing.s4)
+        }
     }
 }
 
-private struct PollHeader: View {
+/// The poll's heading card; the poll form's preview draws it too.
+struct PollHeader: View {
     let poll: PollDTO
     let projection: PollRowProjection
 
@@ -350,7 +367,8 @@ private struct PollHeader: View {
     }
 }
 
-private struct PollMetaGrid: View {
+/// The poll's facts; the poll form's preview draws them too.
+struct PollMetaGrid: View {
     let poll: PollDTO
     let projection: PollRowProjection
 

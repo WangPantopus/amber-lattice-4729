@@ -42,6 +42,7 @@ const PAYER_DAY_CENTS = 200_000; // a person pays people at most $2,000 in any 2
 const PAYER_30_DAYS_CENTS = 1_000_000; // and $10,000 in any 30 days;
 const PAYEE_30_DAYS_CENTS = 1_000_000; // a person is paid by people at most $10,000 in any 30 days.
 const DAY_MS = 24 * 60 * 60 * 1000;
+const REPEAT_MS = 2 * DAY_MS; // an unfinished Pay made again is looked for this far back: one left unpaid is closed after a day
 const BUSINESS_PATH = '/app/businesses/new';
 const UNPAID = ['sent', 'viewed', 'overdue'];
 const SETUP_PATH = '/app/settings/payments';
@@ -303,10 +304,10 @@ function rowFor({ payeeId, payerId, amountCents, whatFor, way, feeCents }) {
   };
 }
 
-/** The same request again (a retry with the same client_request_id): the same people, amount and words. */
+/** The same request again: the same people, amount and words (typed again, a capital may differ). */
 function sameRequest(row, { payeeId, payerId, amountCents, whatFor, way }) {
   return same(row.business_user_id, payeeId) && same(row.recipient_user_id, payerId) && row.way_in === way
-    && Number(row.total_cents) === amountCents && String(row.line_items?.[0]?.description || '') === whatFor;
+    && Number(row.total_cents) === amountCents && same(row.line_items?.[0]?.description, whatFor);
 }
 
 async function readRow(id) {
@@ -379,15 +380,44 @@ async function createRequest({ askerId, payerId, amountCents: rawAmount, whatFor
 }
 
 /**
+ * The Pay that request `id` makes again, or null: the payer's newest one neither paid nor closed yet, to the same person,
+ * for the same amount and words. Its card may have been accepted with nobody able to say so yet, and the website or a
+ * restarted app asks again under a new request id: a second payment beside it could charge the card twice. Once it is
+ * paid or closed, paying the same again is a new payment. The row notes each request that went on with it (repeat_ids)
+ * before Stripe is asked anything, so that request sent again ("try again in a moment") finds the same payment also
+ * when it has gone through meanwhile.
+ */
+async function repeatedPay(id, wanted) {
+  for (let tries = 0; tries < 5; tries += 1) {
+    const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*')
+      .eq('recipient_user_id', wanted.payerId).eq('way_in', 'person_pay')
+      .gte('created_at', new Date(Date.now() - REPEAT_MS).toISOString()).order('created_at', { ascending: false });
+    if (error) break;
+    const found = data.find((row) => row.repeat_ids?.includes(id));
+    const unfinished = data.find((row) => UNPAID.includes(row.status) && sameRequest(row, wanted));
+    if (found || !unfinished) return found || null;
+    const earlier = unfinished.repeat_ids;
+    const note = supabaseAdmin.from('BusinessInvoice').update({ repeat_ids: [...(earlier || []), id] }).eq('id', unfinished.id);
+    const { data: noted, error: noteError } = await (earlier ? note.eq('repeat_ids', `{${earlier.join(',')}}`) : note.is('repeat_ids', null))
+      .select().maybeSingle();
+    if (noteError) break;
+    if (noted) return noted;
+    // Another request was noted on it at the same moment: look again, so neither is lost.
+  }
+  throw fail(503, 'UNAVAILABLE', "We couldn't check this right now. Please try again.");
+}
+
+/**
  * "Pay": `payerId` pays `payeeId` `amountCents` for `whatFor` at once. Answers the payment sheet (as paying an
- * invoice) and the row's id. A retry with the same client_request_id resumes the same payment.
+ * invoice) and the row's id. A retry with the same client_request_id resumes the same payment, and so does the same Pay
+ * under a new one while the first isn't finished (repeatedPay).
  */
 async function startPay({ payerId, payeeId, amountCents: rawAmount, whatFor: rawWhatFor, clientRequestId, paymentMethodId = null }) {
   const amountCents = checkedAmount(rawAmount);
   const whatFor = checkedWhatFor(rawWhatFor);
   const id = invoicePayments.uuidFrom(`person-pay:v1:${String(payerId).toLowerCase()}:${String(clientRequestId).toLowerCase()}`);
   const wanted = { payeeId, payerId, amountCents, whatFor, way: 'person_pay' };
-  let row = await readRow(id);
+  let row = await readRow(id) || await repeatedPay(id, wanted);
   if (row && !sameRequest(row, wanted)) throw fail(409, 'REQUEST_REUSED', 'This payment was already started with other details.');
   if (row?.status === 'paid') throw fail(409, 'ALREADY_PAID', 'This has already been paid.');
   if (row?.status === 'void') throw fail(409, 'ALREADY_CLOSED', 'This payment was closed. Start a new one.');

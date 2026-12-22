@@ -64,6 +64,8 @@ struct VisitDetailView: View {
         .task { await viewModel.load() }
         .sheet(isPresented: $viewModel.isEditing) {
             VisitEditSheet(viewModel: viewModel)
+                // A card sized to the form on iPad; the phone keeps its full-height sheet.
+                .presentationDetentsFittingContentOnIPad([.large])
         }
         .alert("Couldn't update", isPresented: actionErrorPresented) {
             Button("OK", role: .cancel) {}
@@ -89,13 +91,15 @@ struct VisitDetailView: View {
     private var loadedBody: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    headerCard
-                    banner
-                    statusTimeline
-                    hostsCard
+                // Where the screen holds two phone-wide columns: the visit and its status on the left, who's
+                // hosting and how they get in on the right; elsewhere one column in this order.
+                WideColumns {
+                    headerCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    Group { banner }.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    statusTimeline.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                    hostsCard.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                     if viewModel.entryNote != nil {
-                        accessCard
+                        accessCard.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                     }
                 }
                 .padding(Spacing.s3)
@@ -332,12 +336,15 @@ struct VisitDetailView: View {
                 }
             }
         }
+        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).topBarSpansWindow()
         }
     }
 
@@ -370,7 +377,7 @@ struct VisitDetailView: View {
             .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var removedBody: some View {
@@ -387,7 +394,7 @@ struct VisitDetailView: View {
                 .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var timeColor: Color {

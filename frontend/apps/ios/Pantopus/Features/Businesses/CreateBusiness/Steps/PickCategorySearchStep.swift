@@ -14,6 +14,14 @@ import SwiftUI
 
 struct PickCategorySearchStep: View {
     @Bindable var viewModel: CreateBusinessWizardViewModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// One under the other on a phone and at the accessibility text sizes; two across where a big screen has the room.
+    private var columns: [GridItem] {
+        typeSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : WideLayout.gridColumns(phone: 1, minimum: 300, spacing: Spacing.s2)
+    }
 
     private var query: String {
         viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,7 +33,7 @@ struct PickCategorySearchStep: View {
             query: query
         ) { viewModel.searchText = "" }
 
-        VStack(spacing: Spacing.s2) {
+        LazyVGrid(columns: columns, spacing: Spacing.s2) {
             ForEach(viewModel.searchHits) { hit in
                 SearchResultRow(
                     hit: hit,
@@ -37,6 +45,8 @@ struct PickCategorySearchStep: View {
                 .accessibilityIdentifier("createBusinessSearchResult_\(hit.id)")
             }
         }
+        // Half folded like a book, the results keep to the larger side of the fold, as the categories do.
+        .besideFold()
 
         if viewModel.offersCustomCategory {
             AddCustomCategoryRow(label: query) {
@@ -125,7 +135,8 @@ private struct SearchResultRow: View {
                 }
             }
             .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Two side by side are as tall as the taller one.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(Theme.Color.appSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)

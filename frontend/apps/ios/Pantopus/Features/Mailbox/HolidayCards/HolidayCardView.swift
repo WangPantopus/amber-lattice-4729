@@ -67,6 +67,7 @@ struct HolidayCardView: View {
         Button(action: onEnvelope) {
             MailPieceView(model: card.envelope)
                 .contentShape(Rectangle())
+                .mailPaperHover(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -128,6 +129,7 @@ struct HolidayCardView: View {
                     .padding(.horizontal, Spacing.s4)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
                     .accessibilityHint("Shows who sent it and its trail.")
                     .accessibilityIdentifier("mailHolidayCardEnvelope")
             }

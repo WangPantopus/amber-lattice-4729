@@ -107,10 +107,12 @@ struct CardTableShareSheet: View {
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
         .background(MailPaper.tableSheet.ignoresSafeArea())
-        .presentationDetents(contentHeight > 0 ? [.height(contentHeight + 8), .large] : [.large])
+        // A card sized to what it shows on an iPad; the phone's sheet fits its content too.
+        .presentationDetentsFittingContentOnIPad(contentHeight > 0 ? [.height(contentHeight + 8), .large] : [.large])
         .presentationCornerRadius(22)
         .presentationBackground(MailPaper.tableSheet)
         .preferredColorScheme(.dark)
+        .closesOnEscape { dismiss() }
         .sheet(item: $request) { $0.makeView() }
         .task(id: key) { draw() }
         // A thank-you card has no share video (Wave 5).
@@ -180,6 +182,7 @@ struct CardTableShareSheet: View {
                             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                         )
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: 9)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(size == format ? [.isButton, .isSelected] : .isButton)
@@ -250,6 +253,7 @@ struct CardTableShareSheet: View {
             }
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .top)
             .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("cardShareAction.\(identifier)")

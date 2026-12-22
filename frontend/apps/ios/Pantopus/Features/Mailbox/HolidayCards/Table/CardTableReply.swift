@@ -69,6 +69,7 @@ struct CardTableReplySheet: View {
     @State private var takingBack = false
     @State private var sounds = CardTableSounds()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .subheadline) private var lineSize: CGFloat = 15
     @ScaledMetric(relativeTo: .title3) private var wordsSize: CGFloat = 18
 
@@ -80,8 +81,48 @@ struct CardTableReplySheet: View {
     }
 
     var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .top) {
+                HolidayCardTableCloth(table: content.table)
+                // The reply's column stays in one place whichever way the room is laid out, so folding the Duo or
+                // turning an iPad across the two-column width keeps the keyboard and where the page is scrolled.
+                let room = ReplyRoom(geo: geo, dynamicTypeSize: dynamicTypeSize)
+                HStack(alignment: room.isBook ? .center : .top, spacing: room.gap) {
+                    if let cardWidth = room.cardWidth {
+                        card(width: cardWidth)
+                            .padding(.top, room.isBook ? 0 : Spacing.s16)
+                            .frame(width: room.cardPage, height: room.isBook ? geo.size.height : nil)
+                    }
+                    desk
+                        .frame(width: room.deskWidth)
+                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: room.cardWidth == nil ? .top : .center)
+                HStack {
+                    CardTableRoundButton(
+                        icon: .x,
+                        label: sent == nil ? "Back to the card" : "Done",
+                        identifier: "cardReplyClose"
+                    ) { onClose(sent != nil) }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .mailClosesOnEscape(sent == nil ? "Back to the card" : "Done", dropsWords: sent == nil && !text.isEmpty) {
+            onClose(sent != nil)
+        }
+        .task { await readSignature() }
+        .onAppear { sounds.preload() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("cardReplySheet")
+    }
+
+    /// The reply's own column: the sheet and what goes under it, then, once it's gone, the words and Done on the empty
+    /// table.
+    private var desk: some View {
         ZStack(alignment: .top) {
-            HolidayCardTableCloth(table: content.table)
             ScrollView {
                 VStack(spacing: Spacing.s3) {
                     sheet
@@ -92,7 +133,7 @@ struct CardTableReplySheet: View {
                         writing
                     }
                 }
-                .frame(maxWidth: 460)
+                .frame(maxWidth: Self.deskWidth)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, 64)
                 .padding(.bottom, Spacing.s8)
@@ -108,28 +149,68 @@ struct CardTableReplySheet: View {
                     Spacer(minLength: Spacing.s4)
                     goneButtons
                 }
-                .frame(maxWidth: 460)
+                .frame(maxWidth: Self.deskWidth)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, 64)
                 .padding(.bottom, Spacing.s4)
                 .transition(.opacity)
             }
-            HStack {
-                CardTableRoundButton(
-                    icon: .x,
-                    label: sent == nil ? "Back to the card" : "Done",
-                    identifier: "cardReplyClose"
-                ) { onClose(sent != nil) }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
         }
-        .environment(\.colorScheme, .dark)
-        .task { await readSignature() }
-        .onAppear { sounds.preload() }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("cardReplySheet")
+    }
+
+    /// The reply's column at most.
+    private static let deskWidth: CGFloat = 460
+
+    /// How the reply lays out in the room it has: half folded like a book (the open Duo held sideways), the card they
+    /// sent on the left page and the reply on the right, as Pass it on lays them, with nothing across the fold; in a
+    /// window wide enough for two columns, the card beside the reply, sized by the window so the keyboard leaves it
+    /// where it is; elsewhere the reply alone, as on a phone.
+    private struct ReplyRoom {
+        var cardWidth: CGFloat?
+        /// The card's page: the left page in the book, its own width beside the reply.
+        var cardPage: CGFloat?
+        /// The reply column's width; nil for the whole width.
+        var deskWidth: CGFloat?
+        var gap: CGFloat = 0
+        var isBook = false
+
+        @MainActor
+        init(geo: GeometryProxy, dynamicTypeSize: DynamicTypeSize) {
+            let size = geo.size
+            if case let .sideways(hingeX, true) = CardTableFoldReader.fold(geo, insets: EdgeInsets()) {
+                isBook = true
+                cardWidth = CardTableReplySheet.cardWidth(page: hingeX, height: size.height)
+                cardPage = hingeX
+                deskWidth = max(0, size.width - hingeX)
+            } else if WideLayout.splits(width: size.width, dynamicTypeSize: dynamicTypeSize) {
+                let desk = CardTableReplySheet.deskWidth + 2 * Spacing.s4
+                // The card takes what the reply's column leaves, so the two always fit the window.
+                let width = CardTableReplySheet.cardWidth(
+                    page: size.width - Spacing.s10 - desk,
+                    height: AppWindow.height ?? size.height
+                )
+                cardWidth = width
+                cardPage = width
+                deskWidth = desk
+                gap = Spacing.s10
+            }
+        }
+    }
+
+    /// The card on a page this wide: under the Close strip and inside the page's margins, 360 at most.
+    private static func cardWidth(page: CGFloat, height: CGFloat) -> CGFloat {
+        max(140, min(page - 48, (height - 80) / 1.2, 360))
+    }
+
+    /// The card they sent, picture side up, beside the reply.
+    private func card(width: CGFloat) -> some View {
+        content.frontPage(mailedOn: nil)
+            .frame(width: width, height: width * 1.2)
+            .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
+            .rotationEffect(.degrees(-1))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("The card you're answering: \(HolidayCardWords.captionSentence(content.caption))")
+            .accessibilityIdentifier("cardReplyCard")
     }
 
     /// The back's drawing: ruled lines, the pen, FROM and the signature, with "Dear {first name}," faint on the first
@@ -184,6 +265,7 @@ struct CardTableReplySheet: View {
             HolidayCardWaxButton(title: "Send with the morning mail", isLoading: sending, isEnabled: !empty) {
                 Task { await send() }
             }
+            .sendsOnCommandReturn(enabled: !empty && !sending) { Task { await send() } }
             .accessibilityIdentifier("cardReplySend")
             .padding(.top, Spacing.s1)
         }
@@ -218,6 +300,7 @@ struct CardTableReplySheet: View {
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .disabled(takingBack)

@@ -258,7 +258,7 @@ public struct ListingDetailView: View {
             .accessibilityIdentifier("listingDetailWithdrawOffer")
         }
         .padding(Spacing.s5)
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
     }
 
     /// One request at a time; a refused withdrawal keeps the sheet open with the server's reason.
@@ -393,6 +393,6 @@ private struct MakeOfferSheet: View {
             .accessibilityIdentifier("listingDetailSendOffer")
         }
         .padding(Spacing.s5)
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
     }
 }

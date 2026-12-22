@@ -48,7 +48,9 @@ open class UniversalSearchRepository
         open suspend fun businesses(
             query: String,
             limit: Int,
-        ): NetworkResult<UniversalSearchBusinessesResponse> = safeApiCall { api.businesses(query, limit) }
+            includeListings: Boolean = false,
+        ): NetworkResult<UniversalSearchBusinessesResponse> =
+            safeApiCall { api.businesses(query, limit, includeListings = if (includeListings) 1 else null) }
 
         /** `GET api/homes/discover`. */
         open suspend fun homes(

@@ -25,8 +25,8 @@ public struct GigSavedSearchesSheet: View {
             content
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        .dismissesOnEscape()
         .task { await viewModel.load() }
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("savedSearchesSheet")
@@ -44,6 +44,7 @@ public struct GigSavedSearchesSheet: View {
             } label: {
                 Icon(.x, size: 20, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -152,6 +153,7 @@ public struct GigSavedSearchesSheet: View {
                 Icon(.trash2, size: 16, strokeWidth: 2, color: Theme.Color.error)
                     .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete saved search")
@@ -188,6 +190,7 @@ public struct GigSavedSearchesSheet: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("savedSearches.retry")

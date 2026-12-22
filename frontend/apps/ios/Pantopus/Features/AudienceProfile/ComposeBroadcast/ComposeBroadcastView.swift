@@ -69,8 +69,10 @@ public struct ComposeBroadcastView: View {
                 },
                 onDismiss: { showsPlacePicker = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            // A search list: on an iPad's fitted card a steady height, not one that grows and shrinks with the
+            // results. Phone sheets give it their detent's height, so this changes nothing there.
+            .frame(idealHeight: 560)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .accessibilityIdentifier("composeBroadcast")
     }
@@ -144,18 +146,31 @@ public struct ComposeBroadcastView: View {
                 if case let .error(message) = viewModel.state {
                     errorBanner(message)
                 }
-                editor
-                locationRow
-                scheduleRow
-                recentBroadcastsSection
+                // On a big screen wide enough: the composer, with the broadcast as it will look and the earlier ones
+                // beside it. One stack elsewhere.
+                PadSectionStack {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        editor
+                        locationRow
+                        scheduleRow
+                    }
+                    .padSectionColumn(.leading, order: 0)
+                    ComposeBroadcastPreview(draft: viewModel.draft)
+                        .padSectionColumn(.trailing, order: 1)
+                    recentBroadcastsSection
+                        .padding(.top, Spacing.s4)
+                        .padSectionColumn(.trailing, order: 2)
+                }
+                .accessibilityElement(children: .contain)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s4)
         }
         .scrollDismissesKeyboard(.interactively)
         .overlay { if viewModel.isSending { sendingOverlay } }
         .safeAreaInset(edge: .bottom, spacing: Spacing.s0) { stickyActions }
+        .padSectionScreen()
         .accessibilityIdentifier("composeBroadcastScroll")
     }
 
@@ -577,6 +592,8 @@ public struct ComposeBroadcastView: View {
             .accessibilityLabel(viewModel.primaryActionTitle)
             .accessibilityIdentifier("composeBroadcastSend")
         }
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
@@ -652,8 +669,7 @@ public struct ComposeBroadcastView: View {
             Spacer(minLength: Spacing.s0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         .accessibilityIdentifier("composeBroadcastAudienceSheet")
     }
 
@@ -743,8 +759,7 @@ public struct ComposeBroadcastView: View {
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("composeBroadcastScheduleSheet")
     }
 

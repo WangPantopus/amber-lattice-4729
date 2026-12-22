@@ -174,6 +174,8 @@ struct ProfilePromptPicker: View {
                 .padding(Spacing.s4)
             }
             .background(Theme.Color.appBg)
+            // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
+            .readableColumn()
             .navigationTitle("Pick a prompt")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -186,6 +188,7 @@ struct ProfilePromptPicker: View {
                     onSave(ProfilePrompt(key: key, answer: answer))
                     dismiss()
                 }
+                .readableColumn()
             }
         }
         .accessibilityIdentifier("profilePromptPicker")

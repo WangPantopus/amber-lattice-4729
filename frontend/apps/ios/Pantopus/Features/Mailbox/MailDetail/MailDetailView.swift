@@ -608,13 +608,35 @@ private struct LoadingLayout: View {
                     onBack: showsBack ? { @Sendable in Task { @MainActor in onBack() } } : nil
                 )
             )
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 100, cornerRadius: Radii.lg)
-                Shimmer(height: 80, cornerRadius: Radii.lg)
-                Shimmer(height: 160, cornerRadius: Radii.lg)
+            // On an iPad page wide enough the letter opens in its main column beside a side panel: the skeleton keeps
+            // that shape, so the page doesn't jump from one column to two when it loads.
+            MailPadPanelPage { panelWidth in
+                HStack(alignment: .top, spacing: WideLayout.gap) {
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        Shimmer(height: 100, cornerRadius: Radii.lg)
+                        Shimmer(height: 260, cornerRadius: Radii.lg)
+                    }
+                    .frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        Shimmer(height: 80, cornerRadius: Radii.lg)
+                        Shimmer(height: 120, cornerRadius: Radii.lg)
+                    }
+                    .frame(width: panelWidth)
+                }
+                .padding(.horizontal, WideLayout.margin)
+                .padding(.vertical, Spacing.s4)
+                .frame(maxHeight: .infinity, alignment: .top)
+            } narrow: {
+                VStack(spacing: Spacing.s0) {
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        Shimmer(height: 100, cornerRadius: Radii.lg)
+                        Shimmer(height: 80, cornerRadius: Radii.lg)
+                        Shimmer(height: 160, cornerRadius: Radii.lg)
+                    }
+                    .padding(Spacing.s4)
+                    Spacer()
+                }
             }
-            .padding(Spacing.s4)
-            Spacer()
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("mailDetail_loading")
@@ -697,8 +719,7 @@ struct MailVaultFolderPickers: ViewModifier {
                 set: { if !$0 { closePickers() } }
             )) {
                 accessiblePicker
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             }
     }
 
@@ -735,6 +756,10 @@ struct MailVaultFolderPickers: ViewModifier {
                 }
             }
         }
+        // A navigation stack doesn't pass its list's height on: as a card sized to its content on an iPad it says how
+        // tall its rows are (the largest text, about 80 pt each), with the title bar and the header.
+        .frame(idealHeight: CGFloat(folders.count) * 80 + 200)
+        .closesOnEscape("Cancel", perform: closePickers)
     }
 
     private func closePickers() {

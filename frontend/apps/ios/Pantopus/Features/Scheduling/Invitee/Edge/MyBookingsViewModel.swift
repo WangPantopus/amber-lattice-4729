@@ -40,7 +40,14 @@ final class MyBookingsViewModel {
     private(set) var toPay: [BookingDTO] = []
     private(set) var upcomingGroups: [BookingGroup] = []
     private(set) var pastGroups: [BookingGroup] = []
-    var segment: Segment = .upcoming
+    var segment: Segment = .upcoming {
+        didSet {
+            // The other list closes the booking open beside it, unless it has it too. One cancelled or moved while it is
+            // open stays.
+            if let shown = opened, !isListed(shown.id) { opened = nil }
+        }
+    }
+
     var toastMessage: String?
     /// The row being opened.
     private(set) var openingId: String?
@@ -82,6 +89,20 @@ final class MyBookingsViewModel {
         push(.inviteeLanding(slug: slug))
     }
 
+    /// The booking open beside the list on a big screen (`ListBesideDetail`).
+    struct OpenedBooking: Hashable {
+        let id: String
+        /// Its manage token, asked for when its row was tapped.
+        let token: String
+        /// Goes up when something done from its row changed it, so the open booking is read again.
+        var changes = 0
+    }
+
+    /// Nil while none is open beside the list.
+    var opened: OpenedBooking?
+    /// Set by the screen while a booking opens beside the list (a big screen) instead of being pushed.
+    @ObservationIgnored var opensBeside = false
+
     /// Opens the booking in the manage screen. The list has no manage token,
     /// so it is asked for when a row is tapped, one row at a time.
     func rowTapped(_ booking: BookingDTO) async {
@@ -90,12 +111,22 @@ final class MyBookingsViewModel {
         defer { openingId = nil }
         do {
             let answer: MyBookingManageResponse = try await client.request(ServiceBookingEndpoints.manageMine(bookingId: booking.id))
-            push(.inviteeManageBooking(token: answer.manageToken))
+            if !opensBeside {
+                push(.inviteeManageBooking(token: answer.manageToken))
+            } else if isListed(booking.id) {
+                // Not beside the other list, picked meanwhile.
+                opened = OpenedBooking(id: booking.id, token: answer.manageToken)
+            }
         } catch let error as SchedulingError {
             toastMessage = error.userMessage ?? "Couldn't open this booking. Try again."
         } catch {
             toastMessage = "Couldn't open this booking. Try again."
         }
+    }
+
+    /// Pushes `route` onto the tab's stack: what the booking open beside the list opens goes over both.
+    func open(_ route: SchedulingRoute) {
+        push(route)
     }
 
     /// Pays for a booking that was left unpaid, and keeps its time. One at a time.
@@ -115,6 +146,7 @@ final class MyBookingsViewModel {
             case .settling:
                 toastMessage = BookingPayment.settlingWords
             }
+            if opened?.id == booking.id { opened?.changes += 1 }
             await reread()
         } catch {
             toastMessage = (error as? SchedulingError)?.userMessage ?? "Couldn't start your payment. Try again."
@@ -127,6 +159,21 @@ final class MyBookingsViewModel {
         case .upcoming: !upcomingGroups.isEmpty
         case .past: !pastGroups.isEmpty
         }
+    }
+
+    /// False once the list has none, or couldn't be read: nothing beside it then asks to pick one.
+    var mayHaveRows: Bool {
+        switch state {
+        case .loading: true
+        case .loaded: hasContentForSegment || !toPay.isEmpty
+        case .empty, .error: false
+        }
+    }
+
+    /// Whether the list on screen has this booking: To pay, then Upcoming's or Past's.
+    private func isListed(_ bookingId: String) -> Bool {
+        let groups = segment == .upcoming ? upcomingGroups : pastGroups
+        return (toPay + groups.flatMap(\.bookings)).contains { $0.id == bookingId }
     }
 
     /// `quietly` keeps what is on screen while it reads, and when it can't.

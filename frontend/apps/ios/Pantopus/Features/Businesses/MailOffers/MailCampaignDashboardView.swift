@@ -14,6 +14,8 @@ import SwiftUI
 struct MailCampaignDashboardView: View {
     @State private var viewModel: MailCampaignDashboardViewModel
     @State private var confirmsEnd = false
+    /// The list it is open beside, on a big screen.
+    @Environment(\.besideList) private var besideList
 
     private let campaignName: String
     private let canManage: Bool
@@ -39,7 +41,7 @@ struct MailCampaignDashboardView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     stateBody
                 }
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins(Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s10)
             }
@@ -48,6 +50,8 @@ struct MailCampaignDashboardView: View {
         }
         // No `.offlineBanner` here: this frame always renders inside `BusinessOwnerView`, which carries it.
         .background(Theme.Color.appBg)
+        // On a window that holds two columns the dashboard takes the window's whole width (`WideColumns`).
+        .wideColumnsScreen()
         .refreshFailureToast($viewModel.refreshError)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.dashboard")
@@ -72,12 +76,18 @@ struct MailCampaignDashboardView: View {
             titleVisibility: .visible
         ) {
             Button("End & refund unused", role: .destructive) {
-                Task { await viewModel.perform("end") }
+                Task { await perform("end") }
             }
             Button("Keep it running", role: .cancel) {}
         } message: {
             Text("Delivery stops now and can\u{2019}t be started again. Every unspent dollar goes back to your card.")
         }
+    }
+
+    /// Pause, resume or end, then the list beside it shows the new status.
+    private func perform(_ action: String) async {
+        await viewModel.perform(action)
+        besideList?.itemChanged()
     }
 
     // MARK: - States
@@ -112,21 +122,33 @@ struct MailCampaignDashboardView: View {
     @ViewBuilder
     private func loaded(_ metrics: MailCampaignMetricsDTO) -> some View {
         let isNote = metrics.campaign.format == "customer_note"
-        header(metrics.campaign)
-        if let budget = metrics.budget {
-            MailDashboardBudgetCard(budget: budget)
-        }
-        if metrics.funnel.isEmpty {
-            EmptyState(
-                icon: .barChart3,
-                headline: "No numbers yet",
-                subcopy: "They show here once this mail is delivered.",
-                tint: Theme.Color.businessBg,
-                accent: Theme.Color.business
-            )
-            .accessibilityIdentifier("mailOffers.dashboard.empty")
-        } else {
-            MailDashboardFunnelCard(metrics: metrics, isNote: isNote)
+        // On a wide window: the campaign and its budget in one column, the funnel beside them, with the tiles and the
+        // rest across underneath. Elsewhere one column, in this order, as on a phone.
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                header(metrics.campaign)
+                if let budget = metrics.budget {
+                    MailDashboardBudgetCard(budget: budget)
+                }
+            }
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                if metrics.funnel.isEmpty {
+                    EmptyState(
+                        icon: .barChart3,
+                        headline: "No numbers yet",
+                        subcopy: "They show here once this mail is delivered.",
+                        tint: Theme.Color.businessBg,
+                        accent: Theme.Color.business
+                    )
+                    .accessibilityIdentifier("mailOffers.dashboard.empty")
+                } else {
+                    MailDashboardFunnelCard(metrics: metrics, isNote: isNote)
+                }
+            }
+            // In one column the gap is the stack's own; beside the other column it is left out.
+            .padding(.top, Spacing.s3)
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
         }
         if !isNote, metrics.budget != nil {
             MailDashboardKPIStrip(metrics: metrics)
@@ -178,13 +200,13 @@ struct MailCampaignDashboardView: View {
         VStack(spacing: Spacing.s2) {
             if campaign.canPause {
                 GhostButton(title: "Pause", isLoading: viewModel.acting == "pause", isEnabled: viewModel.acting == nil) {
-                    await viewModel.perform("pause")
+                    await perform("pause")
                 }
                 .accessibilityIdentifier("mailOffers.dashboard.pause")
             }
             if campaign.canResume {
                 PrimaryButton(title: "Resume", isLoading: viewModel.acting == "resume", isEnabled: viewModel.acting == nil) {
-                    await viewModel.perform("resume")
+                    await perform("resume")
                 }
                 .accessibilityIdentifier("mailOffers.dashboard.resume")
             }

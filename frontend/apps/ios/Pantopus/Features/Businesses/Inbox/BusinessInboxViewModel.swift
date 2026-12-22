@@ -31,7 +31,7 @@ public final class BusinessInboxViewModel {
         roomsResponse?.hasMore == true && roomsResponse?.nextCursor != nil
     }
 
-    private let businessId: String
+    let businessId: String
     private let client: APIClient
     private let accountSession: Int
     private let logger = Logger(label: "app.pantopus.ios.BusinessInbox")

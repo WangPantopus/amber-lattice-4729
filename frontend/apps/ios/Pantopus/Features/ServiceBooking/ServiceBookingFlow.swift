@@ -113,6 +113,8 @@ struct ServiceBookingFlow: View {
                 }
                 .navigationDestination(for: SchedulingRoute.self) { screen($0) }
         }
+        // A cover over a page that may be open beside a list: its screens aren't, so they keep their Back and title.
+        .notBesideList()
         .onChange(of: path) { old, new in
             // Done on the confirmed screen: the booking is made, so the whole flow closes.
             if new.isEmpty, case .inviteeConfirmed? = old.last { onClose() }
@@ -120,6 +122,8 @@ struct ServiceBookingFlow: View {
         .accessibilityIdentifier("serviceBooking")
     }
 
+    /// Each screen keeps the reading column on a big screen, as a tab's pushed screens do: this cover has its own stack,
+    /// and padding from outside a stack doesn't reach the screens in it. Phones are unchanged.
     private func screen(_ route: SchedulingRoute) -> some View {
         SchedulingRouter.destination(for: route, owner: .personal) { next in
             if case .inviteeConfirmed = next {
@@ -128,5 +132,6 @@ struct ServiceBookingFlow: View {
                 path.append(next)
             }
         }
+        .readableColumn()
     }
 }

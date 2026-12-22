@@ -53,6 +53,7 @@ struct MemberWorkingHoursSheet: View {
         }
         .background(Theme.Color.appBg)
         .presentationDetents([.large])
+        .presentationSizingPageOnIPad()
         .presentationDragIndicator(.visible)
         .task { await model.load() }
         .sheet(isPresented: $model.showTimezoneSheet) {
@@ -62,8 +63,9 @@ struct MemberWorkingHoursSheet: View {
                 onSelect: { model.changeTimezone($0) },
                 onDone: { model.showTimezoneSheet = false }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            // A steady card on iPad: the search's results would otherwise grow and shrink it.
+            .frame(idealHeight: 560)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
     }
 
@@ -379,7 +381,7 @@ struct MemberWorkingHoursSheet: View {
             }
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
     }
 

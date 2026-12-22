@@ -17,6 +17,8 @@ struct EarnOffersTab: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             content
+                // Earn gives the offers a big iPad window's width (`readableColumnWidens`): up to three cards across.
+                .mailPadFormWidth(MailPadLayout.cardScreenWidth)
             if let toast = viewModel.toast {
                 ToastView(message: toast)
                     .padding(.bottom, Spacing.s10)
@@ -70,10 +72,10 @@ struct EarnOffersTab: View {
                 hero(balance)
                 capBanner
                 sectionOverline("Offers for you")
-                if WideLayout.isPad {
-                    // On an iPad, as many offers across as fit at a phone card's width.
+                if WideLayout.mayBeBigScreen {
+                    // On a big screen, as many offers across as fit at a phone card's width.
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
+                        columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
                         alignment: .leading,
                         spacing: Spacing.s3
                     ) {
@@ -91,6 +93,7 @@ struct EarnOffersTab: View {
             .padding(.bottom, Spacing.s10)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
         .accessibilityIdentifier("earnOffersWall")
     }
 
@@ -177,6 +180,7 @@ struct EarnOffersTab: View {
                 Spacer(minLength: Spacing.s2)
                 Button { viewModel.dismissCapNotice() } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
+                        .mailWordHighlight(vertical: 6, cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss daily cap notice")

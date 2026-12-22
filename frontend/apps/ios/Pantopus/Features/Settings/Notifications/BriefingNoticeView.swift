@@ -57,6 +57,8 @@ struct BriefingNoticeView: View {
                     NavigationStack {
                         NotificationSettingsView { notice = nil }
                     }
+                    // The whole settings page: page-sized on an iPad, not the notice's card.
+                    .presentationSizingPageOnIPad()
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Spacing.s4) {
