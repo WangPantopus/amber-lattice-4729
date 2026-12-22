@@ -172,10 +172,12 @@ public final class ViewAsViewModel {
         let params = Self.backendParams(for: audience)
         let answer: ViewAsState
         do {
+            async let posts = seenPosts(by: audience)
             let response: ViewAsResponse = try await api.request(
                 IdentityCenterEndpoints.viewAs(surface: params.surface, viewer: params.viewer)
             )
-            let render = Self.makeRender(from: response, audience: audience)
+            var render = Self.makeRender(from: response, audience: audience)
+            render.posts = await posts
             answer = .loaded(ViewAsLoaded(selected: audience, render: render))
             if audience == .personaAudience { hasNoBeacon = false }
         } catch {
@@ -187,6 +189,28 @@ public final class ViewAsViewModel {
         }
         previews[audience] = answer
         return answer
+    }
+
+    /// The posts this audience sees, read as the profile's own Preview as reads them: by the rule a real visitor gets.
+    /// The answer above has counts too, but they take Moments, plans and ended posts for hidden ones and go by an older
+    /// rule. Nil, and no row, for an audience that read doesn't know, and when it can't be read.
+    private func seenPosts(by audience: ViewerAudience) async -> ViewAsPosts? {
+        // A folded Duo asks too and draws nothing: once it opens, the card that is up has its row (`loadOthers` reads
+        // only the others). Other phones ask nothing.
+        guard WideLayout.mayBeBigScreen else { return nil }
+        let seenAs: ProfileAudience
+        switch audience {
+        case .public: return .afterSignIn
+        case .neighbor, .gigParticipant: seenAs = .neighbors
+        case .connection: seenAs = .connections
+        case .household, .personaAudience: return nil
+        }
+        guard case let .signedIn(user) = AuthManager.shared.state else { return nil }
+        let answer = try? await api.request(
+            PostsEndpoints.userPosts(userId: user.id, limit: 20, previewAs: seenAs.oldAudience),
+            as: FeedResponse.self
+        )
+        return answer.flatMap { ViewAsPosts($0) }
     }
 
     /// Map the iOS audience onto the backend `surface` + `viewer` query.
@@ -246,7 +270,6 @@ public final class ViewAsViewModel {
             footerText: "Resolved live from your privacy settings."
         )
         render.head.photo = visible?.avatarUrl.flatMap(URL.init(string:))
-        render.posts = ViewAsPosts(counts: response.counts, sample: response.sample)
         return render
     }
 

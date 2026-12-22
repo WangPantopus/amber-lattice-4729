@@ -3,44 +3,51 @@
 //  Pantopus
 //
 //  On a big screen each "View as" preview also shows what differs most from one audience to the next: how many of the
-//  person's latest posts it sees, the newest of them, and the photo. Phones keep the card they had.
+//  person's posts it sees, and the newest of them. Phones keep the card they had.
 //
 
 import SwiftUI
 
-/// The posts one audience sees.
+/// The posts one audience sees on the person's profile (`ViewAsViewModel.seenPosts`).
 public struct ViewAsPosts: Sendable, Hashable {
     public struct Line: Sendable, Hashable, Identifiable {
         public let id: String
         public let text: String
     }
 
-    /// Of the latest ones read, those this audience sees, and all of them.
-    public let seen: Int
-    public let total: Int
+    private let howMany: ViewAsFieldDisclosure
     public let newest: [Line]
 
-    /// Nil where the person has no posts, or an older server didn't say.
-    init?(counts: ViewAsResponse.Counts?, sample: ViewAsResponse.Sample?) {
-        guard let counts, let seen = counts.visiblePosts else { return nil }
-        total = seen + (counts.hiddenPosts ?? 0)
-        guard total > 0 else { return nil }
-        self.seen = seen
-        newest = (sample?.posts ?? []).prefix(3).map { post in
-            let words = [post.title, post.content]
-                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .first { !$0.isEmpty }
-            return Line(id: post.id, text: words ?? "A post without words")
+    /// Someone who isn't signed in gets a profile without its posts, as in Preview as (`ProfileSignInRequiredCard`).
+    static let afterSignIn = ViewAsPosts(howMany: .coarse("After they sign in"), newest: [])
+
+    private init(howMany: ViewAsFieldDisclosure, newest: [Line]) {
+        self.howMany = howMany
+        self.newest = newest
+    }
+
+    /// Nil where the answer can't tell: none among the newest, and older ones it didn't read.
+    init?(_ answer: FeedResponse) {
+        let seen = answer.posts.count
+        let isAll = answer.pagination?.hasMore == false
+        guard seen > 0 || isAll else { return nil }
+        guard seen > 0 else {
+            self.init(howMany: .visible("None"), newest: [])
+            return
         }
+        self.init(
+            howMany: .visible(isAll ? "\(seen) post\(seen == 1 ? "" : "s")" : "\(seen) or more posts"),
+            newest: answer.posts.prefix(3).map { post in
+                let words = [post.title, post.content]
+                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .first { !$0.isEmpty }
+                return Line(id: post.id, text: words ?? "A post without words")
+            }
+        )
     }
 
     var field: ViewAsField {
-        ViewAsField(id: "posts", icon: .fileText, label: "Posts", disclosure: seen == 0 ? .hidden : .visible(howMany))
-    }
-
-    private var howMany: String {
-        if total == 1 { return "Your one post" }
-        return seen == total ? "All of your latest \(total)" : "\(seen) of your latest \(total)"
+        ViewAsField(id: "posts", icon: .fileText, label: "Posts", disclosure: howMany)
     }
 }
 
@@ -50,7 +57,7 @@ struct ViewAsPostsRow: View {
     let posts: ViewAsPosts
 
     var body: some View {
-        ViewAsFieldRow(field: posts.field)
+        ViewAsFieldRow(field: posts.field, showsLine: posts.newest.isEmpty)
         if !posts.newest.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 ForEach(posts.newest) { post in
@@ -66,29 +73,11 @@ struct ViewAsPostsRow: View {
             }
             // Under the row's words, past its icon.
             .padding(.leading, 41)
-            .padding(.vertical, Spacing.s3)
+            .padding(.bottom, Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .bottom) { ViewAsRowLine() }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("viewAsPosts")
         }
-    }
-}
-
-/// The photo over the initials, which stay until it is read or where it can't be.
-@MainActor
-struct ViewAsPhoto: View {
-    let url: URL
-
-    var body: some View {
-        CachedAsyncImage(url: url) { phase in
-            if case let .success(image) = phase {
-                image.resizable().scaledToFill()
-            } else {
-                // Not nothing: the download starts from what is drawn here.
-                Color.clear
-            }
-        }
-        .frame(width: 60, height: 60)
-        .clipShape(Circle())
     }
 }

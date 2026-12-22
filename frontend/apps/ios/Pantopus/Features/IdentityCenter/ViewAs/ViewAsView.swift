@@ -327,7 +327,7 @@ struct ViewAsProfileHead: View {
                             .foregroundStyle(Theme.Color.appTextInverse)
                     )
                     .overlay {
-                        if WideLayout.isBigScreen, let photo = head.photo { ViewAsPhoto(url: photo) }
+                        if WideLayout.isBigScreen { AvatarPhoto(url: head.photo) }
                     }
                 if head.verified {
                     ZStack {
@@ -442,6 +442,8 @@ private struct ViewAsBadgePill: View {
 @MainActor
 struct ViewAsFieldRow: View {
     let field: ViewAsField
+    /// Off where more of the same field follows under it.
+    var showsLine = true
 
     var body: some View {
         HStack(spacing: 11) {
@@ -473,7 +475,7 @@ struct ViewAsFieldRow: View {
         }
         .padding(.vertical, 11)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            if showsLine { ViewAsRowLine() }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
@@ -506,6 +508,13 @@ struct ViewAsFieldRow: View {
             return "\(field.label): \(value)"
         }
         return "\(field.label): hidden from this viewer"
+    }
+}
+
+/// The line under a field.
+struct ViewAsRowLine: View {
+    var body: some View {
+        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
     }
 }
 
