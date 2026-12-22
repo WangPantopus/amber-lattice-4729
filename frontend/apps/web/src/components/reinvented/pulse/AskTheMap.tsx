@@ -683,20 +683,20 @@ export default function AskTheMap({
               ))}
             </ul>
           )}
-
-          {!placesOnly && words.length >= 2 && box && !isQuestionIntent && (
-            <ul className="am-places" aria-label="Ask the map">
-              <li className="am-place">
-                <button type="button" className="am-place-go am-ask-row" disabled={busy} onClick={() => void ask()}>
-                  <Sparkles size={15} aria-hidden="true" />
-                  <span className="am-row-text">
-                    <span className="am-row-title">{busy ? 'Asking the map…' : `Ask the map: “${words}”`}</span>
-                  </span>
-                </button>
-              </li>
-            </ul>
-          )}
         </div>
+      )}
+      {/* Under the list, so it stays in sight however long the list is. */}
+      {hasAnyGrouped && !placesOnly && words.length >= 2 && box && !isQuestionIntent && (
+        <ul className="am-places" aria-label="Ask the map">
+          <li className="am-place">
+            <button type="button" className="am-place-go am-ask-row" disabled={busy} onClick={() => void ask()}>
+              <Sparkles size={15} aria-hidden="true" />
+              <span className="am-row-text">
+                <span className="am-row-title">{busy ? 'Asking the map…' : `Ask the map: “${words}”`}</span>
+              </span>
+            </button>
+          </li>
+        </ul>
       )}
 
       {suggestLoading && words.length >= 2 && !hasAnyGrouped && (
