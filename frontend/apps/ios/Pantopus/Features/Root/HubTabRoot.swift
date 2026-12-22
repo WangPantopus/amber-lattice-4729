@@ -1493,8 +1493,9 @@ public struct HubTabRoot: View {
         case let .route(route):
             openMailboxScreen(route)
         case .search:
-            // What is open (a letter, a card being written) keeps its place under it.
-            if path.last != .mailboxSearch { path.append(.mailboxSearch) }
+            // As the Mailbox's own search button does: what is open (a letter, a card being written) keeps its place
+            // under it, or beside it.
+            if path.last != .mailboxSearch { openFromMailbox(.mailboxSearch) }
         }
     }
 
