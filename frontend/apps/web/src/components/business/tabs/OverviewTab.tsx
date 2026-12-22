@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useMoneyHub } from '@/components/business/money/useMoneyHub';
-import { useCanShareMoment } from '@/components/business/insights/useCanShareMoment';
 import { useBusinessInsights, useNow } from '@/components/business/insights/useBusinessInsights';
 import { count, isWaveF, legacyTrend, plural, shownTrend, updatedWords } from '@/components/business/insights/insightsFormat';
 import { KpiSkeleton, KpiTile } from '@/components/business/insights/InsightsParts';
+import SetupFold from '@/components/business/home/SetupFold';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { kindLabel } from '@/components/business/shared/catalogItemForm';
 import { formatCents } from '@/components/money/money';
@@ -18,11 +17,9 @@ import type {
   FoundingOfferStatus,
 } from '@pantopus/api';
 import type { LucideIcon } from 'lucide-react';
-import { MapPin, Package, Users, FileText, Sparkles, BarChart3, Contact, Receipt, Mailbox } from 'lucide-react';
+import { MapPin, Package, Users, FileText, Sparkles, BarChart3, Contact, Mailbox } from 'lucide-react';
 import { toast } from '@/components/ui/toast-store';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
-
-const MomentComposer = dynamic(() => import('./BusinessMomentComposer'), { ssr: false });
 
 interface OverviewTabProps {
   business: BusinessUser;
@@ -45,6 +42,8 @@ interface OverviewTabProps {
   mailOffers?: boolean;
   /** Wave D: this person may bring the catalog in (and the server can read one). */
   canImport?: boolean;
+  /** It takes orders: This week says how many were done, also none. */
+  orderingOn?: boolean;
 }
 
 export default function OverviewTab({
@@ -63,13 +62,10 @@ export default function OverviewTab({
   liveHomePending = false,
   mailOffers = false,
   canImport = false,
+  orderingOn = false,
 }: OverviewTabProps) {
   const router = useRouter();
-  const [momentOpen, setMomentOpen] = useState(false);
   const dashPath = `/app/businesses/${businessId}/dashboard`;
-  // The server lists this business among those this person may post Moments for: verified, with a public storefront,
-  // their role allowing it, and Business Moments on.
-  const { canShare: canShareMoment, meId } = useCanShareMoment(businessId);
   // Wave F: this week, live (the same cached read Insights uses for 7d).
   const canInsights = can('insights.view');
   const week = useBusinessInsights(businessId, '7d', canInsights);
@@ -202,24 +198,7 @@ export default function OverviewTab({
 
       {/* Onboarding Checklist (backend-driven) */}
       {showChecklist && (
-        <div className="rounded-xl border border-app bg-surface p-5 relative">
-          <button
-            onClick={dismissChecklist}
-            className="absolute top-3 right-3 text-app-muted hover:text-app-secondary text-sm font-medium"
-            aria-label="Dismiss Getting Started checklist"
-          >
-            Dismiss
-          </button>
-          <div className="flex items-center justify-between mb-2 pr-14">
-            <div className="text-sm font-semibold text-app">Getting Started</div>
-            <div className="text-xs text-app-secondary">{onboarding!.completed_count} of {onboarding!.total_count} complete</div>
-          </div>
-          <div className="w-full bg-surface-muted rounded-full h-2 mb-3">
-            <div
-              className="bg-sky-600 h-2 rounded-full transition-all"
-              style={{ width: `${(onboarding!.completed_count / onboarding!.total_count) * 100}%` }}
-            />
-          </div>
+        <SetupFold key={businessId} businessId={businessId} title="Getting started" done={onboarding!.completed_count} total={onboarding!.total_count} onDismiss={dismissChecklist}>
           <div className="space-y-1.5">
             {onboarding!.checklist.map((item) => {
               const targetTab = actionToTab(item.action);
@@ -247,21 +226,12 @@ export default function OverviewTab({
               );
             })}
           </div>
-        </div>
+        </SetupFold>
       )}
 
       {/* Legacy setup progress (fallback when no backend onboarding) */}
       {showLegacyChecklist && (
-        <div className="rounded-xl border border-violet-200 bg-violet-50 p-5">
-          <div className="text-sm font-semibold text-violet-800 mb-2">
-            Setup Progress ({checksDone}/{checks.length})
-          </div>
-          <div className="w-full bg-violet-200 rounded-full h-2 mb-3">
-            <div
-              className="bg-violet-600 h-2 rounded-full transition-all"
-              style={{ width: `${(checksDone / checks.length) * 100}%` }}
-            />
-          </div>
+        <SetupFold key={businessId} businessId={businessId} title="Getting started" done={checksDone} total={checks.length}>
           <div className="space-y-1.5">
             {checks.map((c, i) => (
               <div key={i} className="flex items-center gap-2 text-sm">
@@ -270,7 +240,7 @@ export default function OverviewTab({
               </div>
             ))}
           </div>
-        </div>
+        </SetupFold>
       )}
 
       {/* Profile Completeness */}
@@ -310,9 +280,8 @@ export default function OverviewTab({
           data={weekData}
           loading={!weekData}
           can={can}
+          orderingOn={orderingOn}
           business={business}
-          canShareMoment={canShareMoment}
-          onShareMoment={() => setMomentOpen(true)}
           go={(href) => router.push(href)}
           mailOffers={mailOffers}
         />
@@ -332,27 +301,6 @@ export default function OverviewTab({
               </button>
             ))}
           </div>
-
-          {canShareMoment && (
-            <div className="rounded-xl border border-violet-200 dark:border-violet-800 bg-violet-50/60 dark:bg-violet-950/25 p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-sm font-semibold text-app flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-violet-600" />
-                  Share a Business Moment
-                </div>
-                <p className="text-xs text-app-secondary mt-0.5">
-                  Pin a 6h or 24h update to your storefront on the Pulse map with an optional action chip.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMomentOpen(true)}
-                className="rounded-lg bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-violet-700 transition"
-              >
-                Share a Moment
-              </button>
-            </div>
-          )}
 
           {mailOffers && (
             <div className="rounded-xl border border-app bg-surface p-4 flex flex-wrap items-center justify-between gap-3">
@@ -375,18 +323,6 @@ export default function OverviewTab({
             </div>
           )}
         </>
-      )}
-
-      {momentOpen && meId && (
-        <MomentComposer
-          account={meId}
-          initialBusinessId={businessId}
-          onClose={() => setMomentOpen(false)}
-          onDone={(msg) => {
-            setMomentOpen(false);
-            toast.success(msg);
-          }}
-        />
       )}
 
       {/* Rating (the live week shows it as a tile when the member can't see money) */}
@@ -447,31 +383,19 @@ export default function OverviewTab({
   );
 }
 
-/** "2 new orders" (Wave D): above everything on Overview and in a stronger colour, since each waits only minutes for an answer. */
-export function NewOrdersPill({ count: orders, onOpen }: { count: number; onOpen: () => void }) {
-  return (
-    <button type="button" onClick={onOpen} data-testid="pending-orders"
-      className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700">
-      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" aria-hidden />
-      {plural(orders, 'new order', 'new orders')}
-    </button>
-  );
-}
-
 /**
  * This week, live (Wave F §5.1): what needs an answer (shown only while something does), four numbers for the last 7
  * days, and the quick actions. Revenue only for a member with finance.view (the server sends it to no one else);
  * otherwise the business's rating.
  */
-function LiveWeek({ businessId, data, loading, can, business, canShareMoment, onShareMoment, go, mailOffers = false }: {
+function LiveWeek({ businessId, data, loading, can, business, go, mailOffers = false, orderingOn }: {
   mailOffers?: boolean;
+  orderingOn: boolean;
   businessId: string;
   data: api.BusinessInsights | null;
   loading: boolean;
   can: (permission: string) => boolean;
   business: BusinessUser;
-  canShareMoment: boolean;
-  onShareMoment: () => void;
   go: (href: string) => void;
 }) {
   const tab = (key: Parameters<typeof businessTabHref>[1], extra = '') => `${businessTabHref(businessId, key)}${extra}`;
@@ -484,7 +408,6 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
     can('inbox.reply') && (q.matched_pulse_asks ?? 0) > 0 && { key: 'asks', text: plural(q.matched_pulse_asks, 'nearby Pulse ask', 'nearby Pulse asks'), href: tab('inbox', '&section=mentions') },
     can('reviews.view') && (q.unreplied_reviews ?? 0) > 0 && { key: 'reviews', text: plural(q.unreplied_reviews, 'unreplied review', 'unreplied reviews'), href: tab('reviews') },
   ].filter(Boolean) as Array<{ key: string; text: string; href: string }> : [];
-  const liveMoments = q?.live_moments ?? data?.presence?.moments?.live_now_count ?? 0;
   const finance = data?.capabilities?.can_view_finance === true;
   const c = data?.customers;
   const f = data?.funnel;
@@ -494,6 +417,16 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
   const reviewTotal = allTime != null ? data?.reviews?.total_count ?? 0 : business?.review_count ?? 0;
   const rating = allTime != null ? allTime : reviewTotal ? business?.average_rating ?? null : null;
   const actionButton = 'inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm font-medium text-app-text hover:bg-app-hover';
+  // This week's work: orders where the business takes them, else its bookings once there are some.
+  const services = data?.services;
+  const takesOrders = services?.orders_completed != null && (services.orders_completed > 0 || services.order_acceptance_rate != null || orderingOn);
+  const done = takesOrders
+    ? { label: 'Orders done', value: services?.orders_completed ?? 0, href: can('orders.manage') ? tab('orders') : null, opens: 'Open Orders' }
+    : (services?.bookings_completed ?? 0) > 0
+      ? { label: 'Bookings done', value: services?.bookings_completed ?? 0, href: tab('bookings'), opens: 'Open Bookings' }
+      : null;
+  const cameBack = c && c.repeat_rate != null && c.paid_customers > 0 ? c : null;
+  const tiles = 4 + (done ? 1 : 0) + (cameBack ? 1 : 0);
 
   return (
     <div className="space-y-4">
@@ -516,7 +449,7 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
         {loading || !data ? (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-busy="true"><KpiSkeleton /><KpiSkeleton /><KpiSkeleton /><KpiSkeleton /></div>
         ) : (
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className={`grid grid-cols-2 gap-3 ${tiles === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
             <KpiTile label="Page views" value={count(data.views?.total)} unavailable={!data.views} sub="Last 7 days" trend={shownTrend(data, legacyTrend(data.views))} period="7d"
               onOpen={() => go(tab('insights'))} openLabel="Open Insights" />
             <KpiTile label="Inquiries & quotes" value={count(f?.action_taps?.total)} unavailable={!f} period="7d"
@@ -524,11 +457,15 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
               sub={`Button taps${quoteRequests != null ? ` · ${plural(quoteRequests, 'quote request', 'quote requests')}` : ''}`}
               onOpen={() => go(tab('insights'))} openLabel="Open Insights" />
             <KpiTile label="Customers · all time" value={count(c?.total)} unavailable={!c} period="7d"
-              sub={c ? `+${count(c.new_in_period)} new in last 7 days${c.repeat_rate != null && c.paid_customers > 0 ? ` · ${c.repeat_rate}% of paying came back` : ''}` : null}
+              sub={c ? `+${count(c.new_in_period)} new in last 7 days` : null}
               onOpen={() => go(tab('customers'))} openLabel="Open Customers" />
+            {done && (
+              <KpiTile label={done.label} value={count(done.value)} sub="Last 7 days" period="7d"
+                onOpen={done.href ? () => go(done.href!) : undefined} openLabel={done.opens} />
+            )}
             {finance ? (
               <KpiTile label="Revenue" value={data.revenue ? formatCents(data.revenue.gross_cents) : ''} unavailable={!data.revenue} period="7d"
-                sub="Paid by customers · last 7 days" trend={shownTrend(data, data.revenue?.trend)}
+                sub={data.revenue ? plural(data.revenue.paid_transactions, 'payment', 'payments') : null} trend={shownTrend(data, data.revenue?.trend)}
                 onOpen={() => go(tab('money'))} openLabel="Open Money" />
             ) : (
               <KpiTile label="Rating & reviews" period="7d"
@@ -536,23 +473,15 @@ function LiveWeek({ businessId, data, loading, can, business, canShareMoment, on
                 sub={reviewTotal ? `${plural(reviewTotal, 'review', 'reviews')} all time${data.reviews?.count ? ` · ${count(data.reviews.count)} new this week` : ''}` : 'No reviews yet'}
                 onOpen={can('reviews.view') ? () => go(tab('reviews')) : undefined} openLabel="Open Reviews" />
             )}
+            {cameBack && (
+              <KpiTile label="Came back" value={count(cameBack.repeat_customers)} sub={`All-time · ${cameBack.repeat_rate}%`} period="7d"
+                onOpen={() => go(tab('customers'))} openLabel="Open Customers" />
+            )}
           </div>
         )}
       </section>
 
       <div className="flex flex-wrap gap-2" aria-label="Quick actions" role="group">
-        {canShareMoment && (
-          <button type="button" onClick={onShareMoment}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-2 text-sm font-semibold text-white hover:bg-violet-700">
-            <Sparkles className="h-4 w-4" aria-hidden /> Share a Moment
-            {liveMoments > 0 && <span className="rounded-full bg-white/20 px-1.5 text-xs">{count(liveMoments)} live</span>}
-          </button>
-        )}
-        {can('finance.manage') && (
-          <button type="button" onClick={() => go(tab('money', '&section=invoices'))} className={actionButton}>
-            <Receipt className="h-4 w-4 text-app-text-secondary" aria-hidden /> Create Pay-Link / Invoice
-          </button>
-        )}
         {can('insights.view') && (
           <button type="button" onClick={() => go(tab('insights'))} className={actionButton}>
             <BarChart3 className="h-4 w-4 text-app-text-secondary" aria-hidden /> View Insights

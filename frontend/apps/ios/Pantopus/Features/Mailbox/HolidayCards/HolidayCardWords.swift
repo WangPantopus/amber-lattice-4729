@@ -93,10 +93,28 @@ enum HolidayCardWords {
 
     // MARK: People
 
-    /// "Maya" from "Maya O.".
+    /// "Maya" from "Maya O.". A family, people signing together, or a name that starts with what someone is called is said
+    /// whole ("The Patel family", "Ana and Luis", "Aunt Lin"), and so is a name typed on a card made without an account,
+    /// whose words the server joins with no-break spaces (web's `firstNameOf`).
     static func firstName(_ name: String) -> String {
-        name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? name
+        let words = name.split { $0.isWhitespace && $0 != "\u{00A0}" }.map(String.init)
+        guard let first = words.first else { return name }
+        let together = words.dropFirst().dropLast().contains { ["and", "&", "y"].contains($0.lowercased()) }
+            || (words.count > 1 && words.last?.lowercased() == "family")
+        let called = words.count > 1 && goesWithAName.contains(first.lowercased().filter { $0 != "." })
+        return together || called ? words.joined(separator: " ") : first
     }
+
+    /// Said with the name after it, never alone.
+    private static let goesWithAName: Set<String> = [
+        "the", "my", "your", "our", "aunt", "auntie", "aunty", "uncle", "cousin", "grandma", "grandpa", "granny", "nana",
+        "papa", "mr", "mrs", "ms", "miss", "dr", "pastor", "father", "mother", "sister", "brother", "coach", "tía", "tia",
+        "tío", "tio", "abuela", "abuelo"
+    ]
+
+    /// A sealed card by link, before its link is sent: nobody has it yet.
+    static let linkWaits = "Your card is ready.\nIt isn’t on its way until you send its link."
+    static let sendTheLink = "Send the link"
 
     /// "Maya’s".
     static func possessive(_ name: String) -> String {
