@@ -2,9 +2,9 @@
 //  MediaPhotoSlide.swift
 //  Pantopus
 //
-//  One photo of the full-screen viewer. On a big screen (an iPad, the iPhone Duo) a pinch or a double-tap enlarges it
-//  and a finger moves around it, as in the system's photo viewer; at its resting size a drag pages or closes, as
-//  before. Phones keep the photo as it was.
+//  One photo of the full-screen viewer. On a big screen (an iPad, the open iPhone Duo) a pinch or a double-tap
+//  enlarges it and a finger moves around it, as in the system's photo viewer; at its resting size a drag pages or
+//  closes, as before. Phones, and the closed Duo, keep the photo as it was.
 //
 
 import SwiftUI
@@ -18,12 +18,14 @@ struct MediaPhotoSlide: View {
     let isActive: Bool
     @Binding var isZoomed: Bool
 
-    /// Taller than wide: half folded like a book, it is shown on one side of the Duo's fold.
-    @State private var isUpright = false
+    /// Taller than wide: half folded like a book, it is shown on one side of the Duo's fold. So is the spinner, until the
+    /// photo's shape is known.
+    @State private var isUpright = true
 
     var body: some View {
         if WideLayout.mayBeBigScreen {
-            MediaZoom(isActive: isActive, isZoomed: $isZoomed) { zoom in
+            // One view, folded or open; it enlarges only while the Duo is open.
+            MediaZoom(enlarges: WideLayout.isBigScreen, isActive: isActive, isZoomed: $isZoomed) { zoom in
                 photo { size in
                     zoom.view?.fitted = size
                     isUpright = size.height > size.width
@@ -72,6 +74,7 @@ final class MediaZoomHandle {
 /// Its content, as large as the room offered, in a scroll view that enlarges it. The content sits in the screen as any
 /// part of it does: it has the screen's environment, and what it opens (a sheet) opens over the screen.
 private struct MediaZoom<Content: View>: UIViewControllerRepresentable {
+    let enlarges: Bool
     let isActive: Bool
     @Binding var isZoomed: Bool
     let content: (MediaZoomHandle) -> Content
@@ -89,6 +92,7 @@ private struct MediaZoom<Content: View>: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: MediaZoomController, context: Context) {
         controller.host.rootView = hosted(context)
         controller.zoomView.onZoomed = { if isZoomed != $0 { isZoomed = $0 } }
+        controller.zoomView.enlarges = enlarges
         if !isActive { controller.zoomView.rest() }
     }
 
@@ -127,16 +131,31 @@ final class MediaZoomController: UIViewController {
 }
 
 final class MediaZoomView: UIScrollView, UIScrollViewDelegate {
-    /// The photo's size at rest, in the middle of the room; the bars beside it aren't moved into.
+    /// The photo's size at rest, in the middle of the room; the bars beside it aren't moved into. Zero until there is one.
     var fitted: CGSize = .zero {
-        didSet { keepOffBars() }
+        didSet {
+            setLimits()
+            keepOffBars()
+        }
+    }
+
+    /// Off on the closed Duo, where a photo stays as it is on a phone.
+    var enlarges = true {
+        didSet {
+            guard enlarges != oldValue else { return }
+            if !enlarges { rest() }
+            setLimits()
+        }
     }
 
     var onZoomed: (Bool) -> Void = { _ in }
 
     private let page: UIView
+    private let twice = UITapGestureRecognizer()
     private var laidOutFor: CGSize = .zero
     private var isEnlarged = false
+    /// The part of the photo in the middle of the room, as shares of its width and height: a turn or a resize keeps it.
+    private var middle = CGPoint(x: 0.5, y: 0.5)
 
     init(page: UIView) {
         self.page = page
@@ -148,12 +167,12 @@ final class MediaZoomView: UIScrollView, UIScrollViewDelegate {
         contentInsetAdjustmentBehavior = .never
         decelerationRate = .fast
         bouncesZoom = false
-        maximumZoomScale = 5
         // At rest the pages' own swipe and the pull that closes have the finger.
         panGestureRecognizer.isEnabled = false
-        let twice = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+        twice.addTarget(self, action: #selector(doubleTapped(_:)))
         twice.numberOfTapsRequired = 2
         addGestureRecognizer(twice)
+        setLimits()
     }
 
     @available(*, unavailable)
@@ -163,14 +182,56 @@ final class MediaZoomView: UIScrollView, UIScrollViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.size != laidOutFor, bounds.width > 0, bounds.height > 0 else { return }
-        // Turned, folded or resized: whole again, in the new room.
-        laidOutFor = bounds.size
+        let room = bounds.size
+        guard room != laidOutFor, room.width > 0, room.height > 0 else { return }
+        // Turned or resized: the photo fits the new room and, enlarged, stays as large against it, the same part of it in
+        // the middle.
+        let scale = zoomScale
+        let kept = middle
+        laidOutFor = room
         zoomScale = 1
-        page.frame = CGRect(origin: .zero, size: bounds.size)
-        contentSize = bounds.size
+        page.frame = CGRect(origin: .zero, size: room)
+        contentSize = room
+        if scale > 1.01, fitted.width > 0, fitted.height > 0 {
+            let fit = min(room.width / fitted.width, room.height / fitted.height)
+            fitted = CGSize(width: fitted.width * fit, height: fitted.height * fit)
+            zoomScale = scale
+            show(kept)
+        }
         keepOffBars()
         settle()
+    }
+
+    /// Moves the enlarged photo so this part of it is in the middle of the room, or as near as its edges allow.
+    private func show(_ part: CGPoint) {
+        keepOffBars()
+        func place(_ share: CGFloat, room: CGFloat, photo: CGFloat, before: CGFloat, length: CGFloat) -> CGFloat {
+            // The bar before the photo is out of reach (`before`, below zero), and so is the one after it.
+            let first = -before
+            let last = max(first, length + before - room)
+            return min(max((room / 2 + (share - 0.5) * photo) * zoomScale - room / 2, first), last)
+        }
+        contentOffset = CGPoint(
+            x: place(part.x, room: laidOutFor.width, photo: fitted.width, before: contentInset.left, length: contentSize.width),
+            y: place(part.y, room: laidOutFor.height, photo: fitted.height, before: contentInset.top, length: contentSize.height)
+        )
+    }
+
+    func scrollViewDidScroll(_: UIScrollView) {
+        // Not while the room changes: the offset is still the old room's.
+        guard bounds.size == laidOutFor, fitted.width > 0, fitted.height > 0 else { return }
+        let seen = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: page)
+        middle = CGPoint(
+            x: 0.5 + (seen.x - page.bounds.midX) / fitted.width,
+            y: 0.5 + (seen.y - page.bounds.midY) / fitted.height
+        )
+    }
+
+    /// Nothing to enlarge until the photo is there, nor on the closed Duo.
+    private func setLimits() {
+        let canEnlarge = enlarges && fitted.width > 0 && fitted.height > 0
+        maximumZoomScale = canEnlarge ? 5 : 1
+        twice.isEnabled = canEnlarge
     }
 
     /// Back to the resting size, for a page that was left.

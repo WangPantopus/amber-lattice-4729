@@ -108,6 +108,8 @@ public struct MediaViewerView: View {
             selection += 1
         }
         .onChange(of: isZoomed) { _, zoomed in if zoomed { pullDown = 0 } }
+        // A photo that was left is at rest, also when a jump took its page away before it could say so.
+        .onChange(of: selection) { isZoomed = false }
         .accessibilityIdentifier("mediaViewer")
         .onReceive(NotificationCenter.default.publisher(for: ChatLocalStore.historyRetired)) { _ in
             if items.contains(where: { ChatMediaURL.isChatFile($0.url) }) { dismiss() }
@@ -161,6 +163,8 @@ public struct MediaViewerView: View {
     private var pullToClose: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
+                // A pinch stays one until every finger is up: the last of them doesn't pull.
+                if isZoomed { pullAxis = .horizontal }
                 if pullAxis == .undecided {
                     pullAxis = value.translation.height > abs(value.translation.width) ? .vertical : .horizontal
                 }
