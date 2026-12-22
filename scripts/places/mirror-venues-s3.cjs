@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Mirrors the built OpenStreetMap venues index (venues-manifest.json + venues-<date>.bin) into the private
-// BUSINESS_CATALOG_BUCKET under venues/ so API instances sync it onto local SSD via businessCatalog/watcher.js
-// instead of making live HTTPS range requests to GitHub Releases.
+// BUSINESS_CATALOG_BUCKET under search/venues/ so API instances sync it onto local SSD via businessCatalog/watcher.js
+// instead of making live HTTPS range requests to GitHub Releases. Under search/, because that is all the servers' key
+// may read in the bucket.
 //
 //   node scripts/places/mirror-venues-s3.cjs <places-index dir>
 //
@@ -62,8 +63,8 @@ async function main() {
       fsp.stat(gzFile),
     ]);
 
-    const manifestKey = `venues/${release}/venues-manifest.json`;
-    const dataKey = `venues/${release}/${dataName}.gz`;
+    const manifestKey = `search/venues/${release}/venues-manifest.json`;
+    const dataKey = `search/venues/${release}/${dataName}.gz`;
     const pointer = {
       release,
       built_at: new Date().toISOString(),
@@ -86,8 +87,8 @@ async function main() {
     // Upload blobs first, then atomic current.json pointer last so readers never see a half-published release.
     s3Copy(gzFile, `s3://${bucket}/${dataKey}`);
     s3Copy(manifestFile, `s3://${bucket}/${manifestKey}`);
-    s3Copy(pointerFile, `s3://${bucket}/venues/current.json`);
-    console.log(`Mirrored venues ${release} (${pointer.count} elements, ${Math.round(gzStat.size / 1e6)} MB gz) to s3://${bucket}/venues/`);
+    s3Copy(pointerFile, `s3://${bucket}/search/venues/current.json`);
+    console.log(`Mirrored venues ${release} (${pointer.count} elements, ${Math.round(gzStat.size / 1e6)} MB gz) to s3://${bucket}/search/venues/`);
   } finally {
     await fsp.rm(gzFile, { force: true }).catch(() => {});
     await fsp.rm(pointerFile, { force: true }).catch(() => {});
