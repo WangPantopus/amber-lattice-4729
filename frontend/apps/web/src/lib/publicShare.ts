@@ -2,7 +2,7 @@ import type { plans } from '@pantopus/api';
 import type { PublicPackage } from '@pantopus/types';
 import { cache } from 'react';
 import type { Metadata } from 'next';
-import type { CardJourneyGoal } from '@pantopus/api';
+import type { CardEnvelope, CardJourneyGoal } from '@pantopus/api';
 import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
 import { occasionWords } from '@/components/mailbox/cards/cardOccasions';
 
@@ -96,10 +96,13 @@ export type PublicCardDesigns = {
    */
   photo_card_everyday?: { design: string; entry: string; name: string; plural: string; caption: string; envelope: 'cream';
     opens_on: string; closes_on: string | null; open: boolean };
+  /** Whether a Christmas card can be sent now, by Pacific time. Absent (an older server): it can. */
+  open?: boolean;
   /**
    * Cards for other days than Christmas (server switch CARD_OCCASIONS), each made on its own page, /cards/<slug>: its
-   * pictures with the lines they carry, what a card prints (`strip`), the days it can be sent (`open` by Pacific time)
-   * and the day its cards stay sealed until. Absent: none.
+   * pictures with the lines they carry, what a card prints (`strip`), the days it can be sent (`open` by Pacific time; none
+   * for a card for any day) and the day and hour its cards stay sealed until. `pick_days`: how many days ahead its sender
+   * may choose that day. `address`: it can carry its sender's new address. Absent: none.
    */
   occasions?: PublicOccasion[];
   /**
@@ -115,8 +118,8 @@ export type PublicCardDesigns = {
 };
 
 export type PublicOccasion = {
-  kind: string; slug: string; name: string; plural: string; entry: string; envelope: 'cream'; year: number; strip: string;
-  opens_on: string; closes_on: string; sealed_day: string | null; open: boolean;
+  kind: string; slug: string; name: string; plural: string; entry: string; envelope: CardEnvelope | null; year: number; strip: string;
+  opens_on: string | null; closes_on: string | null; sealed_day: string | null; sealed_hour?: number; pick_days?: number; address?: boolean; open: boolean;
   designs: { id: string; number: number | null; caption: string; paper: string; table: string;
     mood?: 'reverence' | 'santa' | 'nostalgia' | null; credit?: string | null }[];
 };

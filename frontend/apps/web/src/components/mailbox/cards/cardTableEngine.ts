@@ -432,6 +432,16 @@ export class CardTableEngine {
     this.wake();
   }
 
+  /**
+   * A finger down on the "Seal it" button: the press begins there and finishes by itself, as a tap on it does. A phone
+   * gives a button that is held no click at all, and holding it is what the words above it ask for.
+   */
+  pressButton() {
+    if (!this.sending || this.send !== 'seal' || reducedMotion()) return;
+    this.lastTouch = performance.now();
+    this.beginPress();
+  }
+
   private endPress() {
     if (!this.holdStart) return;
     // Let go early: nothing happens.
