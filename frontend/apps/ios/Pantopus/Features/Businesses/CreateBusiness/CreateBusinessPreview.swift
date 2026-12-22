@@ -61,4 +61,9 @@ extension CreateBusinessWizardViewModel: WizardStepNaming {
     }
 
     private static let stepNameList = ["What you do", "Basic info", "Location, hours & logo", "Confirm"]
+
+    /// The location skipped and no logo: nothing was done on the third step, so the list doesn't tick it.
+    var skippedSteps: Set<Int> {
+        locationSkipped && logoPick == nil ? [3] : []
+    }
 }

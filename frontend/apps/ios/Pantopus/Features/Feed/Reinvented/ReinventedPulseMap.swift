@@ -269,7 +269,7 @@ final class ReinventedMapModel {
                 + map.kept.map(Item.kept) + map.tickets.map(Item.ticket)
             regroup()
             MomentsGuessSpots.shared.spots = map.guessSpots
-            ReinventedLivingMap.shared.answered(floats: map.floats, region: targetRegion, time: time) // phase 4: floating, sun, beams
+            inWindow.living.answered(floats: map.floats, region: targetRegion, time: time) // phase 4: floating, sun, beams
         case 404:
             ReinventedServer.shared.markBehind()
         case 403:
@@ -379,7 +379,7 @@ struct ReinventedPulseMap: View {
             // PHASE-6 L: one pin per group, its picture first; a group's count at its top right, a tap zooms in.
             ForEach(model.groups) { group in
                 Annotation("", coordinate: group.lead.coordinate, anchor: .bottom) {
-                    pin(group)
+                    pin(group).pointerHighlight(cornerRadius: Radii.md)
                 }
             }
             if !model.atlas {
@@ -403,7 +403,7 @@ struct ReinventedPulseMap: View {
                     .annotationTitles(.hidden)
                 }
             }
-            ReinventedBeamsContent(beams: model.atlas ? [] : ReinventedLivingMap.shared.beams, night: ReinventedLivingMap.shared.night)
+            ReinventedBeamsContent(beams: model.atlas ? [] : model.inWindow.living.beams, night: model.inWindow.living.night)
         }
         .mapGlobe(globe, closeIn: .standard)
         .reinventedNight() // phase 4: the map turns dark when the sun is down over it

@@ -27,13 +27,17 @@ struct PlanCheckPaidView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Spacing.s4) {
-                top
-                PlanCheckLinesCard(lines: check.lines, deal: nil, totalLabel: check.methodText.map { "Paid with \($0)" })
-                if let refunded = check.refundedText {
-                    PlanScopeLine(text: refunded, icon: .info).accessibilityIdentifier("planCheckRefunded")
+            // On a big screen what the server is shown is on one side, the lines and the receipt on the other.
+            PlanPageSections {
+                top.planPageSection(.leading, order: 0)
+                Group {
+                    PlanCheckLinesCard(lines: check.lines, deal: nil, totalLabel: check.methodText.map { "Paid with \($0)" })
+                    if let refunded = check.refundedText {
+                        PlanScopeLine(text: refunded, icon: .info).accessibilityIdentifier("planCheckRefunded")
+                    }
+                    receiptLine
                 }
-                receiptLine
+                .planPageSection(.trailing, order: 1)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
@@ -44,10 +48,12 @@ struct PlanCheckPaidView: View {
                 Button("Done") { onAction(.done) }
                     .planButton(.secondary)
                     .accessibilityIdentifier("planCheckDone")
+                    .padBottomActionWidth()
                 Button("Something's wrong with this payment") { onAction(.problem) }
                     .planButton(.text, size: .small)
                     .accessibilityIdentifier("planCheckProblem")
             }
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)

@@ -165,6 +165,7 @@ struct ReinventedFollowedPlacesSection: View {
                                 Icon(.x, size: 12, strokeWidth: 2.6, color: Theme.Color.appTextSecondary)
                                     .frame(width: 22, height: 22)
                                     .contentShape(Rectangle())
+                                    .pointerHighlight(cornerRadius: Radii.md)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Stop following \(place.label)")
@@ -187,9 +188,19 @@ struct ReinventedFollowedPlacesSection: View {
                             .padding(.horizontal, 12)
                             .frame(height: 32)
                             .background(Capsule().fill(Theme.Color.primarySolid))
+                            .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("reinventedPlaces.follow")
+                        // On a big screen the search hangs from the button, with the map and the list in view round it.
+                        .background {
+                            if WideLayout.mayBeBigScreen {
+                                Color.clear.popover(isPresented: finderOpen(popover: true)) {
+                                    finder(note: Self.followNote)
+                                        .frame(idealWidth: 400, maxWidth: .infinity, idealHeight: 520, maxHeight: .infinity)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -220,16 +231,24 @@ struct ReinventedFollowedPlacesSection: View {
         }
         .padding(.bottom, Spacing.s2)
         .task { await model.load() }
-        .sheet(isPresented: $finding) {
-            ReinventedPlaceFinder { label, coordinate in
-                Task {
-                    if await model.follow(label: label, at: coordinate) { await pulse.refresh() }
-                }
-                finding = false
-            }
-            .presentationSizingPageOnIPad()
-        }
+        .sheet(isPresented: finderOpen(popover: false)) { finder(note: nil) }
         .accessibilityIdentifier("reinventedPlaces")
+    }
+
+    private func finderOpen(popover: Bool) -> Binding<Bool> {
+        Binding(
+            get: { finding && WideLayout.isBigScreen == popover },
+            set: { shown in if !shown, WideLayout.isBigScreen == popover { finding = false } }
+        )
+    }
+
+    private func finder(note: String?) -> some View {
+        ReinventedPlaceFinder(note: note) { label, coordinate in
+            Task {
+                if await model.follow(label: label, at: coordinate) { await pulse.refresh() }
+            }
+            finding = false
+        }
     }
 
     private func card(_ entry: ReinventedExploreItemDTO) -> some View {
@@ -262,6 +281,7 @@ struct ReinventedFollowedPlacesSection: View {
                         .frame(width: 128, alignment: .leading)
                 }
             }
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedPlaces.item.\(entry.id)")
@@ -270,6 +290,8 @@ struct ReinventedFollowedPlacesSection: View {
 
 /// The phone's own place search (MapKit): type a town, pick it, follow it.
 private struct ReinventedPlaceFinder: View {
+    /// What following does, said until something is typed; nil leaves the list empty, as on a phone.
+    let note: String?
     let onPick: (String, CLLocationCoordinate2D) -> Void
     @State private var search = ReinventedPlaceSearch()
     @Environment(\.dismiss) private var dismiss
@@ -298,6 +320,19 @@ private struct ReinventedPlaceFinder: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .overlay {
+                if let note, search.text.isEmpty {
+                    VStack(spacing: Spacing.s3) {
+                        Icon(.mapPin, size: 28, color: Theme.Color.primaryTint)
+                        Text(note)
+                            .pulseFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, Spacing.s5)
+                    .allowsHitTesting(false)
+                }
             }
             .readableColumn()
         }

@@ -217,6 +217,7 @@ struct ReinventedAtlasSearch: View {
                     Icon(.x, size: 15, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear the search")
@@ -276,6 +277,7 @@ struct ReinventedAtlasSearch: View {
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedAtlas.search.result.\(result.id)")

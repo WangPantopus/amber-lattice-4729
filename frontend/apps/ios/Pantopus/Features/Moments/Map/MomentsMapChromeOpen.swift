@@ -98,6 +98,7 @@ struct MomentsNewPill: View {
                     .padding(.horizontal, Spacing.s3)
                     .frame(height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.newPill.playAll")
@@ -135,7 +136,7 @@ struct MomentsPostingPinButton: View {
 
     var body: some View {
         if case let .failed(message) = posting.phase {
-            Button { asking = true } label: { MomentsPostingPin(posting: posting, me: me) }
+            Button { asking = true } label: { MomentsPostingPin(posting: posting, me: me).pointerHighlight(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
                 .accessibilityHint("Try again or discard")
                 .confirmationDialog("Your Moment didn't post", isPresented: $asking, titleVisibility: .visible) {
@@ -148,6 +149,26 @@ struct MomentsPostingPinButton: View {
         } else {
             MomentsPostingPin(posting: posting, me: me)
         }
+    }
+}
+
+// MARK: - The rings couldn't be read
+
+/// The first read of the rings failed (offline, the server busy).
+struct MomentsLoadFailedCard: View {
+    let onRetry: @MainActor () -> Void
+
+    var body: some View {
+        MomentsMapCard(
+            icon: .wifiOff,
+            title: "Couldn't load Moments",
+            line: "Check your connection and try again.",
+            button: "Try again",
+            buttonIcon: nil,
+            buttonId: "moments.retry",
+            action: onRetry
+        )
+        .accessibilityIdentifier("moments.loadFailed")
     }
 }
 

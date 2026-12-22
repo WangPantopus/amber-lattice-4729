@@ -42,6 +42,8 @@ struct WorkflowEditorView: View {
             ) { model.tab = WorkflowEditorViewModel.Tab(rawValue: $0) ?? .build }
             content
         }
+        // The tabs and the loading frame have the window's width from the start, as the page does.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
@@ -137,10 +139,10 @@ struct WorkflowEditorView: View {
                     }
                     Color.clear.frame(height: Spacing.s4)
                 }
-                .padding(.horizontal, Spacing.s3)
+                .wideColumnsMargins(Spacing.s3)
                 .padding(.top, Spacing.s3)
             }
-            AutoSheetFooter {
+            AutoSheetFooter(underTrailingColumn: true) {
                 AutoPrimaryButton(
                     title: model.isSaving ? "Saving" : "Save workflow",
                     icon: .check,
@@ -306,10 +308,12 @@ struct WorkflowEditorView: View {
         .padding(.horizontal, Spacing.s2)
         .accessibilityIdentifier("workflowEditor.delete")
     }
+}
 
+private extension WorkflowEditorView {
     // MARK: Activity tab
 
-    private var activityBody: some View {
+    var activityBody: some View {
         ScrollView {
             AutoInlineEmpty(
                 icon: .clock,
@@ -319,20 +323,25 @@ struct WorkflowEditorView: View {
                 accentBg: model.accentBg
             )
             .padding(.top, Spacing.s12)
+            .besideFold()
         }
     }
 
     // MARK: Loading
 
-    private var loadingBody: some View {
+    var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                ForEach(0..<4, id: \.self) { _ in
-                    Shimmer(width: 90, height: 9, cornerRadius: Radii.xs)
-                    Shimmer(height: 70, cornerRadius: Radii.xl)
+            // In the page's columns: the name, trigger and action, then the message.
+            WideColumns {
+                ForEach(0..<4, id: \.self) { order in
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Shimmer(width: 90, height: 9, cornerRadius: Radii.xs)
+                        Shimmer(height: 70, cornerRadius: Radii.xl)
+                    }
+                    .schedulingSection(order < 3 ? .leading : .trailing, order: order)
                 }
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s4)
         }
     }

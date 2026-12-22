@@ -148,6 +148,7 @@ struct ReinventedPulseRail: View {
             .background(Circle().fill(lit ? AnyShapeStyle(Theme.Color.primarySolid) : AnyShapeStyle(.regularMaterial)))
             .overlay(Circle().stroke(Theme.Color.appBorder.opacity(lit ? 0 : 0.6), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+            .pointerLift(cornerRadius: Radii.pill)
             // 44 pt to the finger, 36 drawn.
             .frame(width: 44, height: 44)
             .contentShape(Circle())
@@ -177,6 +178,7 @@ struct ReinventedPulseRail: View {
                                 .padding(.horizontal, 10)
                                 .frame(height: 28)
                                 .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurface))
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -221,6 +223,7 @@ struct ReinventedFilterPill: View {
                     .frame(minHeight: 32)
                     // 32 drawn, 44 to the finger.
                     .contentShape(Rectangle().inset(by: -6))
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens what is filtered")
@@ -230,6 +233,7 @@ struct ReinventedFilterPill: View {
                     .frame(width: 32, height: 32)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .frame(width: 32, height: 32)
@@ -269,7 +273,7 @@ struct ReinventedLensField: View {
                     .onSubmit { askMap(text) }
                     .onChange(of: text) { _, now in
                         if !placesOnly {
-                            suggest.update(query: now, region: map.shownRegion ?? ReinventedLivingMap.shared.region, time: map.time)
+                            suggest.update(query: now, region: map.shownRegion ?? map.inWindow.living.region, time: map.time)
                         }
                     }
                     .accessibilityIdentifier("reinventedPulse.lens.field")
@@ -354,7 +358,7 @@ struct ReinventedLensField: View {
         let words = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !placesOnly else { return }
         suggest.recordRecent(words)
-        ask.ask(words, items: map.items)
+        ask.ask(words, on: map)
         onClose()
     }
 
@@ -371,6 +375,7 @@ struct ReinventedLensField: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedPulse.lens.\(id)")

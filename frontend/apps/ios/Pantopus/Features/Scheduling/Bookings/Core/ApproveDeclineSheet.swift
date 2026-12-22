@@ -162,6 +162,7 @@ struct ApproveDeclineSheet: View {
         }
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .background(Theme.Color.appSurface)
+        .dismissesOnEscape(enabled: viewModel.note.isEmpty && !viewModel.submitting)
         .accessibilityIdentifier("scheduling.approveDeclineSheet")
     }
 

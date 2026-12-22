@@ -109,6 +109,7 @@ struct MomentPinsOverlay: View {
             MomentPinFace(pin: pin)
                 .frame(minWidth: 40, minHeight: 40)
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(pin.spoken)
@@ -160,6 +161,7 @@ struct MomentPinsOverlay: View {
                     Icon(.x, size: 16, strokeWidth: 2.2, color: Theme.Color.appText)
                         .frame(width: 32, height: 32)
                         .contentShape(Circle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -206,6 +208,7 @@ struct MomentPinsOverlay: View {
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.appSurface))
                     .contentShape(Rectangle())
+                    .pointerCardHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(store.busy)
@@ -219,14 +222,17 @@ struct MomentPinsOverlay: View {
         HStack(spacing: Spacing.s4) {
             if pin.kind == "voice", pin.audioURL != nil {
                 Button("Play again") { store.hear(pin) }
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("moments.pins.play")
             }
             if pin.canRemove {
                 Button("Remove") { Task { await store.remove(pin, on: moment.id) } }
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("moments.pins.remove")
             }
             if !pin.mine {
                 Button("Report") { reporting = pin }
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("moments.pins.report")
                     .dialogsOpenHere { reportDialog($0, at: .button(pin.id)) }
             }

@@ -94,7 +94,7 @@ extension MomentsPostSheet {
         } else {
             Button {
                 if model.placeChoices.isEmpty { model.findsPlace = true } else { model.picksPlace = true }
-            } label: { placeLine(canChange: true).contentShape(Rectangle()) }
+            } label: { placeLine(canChange: true).contentShape(Rectangle()).pointerTextRowHover() }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Picks another place for this Moment")
@@ -249,6 +249,7 @@ extension MomentsPostSheet {
             .frame(height: 34)
             .background(Capsule().fill(selected ? tint : Theme.Color.appSurfaceSunken))
             .overlay(Capsule().stroke(selected ? tint : Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -296,6 +297,7 @@ extension MomentsPostSheet {
                                         .background(
                                             Capsule().fill(picked ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken)
                                         )
+                                        .pointerLift(cornerRadius: Radii.pill)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
@@ -397,6 +399,7 @@ extension MomentsPostSheet {
                 .frame(height: 32)
                 .background(Capsule().fill(selected ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken))
                 .overlay(Capsule().stroke(selected ? Theme.Color.businessSolid : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

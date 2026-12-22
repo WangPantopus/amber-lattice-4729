@@ -102,6 +102,8 @@ public struct PulseComposeView: View {
             // place's warning above it.
             stickyBottom: viewModel.offersPostAs ? { AnyView(postAsBottomBar) } : nil
         )
+        // The post as Pulse will show it, beside the fields where the window holds both.
+        .showingPost(of: viewModel)
         .modifier(PulseComposePenNameSurfaces(viewModel: viewModel))
         .modifier(ReinventedPostLayersSurfaces(viewModel: viewModel))
         .formShakeOnChange(of: viewModel.shakeTrigger)
@@ -164,7 +166,7 @@ public struct PulseComposeView: View {
                 onDismiss: { showsPlacePicker = false }
             )
             // Page-wide on an iPad, for the map beside the list; a steady height, not one that follows the results.
-            .frame(idealHeight: 620)
+            .cardIdealHeight(620)
             .presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .overlay(alignment: .bottom) {
@@ -279,14 +281,11 @@ public struct PulseComposeView: View {
                 Task { await viewModel.loadForEdit() }
             }
         case .ready:
-            // The post as Pulse will show it, beside the fields where the window holds two columns.
-            PulseComposeBesidePreview(state: viewModel.contentState, postType: viewModel.effectivePostType) {
-                PulseComposeContent(
-                    state: viewModel.contentState,
-                    actions: actions.withPostLayers(of: viewModel),
-                    returnsToField: viewModel.returnsToField
-                )
-            }
+            PulseComposeContent(
+                state: viewModel.contentState,
+                actions: actions.withPostLayers(of: viewModel),
+                returnsToField: viewModel.returnsToField
+            )
             // Words the AI suggested are checked before they go out under the person's name.
             .alert(
                 "Post this?",
@@ -380,6 +379,9 @@ extension PulseComposeView {
                 .padding(Spacing.s3)
                 .background(note.refused ? Theme.Color.errorBg : Theme.Color.warningBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                // As wide as the button under it on an iPad, and on its side of a half-folded Duo.
+                .padBottomActionWidth()
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
                 .accessibilityElement(children: .combine)
@@ -396,55 +398,6 @@ extension PulseComposeView {
             }
         }
         .background(Theme.Color.appSurface)
-    }
-}
-
-/// View-model → content-state projection. Lives on the view-model so
-/// fixture tests can produce the same shape without `@Observable`
-/// plumbing.
-public extension PulseComposeViewModel {
-    var contentState: PulseComposeContentState {
-        PulseComposeContentState(
-            activeIntent: activeIntent,
-            identity: identity,
-            visibility: visibility,
-            lostFoundKind: lostFoundKind,
-            lostFoundContactPref: lostFoundContactPref,
-            announceAudience: announceAudience,
-            safetyAlertKind: safetyAlertKind,
-            askCategory: askCategory,
-            recommendRating: recommendRating,
-            dealExpiresAt: dealExpiresAt,
-            eligibilityWarning: eligibilityWarning,
-            isPhotoPlaced: eligibilityBasis == "photo",
-            skyArea: skyArea,
-            skyPinnedAt: skyPinnedAt,
-            precheckNudge: precheckNudge,
-            precheckCooldown: precheckCooldown,
-            isVisitorPost: isVisitorPost,
-            fields: fields,
-            photos: photos,
-            selectedPlaceTag: selectedPlaceTag,
-            isIntentLocked: isIntentLocked,
-            isFlowMode: isFlowMode,
-            composePurpose: composePurpose,
-            // Edits open on a Connections target; the header names the post's own (fixed) audience.
-            postingTargetLabel: isEditing ? visibility.label : postingTarget?.displayLabel,
-            isNetworkTarget: !isEditing && postingTarget?.isNetworkTarget == true,
-            earlierAnswers: earlierAnswers,
-            // A quote is a few words about the post under them; the assist writes whole posts from photos.
-            assist: isEditing || quote != nil ? nil : assist,
-            assistHasMaterial: assistHasMaterial,
-            assistPhotoCount: assistPhotoCount,
-            assistCanUndo: canUndoSuggestion,
-            canTakePhoto: UIImagePickerController.isSourceTypeAvailable(.camera),
-            quoted: isEditing ? nil : quote.map { quotedPostIsGone ? .unavailable : .available($0.card) },
-            postAs: offersPostAs
-                ? PulseComposePostAs(voice: voice, me: PenNameStore.shared.me, chosen: penNameChosen)
-                // Editing a made-up-name post: "Posting as …" and words only, with no choice.
-                : editedPenName.map { PulseComposePostAs(voice: .penName, me: nil, chosen: $0, showsChoice: false) },
-            layersBar: postLayersBar
-        )
     }
 }
 

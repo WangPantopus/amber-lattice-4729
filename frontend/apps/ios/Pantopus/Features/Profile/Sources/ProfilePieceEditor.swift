@@ -47,9 +47,13 @@ struct ProfilePieceEditor: View {
         ScrollView {
             if model.loading {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
-                    Shimmer(height: 52, cornerRadius: Radii.md)
-                    Shimmer(height: 52, cornerRadius: Radii.md)
-                    Shimmer(height: 120, cornerRadius: Radii.md)
+                    ProfileHalves(spacing: Spacing.s3) {
+                        Shimmer(height: 52, cornerRadius: Radii.md)
+                        Shimmer(height: 52, cornerRadius: Radii.md)
+                        Shimmer(height: 120, cornerRadius: Radii.md)
+                    } trailing: {
+                        if previewBeside { Shimmer(height: 240, cornerRadius: 20) }
+                    }
                 }
                 .padding(Spacing.s4)
                 .accessibilityHidden(true)
@@ -64,7 +68,7 @@ struct ProfilePieceEditor: View {
             }
         }
         // The width the reading column leaves the form (its side padding taken off): an iPad window it widens on,
-        // the open Duo's whole screen once its two columns ask for it, its one page half folded.
+        // the open Duo's whole screen once its two columns ask for it.
         .onGeometryChange(for: CGFloat.self) { $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing } action: {
             editorWidth = $0
         }
@@ -73,8 +77,8 @@ struct ProfilePieceEditor: View {
         .safeAreaInset(edge: .bottom) { bottomBar }
         // On a wide iPad window the form and "How this piece will show" side by side, at the window's width.
         .padSectionScreen()
-        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
-        .readableColumnBesideFold()
+        // Half folded like a book, the form and its preview stand on the iPhone Duo's two pages; one column keeps to one.
+        .keepsToOnePage(while: typeSize.isAccessibilitySize || model.loadFailed)
         .profileColumn()
         .navigationTitle(model.isNew ? "New piece" : "Change piece")
         .navigationBarTitleDisplayMode(.inline)
@@ -159,6 +163,7 @@ struct ProfilePieceEditor: View {
         }
         // The screen takes a wide iPad window's width: the button keeps a phone bar's width in its middle.
         .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appBg)

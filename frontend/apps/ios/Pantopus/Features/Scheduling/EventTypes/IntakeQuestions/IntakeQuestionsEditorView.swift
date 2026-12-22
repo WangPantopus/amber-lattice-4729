@@ -32,6 +32,7 @@ struct IntakeQuestionsEditorView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Intake questions")
             .navigationBarTitleDisplayMode(.inline)
@@ -72,8 +73,8 @@ struct IntakeQuestionsEditorView: View {
             onClose: { dismiss() },
             onCommit: { Task { if await viewModel.save() { dismiss() } } },
             content: {
-                overline
-                helper
+                overline.wideColumnsMargins()
+                helper.overColumnsReadingWidth().wideColumnsMargins()
                 // The questions on the left and the one being edited on the right where the form holds two phone-wide
                 // columns; elsewhere one under another, the editor in its row's place.
                 WideColumns {
@@ -84,6 +85,7 @@ struct IntakeQuestionsEditorView: View {
                         .schedulingSection(.trailing, order: 3, isFirst: true)
                 }
                 .coordinateSpace(.named(IntakeQuestionsCard.columnsSpace))
+                .wideColumnsMargins()
             }
         )
     }
@@ -96,7 +98,6 @@ struct IntakeQuestionsEditorView: View {
             .tracking(0.7)
             .foregroundStyle(viewModel.owner.theme.accent)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s4)
     }
 
     private var helper: some View {
@@ -104,7 +105,6 @@ struct IntakeQuestionsEditorView: View {
             .font(.system(size: 11))
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s4)
     }
 
     /// Locked defaults — bare white ListBlock card (no overline), each row a
@@ -118,7 +118,6 @@ struct IntakeQuestionsEditorView: View {
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.xl).stroke(Theme.Color.appBorder, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
     }
 
     private var questionList: some View {
@@ -127,7 +126,6 @@ struct IntakeQuestionsEditorView: View {
                 .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.7)
                 .foregroundStyle(Theme.Color.appTextMuted)
-                .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
                 .accessibilityAddTraits(.isHeader)
             if viewModel.questions.isEmpty {
@@ -135,7 +133,6 @@ struct IntakeQuestionsEditorView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Spacing.s4)
             } else {
                 IntakeQuestionsCard(viewModel: viewModel, openRowTop: $openRowTop)
             }
@@ -160,18 +157,25 @@ struct IntakeQuestionsEditorView: View {
             }
         )
         .buttonStyle(.plain)
-        .padding(.horizontal, Spacing.s4)
+        .padBottomActionWidth()
         .padding(.top, Spacing.s2)
         .accessibilityIdentifier("scheduling.intake.addQuestion")
     }
 
+    /// In the editor's columns: the questions on the left, the place of the one being edited on the right.
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<3, id: \.self) { _ in
-                    Shimmer(height: 64, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
+            WideColumns {
+                ForEach(0..<3, id: \.self) { index in
+                    Shimmer(height: 64, cornerRadius: Radii.lg)
+                        .schedulingSection(.leading, order: index, spacing: Spacing.s3)
                 }
+                SchedulingSplitOnly {
+                    Shimmer(height: 140, cornerRadius: Radii.lg)
+                }
+                .schedulingSection(.trailing, order: 3, isFirst: true)
             }
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
     }
@@ -231,7 +235,6 @@ private struct IntakeQuestionsCard: View {
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.xl).stroke(Theme.Color.appBorder, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
     }
 
     /// The open row's tint, across the card. It also says how far down the row is.
@@ -263,7 +266,6 @@ private struct IntakeQuestionBeside: View {
                 )
                 .id(id)
                 .padding(.top, rowTop)
-                .padding(.horizontal, Spacing.s4)
             } else {
                 note
             }

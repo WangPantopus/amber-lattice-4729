@@ -110,6 +110,8 @@ struct ReinventedMomentPostingHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: uploads.postings.map(\.id)) { before, _ in
+                // With two windows, only the one in use goes to it: the other keeps its place.
+                guard AppScenes.shared.takesLinks(in: sceneID) else { return }
                 // The posting just started (new ones go in at the front, `MomentsUploader.start`): never one that is
                 // only left over when another ends or is discarded.
                 // One shared later is on no map until its time: nothing goes to it.
@@ -165,6 +167,8 @@ struct ReinventedMomentPostingHost: ViewModifier {
     }
 
     private func handlePostCreated(_ created: PulsePostCreated) {
+        // Another window keeps its place, and only reads again.
+        guard AppScenes.shared.takesLinks(in: sceneID) else { return map.reread() }
         let placed = created.latitude != nil && created.longitude != nil
         let open = prepareForSpot(rereadIfTimeChanged: false, stepDownSheet: placed)
         map.spotlight(created.postId)
@@ -178,6 +182,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
 
     private func handleFinished() {
         // One window goes to it: the one in use. The others only read again.
+        let goes = AppScenes.shared.takesLinks(in: sceneID)
         let (spot, momentId) = uploads.takeLive(in: sceneID)
         // Only a Moment that went live at a spot moves the map, the time, My Atlas or Explore. One held for review,
         // shared later, without a place or in while the app was closed has no new pin: the lists are only read again.
@@ -201,7 +206,8 @@ struct ReinventedMomentPostingHost: ViewModifier {
             // The flight's landing cancels the read above (`moved(to:)`) and the map reads again where it rests. Until
             // it has the real ring the posting ring stays: the map hides it then, and the uploader lets it go by itself.
             if let momentId, spot != nil, !map.containsMoment(momentId) { return }
-            uploads.clearLive()
+            // A window that didn't go there is done first: the ring is still needed on the map of the one that did.
+            if goes { uploads.clearLive() }
         }
     }
 }
@@ -225,5 +231,64 @@ private struct ReinventedMomentLivePill: View {
         .padding(.horizontal, Spacing.s6)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("reinventedPulse.liveNote")
+    }
+}
+
+extension ReinventedPulseModel {
+    /// A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close
+    /// circle, one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved,
+    /// the answer is the line that says where it went; on its own list already, the list reads again so the post shows,
+    /// and there is no line. `moves` is false in an app window it wasn't posted from: that one keeps its list.
+    func showPosted(_ created: PulsePostCreated, moves: Bool) async -> String? {
+        let home = created.toConnections ? "close" : "around"
+        guard reach != home else {
+            await refresh()
+            return nil
+        }
+        guard moves else { return nil }
+        Task { await pick(reach: home, miles: miles) }
+        return created.toConnections
+            ? "Posted to your connections. It's here in Close circle."
+            : "Posted for people near you. It's here in Around me."
+    }
+}
+
+/// A post made in the composer (`PulsePostsRefresh.notifyPostCreated`): the new Pulse opens the list it is in (Close
+/// circle or Around me, `ReinventedPulseModel.showPosted`) and, when that moved the list, says where it went until the
+/// line fades.
+struct ReinventedPostedNote: ViewModifier {
+    let pulse: ReinventedPulseModel
+    let map: ReinventedMapModel
+    @State private var note: String?
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { change in
+                guard let created = change.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else {
+                    // A post deleted on its own page (in its window, the list stays beside it), or one edited, closed
+                    // or its author blocked: the list reads again, as today's feed does. One changed where it is (a
+                    // reaction, a save, a reply) leaves the list and the reader's place in it alone.
+                    let changed = change.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange
+                    // The loaded list hears this itself (`ReinventedPulseList`): read here only when it is not drawn
+                    // (its skeleton or failure, or My Atlas in its place). Both reading, one cancelled the other.
+                    let listHears = pulse.load == .loaded && !map.atlas
+                    if !listHears, changed == nil || changed?.removed == true {
+                        Task { await pulse.refresh(forgettingKept: true) }
+                    }
+                    return
+                }
+                let moves = AppScenes.shared.takesLinks(in: sceneID)
+                Task { note = await pulse.showPosted(created, moves: moves) }
+            }
+            .overlay(alignment: .bottom) {
+                if let note {
+                    ToastView(message: ToastMessage(text: note, kind: .success))
+                        .padding(.bottom, Spacing.s10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .dismissToast(after: note, minimum: 4) { self.note = nil }
+                        .accessibilityIdentifier("reinventedPulse.postedNote")
+                }
+            }
     }
 }

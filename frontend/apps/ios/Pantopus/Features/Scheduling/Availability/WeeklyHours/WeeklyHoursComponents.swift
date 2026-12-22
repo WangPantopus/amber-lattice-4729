@@ -246,6 +246,7 @@ struct WeekdayHoursRow: View {
                 onCopy: { targets in onCopy(targets) },
                 onDismiss: { showCopyPopover = false }
             )
+            .dismissesOnEscape()
             .presentationCompactAdaptation(.popover)
         }
     }
@@ -322,7 +323,6 @@ struct NoHoursWarningCard: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(Theme.Color.warningLight, lineWidth: 1)
         )
-        .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("scheduling.weeklyHours.noHoursWarning")
     }
 }
@@ -354,7 +354,6 @@ struct CompositionGapCard: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(Theme.Color.primary200, lineWidth: 1)
         )
-        .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("scheduling.weeklyHours.compositionGap")
     }
 }

@@ -3,11 +3,22 @@
 //  Pantopus
 //
 //  "Preview as" on a big screen wide enough for a sidebar: the audiences on the left and your profile as the one
-//  picked sees it beside them, so looking as the next one is a tap. Phones and narrower windows show the preview
-//  alone, as before (Done, then Preview as again).
+//  picked sees it beside them, so looking as the next one is a tap. In a narrower iPad window and on the open iPhone
+//  Duo the preview's banner opens the same list as a menu. Phones show the preview alone, as before (Done, then Preview
+//  as again).
 //
 
 import SwiftUI
+
+/// The audiences a preview's own banner can change to, where no list of them stands beside the page.
+struct ProfilePreviewChoices {
+    let audiences: [ProfileAudience]
+    let pick: @MainActor (ProfileAudience) -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var profilePreviewChoices: ProfilePreviewChoices?
+}
 
 struct ProfilePreviewBeside<Page: View>: View {
     let audiences: [ProfileAudience]
@@ -30,18 +41,28 @@ struct ProfilePreviewBeside<Page: View>: View {
     var body: some View {
         if WideLayout.mayBeBigScreen {
             HStack(spacing: Spacing.s0) {
-                if WideLayout.showsSidebar(width: width, dynamicTypeSize: dynamicTypeSize) {
+                if showsList {
                     sidebar
                     Divider().background(Theme.Color.appBorderSubtle)
                 }
                 // Each audience's page reads its own profile.
                 page(audience).id(audience)
+                    .environment(\.profilePreviewChoices, bannerChoices)
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         } else {
             page(audience)
         }
+    }
+
+    private var showsList: Bool {
+        WideLayout.showsSidebar(width: width, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    private var bannerChoices: ProfilePreviewChoices? {
+        guard WideLayout.isBigScreen, width > 0, !showsList, audiences.count > 1 else { return nil }
+        return ProfilePreviewChoices(audiences: audiences) { audience = $0 }
     }
 
     private var sidebar: some View {

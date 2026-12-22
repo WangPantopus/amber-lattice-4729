@@ -22,8 +22,16 @@ struct DispatchNeedSheet: View {
     @State private var path: [Route] = []
     /// 2C: "Snap & Forget" selling, from the ask.
     @State private var selling = false
+    /// The Pulse ask under way. The sheet's own, so its words and photos stay when an iPad's window narrows and the card
+    /// becomes a phone's sheet.
+    @State private var pulseAsk: PulseComposeViewModel?
+    /// What the step shows is this tall: an iPad's card is as tall. The first step's usual height until it is measured.
+    @State private var height: CGFloat = 440
     @FocusState private var typing: Bool
     let onClose: @MainActor () -> Void
+
+    /// The card's height under a page opened in it: the request, the Pulse ask.
+    private static let openedHeight: CGFloat = 900
 
     init(homeId: String?, prompt: String = "", onClose: @escaping @MainActor () -> Void) {
         _model = State(initialValue: DispatchNeedModel(homeId: homeId, prompt: prompt))
@@ -32,14 +40,17 @@ struct DispatchNeedSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
+            // On a wide sheet the request, or the other ways to go, stand beside the step.
+            QuoteFormBeside(identifier: "dispatch.need", contentHeight: $height, hasResult: hasBeside) { isBeside in
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    content
+                    content(isBeside: isBeside)
                 }
-                .padding(Spacing.s4)
                 .animation(.snappy(duration: 0.2), value: model.step)
+            } result: {
+                beside
+            } bar: {
+                bar
             }
-            .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
             .navigationTitle("What do you need?")
             .navigationBarTitleDisplayMode(.inline)
@@ -49,7 +60,6 @@ struct DispatchNeedSheet: View {
                         .accessibilityIdentifier("dispatch.need.close")
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bar }
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case let .request(id):
@@ -58,9 +68,8 @@ struct DispatchNeedSheet: View {
                 case let .pulseAsk(text):
                     // D2-INV-4: nobody to ask, so a calm ask in the existing Pulse composer, theirs to edit or drop.
                     PulseComposeView(
-                        intent: .ask,
+                        viewModel: pulseAsk ?? PulseComposeViewModel(intent: .ask, prefillBody: text),
                         managesDismiss: false,
-                        prefillBody: text,
                         onCancel: { path.removeAll() },
                         onPosted: { _ in onClose() }
                     )
@@ -68,8 +77,9 @@ struct DispatchNeedSheet: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
-        .presentationSizingPageOnIPad()
+        .quoteCardHeight(path.isEmpty ? height : Self.openedHeight)
+        // Page-wide on an iPad and only as tall as the step. Phones keep their sheet.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .interactiveDismissDisabled(model.step == .drafted || model.isSending)
         .accessibilityIdentifier("dispatch.need")
         .onChange(of: model.isOff) { _, off in if off { onClose() } }
@@ -87,14 +97,41 @@ struct DispatchNeedSheet: View {
         return false
     }
 
-    @ViewBuilder private var content: some View {
+    /// There is something to stand beside the step on a wide sheet.
+    private var hasBeside: Bool {
+        switch model.step {
+        case .asking, .drafting: DispatchFlags.shared.isOn
+        case .drafted: model.draft != nil
+        case let .sent(dispatch): dispatch.scope != nil
+        }
+    }
+
+    /// Beside the step: the other ways to go, then the request while they choose who to ask, and once it went out.
+    @ViewBuilder private var beside: some View {
         switch model.step {
         case .asking, .drafting:
-            asking
+            LivePreviewHeading(text: "Buying, selling or borrowing")
+            ways
         case .drafted:
-            drafted
+            if let draft = model.draft {
+                LivePreviewHeading(text: "Your request")
+                jobPanel(draft)
+            }
+        case let .sent(dispatch):
+            if let scope = dispatch.scope { DispatchJobPanel(scope: scope, isMine: true) }
+        }
+    }
+
+    @ViewBuilder
+    private func content(isBeside: Bool) -> some View {
+        switch model.step {
+        case .asking, .drafting:
+            asking(isBeside: isBeside)
+        case .drafted:
+            drafted(isBeside: isBeside)
         case let .sent(dispatch):
             sent(dispatch)
+            if WideLayout.isBigScreen, !isBeside, let scope = dispatch.scope { DispatchJobPanel(scope: scope, isMine: true) }
         }
         if let problem = model.problem {
             DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
@@ -104,7 +141,7 @@ struct DispatchNeedSheet: View {
 
     // MARK: - Asking
 
-    private var asking: some View {
+    private func asking(isBeside: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Text("Say it in your own words. Pantopus finds the right local business and asks privately.")
                 .scaledFont(14)
@@ -112,7 +149,7 @@ struct DispatchNeedSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             TextField("My gutters are overflowing, need someone this week", text: $model.prompt, axis: .vertical)
                 .scaledFont(16)
-                .lineLimit(3...8)
+                .lineLimit(WideLayout.isBigScreen ? 5...12 : 3...8)
                 .focused($typing)
                 .disabled(model.step == .drafting)
                 .padding(Spacing.s3)
@@ -124,24 +161,35 @@ struct DispatchNeedSheet: View {
                 )
                 .accessibilityIdentifier("dispatch.need.prompt")
             DispatchPhotoTrayView(tray: model.photos, label: "Add photos (optional)")
-            if DispatchFlags.shared.isOn {
-                GhostButton(title: "Sell, lend or give away something") { selling = true }
-                    .accessibilityIdentifier("dispatch.need.sell")
-                GhostButton(title: "Find one near me to buy, rent or borrow", isEnabled: model.canDraft) {
-                    typing = false
-                    await model.findNearby()
+            if DispatchFlags.shared.isOn, !isBeside {
+                if WideLayout.isBigScreen {
+                    ways
+                } else {
+                    GhostButton(title: "Sell, lend or give away something") { selling = true }
+                        .accessibilityIdentifier("dispatch.need.sell")
+                    GhostButton(title: "Find one near me to buy, rent or borrow", isEnabled: model.canDraft) { await findNearby() }
+                        .accessibilityIdentifier("dispatch.need.find")
                 }
-                .accessibilityIdentifier("dispatch.need.find")
             }
             DispatchNote(text: "Businesses see your area and the job, never your street or your name, until you pick one.", icon: .lock)
         }
+    }
+
+    private var ways: some View {
+        DispatchNeedWays(canFind: model.canDraft, onSell: { selling = true }, onFind: { await findNearby() })
+    }
+
+    private func findNearby() async {
+        typing = false
+        await model.findNearby()
     }
 }
 
 extension DispatchNeedSheet {
     // MARK: - The draft
 
-    @ViewBuilder private var drafted: some View {
+    @ViewBuilder
+    private func drafted(isBeside: Bool) -> some View {
         if model.draft == nil, let goods = model.goods {
             // Looking for something near them, without a job draft.
             DispatchNeedGoodsPanel(
@@ -155,7 +203,7 @@ extension DispatchNeedSheet {
                 .accessibilityIdentifier("dispatch.need.findEdit")
         }
         if let draft = model.draft {
-            jobPanel(draft)
+            if !isBeside { jobPanel(draft) }
             if let shop = draft.storefrontHandoff {
                 storefront(shop)
             }
@@ -305,6 +353,7 @@ extension DispatchNeedSheet {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: Radii.md)
         .disabled(!model.canPick(candidate.id))
         .opacity(model.canPick(candidate.id) ? 1 : 0.5)
         .accessibilityElement(children: .combine)
@@ -317,20 +366,18 @@ extension DispatchNeedSheet {
         if model.draftWindowLabel == nil {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 DispatchHeading(text: "When")
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Spacing.s2) {
-                        ForEach(DispatchNeedModel.When.allCases) { choice in
-                            let on = model.when == choice
-                            Button(choice.label) { model.when = on ? nil : choice }
-                                .scaledFont(13.5, weight: .medium)
-                                .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
-                                .padding(.horizontal, Spacing.s3)
-                                .frame(minHeight: 36)
-                                .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(on ? .isSelected : [])
-                                .accessibilityIdentifier("dispatch.need.when.\(choice.rawValue)")
-                        }
+                DispatchChipRow {
+                    ForEach(DispatchNeedModel.When.allCases) { choice in
+                        let on = model.when == choice
+                        Button(choice.label) { model.when = on ? nil : choice }
+                            .scaledFont(13.5, weight: .medium)
+                            .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
+                            .padding(.horizontal, Spacing.s3)
+                            .frame(minHeight: 36)
+                            .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                            .accessibilityIdentifier("dispatch.need.when.\(choice.rawValue)")
                     }
                 }
             }
@@ -349,8 +396,11 @@ extension DispatchNeedSheet {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .fixedSize(horizontal: false, vertical: true)
-                PrimaryButton(title: "Ask on Pulse") { path.append(.pulseAsk(text)) }
-                    .accessibilityIdentifier("dispatch.need.pulseAsk")
+                PrimaryButton(title: "Ask on Pulse") {
+                    pulseAsk = PulseComposeViewModel(intent: .ask, prefillBody: text)
+                    path.append(.pulseAsk(text))
+                }
+                .accessibilityIdentifier("dispatch.need.pulseAsk")
             }
         }
     }
@@ -420,6 +470,7 @@ extension DispatchNeedSheet {
 
     private func barFrame(@ViewBuilder _ content: () -> some View) -> some View {
         content()
+            .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s2)
             .background(alignment: .top) {

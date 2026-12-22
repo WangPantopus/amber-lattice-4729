@@ -225,6 +225,7 @@ struct ReinventedAtlasView: View {
                         .padding(5)
                 }
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Self.spoken(moment))

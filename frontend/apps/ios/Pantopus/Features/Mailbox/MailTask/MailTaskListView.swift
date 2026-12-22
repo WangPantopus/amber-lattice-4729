@@ -25,6 +25,9 @@ import SwiftUI
 
 public struct MailTaskListView: View {
     @State private var viewModel: MailTaskListViewModel
+    /// The new task's form in two columns or, at a form's width, in one.
+    @State private var pageWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(viewModel: MailTaskListViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -343,43 +346,19 @@ public struct MailTaskListView: View {
 
     // MARK: - Create frame
 
+    /// Where a big screen holds two columns: what is to be done in one, the letter it comes from, how pressing it is and
+    /// the buttons in the other. One column in the phone's order and gaps everywhere else, in one view tree, so turning,
+    /// folding or resizing keeps what's typed.
     private var createFrame: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            WideColumns {
                 if let sender = viewModel.mailSender, !sender.isEmpty {
                     mailReferenceCard(sender: sender, subject: viewModel.mailSubject ?? "")
+                        .padding(.bottom, Spacing.s3)
+                        .placeColumn(.trailing, order: 0)
                 }
-
-                section(label: "TASK DETAILS") {
-                    VStack(spacing: Spacing.s2) {
-                        TextField("Task title", text: Binding(
-                            get: { viewModel.draftTitle },
-                            set: { viewModel.draftTitle = $0 }
-                        ))
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13))
-                        .padding(Spacing.s3)
-                        .typesInFieldOnTap()
-                        .background(Theme.Color.appSurfaceSunken)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .accessibilityIdentifier("mailTaskList_field_title")
-
-                        TextEditor(text: Binding(
-                            get: { viewModel.draftDescription },
-                            set: { viewModel.draftDescription = $0 }
-                        ))
-                        .font(.system(size: 13))
-                        .frame(height: 84)
-                        .scrollContentBackground(.hidden)
-                        .padding(Spacing.s2)
-                        .typesInFieldOnTap()
-                        .background(Theme.Color.appSurfaceSunken)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .accessibilityIdentifier("mailTaskList_field_description")
-                        .accessibilityLabel("Description (optional)")
-                    }
-                }
-
+                detailsSection
+                    .placeColumn(.leading, order: 1)
                 section(label: "PRIORITY") {
                     HStack(spacing: Spacing.s2) {
                         priorityButton(.low, label: "Low")
@@ -387,67 +366,111 @@ public struct MailTaskListView: View {
                         priorityButton(.high, label: "High")
                     }
                 }
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+                createButtons
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 3)
+            }
+            // One column keeps a form's width on a big screen, centered.
+            .mailPadFormWidth(
+                WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
+                    ? MailPadLayout.twoColumnsWidth : MailPadLayout.formWidth
+            )
+            .wideColumnsMargins(Spacing.s4)
+            .padding(.top, Spacing.s4)
+            .padding(.bottom, Spacing.s10)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+    }
 
-                Button(action: { Task { await viewModel.create() } }, label: {
+    private var detailsSection: some View {
+        section(label: "TASK DETAILS") {
+            VStack(spacing: Spacing.s2) {
+                TextField("Task title", text: Binding(
+                    get: { viewModel.draftTitle },
+                    set: { viewModel.draftTitle = $0 }
+                ))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .padding(Spacing.s3)
+                .typesInFieldOnTap()
+                .background(Theme.Color.appSurfaceSunken)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .accessibilityIdentifier("mailTaskList_field_title")
+
+                TextEditor(text: Binding(
+                    get: { viewModel.draftDescription },
+                    set: { viewModel.draftDescription = $0 }
+                ))
+                .font(.system(size: 13))
+                .modifier(MailTaskWordsHeight())
+                .scrollContentBackground(.hidden)
+                .padding(Spacing.s2)
+                .typesInFieldOnTap()
+                .background(Theme.Color.appSurfaceSunken)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .accessibilityIdentifier("mailTaskList_field_description")
+                .accessibilityLabel("Description (optional)")
+            }
+        }
+    }
+
+    private var createButtons: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Button(action: { Task { await viewModel.create() } }, label: {
+                HStack(spacing: Spacing.s2) {
+                    if viewModel.isCreating {
+                        ProgressView().controlSize(.small).tint(Theme.Color.appTextInverse)
+                    } else {
+                        Icon(.check, size: 17, color: Theme.Color.appTextInverse)
+                    }
+                    Text("Create Task")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.Color.appTextInverse)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(Theme.Color.primarySolid)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
+            })
+            .buttonStyle(.plain)
+            .disabled(viewModel.isCreating)
+            .accessibilityIdentifier("mailTaskList_create")
+
+            // A17.8 → "Ask a Neighbor". RN's escalation out of the task
+            // pipeline (`src/app/mailbox/tasks.tsx:231-240`).
+            if PackageGigAvailability.isAvailable {
+                Button(action: { viewModel.postAsNeighborTask() }, label: {
                     HStack(spacing: Spacing.s2) {
-                        if viewModel.isCreating {
-                            ProgressView().controlSize(.small).tint(Theme.Color.appTextInverse)
-                        } else {
-                            Icon(.check, size: 17, color: Theme.Color.appTextInverse)
-                        }
-                        Text("Create Task")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.Color.appTextInverse)
+                        Icon(.usersRound, size: 15, color: Theme.Color.business)
+                        Text("Post as a Task Instead")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.Color.business)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Theme.Color.primarySolid)
+                    .padding(.vertical, Spacing.s3)
+                    .background(Theme.Color.businessBg)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .pointerLift()
                 })
                 .buttonStyle(.plain)
-                .disabled(viewModel.isCreating)
-                .accessibilityIdentifier("mailTaskList_create")
-
-                // A17.8 → "Ask a Neighbor". RN's escalation out of the task
-                // pipeline (`src/app/mailbox/tasks.tsx:231-240`).
-                if PackageGigAvailability.isAvailable {
-                    Button(action: { viewModel.postAsNeighborTask() }, label: {
-                        HStack(spacing: Spacing.s2) {
-                            Icon(.usersRound, size: 15, color: Theme.Color.business)
-                            Text("Post as a Task Instead")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Theme.Color.business)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Spacing.s3)
-                        .background(Theme.Color.businessBg)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                        .pointerLift()
-                    })
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("mailTaskList_postAsNeighborTask")
-                }
-
-                Button(action: { viewModel.cancelCreate() }, label: {
-                    Text("See all mail tasks")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(Theme.Color.appSurfaceSunken)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                        .pointerLift()
-                })
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("mailTaskList_seeAll")
+                .accessibilityIdentifier("mailTaskList_postAsNeighborTask")
             }
-            // A form's width on an iPad, centered.
-            .mailPadFormWidth()
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s4)
-            .padding(.bottom, Spacing.s10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(action: { viewModel.cancelCreate() }, label: {
+                Text("See all mail tasks")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background(Theme.Color.appSurfaceSunken)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
+            })
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("mailTaskList_seeAll")
         }
     }
 
@@ -533,5 +556,14 @@ public struct MailTaskListView: View {
                 }
                 .accessibilityLabel(toast)
         }
+    }
+}
+
+/// The description's box: a few lines on phones and in one column, taller beside the letter and the buttons.
+private struct MailTaskWordsHeight: ViewModifier {
+    @Environment(\.wideColumnsSplit) private var split
+
+    func body(content: Content) -> some View {
+        content.frame(height: split ? 200 : 84)
     }
 }

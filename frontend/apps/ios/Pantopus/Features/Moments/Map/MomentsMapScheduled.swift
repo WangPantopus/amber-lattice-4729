@@ -71,7 +71,7 @@ struct MomentsScheduledCells: View {
     private var cells: some View {
         HStack(spacing: 2) {
             ForEach(MomentsScheduled.shared.waitingMoments) { moment in
-                Button { asked = moment } label: { cell(moment).contentShape(Rectangle()) }
+                Button { asked = moment } label: { cell(moment).contentShape(Rectangle()).pointerCardHover(cornerRadius: Radii.md) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(MomentTime.parse(moment.sky.shareAt).map(SkyWords.sharesAt) ?? SkyWords.shareLater)
                     .accessibilityHint("Offers to delete it")

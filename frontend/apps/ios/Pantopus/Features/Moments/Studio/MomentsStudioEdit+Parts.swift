@@ -38,6 +38,7 @@ struct MomentsStudioEditTray: View {
                         .background(Capsule().fill(on ? Theme.Color.appSurfaceRaised : Theme.Color.appSurfaceSunken))
                         .overlay(Capsule().strokeBorder(Theme.Color.appText.opacity(on ? 0.6 : 0.15), lineWidth: 1))
                         .contentShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -84,6 +85,7 @@ struct MomentsStudioEditStamp: View {
                             .background(Circle().fill(Color.black.opacity(0.75)))
                             .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
                             .contentShape(Circle().inset(by: -8))
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .offset(x: 11, y: -11)

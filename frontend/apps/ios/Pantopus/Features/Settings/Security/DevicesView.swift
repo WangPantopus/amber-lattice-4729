@@ -22,9 +22,11 @@ import SwiftUI
 
 public struct DevicesView: View {
     @State private var viewModel: DevicesViewModel
-    /// The width the reading column leaves the screen: where it holds two columns (an iPad window), the devices and
-    /// sign-out on the left, the security settings and recent events beside them.
+    /// The width the reading column leaves the screen: where it holds two columns (an iPad window, the open iPhone Duo
+    /// held sideways), the devices and sign-out on the left, the security settings and recent events beside them.
     @State private var listWidth: CGFloat = 0
+    /// The Duo's fold where it runs down the screen: one list each side of it.
+    @State private var hinge: PlaceHinge?
     @Environment(\.dynamicTypeSize) private var typeSize
     private let onBack: @MainActor () -> Void
 
@@ -127,20 +129,28 @@ public struct DevicesView: View {
 
     private var skeleton: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Shimmer(width: 96, height: 10, cornerRadius: Radii.xs)
-                skeletonRow
-                Shimmer(width: 120, height: 10, cornerRadius: Radii.xs)
-                    .padding(.top, Spacing.s2)
-                skeletonRow
-                skeletonRow
-                Shimmer(width: 140, height: 10, cornerRadius: Radii.xs)
-                    .padding(.top, Spacing.s2)
-                Shimmer(height: 44, cornerRadius: Radii.lg)
-                Shimmer(height: 44, cornerRadius: Radii.lg)
+            // In the loaded lists' columns, so nothing moves when they arrive.
+            PadSectionStack {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Shimmer(width: 96, height: 10, cornerRadius: Radii.xs)
+                    skeletonRow
+                    Shimmer(width: 120, height: 10, cornerRadius: Radii.xs)
+                        .padding(.top, Spacing.s2)
+                    skeletonRow
+                    skeletonRow
+                }
+                .padSectionColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Shimmer(width: 140, height: 10, cornerRadius: Radii.xs)
+                    Shimmer(height: 44, cornerRadius: Radii.lg)
+                    Shimmer(height: 44, cornerRadius: Radii.lg)
+                }
+                .padding(.top, Spacing.s6)
+                .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s6)
             }
             .padding(Spacing.s4)
         }
+        .padSectionScreen()
         .accessibilityIdentifier("settings.devices.loading")
     }
 
@@ -162,22 +172,32 @@ public struct DevicesView: View {
 
     // MARK: - Loaded / empty
 
-    /// One list on a phone and the iPhone Duo, as before; on an iPad window that holds two columns, two lists side by
-    /// side: the devices, web sessions and sign-out, and beside them the security settings and recent events.
+    /// One list on a phone, as before; on a big screen that holds two columns, two lists side by side: the devices, web
+    /// sessions and sign-out, and beside them the security settings and recent events. On the open iPhone Duo they
+    /// meet at its fold. The first list stays the same one either way, so a turn or a fold keeps its place.
     private func list(content: DevicesViewModel.Content, isEmpty: Bool) -> some View {
         Group {
-            if WideLayout.splits(width: listWidth, dynamicTypeSize: typeSize) {
+            if WideLayout.mayBeBigScreen {
+                let split = WideLayout.splits(width: listWidth, dynamicTypeSize: typeSize)
                 HStack(alignment: .top, spacing: Spacing.s0) {
                     styledList {
                         deviceSections(content: content, isEmpty: isEmpty)
                         actionsSection(content: content)
+                        if !split {
+                            prefsSection(content: content)
+                            eventsSection(content: content)
+                        }
                     }
+                    // Halves, or up to the middle of the fold: each list's own side margin keeps its rows clear of it.
+                    .frame(width: split ? hinge.map { ($0.minX + $0.maxX) / 2 } : nil)
                     .accessibilityIdentifier(isEmpty ? "settings.devices.emptyList" : "settings.devices.list")
-                    styledList {
-                        prefsSection(content: content)
-                        eventsSection(content: content)
+                    if split {
+                        styledList {
+                            prefsSection(content: content)
+                            eventsSection(content: content)
+                        }
+                        .accessibilityIdentifier("settings.devices.settingsList")
                     }
-                    .accessibilityIdentifier("settings.devices.settingsList")
                 }
             } else {
                 styledList {
@@ -192,8 +212,11 @@ public struct DevicesView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing } action: {
             listWidth = $0
         }
-        // On an iPad window that holds two columns the screen takes the window's whole width.
-        .wideColumnsScreen()
+        .readsPlaceHinge($hinge)
+        // On a window that holds two columns the screen takes the window's whole width.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
     }
 
     /// The screen's inset-grouped list, as it always was.

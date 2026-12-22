@@ -175,6 +175,7 @@ struct MomentsStudioMentionPicker: View {
             .frame(height: 38)
             .background(Capsule().fill(Color.black.opacity(0.62)))
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         // The caption keeps its keyboard: the tap writes the name and typing goes on.

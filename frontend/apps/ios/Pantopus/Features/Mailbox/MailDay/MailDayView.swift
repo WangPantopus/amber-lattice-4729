@@ -60,10 +60,6 @@ public struct MailDayView: View {
             }
         }
         .background(Theme.Color.appBg)
-        // The day's sections lie in two columns across an iPad window wide enough; its settings keep the reading column.
-        .readableColumnWidens(
-            from: WideLayout.isPad && !viewModel.isShowingSettings ? WideLayout.minimumScreenWidth : .infinity
-        )
         .overlay(alignment: .bottom) { settingsToastOverlay }
         .task { await viewModel.load() }
         .task {
@@ -185,6 +181,7 @@ public struct MailDayView: View {
             }
             .wideColumnsMargins(Spacing.s4)
             .padding(.bottom, 120)
+            .wideColumnsScreen()
         } else {
             phonePopulatedBody(content: content)
         }
@@ -306,6 +303,8 @@ public struct MailDayView: View {
     private func emptyBody(content: MailDayContent) -> some View {
         if WideLayout.mayBeBigScreen {
             // The empty mailbox in one column, yesterday and the setup nudges in the other, where the window holds two.
+            // With neither, the second column is left without padding, so it counts as empty.
+            let hasMore = content.yesterdayRecap != nil || (onOpenNudge != nil && !content.setupNudges.isEmpty)
             WideColumns {
                 MailboxEmptyHero(
                     streakDays: content.streakDays,
@@ -324,11 +323,12 @@ public struct MailDayView: View {
                         SetupNudgeStack(nudges: content.setupNudges, onTap: onOpenNudge)
                     }
                 }
-                .padding(.top, Spacing.s4)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                .padding(.top, hasMore ? Spacing.s4 : 0)
+                .placeColumn(.trailing, order: 1, trimsTop: hasMore ? Spacing.s4 : 0)
             }
             .wideColumnsMargins(Spacing.s4)
             .padding(.bottom, Spacing.s5)
+            .wideColumnsScreen()
         } else {
             phoneEmptyBody(content: content)
         }

@@ -39,6 +39,8 @@ struct BeaconIdentityBlock<Actions: View>: View {
     /// The avatar's initials come from this; "" (someone with no name) shows a plain avatar.
     let avatarName: String
     private let actions: () -> Actions
+    /// In a panel beside the page's posts there is room for the whole bio.
+    @Environment(\.contentDetailIsBeside) private var isBeside
 
     init(
         identity: BeaconIdentity,
@@ -88,7 +90,7 @@ struct BeaconIdentityBlock<Actions: View>: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .lineSpacing(3)
-                    .lineLimit(3)
+                    .lineLimit(isBeside ? nil : 3)
                     .multilineTextAlignment(.leading)
                     .padding(.top, 10)
             }

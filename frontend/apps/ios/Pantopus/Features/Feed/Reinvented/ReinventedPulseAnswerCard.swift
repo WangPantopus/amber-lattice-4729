@@ -66,6 +66,7 @@ struct ReinventedPulseAnswerCard: View {
                     Icon(.x, size: 14, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear map answer")
@@ -100,6 +101,7 @@ struct ReinventedPulseAnswerCard: View {
                         .padding(.horizontal, 12)
                         .frame(minHeight: 32)
                         .overlay(Capsule().stroke(Theme.Color.primaryTint, lineWidth: 1))
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("reinventedPulse.answer.allTime")
@@ -133,6 +135,7 @@ struct ReinventedPulseAnswerCard: View {
             .frame(minHeight: 30)
             .background(Theme.Color.appSurface, in: Capsule())
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedPulse.answer.citation.\(citation.id)")
@@ -170,6 +173,7 @@ struct ReinventedPulseStarterChips: View {
                             .frame(minHeight: 34)
                             .background(Capsule().fill(.regularMaterial))
                             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 0.75))
+                            .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("reinventedPulse.starter.\(starter.id)")
@@ -204,6 +208,7 @@ struct ReinventedPulseStarterChips: View {
                             .padding(.horizontal, Spacing.s3)
                             .frame(minHeight: 40)
                             .contentShape(Rectangle())
+                            .pointerRowHover()
                         }
                         .buttonStyle(.plain)
                     }
@@ -331,6 +336,7 @@ struct ReinventedPulseSuggestRows: View {
             .padding(.vertical, 6)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedPulse.lens.\(data.id)")

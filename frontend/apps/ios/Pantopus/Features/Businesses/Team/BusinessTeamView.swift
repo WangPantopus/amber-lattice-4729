@@ -89,27 +89,7 @@ public struct BusinessTeamView: View {
         } message: {
             Text(viewModel.mutationError ?? "Please try again.")
         }
-        .confirmationDialog(
-            overflowTarget?.name ?? "",
-            isPresented: overflowBinding,
-            titleVisibility: .visible,
-            presenting: overflowTarget
-        ) { row in
-            Button("Change role") { activeSheet = .changeRole(row) }
-                .accessibilityIdentifier("businessTeam.changeRole")
-            Button("Manage permissions") { activeSheet = .permissions(row) }
-                .accessibilityIdentifier("businessTeam.managePermissions")
-            if row.canBecomeOwner {
-                Button("Make owner") {
-                    transferWord = ""
-                    transferTarget = row
-                }
-                .accessibilityIdentifier("businessTeam.transfer")
-            }
-            Button("Remove from team", role: .destructive) { removeTarget = row }
-                .accessibilityIdentifier("businessTeam.remove")
-            Button("Cancel", role: .cancel) {}
-        }
+        .modifier(memberMenu(.screen))
         .alert(
             "Remove member?",
             isPresented: removeBinding,
@@ -156,6 +136,20 @@ public struct BusinessTeamView: View {
         }
     }
 
+    /// A member's •••: on the screen on a phone, at the button on a big screen.
+    private func memberMenu(_ place: DialogPlace) -> BusinessTeamMemberMenu {
+        BusinessTeamMemberMenu(target: $overflowTarget, place: place) { choice, row in
+            switch choice {
+            case .changeRole: activeSheet = .changeRole(row)
+            case .permissions: activeSheet = .permissions(row)
+            case .makeOwner:
+                transferWord = ""
+                transferTarget = row
+            case .remove: removeTarget = row
+            }
+        }
+    }
+
     // MARK: - State body
 
     @ViewBuilder private var content: some View {
@@ -194,7 +188,7 @@ public struct BusinessTeamView: View {
                         count: section.rows.count
                     ) {
                         ForEach(section.rows) { row in
-                            MemberRowCard(row: row, onOpenProfile: onOpenProfile) {
+                            MemberRowCard(row: row, onOpenProfile: onOpenProfile, menu: memberMenu) {
                                 overflowTarget = row
                             }
                         }
@@ -276,10 +270,6 @@ public struct BusinessTeamView: View {
         }
     }
 
-    private var overflowBinding: Binding<Bool> {
-        Binding(get: { overflowTarget != nil }, set: { if !$0 { overflowTarget = nil } })
-    }
-
     private var removeBinding: Binding<Bool> {
         Binding(get: { removeTarget != nil }, set: { if !$0 { removeTarget = nil } })
     }
@@ -359,6 +349,7 @@ private struct SectionBlock<Content: View>: View {
 private struct MemberRowCard: View {
     let row: BusinessTeamMemberRow
     let onOpenProfile: (@MainActor (String) -> Void)?
+    let menu: @MainActor (DialogPlace) -> BusinessTeamMemberMenu
     let onOverflow: () -> Void
 
     var body: some View {
@@ -377,6 +368,7 @@ private struct MemberRowCard: View {
             Spacer(minLength: Spacing.s2)
             if row.canManage {
                 OverflowButton(label: row.name, action: onOverflow)
+                    .dialogsOpenHere { $0.modifier(menu(.button(row.id))) }
             }
         }
         .padding(Spacing.s3)

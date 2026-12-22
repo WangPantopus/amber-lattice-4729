@@ -28,9 +28,10 @@ struct BusinessSchedulingSettingsView: View {
             BizTopBar(title: "Booking") { dismiss() }
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .overlay(alignment: .top) { savedToast }
+        .overlay(alignment: .top) { savedToast.besideFold() }
         .task { await model.load() }
         .sheet(isPresented: $model.showTimezoneSheet) {
             TimezoneSelectorSheet(
@@ -78,7 +79,7 @@ struct BusinessSchedulingSettingsView: View {
 
                 Color.clear.frame(height: Spacing.s8)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s2)
         }
     }
@@ -478,12 +479,15 @@ private struct BizSettingsSkeleton: View {
     /// rows, each row a 32×32 disc + two stacked text shimmers in a card.
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                shimGroup(rows: 1)
-                shimGroup(rows: 4)
-                shimGroup(rows: 2)
+            // In the settings' two columns where the screen holds them; elsewhere one column in this order.
+            WideColumns {
+                shimGroup(rows: 1).schedulingSection(.leading, order: 0)
+                shimGroup(rows: 4).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                shimGroup(rows: 2).schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                SchedulingSplitOnly { shimGroup(rows: 2).padding(.top, Spacing.s3) }
+                    .schedulingSection(.trailing, order: 3, isFirst: true)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s4)
         }
     }

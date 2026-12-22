@@ -76,12 +76,19 @@ final class PlanChecksModel {
 
     func load() async {
         do {
-            list = try await api.request(PlansEndpoints.checks(planId: planId))
+            try await show(api.request(PlansEndpoints.checks(planId: planId)))
             phase = .loaded
         } catch is CancellationError {
         } catch {
             if list == nil { phase = .error(PlanErrors.sentence(for: error)) }
         }
+    }
+
+    /// The list as read. New totals are told to the plan, which shows them too and can be open beside the list.
+    private func show(_ fresh: PlanChecksListDTO) {
+        let changed = list.map { $0.totals != fresh.totals } ?? false
+        list = fresh
+        if changed { PlansStoreReads.changed(planId: planId) }
     }
 
     /// "Send a check": the amount on the bill and, with a deal on the bill, the part it doesn't cover. Nil when sent.
@@ -118,9 +125,9 @@ final class PlanChecksModel {
             cents = part
         }
         do {
-            list = try await api.request(
+            try await show(api.request(
                 PlansEndpoints.refundCheck(planId: planId, checkId: check.id, PlanCheckRefundBody(amountCents: cents))
-            )
+            ))
             toast = "Refund sent"
             return nil
         } catch {

@@ -53,12 +53,13 @@ private struct MailListKeyButtons<Row: Hashable>: View {
     let open: @MainActor (Row) -> Void
     @Environment(\.openMailPieceId) private var openPieceId
     @Environment(\.mailListTakesKeys) private var takesKeys
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         let rows = rows()
         ZStack {
             // While anything is typed (a note beside the Mailbox, the Vault's search) the keys are the text's.
-            if takesKeys, !TextEditingState.shared.isEditing {
+            if takesKeys, !TextEditingState.shared.isEditing(in: sceneID) {
                 Color.clear
                     .arrowKeysMove(selection: place(in: rows), through: rows, scrollingWith: proxy) { target in
                         // The piece already open beside the list isn't opened again.
@@ -83,11 +84,14 @@ private struct MailListKeyButtons<Row: Hashable>: View {
 }
 
 extension MailboxRootViewModel {
-    /// The mail on show, top to bottom, as ↑ ↓ go through it: what was sent, or this tab's pieces and the Vault's
-    /// matches or archived mail.
+    /// The mail ↑ ↓ go through: none while an offer or the Earn wallet is open beside the Mailbox, where ↩ would put a
+    /// piece in its place.
     var mailInOrder: [String] {
-        // An offer or the Earn wallet is open beside the Mailbox: ↩ would put a piece in its place.
-        guard openOffer == nil, !showsEarnWallet else { return [] }
+        openOffer == nil && !showsEarnWallet ? mailOnShow : []
+    }
+
+    /// The mail on show, top to bottom: what was sent, or this tab's pieces and the Vault's matches or archived mail.
+    var mailOnShow: [String] {
         if showsSent {
             guard case .loaded = sent.state else { return [] }
             return (sent.waiting + sent.days.flatMap(\.pieces)).map(\.id)
@@ -124,16 +128,18 @@ private struct MailEscape: ViewModifier {
     let title: String
     let dropsWords: Bool
     let close: @MainActor () -> Void
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.closesOnEscape(title, enabled: TextEditingState.shared.isEditing || !dropsWords) {
-            if TextEditingState.shared.isEditing { Keyboard.close() } else { close() }
+        content.closesOnEscape(title, enabled: TextEditingState.shared.isEditing(in: sceneID) || !dropsWords) {
+            if TextEditingState.shared.isEditing(in: sceneID) { Keyboard.close() } else { close() }
         }
     }
 }
 
 extension View {
-    /// A piece's row under an iPad's pointer and ↑ ↓: tinted a little around the piece, more while the keys are on it.
+    /// A piece's row under an iPad's pointer and ↑ ↓: tinted a little around the piece, more while the keys are on it. The
+    /// Mailbox stays at the rows in view when it is laid out anew (`MailboxPlaceKeeper`).
     func mailRowEffects(id: String) -> some View {
         modifier(MailRowEffects(id: id))
     }
@@ -152,6 +158,7 @@ private struct MailRowEffects: ViewModifier {
                 .pointerRowHover(cornerRadius: Radii.md)
                 // Drawn past the row's edges, so the row keeps its size and place.
                 .padding(-Self.around)
+                .modifier(MailRowInView(id: id))
         } else {
             content
         }

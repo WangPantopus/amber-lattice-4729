@@ -92,6 +92,7 @@ struct PulsePageCardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .pointerTextRowHover()
         .onTapGesture(perform: onOpen)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(card.accessibilityLabel)
@@ -104,6 +105,7 @@ struct PulsePageCardView: View {
             Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextSecondary)
                 .frame(width: 32, height: 32)
                 .hitArea(horizontal: 6, vertical: 6)
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Post options")
@@ -129,6 +131,7 @@ struct PulsePageCardView: View {
                     .background(card.actionDone ? Theme.Color.primarySolid : Theme.Color.appSurface)
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(card.actionDone ? Color.clear : Theme.Color.appBorderStrong, lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .disabled(isPending)

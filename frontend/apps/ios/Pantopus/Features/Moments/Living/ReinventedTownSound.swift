@@ -77,6 +77,8 @@ final class ReinventedTownSound {
     @ObservationIgnored private var left: (any NSObjectProtocol)?
     /// The window Listen was tapped in.
     @ObservationIgnored private weak var window: UIWindowScene?
+    /// The map it listens to: that window's.
+    @ObservationIgnored private weak var living: ReinventedLivingMap?
 
     private init() {
         // Its window put away (with one window, the app left: iOS stops the sound): listening ends with it instead of the
@@ -104,9 +106,13 @@ final class ReinventedTownSound {
     private func start() {
         listening = true
         window = AppScenes.current
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        if let region = ReinventedLivingMap.shared.region { moved(region: region, time: ReinventedLivingMap.shared.time) }
+        let map = ReinventedLivingMap.current
+        living = map
+        if !MomentsVoiceAudio.isRecording {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
+        if let region = map.region { moved(region: region, time: map.time, on: map) }
     }
 
     func stop() {
@@ -126,8 +132,8 @@ final class ReinventedTownSound {
     }
 
     /// The map moved (its answer came): plays the sound nearest its middle, if it isn't the one playing.
-    func moved(region: MKCoordinateRegion, time: String) {
-        guard listening else { return }
+    func moved(region: MKCoordinateRegion, time: String, on map: ReinventedLivingMap) {
+        guard listening, map === living else { return }
         reading?.cancel()
         reading = Task { [weak self] in
             let read: ReinventedTownSoundsAnswer? = try? await APIClient.shared.request(ReinventedEndpoints.sounds(region, time: time))
@@ -172,6 +178,7 @@ struct ReinventedListenButton: View {
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(town.listening ? Theme.Color.primarySolid : Theme.Color.appSurface))
                 .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: town.listening ? 0 : 1))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(town.listening ? "Stop listening to the town" : "Listen to the town")
