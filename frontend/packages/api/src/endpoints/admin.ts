@@ -2,7 +2,7 @@
 // ADMIN ENDPOINTS — Platform admin operations
 // ============================================================
 
-import apiClient, { get, post } from '../client';
+import apiClient, { del, get, post, put } from '../client';
 import type { ClaimReviewApproval } from './homeOwnership';
 
 export interface AdminClaim {
@@ -564,4 +564,155 @@ export async function approveAroundSource(
 
 export async function rejectAroundSource(id: string): Promise<{ source: AroundSource }> {
   return post(`/api/admin/around-sources/sources/${encodeURIComponent(id)}/reject`, {});
+}
+
+// ---------- The business map's review queue (/app/admin/listings) ----------
+
+/** One listing as its source has it today, without any correction of ours. */
+export interface AdminListing {
+  id: string;
+  name: string;
+  category: string | null;
+  street: string | null;
+  city: string | null;
+  state: string | null;
+  zipcode: string | null;
+  lat: number | null;
+  lng: number | null;
+  phone_e164: string | null;
+  website: string | null;
+  source_label: string | null;
+  source_date: string | null;
+  open_status: string | null;
+  serves_area: boolean;
+}
+
+export interface ListingLookupResult extends AdminListing {
+  hidden: boolean;
+  claimed: boolean;
+  corrected: boolean;
+}
+
+/** What an admin sends to correct a listing. A field left out keeps the listing's own value. */
+export interface ListingCorrection {
+  name?: string;
+  street?: string;
+  city?: string;
+  state?: string;
+  zipcode?: string;
+  /** Left out with an address, the server places it from the address records. */
+  lat?: number;
+  lng?: number;
+  serves_area?: boolean;
+  phone_e164?: string;
+  website?: string;
+  note?: string;
+  /** The admin's word that an address our records call a home is a public storefront or office. */
+  confirm_storefront?: boolean;
+}
+
+export interface ListingOverride {
+  pantopus_id: string;
+  name: string | null;
+  street: string | null;
+  city: string | null;
+  state: string | null;
+  zipcode: string | null;
+  lat: number | null;
+  lng: number | null;
+  serves_area: boolean | null;
+  phone_e164: string | null;
+  website: string | null;
+  source: 'admin' | 'report' | 'website_verified';
+  source_report_id: string | null;
+  note: string | null;
+  updated_at: string | null;
+  updated_by: string | null;
+  listing?: AdminListing | null;
+}
+
+export type ListingReportKind = 'closed' | 'wrong_place' | 'not_a_business' | 'duplicate' | 'remove_my_listing' | 'other';
+export type ListingReportStatus = 'open' | 'accepted' | 'rejected';
+
+export interface ListingReport {
+  id: string;
+  pantopus_id: string;
+  /** Null when the account that sent it is gone. */
+  reporter_user_id: string | null;
+  kind: ListingReportKind;
+  note: string | null;
+  status: ListingReportStatus;
+  created_at: string;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  /** On an open report, a correction that waits for a decision. */
+  override: ListingOverride | null;
+  listing: AdminListing | null;
+}
+
+export async function getListingReports(status: ListingReportStatus = 'open'): Promise<{ reports: ListingReport[] }> {
+  return get('/api/admin/business-listing-reports', { status });
+}
+
+export async function acceptListingReport(id: string, override?: ListingCorrection): Promise<{ report: ListingReport; override?: ListingOverride }> {
+  return post(`/api/admin/business-listing-reports/${encodeURIComponent(id)}/accept`, override ? { override } : {});
+}
+
+export async function rejectListingReport(id: string): Promise<{ report: ListingReport }> {
+  return post(`/api/admin/business-listing-reports/${encodeURIComponent(id)}/reject`, {});
+}
+
+/** Undoes an accept or a reject: the report waits again and nothing it did stays live. */
+export async function reopenListingReport(id: string): Promise<{ report: ListingReport }> {
+  return post(`/api/admin/business-listing-reports/${encodeURIComponent(id)}/reopen`, {});
+}
+
+export async function getListingOverrides(): Promise<{ overrides: ListingOverride[] }> {
+  return get('/api/admin/business-listing-overrides', { limit: 200 });
+}
+
+export async function findListings(params: { q: string; city?: string; state?: string }): Promise<{ listings: ListingLookupResult[] }> {
+  return get('/api/admin/business-listing-overrides/lookup', params);
+}
+
+export async function saveListingOverride(pantopusId: string, override: ListingCorrection): Promise<{ override: ListingOverride }> {
+  return put(`/api/admin/business-listing-overrides/${encodeURIComponent(pantopusId)}`, { override });
+}
+
+export async function deleteListingOverride(pantopusId: string): Promise<{ deleted: boolean }> {
+  return del(`/api/admin/business-listing-overrides/${encodeURIComponent(pantopusId)}`);
+}
+
+export type ListingSubmissionStatus = 'open' | 'approved' | 'rejected' | 'superseded';
+
+export interface ListingSubmission {
+  id: string;
+  pantopus_id: string;
+  name: string;
+  category_group: string;
+  category: string | null;
+  street: string;
+  city: string;
+  state: string;
+  zipcode: string;
+  lat: number;
+  lng: number;
+  phone_e164: string | null;
+  website: string | null;
+  note: string | null;
+  status: ListingSubmissionStatus;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export async function getListingSubmissions(status: ListingSubmissionStatus = 'open'): Promise<{ submissions: ListingSubmission[] }> {
+  return get('/api/admin/business-listing-submissions', { status, limit: 200 });
+}
+
+export async function approveListingSubmission(id: string): Promise<{ submission: ListingSubmission }> {
+  return post(`/api/admin/business-listing-submissions/${encodeURIComponent(id)}/approve`, {});
+}
+
+export async function rejectListingSubmission(id: string): Promise<{ submission: ListingSubmission }> {
+  return post(`/api/admin/business-listing-submissions/${encodeURIComponent(id)}/reject`, {});
 }
