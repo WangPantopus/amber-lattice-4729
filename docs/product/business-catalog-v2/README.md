@@ -1,6 +1,6 @@
 # Business Catalog v2: Accuracy, Coverage & High-Performance Serving
 
-December 21, 2026 · **Status: Steps 1, 1.5, 2, 3, 4, 6a, 6b, and 7a are merged on `dev` (9 PRs); see [06-handoff-and-status.md](06-handoff-and-status.md) for remaining founder/legal-gated tracks.**
+December 22, 2026 · **Status: Steps 1 to 7 are built and merged on `dev`; Step 8 stays a decision for later. Nothing of it is in production yet: [06-handoff-and-status.md](06-handoff-and-status.md) has every PR and the founder's steps.**
 
 This folder defines the next phase of Pantopus's business catalog and business discovery map: eliminating stale or displaced addresses, surpassing Uber / Uber Eats and other open map providers on local business breadth and freshness, and re-engineering the serving/caching layer for low latency, high efficiency, high availability, and horizontal scalability.
 
@@ -21,7 +21,7 @@ It builds directly on:
 | [03-serving-caching-and-reliability.md](03-serving-caching-and-reliability.md) | Concrete performance SLOs, worker-pool concurrency, versioned snapshot push, L0/L1/L2 caching + single-flight coalescing, local SSD mirror for OSM, 100 GB swap sizing, fail-open matrix, observability & load-test merge gate |
 | [04-build-plan-and-step-specs.md](04-build-plan-and-step-specs.md) | Step-by-step execution playbook (Steps 1 through 8 + Step 1.5), PR boundaries, exact files touched, algorithmic rules, edge cases, effort estimates, and "Done When" verification checklists |
 | [05-session-briefs.md](05-session-briefs.md) | Ready-to-paste kickoff briefs for engineers / parallel sessions, one per step, with standing rules, file ownership, and acceptance gates |
-| [06-handoff-and-status.md](06-handoff-and-status.md) | Live status ledger (9 merged PRs on `dev`), founder infra/rollout checklist, remaining gated tracks (Step 5, Step 7b, Step 8), and next-session kickoff guide |
+| [06-handoff-and-status.md](06-handoff-and-status.md) | Every merged PR, what was checked and how, the founder's steps, and what is left for later |
 
 ---
 
@@ -48,7 +48,7 @@ All recommendations in this folder are grounded in live measurements of Overture
 3. Zero L1/HTTP caching or in-flight request coalescing on map tiles, bubbles, or listing cards.
 4. OSM `venues.bin` fetches live HTTPS byte ranges from **GitHub Releases** on cache miss (`placesIndex.js`) — a latency & availability SPOF.
 5. Undersized SQLite cache (`16 MB`, `mmap 256 MB`) and un-warmed cold page cache on monthly file swaps.
-6. 30 GB API EBS volume cannot hold 2× atomic swap copies once Foursquare grows `catalog.sqlite` to ~16–22 GB.
+6. The 30 GB planned for the API server's catalog volume cannot hold 2× atomic swap copies once Foursquare grows `catalog.sqlite` to ~16–22 GB. (Production has had 80 GB since December 9: enough for one change at a time, about 60 GB then.)
 7. `exclusions.invalidate()` is process-local only (up to 60 s drift across instances).
 
 ---
@@ -57,14 +57,14 @@ All recommendations in this folder are grounded in live measurements of Overture
 
 | Step | Deliverable | Status on `dev` | Blocker / Next Action |
 | --- | --- | --- | --- |
-| **Step 1** | Freshness-aware merge rules (`build.cjs`) + Foursquare OS Places activation | **Code merged (`#6415`)** | Founder adds free `FSQ_PORTAL_TOKEN` secret & triggers catalog publish on `master`. |
-| **Step 1.5** | Worker pool, versioned `ex` snapshot push, SQLite tuning, pre-swap warmup, Prometheus metrics, load-test gate, 100 GB gp3 volume | **Code merged (`#6423`)** | Founder resizes API EC2 EBS gp3 volume to >=100 GB before Foursquare national publish. |
-| **Step 2** | Actionable `wrong_place` overrides + L1 LRU / `singleFlight` / Postgres `LISTEN/NOTIFY` invalidation + HTTP `ETag` | **Merged (`#6432`)** | Optional Web admin UI for entering overrides; live real-app verification on staging. |
+| **Step 1** | Freshness-aware merge rules (`build.cjs`) + Foursquare OS Places activation | **Code merged (`#6415`)** | Founder decides about Foursquare's old entries first ([06](06-handoff-and-status.md), end of section 4), then adds the free `FSQ_PORTAL_TOKEN` secret & triggers catalog publish on `master`. |
+| **Step 1.5** | Worker pool, versioned `ex` snapshot push, SQLite tuning, pre-swap warmup, Prometheus metrics, load-test gate, 100 GB gp3 volume | **Code merged (`#6423`)**, optional shared cache (`#6616`) | Production's 80 GB volume holds one change at a time even with Foursquare; 100 GB would leave room for a second build within a day. The shared cache waits for a second API server. |
+| **Step 2** | Actionable `wrong_place` overrides + L1 LRU / `singleFlight` / Postgres `LISTEN/NOTIFY` invalidation + HTTP `ETag` | **Merged (`#6432`)**, admin pages (`#6473`) | None. Reports, suggestions and corrections are answered at `/app/admin/listings`. |
 | **Step 3** | Read-time OSM storefront fallback layer + local SSD/S3 mirror for `venues.bin` (off GitHub Releases) | **Merged (`#6433`)** | Run `places-index.yml` (`publish: true`) on `master` after promotion to seed S3 mirror. |
-| **Step 4** | Build-time Address Registry (NAD) validation, bad-pin snapping & ghost-duplicate collapsing | **Merged (`#6434`)** | Founder sets `PROPERTY_INDEX_*` vars/secrets and runs `address-registry.yml` compact export. |
-| **Step 5** | Pin verified commercial storefronts from public permits & inspections (with 5-gate privacy firewall) | **Pending** | Founder/legal sign-off on unclaimed commercial registry pins & no-label portals. |
-| **Step 6** | Community loop: neighbor "Add a missing business" (`#6438`) + Wave 4 sole-proprietor conversion prompts (`#6440`) | **Merged (`#6438`, `#6440`)** | Optional Web admin queue UI for submissions; live real-app verification on staging. |
-| **Step 7** | Website `schema.org` JSON-LD verification (7a: WDC bulk join; 7b: targeted polite fetcher reusing `businessEnrichment`) | **7a merged (`#6435`)** / **7b pending** | 7a: set `WDC_PARQUET_S3_URI`. 7b: lawyer sign-off ([07-data-design.md](../business-graph/07-data-design.md)). |
+| **Step 4** | Build-time Address Registry (NAD) validation, bad-pin snapping & ghost-duplicate collapsing | **Merged (`#6434`, `#6485`)** | The address registry's first run from `master` after the promotion writes its files (monthly on the 24th, or by hand). Its settings are there, for `master` only (`#6872`). |
+| **Step 5** | Pin verified commercial storefronts from public permits & inspections (with 5-gate privacy firewall) | **Merged (`#6568`)** | Legal sign-off given December 21. Needs Step 4's files: a permit is pinned only where the address registry places it. |
+| **Step 6** | Community loop: neighbor "Add a missing business" (`#6438`) + Wave 4 sole-proprietor conversion prompts (`#6440`) | **Merged (`#6438`, `#6440`)**; a claimed business refreshes its file from its website (6c: `#6610`, phones `#6845`) | Square and Toast sync needs a developer account and an agreement with each. |
+| **Step 7** | Website `schema.org` JSON-LD verification (7a: WDC bulk join; 7b: targeted polite fetcher reusing `businessEnrichment`) | **7a merged (`#6435`)**, **7b merged (#6771)** | 7a: set `WDC_PARQUET_S3_URI`. 7b: none; lawyer sign-off given December 21, runs every night for WA and OR. |
 | **Step 8** | Optional commercial POI benchmark (Foursquare Commercial / Data Axle / SafeGraph / TomTom) | **Deferred decision gate** | Re-benchmark only after Steps 1–7a (+ Step 5) are live in target metros; requires spend approval. |
 
 ---

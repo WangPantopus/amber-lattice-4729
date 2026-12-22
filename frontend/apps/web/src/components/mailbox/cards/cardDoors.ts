@@ -57,6 +57,14 @@ import { cardEntry } from './cardKind';
 
 export { cardEntry };
 
+const NO_OCCASIONS: NonNullable<HolidayCards['occasions']> = [];
+/** The other days' cards (cardOccasions) that can be made now: they don't close when the season's cards do. */
+export function useOccasionCards(): NonNullable<HolidayCards['occasions']> {
+  const on = launchFeatures.holidayCards && launchFeatures.mailbox && launchFeatures.cardTable;
+  const { data } = useHolidayCards({ enabled: on });
+  return (on && data?.occasions) || NO_OCCASIONS;
+}
+
 // The app's chrome (the tab and the sidebar) asks less often than the Mail screen does.
 const CHROME_STALE_MS = 5 * 60_000;
 

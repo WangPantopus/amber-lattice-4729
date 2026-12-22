@@ -107,7 +107,7 @@ Every key incorporates `catalog.release` + `ex.version` so monthly swaps and adm
   - `registries.sqlite`: ~5–8 GB
   - `venues.bin` + `venues-manifest.json`: ~0.5–1.0 GB
   - **2× headroom for 24-hour atomic swap:** ~55–65 GB peak.
-- **Volume target:** Resize `/var/lib/pantopus/business-catalog` from 30 GB to **100 GB gp3 EBS** (3,000 IOPS, 250 MB/s throughput; ~$8/mo).
+- **Volume target:** `/var/lib/pantopus/business-catalog` at **100 GB gp3 EBS** once Foursquare is in. Production has had 80 GB since December 9 (30 GB was planned before), which holds one change at a time but not a second build within a day (3,000 IOPS, 250 MB/s throughput; ~$8/mo).
 - **Fast autoscaling boot:** Support parallel S3 range download in `watcher.js` (or AZ-local pre-warmed EBS snapshot) so a brand-new API instance boots serving the catalog in **<60 s**.
 
 ### 5.2 Local SSD Mirror for OSM `venues.bin` (Eliminate GitHub Releases SPOF)

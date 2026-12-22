@@ -30,14 +30,16 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { isMissingName } from '@/components/profile/NamePrompt';
 import { launchFeatures } from '@/lib/featureFlags';
 import CardLinkScene, { cardLinkStyles as table, type CardLinkSceneFront } from './cards/CardLinkScene';
+import CardDay from './cards/CardDay';
 import NewYearNight from './cards/NewYearNight';
 import { PaperFront } from './cards/CardPaper';
-import CardTable, { type TableMenuItem } from './cards/CardTable';
+import CardTable, { preloadTable, type TableMenuItem } from './cards/CardTable';
 import { firstNameOf } from './cards/cardArt';
 import { travelCameLine } from './cards/TravelPostmarks';
 import { markCardClaimPath } from './cards/cardNoticeHold';
 import { rememberCardTo } from './cards/guestCards';
 import { CardStripContext, cardKindName, cardStrip, isCreamCard } from './cards/cardKind';
+import { occasionWords } from './cards/cardOccasions';
 
 type Letter = EscrowedMailView['mail'];
 
@@ -60,7 +62,7 @@ type ViewState =
    */
   | { phase: 'ready'; letter: Letter; improved: boolean; readAt: number };
 
-/** The reader's time zone: a New Year card opens at midnight there. */
+/** The reader's time zone: a card for another day opens by the clock there. */
 const timeZoneHere = (): string | undefined => {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; }
 };
@@ -779,13 +781,13 @@ export function CardLinkMissing({ answered }: { answered: boolean }) {
   );
 }
 
-export default function OpenLetterView({ mailId, token, isCard = false, night = false }: {
+export default function OpenLetterView({ mailId, token, isCard = false, day = null }: {
   mailId: string;
   token: string;
   /** The server already knows it's a card on the table (launch key card_table): it starts on the table. */
   isCard?: boolean;
-  /** ...and that it's a New Year card: it starts on its night street (NewYearNight). */
-  night?: boolean;
+  /** ...and that it's a card for another day (`birthday`, `new_year`): it starts on that day's own page (CardDay, NewYearNight). */
+  day?: string | null;
 }) {
   const router = useRouter();
   const signedIn = useSignedIn();
@@ -810,6 +812,8 @@ export default function OpenLetterView({ mailId, token, isCard = false, night = 
   // Guest card opening before sign-up (POST /api/mailbox/claim/:mailId/open): full tactile CardTable right in browser.
   const [guestCard, setGuestCard] = useState<GuestOpenCardResponse | null>(null);
   const [guestTableOpen, setGuestTableOpen] = useState(false);
+  // ...and it has faded in over the card's page.
+  const [guestTableShown, setGuestTableShown] = useState(false);
   const [guestOpenedOnce, setGuestOpenedOnce] = useState(false);
   const [openingGuest, setOpeningGuest] = useState(false);
   const [guestOpenError, setGuestOpenError] = useState<string | null>(null);
@@ -899,7 +903,7 @@ export default function OpenLetterView({ mailId, token, isCard = false, night = 
   // Came in by a card (Growth G6.1): kept on this device, so nothing asks this person for a home address unprompted.
   const cardArrival = state.phase === 'ready' && Boolean(state.letter.card);
   useEffect(() => { if (cardArrival) stampEntryIntent('card'); }, [cardArrival]);
-  // A New Year card is never saved, so it asks nothing of an account: reading the profile with a sign-in that has run out
+  // A card for another day is never saved, so it asks nothing of an account: reading the profile with a sign-in that has run out
   // would send its reader to the sign-in page instead of their card.
   const webOnly = state.phase === 'ready' && Boolean(state.letter.card?.web_only);
   useEffect(() => {
@@ -936,7 +940,7 @@ export default function OpenLetterView({ mailId, token, isCard = false, night = 
     }
   };
 
-  // A New Year card, opened here and nowhere else (NewYearNight): never saved to a mailbox.
+  // A card for another day, opened here and nowhere else (CardDay, NewYearNight): never saved to a mailbox.
   const reread = async () => {
     try {
       const res = await api.mailCompose.getEscrowedMailPublic(mailId, token, timeZoneHere());
@@ -946,9 +950,12 @@ export default function OpenLetterView({ mailId, token, isCard = false, night = 
       if (code !== 'UNAVAILABLE') setState({ phase: 'closed', code, card: true, said: serverWords(err) });
     }
   };
-  const openNight = async () => {
+  // `played`: its page has shown it being opened (the candle is out), so it comes out onto the table already open.
+  const openDay = async (played: Promise<void> | null = null) => {
     if (openingGuest) return;
+    setGuestTableShown(false);
     if (guestCard) { setStraight(false); setGuestReplay((n) => n + 1); setGuestTableOpen(true); return; }
+    setStraight(played !== null);
     setOpeningGuest(true);
     setGuestOpenError(null);
     try {
@@ -960,6 +967,8 @@ export default function OpenLetterView({ mailId, token, isCard = false, night = 
       }
       if (opened.card.sealed) await reread();
       else {
+        // With its picture ready, so it's there as the table comes.
+        if (played) await Promise.all([played, preloadTable(opened.card.envelope, opened.card.design)]);
         setGuestCard(opened);
         setGuestTableOpen(true);
         setGuestOpenedOnce(true);
@@ -988,6 +997,8 @@ export default function OpenLetterView({ mailId, token, isCard = false, night = 
       setKeepIntent(null);
       setState({ phase: 'closed', code: 'MAIL_WITHDRAWN', card: true, said: 'Thank you. This card is closed.' });
     } catch (err: unknown) {
+      // Said on the card's page: the table, if it was reported from there, would cover it.
+      setGuestTableOpen(false);
       setGuestOpenError(serverWords(err) ?? 'Couldn’t send your report just now. Check your connection and try again.');
     }
     setReporting(false);
@@ -1062,7 +1073,7 @@ export default function OpenLetterView({ mailId, token, isCard = false, night = 
   };
 
   if (state.phase === 'loading' || (taken && checkingTaken)) {
-    if (launchFeatures.cardTable && isCard && night) return <NewYearNight letter={null} />;
+    if (launchFeatures.cardTable && isCard && day) return day === 'new_year' ? <NewYearNight letter={null} /> : <CardDay kind={day} letter={null} />;
     if (launchFeatures.cardTable && isCard) {
       return (
         <CardLinkScene>
@@ -1150,42 +1161,38 @@ export default function OpenLetterView({ mailId, token, isCard = false, night = 
     const first = firstNameOf(letter.senderName);
     const { send } = card;
     const sendOne = send ? () => { rememberCardTo(letter.senderName); router.push(send); } : undefined;
-    if (guestTableOpen && guestCard) {
-      return (
-        <CardTable
-          card={guestCard.card}
-          improved={improved}
-          note={guestCard.note}
-          fromName={guestCard.senderName}
-          toName={guestCard.toName || 'You'}
-          mailedOn={guestCard.mailedOn}
-          replay={guestReplay}
-          closeLabel="Close card"
-          menu={[
-            { label: 'Open it again', onSelect: () => setGuestReplay((n) => n + 1) },
-            ...(sendOne ? [{ label: `Send ${first} one back`, onSelect: sendOne }] : []),
-            { label: 'Report this card', onSelect: () => { void report(); } },
-          ]}
-          sendBack={sendOne ? { label: `Send ${first} one back`, short: 'Send one back', onSelect: sendOne } : null}
-          onClose={() => setGuestTableOpen(false)}
-        />
-      );
-    }
-    return (
-      <NewYearNight
-        letter={letter}
-        readAt={state.readAt}
-        reminderHref={`/c/${encodeURIComponent(token)}/reminder?tz=${encodeURIComponent(timeZoneHere() ?? '')}`}
-        opening={openingGuest}
-        openedOnce={guestOpenedOnce}
-        problem={guestOpenError}
-        reporting={reporting}
-        onOpen={() => void openNight()}
-        onReport={() => void report()}
-        onSend={sendOne}
-        onStale={() => void reread()}
+    const kind = card.kind ?? '';
+    const back = sendOne ? occasionWords(kind)?.back?.(first) ?? `Send ${first} one back` : null;
+    const onTable = guestTableOpen && guestCard ? (
+      <CardTable
+        card={guestCard.card}
+        improved={improved}
+        note={guestCard.note}
+        fromName={guestCard.senderName}
+        toName={guestCard.toName || 'You'}
+        mailedOn={guestCard.mailedOn}
+        startOnTable={straight}
+        over={straight}
+        onShown={() => setGuestTableShown(true)}
+        replay={guestReplay}
+        closeLabel="Close card"
+        menu={[
+          { label: 'Open it again', onSelect: () => setGuestReplay((n) => n + 1) },
+          ...(sendOne && back ? [{ label: back, onSelect: sendOne }] : []),
+          { label: 'Report this card', onSelect: () => { void report(); } },
+        ]}
+        sendBack={sendOne && back ? { label: back, short: back.startsWith('Send ') ? 'Send one back' : back, onSelect: sendOne } : null}
+        onClose={() => setGuestTableOpen(false)}
       />
-    );
+    ) : null;
+    const page = {
+      letter, readAt: state.readAt, opening: openingGuest, openedOnce: guestOpenedOnce, problem: guestOpenError, reporting, onSend: sendOne,
+      reminderHref: `/c/${encodeURIComponent(token)}/reminder?tz=${encodeURIComponent(timeZoneHere() ?? '')}`,
+      onReport: () => void report(), onStale: () => void reread(),
+    };
+    if (kind === 'new_year') return onTable ?? <NewYearNight {...page} onOpen={() => void openDay()} />;
+    // The page stays under the table: the card comes over the candle's smoke, and closing it finds everything as it was.
+    return <><CardDay {...page} kind={kind} covered={onTable !== null} hidden={onTable !== null && guestTableShown} onOpen={(played) => void openDay(played)} />{onTable}</>;
   }
 
   if (launchFeatures.cardTable && card) {

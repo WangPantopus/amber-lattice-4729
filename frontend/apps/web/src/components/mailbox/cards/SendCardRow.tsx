@@ -6,17 +6,16 @@
 // arrives. Nothing shows while cards are off, closed or still loading; every
 // other way in to a card follows this row's rule (cardDoors useOpenCards). On
 // a day with no mail the top card invites you instead, and this row steps
-// aside (TABCARD 2b). Under it, while another day's cards can be made (New
-// Year's), the way to their page.
+// aside (TABCARD 2b). Under it, one row for the other days' cards, which stays
+// all year: the next holiday's while it's near, else the way to all of them.
 // ============================================================
 
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import type { HolidayCards } from '@pantopus/api';
 import { CARD_PAPER, CARD_PAPER_HOVER, CARD_PAPER_QUIET, CARD_PAPER_TEXT, cardPicture, shortDay, WAX } from './cardArt';
-import { launchFeatures } from '@/lib/featureFlags';
-import { cardEntry, useEmptyDayCard, useOpenCards } from './cardDoors';
-import { dayBeginsHere, occasionWords } from './cardOccasions';
+import { cardEntry, useEmptyDayCard, useOccasionCards, useOpenCards } from './cardDoors';
+import { dayFromHere, dayOpensHere, occasionWords } from './cardOccasions';
 
 const FAN = ['christmas-2026-01', 'christmas-2026-08', 'christmas-2026-15'];
 
@@ -44,22 +43,27 @@ const ROW = `mx-3 mt-3 flex items-center gap-3 rounded-xl px-3.5 py-3 transition
 export default function SendCardRow() {
   const data = useOpenCards();
   const emptyDay = useEmptyDayCard();
-  if (!data) return null;
+  const occasions = useOccasionCards();
   return (
     <>
-      {emptyDay ? null : <CardRow data={data} />}
-      {launchFeatures.cardTable ? data.occasions?.map((occasion) => <OccasionRow key={occasion.kind} {...occasion} />) : null}
+      {data && !emptyDay ? <CardRow data={data} /> : null}
+      {occasions.length ? <OccasionRow occasions={occasions} /> : null}
     </>
   );
 }
 
-/** Another day's cards (cardOccasions), made on their own page and handed on by link. */
-function OccasionRow({ kind, slug, sealed_day: day }: { kind: string; slug: string; sealed_day: string | null }) {
-  const words = occasionWords(kind);
+/** A holiday this many days away has the row to itself. */
+const NEAR_DAYS = 21;
+/** The other days' cards (cardOccasions), each made on its own page and handed on by link. */
+function OccasionRow({ occasions }: { occasions: NonNullable<HolidayCards['occasions']> }) {
+  const near = occasions.filter((o) => o.sealed_day && o.sealed_day <= dayFromHere(NEAR_DAYS) && Date.now() < dayOpensHere(o.sealed_day))
+    .sort((a, b) => String(a.sealed_day).localeCompare(String(b.sealed_day)))[0];
+  const words = occasionWords(near?.kind) ?? occasionWords(occasions.find((o) => !o.sealed_day && occasionWords(o.kind))?.kind);
   if (!words) return null;
-  const { band } = day && Date.now() < dayBeginsHere(day) ? words.before : words.after;
+  const band = (near && words.band) || { title: 'Cards for any day', line: 'Birthday, thank you, we’ve moved' };
+  const slug = near && words.band ? near.slug : null;
   return (
-    <Link href={`/cards/${slug}`} className={ROW} data-testid={`mailOccasionCards.${slug}`}>
+    <Link href={slug ? `/cards/${slug}` : '/cards'} className={ROW} data-testid={`mailOccasionCards.${slug ?? 'any'}`}>
       <span aria-hidden className="flex w-[62px] flex-shrink-0 justify-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={cardPicture(words.bandPicture, 'thumb')} alt="" className="w-[44px] rounded-[2px] shadow-[0_3px_8px_rgba(60,40,10,0.28)]" style={{ transform: 'rotate(-3deg)' }} />

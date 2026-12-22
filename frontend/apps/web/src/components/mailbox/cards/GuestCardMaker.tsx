@@ -20,8 +20,8 @@ import CardFlip from './CardFlip';
 import { PaperFront, useNoteFit } from './CardPaper';
 import CardTable, { type TableCard } from './CardTable';
 import { SignaturePad } from './cardSignature';
-import { CardStripContext } from './cardKind';
-import { occasionShareWords, occasionWords } from './cardOccasions';
+import { CardStripContext, envelopeArt } from './cardKind';
+import { dayFromHere, occasionShareWords, occasionWords } from './cardOccasions';
 import { readPublicCardDraft, savePublicCardDraft } from './cardDraft';
 import {
   cardToHere, cardsMadeHere, forgetMadeCard, forgetMadeCards, handOn, keepFromName, keepMadeCard, lastFromName, markHandedOn, onMadeCardsChange, plainLink, rememberCardTo, type MadeCard,
@@ -47,12 +47,14 @@ const said = (error: unknown): string | null => {
   return typeof answer?.data?.error === 'string' ? answer.data.error : null;
 };
 /** What goes with a card's link. One for another day, still sealed, also says when it opens. */
-const opensLater = (card: MadeCard): string | null =>
-  (card.opensAt && Date.parse(card.opensAt) > Date.now() ? occasionWords(card.kind)?.seal.opens ?? null : null);
-const shareWords = (card: MadeCard) => {
-  const opens = opensLater(card);
-  return occasionShareWords(card.name ?? (card.design.startsWith('thank-you') ? 'thank-you card' : 'Christmas card'), card.to, opens);
+const opensLater = (card: MadeCard): string | null => {
+  const seal = occasionWords(card.kind)?.seal;
+  return card.opensAt && Date.parse(card.opensAt) > Date.now() && seal ? seal.opens(card.opensDay ?? '') : null;
 };
+const shareWords = (card: MadeCard) =>
+  occasionShareWords(card.name ?? (card.design.startsWith('thank-you') ? 'thank-you card' : 'Christmas card'), card.to, opensLater(card), occasionWords(card.kind)?.share?.(card.address === true));
+/** A new address as it's typed: up to five short lines (the server checks it again). */
+const ADDRESS_MAX = 240;
 
 export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0, occasion = null, beforeDay = false }: {
   design: PublicDesign;
@@ -78,10 +80,14 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   const strip = occasion ? occasion.strip : thanks ? 'THANK YOU' : null;
   // One draft for all of an occasion's pictures, so choosing another keeps what was written.
   const draftKey = occasion ? `occasion-${occasion.kind}` : design.id;
-  // Before its day begins here (the server decides again as the card is made).
-  const canSeal = Boolean(occasion) && beforeDay;
-  const [sealWanted, setSealWanted] = useState(true);
+  // Before its day comes here (the server decides again as the card is made), or a day of its sender's choosing.
+  const picksDay = occasion?.pick_days ?? 0;
+  const canSeal = Boolean(day?.seal) && (beforeDay || picksDay > 0);
+  const [sealWanted, setSealWanted] = useState(!picksDay);
+  const [chosen, setChosen] = useState('');
   const seals = canSeal && sealWanted;
+  const sealedTo = seals ? (picksDay ? chosen : occasion?.sealed_day ?? '') : '';
+  const [address, setAddress] = useState('');
   const [writing, setWriting] = useState(false);
   const [showBack, setShowBack] = useState(true);
   const [note, setNote] = useState('');
@@ -89,7 +95,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   const [from, setFrom] = useState('');
   const [signature, setSignature] = useState<CardSignature | null>(null);
   const [signing, setSigning] = useState(false);
-  const [problem, setProblem] = useState<{ field: 'note' | 'from' | null; text: string } | null>(null);
+  const [problem, setProblem] = useState<{ field: 'note' | 'from' | 'day' | null; text: string } | null>(null);
   const [sealing, setSealing] = useState(false);
   const [made, setMade] = useState<MadeCard | null>(null);
   const [handed, setHanded] = useState<string | null>(null);
@@ -100,19 +106,21 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   const counted = useRef(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const fromBox = useRef<HTMLInputElement>(null);
+  const dayBox = useRef<HTMLInputElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const noteStyle = writingStyle(useNoteFit(note));
 
   useEffect(() => {
     const draft = readPublicCardDraft(draftKey);
     if (draft) setNote(clip(draft.message, NOTE_MAX));
+    if (draft?.address) setAddress(draft.address);
     setTo(draft?.toName || cardToHere());
     setFrom((typed) => typed || lastFromName());
   }, [draftKey]);
   // Kept on this device as it's written, so leaving the page (or the app the link opened in) doesn't lose it.
   useEffect(() => {
-    if (writing && !made) savePublicCardDraft({ designId: draftKey, message: note, toName: to });
-  }, [writing, made, draftKey, note, to]);
+    if (writing && !made) savePublicCardDraft({ designId: draftKey, message: note, toName: to, address });
+  }, [writing, made, draftKey, note, to, address]);
   // Another picture is another card to the server, whatever the words.
   useEffect(() => { requestId.current = null; }, [design.id]);
 
@@ -154,6 +162,16 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
       fromBox.current?.focus();
       return;
     }
+    // An iPhone's own calendar offers every day there is, whatever the box allows.
+    const dayWrong = !seals || !picksDay ? null
+      : !chosen ? 'Pick the day it opens.'
+        : chosen < dayFromHere(1) ? 'Pick a day after today. To send it today, turn that off.'
+          : chosen > dayFromHere(picksDay) ? `Pick a day in the next ${picksDay} days.` : null;
+    if (dayWrong) {
+      setProblem({ field: 'day', text: dayWrong });
+      dayBox.current?.focus();
+      return;
+    }
     keepFromName(from.trim());
     api.recordFunnelEvent('card_table_reached', counting);
     setHanded(null);
@@ -168,9 +186,12 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
         design: design.id, message: note.trim(), from_name: from.trim(), to_name: to.trim() || null, signature,
         time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, request_id: requestId.current,
         ...(occasion ? { occasion: occasion.kind, seal: seals } : {}),
+        ...(picksDay && sealedTo ? { opens_day: sealedTo } : {}),
+        ...(occasion?.address && address.trim() ? { new_address: address } : {}),
       });
       const card: MadeCard = { id: answer.card.id, link: answer.link, keep: answer.keep, design: design.id, to: to.trim(), at: Date.now(),
-        ...(occasion ? { kind: occasion.kind, name: occasion.name, ...(answer.card.opens_at ? { opensAt: answer.card.opens_at } : {}) } : {}) };
+        ...(occasion?.address && address.trim() ? { address: true } : {}),
+        ...(occasion ? { kind: occasion.kind, name: occasion.name, ...(answer.card.opens_at ? { opensAt: answer.card.opens_at, opensDay: sealedTo } : {}) } : {}) };
       keepMadeCard(card);
       savePublicCardDraft({ designId: draftKey, message: '', toName: '' });
       rememberCardTo('');
@@ -219,7 +240,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
         <div className={styles.envelope} aria-hidden="true">
           {/* eslint-disable @next/next/no-img-element */}
           {['env-flap-in.webp', 'env-inside.webp', 'env-pocket-shadow.webp', 'env-pocket.webp'].map((name, i) => (
-            <img key={name} src={`/holiday-cards/table/${thanks || occasion ? 'cream-' : ''}${name}`} alt="" className={i === 0 ? styles.flapIn : undefined} />
+            <img key={name} src={`/holiday-cards/table/${envelopeArt(table)}${name}`} alt="" className={i === 0 ? styles.flapIn : undefined} />
           ))}
           {/* eslint-enable @next/next/no-img-element */}
         </div>
@@ -273,6 +294,14 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
                 </div>
               </div>
             ) : null}
+            {occasion?.address ? (
+              <label className={styles.addressSlip}>
+                <span>Our new address</span>
+                <textarea value={address} rows={3} maxLength={ADDRESS_MAX} autoComplete="street-address" placeholder={'214 Marigold Way\nTampa, FL 33600'}
+                  onChange={(event) => { requestId.current = null; setProblem(null); setAddress(event.target.value); }} data-testid="guestCardAddress" />
+                <small>They see it once they open the card. Leave it out if you’d rather they ask.</small>
+              </label>
+            ) : null}
             <div className={styles.names}>
               <label className={styles.composeField}>
                 <span className={styles.composeLabel}>To</span>
@@ -286,21 +315,37 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
                   onChange={(event) => { requestId.current = null; setProblem(null); setFrom(event.target.value); }} data-testid="guestCardFrom" />
               </label>
             </div>
+            {canSeal && day?.seal ? (
+              <div className={styles.sealBox}>
+                <label className={styles.sealRow}>
+                  <span>
+                    <b>{day.seal.label}</b>
+                    <span>{sealWanted ? day.seal.line : day.seal.off}</span>
+                  </span>
+                  <input type="checkbox" role="switch" checked={sealWanted} data-testid="guestCardSeal"
+                    onChange={(event) => {
+                      requestId.current = null; setProblem(null); setSealWanted(event.target.checked);
+                      // The day to pick opens under it, and may be behind the button at the foot of the screen.
+                      if (event.target.checked) requestAnimationFrame(() => dayBox.current?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+                    }} />
+                </label>
+                {picksDay && sealWanted ? (
+                  <label className={styles.dayRow}>
+                    <span>Their birthday</span>
+                    <span className={styles.dayBox} data-empty={!chosen || undefined}>
+                      <input ref={dayBox} type="date" value={chosen} min={dayFromHere(1)} max={dayFromHere(picksDay)} aria-invalid={problem?.field === 'day' || undefined} className={styles.composeInput}
+                        onChange={(event) => { requestId.current = null; setProblem(null); setChosen(event.target.value); }} data-testid="guestCardDay" />
+                    </span>
+                  </label>
+                ) : null}
+              </div>
+            ) : null}
             <div className={styles.makerRow}>
               <button type="button" className={styles.ghost} onClick={() => { setShowBack(true); setSigning(true); }} data-testid="guestCardSign">
                 {signature ? 'Sign again' : 'Sign it by hand'}
               </button>
               {signature ? <button type="button" className={styles.ghost} onClick={() => { requestId.current = null; setSignature(null); }}>Use my typed name</button> : null}
             </div>
-            {canSeal && day ? (
-              <label className={styles.sealRow}>
-                <span>
-                  <b>{day.seal.label}</b>
-                  <span>{sealWanted ? day.seal.line : day.seal.off}</span>
-                </span>
-                <input type="checkbox" role="switch" checked={sealWanted} onChange={(event) => { requestId.current = null; setSealWanted(event.target.checked); }} data-testid="guestCardSeal" />
-              </label>
-            ) : null}
           </div>
         ) : words}
         <div className={styles.makerBar}>
@@ -312,7 +357,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
         <div className={styles.actions}>
           {writing ? (
             <p className={styles.small}>
-              Next you get a link to send{who ? ` to ${who}` : ''}. We don’t contact anyone, and only people with the link can read it.
+              Next you get a link to send{who ? ` to ${who}` : ''}. We don’t contact anyone. {address.trim() ? 'Anyone with the link can read your address, so send it only to people you’d give it to.' : 'Only people with the link can read it.'}
               {' '}By making a card you agree to the <Link href="/terms">Terms</Link>.
             </p>
           ) : (
@@ -332,13 +377,13 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
       ) : null}
       {sealing ? (
         <CardTable
-          card={{ ...table, signature, ...(seals && day ? { sealed: true, sealed_mark: day.seal.stamp.replace(' until', '\nuntil') } : {}) }}
+          card={{ ...table, signature, ...(sealedTo && day?.seal ? { sealed: true, sealed_mark: day.seal.stamp(sealedTo) } : {}) }}
           note={note.trim()}
           fromName={asSigned(from)}
           toName={who || 'Someone special'}
           improved
           closeLabel={made ? 'Done' : 'Back to writing'}
-          onClose={() => { setSealing(false); if (made) { setMade(null); setWriting(false); setNote(''); setTo(''); setSignature(null); requestId.current = null; } }}
+          onClose={() => { setSealing(false); if (made) { setMade(null); setWriting(false); setNote(''); setTo(''); setAddress(''); setChosen(''); setSignature(null); requestId.current = null; } }}
           sendMoment={{
             firstName: who || 'whoever opens your link',
             onSeal: send,

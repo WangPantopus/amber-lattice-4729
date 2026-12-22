@@ -16,11 +16,11 @@ import travelStyles from './CardTravel.module.css';
 import { cardMood, cardStampFile, cardTrimmedPicture, daysUntil, firstNameOf, postmarkDay, postmarkYear, seededRandom, TABLE_ART, tableEdge, tableTint } from './cardArt';
 import { cardPen } from './cardFont';
 import { playCardSound, preloadCardSounds } from './cardSounds';
-import type { CardKind, CardPhoto, CardSignature, CardVoice, CardTravel } from '@pantopus/api';
+import type { CardEnvelope, CardKind, CardPhoto, CardSignature, CardVoice, CardTravel } from '@pantopus/api';
 import CardPrint, { useCardMediaUrl, type PrintSource } from './CardPrint';
 import { PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
 import { usePhotoStyles } from './photoStyles';
-import { CardStripContext, cardKindName, cardKindTitle, cardStrip, isCreamCard } from './cardKind';
+import { CardStripContext, cardKindName, cardKindTitle, cardStrip, envelopeArt } from './cardKind';
 import { occasionWords } from './cardOccasions';
 import CardGreeting, { spokenLength } from './CardGreeting';
 import { PaperBack, PaperFront, PaperLeaf, useNoteLeaves } from './CardPaper';
@@ -40,6 +40,14 @@ const LETTER_STAMP = art('stamp-peak.webp');
 const ALL_ART = ['env-front.webp', 'env-pocket.webp', 'env-flap-out.webp', 'env-flap-in.webp', 'env-inside.webp', 'env-flap-gold.webp',
   'env-pocket-shadow.webp', 'env-flap-shadow.webp', 'wax-gold.webp', 'wax-gold-cracked.webp', 'postmark-blank.webp', 'table-cloth.webp',
   'light.webp', 'grain.png', 'paper.webp'].map(art);
+
+/** Fetches the table's pictures ahead, for the envelope this card names; a slow connection holds nobody up for more than 4 seconds. */
+export function preloadTable(envelope: string | null | undefined, picture: string | null = null): Promise<unknown> {
+  const set = envelopeArt({ envelope });
+  const all = [...ALL_ART.map((src) => (set ? src.replace(/\/env-([^/]*)$/, `/${set}env-$1`) : src)), ...(picture ? [cardTrimmedPicture(picture)] : [])];
+  const ready = Promise.all(all.map((src) => { const image = new Image(); image.src = src; return image.decode().catch(() => {}); }));
+  return Promise.race([ready, new Promise((late) => { window.setTimeout(late, 4000); })]);
+}
 
 // Snow outside the window (design plan Part 7, nostalgia and Santa): soft specks of shadow drifting down through the
 // patch of window light only, 12-18 in it at a time, 6-9 s each, 10% dark. Fixed, so every visit looks the same.
@@ -81,11 +89,13 @@ export type TableCard = {
   travel?: Pick<CardTravel, 'postmarks' | 'miles' | 'towns'> | null;
   /** A photo card (Wave 4.2): its `photo` is its front, in this frame (or decorated `style`). Null while sealed. */
   front?: { frame: 'heirloom' | 'midnight' | 'arch'; style?: string | null; caption: string | null } | null;
-  /** A thank-you card (Wave 5): what to call it, what it prints under its picture, its cream envelope. */
+  /** A thank-you card (Wave 5) or a card for another day: what to call it, what it prints under its picture, its envelope. */
   kind?: CardKind;
   name?: string;
   strip?: string;
-  envelope?: 'cream';
+  envelope?: CardEnvelope;
+  /** "We've moved": its sender's new address, on a slip that lies beside the card once it's turned over. */
+  new_address?: string;
 };
 
 /** A line in the ⋯ menu, or a quiet button under the card. A quiet button may also carry its short words (used when two
@@ -159,6 +169,37 @@ function Art({ src, ...rest }: { src: string; alt?: string } & React.ImgHTMLAttr
   return <img src={src} alt="" {...rest} />;
 }
 
+/** "We've moved": the new address on a slip of paper, to read out, copy or keep. */
+function AddressSlip({ address }: { address: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(address); setCopied(true); } catch { /* it can still be selected */ }
+  };
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const slip = box.current;
+    const lines = slip?.querySelector('span');
+    if (!slip || !lines) return undefined;
+    // As large as lets every line show in the room the table leaves it; past the smallest, it scrolls.
+    const fit = () => {
+      for (let size = 17; size >= 11.5; size -= 0.5) {
+        lines.style.fontSize = `${size / 16}rem`;
+        if (slip.scrollHeight <= slip.clientHeight + 1) return;
+      }
+    };
+    fit();
+    const watch = new ResizeObserver(() => { window.requestAnimationFrame(fit); });
+    watch.observe(slip);
+    return () => watch.disconnect();
+  }, [address]);
+  return (
+    <div ref={box} className={styles.slip} data-ui data-scroll data-lines={address.split('\n').length} data-testid="cardTableAddress">
+      <p><b>Our new address</b><span>{address}</span></p>
+      <button type="button" onClick={() => { void copy(); }}>{copied ? 'Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+
 function SidePieces({ side }: { side: 'Front' | 'Back' }) {
   return (
     <>
@@ -204,7 +245,13 @@ export default function CardTable({
   letter = null,
   mediaFrom = null,
   improved = false,
+  over = false,
+  onShown,
 }: {
+  /** It comes over a page that stays under it (CardDay): it fades in once everything on it is ready, not before. */
+  over?: boolean;
+  /** It has faded in, and hides what it came over. */
+  onShown?: () => void;
   /**
    * The card improvements of November 28 (the read the page drew from said `improved`): a sealed card's "Not yet" line
    * lies just under the words above it, on dark glass, and the words stay (Wave 3.6).
@@ -273,6 +320,8 @@ export default function CardTable({
   const [refusal, setRefusal] = useState<string | null>(null);
   const momentRef = useRef(sendMoment);
   momentRef.current = sendMoment;
+  const shownRef = useRef(onShown);
+  shownRef.current = onShown;
   const [menuOpen, setMenuOpen] = useState(false);
   // The quiet row's words: both full, both short, or only the first (full, else short) where two don't fit side by side.
   const quietRowRef = useRef<HTMLDivElement | null>(null);
@@ -335,15 +384,18 @@ export default function CardTable({
   // The card's own photo and voice greeting lie on the table beside it once it's turned over (wave 4 drawings 3 and 4).
   const photo = !isLetter && !card.sealed && !sendMoment && mediaFrom && !frontPhoto ? card.photo ?? null : null;
   const voice = !isLetter && !card.sealed && !sendMoment && mediaFrom ? card.voice ?? null : null;
-  const hasMedia = Boolean(photo || voice);
+  // A new address lies there too, on a slip of its own ("We've moved", which has no photo or greeting beside it).
+  const slip = !isLetter && !card.sealed && !sendMoment ? card.new_address ?? null : null;
+  const hasMedia = Boolean(photo || voice || slip);
   // A long note runs onto a second leaf on a table that can be turned (Part 9); the sealing moment keeps one side.
   const leavesOn = !isLetter && !card.sealed && !sendMoment;
   const leaves = useNoteLeaves(leavesOn ? note : '', card.number, leavesOn);
-  // The envelope's pictures: the cream set for a letter, and for a thank-you card (Wave 5, `envelope: 'cream'`), with the
-  // letter's red wax and inks.
-  const cream = isLetter || isCreamCard(card);
+  // The envelope's pictures: the cream set for a letter, and for a card whose read names it (`envelope`: cream, or a
+  // valentine's blush), with the letter's red wax and inks.
+  const envelopeSet = isLetter ? 'cream-' : envelopeArt(card);
+  const cream = envelopeSet !== '';
   const kindTitle = cardKindTitle(card);
-  const envArt = (name: string) => art(cream ? `cream-${name}` : name);
+  const envArt = (name: string) => art(`${envelopeSet}${name}`);
   const waxWhole = cream ? LETTER_WAX_WHOLE : WAX_WHOLE;
   const waxCracked = cream ? LETTER_WAX_CRACKED : WAX_CRACKED;
   // A card for another day (cardOccasions) has a stamp and a postmark of its own.
@@ -425,19 +477,24 @@ export default function CardTable({
     document.documentElement.style.overflow = 'hidden';
     engine.layout();
     let begun = false;
+    let shownTimer = 0;
     const begin = () => {
       if (begun || engineRef.current !== engine) return;
       begun = true;
+      delete stage.dataset.loading;
+      shownTimer = window.setTimeout(() => shownRef.current?.(), 450);
       if (momentRef.current) engine.startSending({ sealedMark: card.sealed });
       else if (startOnTable && !card.sealed) engine.startOnTable();
       else engine.restart(true);
     };
-    // The art and the card's picture are ready before the envelope arrives; after 5 seconds it comes anyway.
+    // The art and the card's picture are ready before the envelope arrives; after 5 seconds it comes anyway. Until then
+    // (`data-loading`, there from the first paint) nothing lies there, not even its shadow.
+    stage.dataset.loading = '1';
     engine.restart(false);
     (stage.querySelector('[data-el="lFront"]') as HTMLElement).style.visibility = 'hidden';
     const pictures = isLetter
       ? [...ALL_ART.map((src) => src.replace(/\/(env-|wax-gold)([^/]*)$/, (_, a: string, b: string) => (a === 'env-' ? `/cream-env-${b}` : `/wax-red${b}`))), stampSrc]
-      : [...ALL_ART, ...(card.design ? [cardTrimmedPicture(card.design)] : []), stampSrc, postmarkSrc];
+      : [...ALL_ART.map((src) => (envelopeSet ? src.replace(/\/env-([^/]*)$/, `/${envelopeSet}env-$1`) : src)), ...(card.design ? [cardTrimmedPicture(card.design)] : []), stampSrc, postmarkSrc];
     const ready = pictures.map((src) => {
       const image = new Image();
       image.src = src;
@@ -450,6 +507,7 @@ export default function CardTable({
     });
     return () => {
       window.clearTimeout(startTimer);
+      window.clearTimeout(shownTimer);
       engineRef.current = null;
       engine.destroy();
       stage.removeEventListener('error', onImageError, true);
@@ -715,7 +773,7 @@ export default function CardTable({
   // What lies with it, said once it's turned over (the photo and the greeting are on the table, not in the card).
   const mediaSentence = photo || voice
     ? ` With it: ${[photo ? 'a photo' : '', voice ? `a voice greeting, ${spokenLength(voice.duration_ms)}` : ''].filter(Boolean).join(' and ')}.`
-    : '';
+    : slip ? ` Their new address: ${slip.split('\n').join(', ')}.` : '';
   const spoken = isLetter
     ? (step === 'out' ? `The letter from ${fromName}. Opening it.` : `A letter from ${fromName}`)
     : sendMoment
@@ -745,6 +803,9 @@ export default function CardTable({
         data-send={sendMoment ? '1' : undefined}
         data-mood={isLetter ? 'letter' : mood}
         data-envelope={cream && !isLetter ? 'cream' : undefined}
+        data-over={over || undefined}
+        data-loading="1"
+        style={{ backgroundColor: tableEdge(card.table) }}
       >
         <div className={styles.safe} data-el="safe" />
         <div
@@ -937,11 +998,12 @@ export default function CardTable({
                 />
               </div>
             ) : null}
+            {slip ? <AddressSlip address={slip} /> : null}
           </div>
         ) : null}
         {!isLetter && mood === 'reverence' ? <div className={styles.candle} /> : null}
         <div className={styles.snow} data-el="snow" style={{ WebkitMaskImage: `url(${art('light.webp')})`, maskImage: `url(${art('light.webp')})` }}>
-          {!isLetter && mood !== 'reverence' ? SNOW.map((speck, i) => (
+          {!isLetter && mood !== 'reverence' && (!dayArt || dayArt.snow) ? SNOW.map((speck, i) => (
             <i
               key={i}
               className={styles.speck}
@@ -1042,6 +1104,7 @@ export default function CardTable({
                   aria-hidden={!sendButton}
                   tabIndex={sendButton ? 0 : -1}
                   aria-label={primary === 'Read on' ? 'Read on, the note continues on a second leaf' : undefined}
+                  onPointerDown={sendMoment ? (event) => { if (!event.button) { setRefusal(null); engineRef.current?.pressButton(); } } : undefined}
                   onClick={() => { setRefusal(null); if (isLetter && step === 'out') { letter?.onOut(); return; } engineRef.current?.primary(); }}
                 >
                   {primary || 'Turn it over'}

@@ -304,14 +304,14 @@ Google. Google's terms forbid us from reading that, so "no listing" means
 
    | | Before | After |
    | --- | --- | --- |
-   | Listings | 667,910 | 671,126 |
-   | Listings that show a street | 508,809 | 541,995 |
+   | Listings | 667,910 | 671,066 |
+   | Listings that show a street | 508,809 | 541,944 |
    | Most addresses in one listing | 124 | 5 |
-   | Listings holding addresses more than 1 km apart | 5,056 | 3,179 |
-   | Pairs of listings with one name and one house number, within 150 m | 1,036 | 11 |
+   | Listings holding addresses more than 1 km apart | 5,056 | 3,180 |
+   | Pairs of listings with one name and one house number, within 150 m | 1,036 | 12 |
    | BECU, branches and machines | 56 | 148 |
    | Fred Meyer, with its fuel stations and pharmacies | 117 | 172 |
-   | Safeway, the same | 326 | 369 |
+   | Safeway, the same | 326 | 371 |
    | Walmarts that show a street | 48 of 161 | 147 of 159 |
 
    Of 70 listings still holding addresses more than 1 km apart, nearly all

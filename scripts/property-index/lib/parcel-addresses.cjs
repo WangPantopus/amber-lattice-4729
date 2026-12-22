@@ -32,14 +32,16 @@ function parcelRecords(said, addresses, today) {
     const [what, home] = said.kind(units.size === 1 ? first.unit : '');
     let [kind, address] = [[what, home], first];
     if (units.size > 1) {
-      // A house keeps its own address beside one for a second dwelling. Anything else people live in is the building its units share.
+      // A house keeps its own address beside one for a second dwelling. Anything else people live in is the building its units share. Where the county
+      // doesn't say what stands there they may be offices, so it's a building and no more.
       const own = what === 'property' && home && units.get('');
+      const homes = home || said.words ? (units.size > 4 ? 'apartment' : 'multi_unit') : null;
       address = own || { ...first, unit: '' };
-      if (!own && what !== 'other' && what !== 'parcel') kind = what === 'building' && home ? [what, home] : ['building', units.size > 4 ? 'apartment' : 'multi_unit'];
+      if (!own && what !== 'other' && what !== 'parcel') kind = what === 'building' && home ? [what, home] : ['building', homes];
     } else if (!alone && what !== 'other' && what !== 'parcel') kind = ['property', null];
     const made = homeRecord({
       ...(alone ? said : { fips, county, number, code, zoning, shared: true }), id: alone ? id : `${id}-${line.replace(/[^A-Z0-9]+/g, '-')}`, line, unit: address.unit, city: address.city, zip: address.zip, kind: () => kind,
-      ...(kind[0] === 'building' && what !== 'building' ? { words: kind[1] === 'apartment' ? 'Apartments' : 'Two to four homes', shared: false } : {}),
+      ...(kind[0] === 'building' && what !== 'building' ? { words: { apartment: 'Apartments', multi_unit: 'Two to four homes' }[kind[1]] || null, shared: false } : {}),
     }, today);
     if (made) records.push(Object.assign(made, address.point ? { point: address.point } : {}));
   }
