@@ -104,12 +104,13 @@ extension ReinventedPulseModel {
                 place.tried = target
                 return .empty
             }
-            (box, place.unread) = (target, true)
+            // (No longer opening: should the map land elsewhere while a finger holds the list, `follow` hears it.)
+            (box, place.unread, place.opening, place.wholeShown) = (target, true, false, false)
             endRead(failed: false)
             keep(page)
             place.point = point
             await arrive(page, revision: revision)
-            if !Task.isCancelled { (place.opening, place.unread) = (false, false) }
+            if !Task.isCancelled { place.unread = false }
             return .shown
         }
         return .empty
@@ -119,7 +120,7 @@ extension ReinventedPulseModel {
     /// to rest elsewhere since, or its rows were still on their way: those come. None there either: `whole` says so.
     private func staysOnMap(or whole: ReinventedListResponse, from point: CLLocationCoordinate2D?, revision: Int) async {
         if !place.unread, !isLocallyEmpty, let box, place.part.map(box.isAbout) ?? true {
-            (place.opening, place.startsAtTop) = (false, false)
+            (place.opening, place.startsAtTop, place.wholeShown) = (false, false, false)
             return endRead(failed: false)
         }
         let part = await goToPart(from: point, revision: revision)
@@ -127,6 +128,10 @@ extension ReinventedPulseModel {
         if part == .unread { return endRead(failed: true) }
         await place.rest()
         guard !Task.isCancelled else { return }
+        // The map has come to rest elsewhere while a finger held the list.
+        if let now = place.part, let tried = place.tried, !now.isAbout(tried) {
+            return await staysOnMap(or: whole, from: point, revision: revision)
+        }
         place.point = point
         landWhole([whole], revision: revision)
     }

@@ -189,6 +189,7 @@ final class ReinventedPulseModel {
             return await openWhole()
         }
         (box, place.heading) = (next, false)
+        if next != nil { place.wholeShown = false }
         if let hit = kept[keepKey] {
             // An area seen before: its kept rows at once, refreshed quietly behind them (no dimming). They are older than
             // what was done on the cards since, which stays over them.
