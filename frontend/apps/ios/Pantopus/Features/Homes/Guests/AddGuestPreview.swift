@@ -52,7 +52,7 @@ struct AddGuestPreview: View {
                     .multilineTextAlignment(.center)
                 Text("Guest Access", style: .overline)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                if viewModel.duration != nil {
+                if viewModel.hasValidDuration {
                     HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
                         Icon(.clock, size: 12, color: Theme.Color.warning)
                         Text(viewModel.durationHint)

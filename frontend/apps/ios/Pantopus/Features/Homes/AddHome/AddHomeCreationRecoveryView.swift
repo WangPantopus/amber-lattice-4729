@@ -57,7 +57,7 @@ struct AddHomeCreationRecoveryView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
         }
-        .shortPageCard(padding: Spacing.s5, topInset: Spacing.s4)
+        .shortPageCard(padding: Spacing.s5, pageInsets: Spacing.s4 + Spacing.s8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("addHomeCreationRecovery")
         .confirmationDialog("Cancel this Home request?", isPresented: $confirmsCancellation, titleVisibility: .visible) {

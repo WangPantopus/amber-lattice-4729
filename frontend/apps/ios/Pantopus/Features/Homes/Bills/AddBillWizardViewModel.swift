@@ -387,8 +387,6 @@ final class AddBillWizardViewModel: WizardModel {
         return details
     }
 
-    /// `yyyy-MM-dd` formatter built per-call so we don't have to manage a
-    /// static `DateFormatter` under Swift 6 strict concurrency.
     /// The bill as the steps stand, for the preview beside them: its own status when it is being edited.
     var previewBill: BillDTO {
         let name = payee.trimmingCharacters(in: .whitespaces)
@@ -404,6 +402,8 @@ final class AddBillWizardViewModel: WizardModel {
         )
     }
 
+    /// `yyyy-MM-dd` formatter built per-call so we don't have to manage a
+    /// static `DateFormatter` under Swift 6 strict concurrency.
     private static func formatISODate(_ date: Date) -> String {
         // The picker yields local midnight; write that calendar day, not its UTC instant.
         let f = DateFormatter()

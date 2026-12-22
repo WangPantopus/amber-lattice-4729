@@ -57,50 +57,53 @@ struct ClaimUploadStepContent: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            ClaimHomeChip(label: homeLabel)
-
-            HeadlineBlock(headline, subtitle: subtitle)
-
-            InfoBanner(text: infoText)
-
-            // Where the step holds two columns: what to send on the left, the file picked and who sees it on the right.
-            // One column (phones, narrow windows) keeps this order and spacing.
-            WideColumns { columns }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // Where the step holds two columns: what to send on the left, the file picked and who sees it on the right. One
+        // column (phones, narrow windows) keeps this order and spacing.
+        WideColumns { columns }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var columns: some View {
+        ClaimHomeChip(label: homeLabel)
+            .placeColumn(.leading, order: 0)
+        HeadlineBlock(headline, subtitle: subtitle)
+            .padding(.top, Spacing.s4)
+            .placeColumn(.leading, order: 1)
+        InfoBanner(text: infoText)
+            .padding(.top, Spacing.s4)
+            .placeColumn(.leading, order: 2)
         if !documentOptions.isEmpty {
             documentTypes
-                .placeColumn(.leading, order: 0)
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 3)
         }
         if documentOptions.isEmpty || selectedDocumentType != nil {
             uploadSlots
-                .padding(.top, documentOptions.isEmpty ? Spacing.s0 : Spacing.s4)
-                .placeColumn(.leading, order: 1)
-        }
-        if WideLayout.isBigScreen {
-            ForEach(Array(pickedFiles.enumerated()), id: \.offset) { index, file in
-                ClaimFilePreview(file: file)
-                    .padding(.top, Spacing.s4)
-                    .placeColumn(.trailing, order: 2 + index, trimsTop: Spacing.s4)
-            }
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 4)
         }
         Text("Documents stay pending until a reviewer inspects them. Claim approval is a separate decision.")
             .font(.footnote)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, Spacing.s4)
-            .placeColumn(.trailing, order: 10, trimsTop: Spacing.s4)
+            .placeColumn(.trailing, order: 5, trimsTop: Spacing.s4)
+        // Above the picked file's page, which is tall: what went wrong stays near the file and the button.
         if let submitError {
             ClaimUploadErrorBanner(message: submitError)
                 .padding(.top, Spacing.s4)
-                .placeColumn(.trailing, order: 11, trimsTop: Spacing.s4)
+                .placeColumn(.trailing, order: 6, trimsTop: Spacing.s4)
+        }
+        if WideLayout.isBigScreen {
+            ForEach(Array(pickedFiles.enumerated()), id: \.offset) { index, file in
+                ClaimFilePreview(file: file)
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 7 + index, trimsTop: Spacing.s4)
+            }
         }
         EncryptionFooter()
             .padding(.top, Spacing.s4)
-            .placeColumn(.trailing, order: 12, trimsTop: Spacing.s4)
+            .placeColumn(.trailing, order: 20, trimsTop: Spacing.s4)
     }
 
     private var documentTypes: some View {

@@ -21,38 +21,50 @@ struct VerifyDetailsStep: View {
     @Bindable var viewModel: VerifyLandlordWizardViewModel
 
     var body: some View {
-        HeadlineBlock(
-            "Landlord & lease details",
-            subtitle: "These details are included in your request for the verified property owner to review."
-        )
-
-        if let errors = viewModel.errors, !errors.isEmpty {
-            VerifyErrorSummaryBanner(errors: errors)
-        } else if let message = viewModel.attachment.errorMessage {
-            VerifyErrorSummaryBanner(errors: .init(), serverMessage: message, title: "Couldn't confirm attachment")
-        } else if case let .error(message) = viewModel.submitState {
-            VerifyErrorSummaryBanner(errors: .init(), serverMessage: message, title: viewModel.submissionErrorTitle)
-        }
-
         // Two columns where the step holds them: who owns and manages the rental, then the lease and the tenancy. One
-        // column (phones, narrow windows) keeps this order.
+        // column (phones, narrow windows) keeps this order and spacing.
         WideColumns {
+            HeadlineBlock(
+                "Landlord & lease details",
+                subtitle: "These details are included in your request for the verified property owner to review."
+            )
+            .placeColumn(.leading, order: 0)
+            if let problem {
+                problem
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.leading, order: 1)
+            }
             BusinessInfoCard(viewModel: viewModel)
-                .placeColumn(.leading, order: 0)
-            LeaseUploadCard(viewModel: viewModel)
-                .padding(.top, Spacing.s5)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s5)
-            PropertyManagerCard(viewModel: viewModel)
                 .padding(.top, Spacing.s5)
                 .placeColumn(.leading, order: 2)
-            TenancyCard(viewModel: viewModel)
+            LeaseUploadCard(viewModel: viewModel)
                 .padding(.top, Spacing.s5)
                 .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5)
+            PropertyManagerCard(viewModel: viewModel)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 4)
+            TenancyCard(viewModel: viewModel)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.trailing, order: 5, trimsTop: Spacing.s5)
+            VerifyEncryptionFootnote()
+                .padding(.top, Spacing.s5)
+                .placeColumn(.trailing, order: 6, trimsTop: Spacing.s5)
         }
-        // Its own group for VoiceOver, so what follows is read after all of it.
         .accessibilityElement(children: .contain)
+    }
 
-        VerifyEncryptionFootnote()
+    /// What went wrong, above the cards: fields to fix, a file or a request that didn't go through.
+    private var problem: VerifyErrorSummaryBanner? {
+        if let errors = viewModel.errors, !errors.isEmpty {
+            return VerifyErrorSummaryBanner(errors: errors)
+        }
+        if let message = viewModel.attachment.errorMessage {
+            return VerifyErrorSummaryBanner(errors: .init(), serverMessage: message, title: "Couldn't confirm attachment")
+        }
+        if case let .error(message) = viewModel.submitState {
+            return VerifyErrorSummaryBanner(errors: .init(), serverMessage: message, title: viewModel.submissionErrorTitle)
+        }
+        return nil
     }
 }
 

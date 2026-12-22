@@ -45,7 +45,9 @@ struct AddBillWizardView: View {
         }
         .livePreview {
             Group {
-                if viewModel.canManageFinance || viewModel.isCheckingAccess {
+                // Saving asks for the access again; the bill stays shown meanwhile. One that couldn't be read has nothing to show.
+                if viewModel.loadError == nil,
+                   viewModel.canManageFinance || viewModel.isCheckingAccess || viewModel.isSubmitting {
                     AddBillPreview(viewModel: viewModel)
                 }
             }
@@ -273,8 +275,8 @@ private struct SuccessStep: View {
             .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.top, Spacing.s6)
-        .shortPageCard(padding: Spacing.s6, topInset: Spacing.s4)
+        .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s6)
+        .shortPageCard(padding: Spacing.s6, pageInsets: Spacing.s4 + Spacing.s8)
     }
 }
 
