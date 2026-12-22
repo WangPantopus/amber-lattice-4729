@@ -69,7 +69,7 @@ struct InvoiceTipSheet: View {
         // the full sheet (an ideal height only applies where the sheet asks for one).
         .cardIdealHeight(560)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
-        .interactiveDismissDisabled(viewModel.isPayingWithTip)
+        .keepsTypedWords(!viewModel.customTipText.isEmpty, isBusy: viewModel.isPayingWithTip)
         .accessibilityIdentifier("tipSheet")
         // No ⌘↩: a key never pays.
         .closesOnEscape("Cancel", enabled: !viewModel.isPayingWithTip && viewModel.customTipText.isEmpty) {

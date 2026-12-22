@@ -77,6 +77,7 @@ struct HouseholdReportSheet: View {
             }
         }
         .sendsOnCommandReturn("Send", enabled: true, isSending: sending) { Task { await send() } }
+        .keepsTypedWords(sending || !note.isEmpty)
         .closesOnEscape("Cancel", enabled: !sending && note.isEmpty) { dismiss() }
     }
 

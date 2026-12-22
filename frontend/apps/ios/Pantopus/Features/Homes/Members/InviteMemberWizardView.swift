@@ -60,7 +60,8 @@ struct InviteMemberWizardView: View {
             }.padding(Spacing.s5).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appBg)
-        .mailClosesOnEscape(dropsWords: model.pending == nil && !(model.email.isEmpty && model.message.isEmpty)) { onClose(nil) }
+        .keepsTypedWords(holdsWords)
+        .mailClosesOnEscape(dropsWords: holdsWords) { onClose(nil) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inviteMemberWizard")
         .task { visible = true
@@ -107,6 +108,11 @@ struct InviteMemberWizardView: View {
         } message: { selected in
             Text(selected.requestId == nil ? confirmationMessage : cancellationMessage)
         }
+    }
+
+    /// Typed for an invitation that isn't sent. One on its way is saved on the device.
+    private var holdsWords: Bool {
+        model.isCurrent && model.pending == nil && !(model.email.isEmpty && model.message.isEmpty)
     }
 
     private var title: String {

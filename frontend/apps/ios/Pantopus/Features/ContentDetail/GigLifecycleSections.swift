@@ -787,7 +787,13 @@ struct GigCounterSheet: View {
         .sendsOnCommandReturn("Send Counter", enabled: parsedAmount != nil, isSending: submitting) {
             Task { await submit() }
         }
-        .closesOnEscape("Cancel", enabled: !submitting && amountText.isEmpty && messageText.isEmpty, perform: onDismiss)
+        .keepsTypedWords(!closesFreely)
+        .closesOnEscape("Cancel", enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// Nothing typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        !submitting && amountText.isEmpty && messageText.isEmpty
     }
 
     private var parsedAmount: Double? {
@@ -871,6 +877,7 @@ struct GigReportSheet: View {
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("gigDetail.reportSheet")
         .sendsOnCommandReturn("Submit Report", enabled: selected != nil, isSending: submitting, perform: submit)
+        .keepsTypedWords(submitting || !detailsText.isEmpty)
         .closesOnEscape("Cancel", enabled: !submitting && detailsText.isEmpty, perform: onDismiss)
     }
 
@@ -1006,6 +1013,8 @@ struct GigRescheduleSheet: View {
     let onDismiss: @MainActor () -> Void
 
     @State private var newStart = Self.defaultStart()
+    /// Another day or time was picked than the one it opens with.
+    @State private var startPicked = false
     @State private var noteText = ""
     @State private var submitting = false
     @State private var errorText: String?
@@ -1031,6 +1040,7 @@ struct GigRescheduleSheet: View {
             .foregroundStyle(Theme.Color.appText)
             .tint(Theme.Color.primary600)
             .accessibilityIdentifier("gigDetail.rescheduleSheet.date")
+            .onChange(of: newStart) { _, _ in startPicked = true }
             TextField("Add a note for your helper (optional)", text: $noteText, axis: .vertical)
                 .lineLimit(2...3)
                 .font(.system(size: 13.5))
@@ -1065,7 +1075,13 @@ struct GigRescheduleSheet: View {
         .sendsOnCommandReturn("Reschedule Task", enabled: newStart > Date.now, isSending: submitting) {
             Task { await submit() }
         }
-        .closesOnEscape("Back", enabled: !submitting && noteText.isEmpty, perform: onDismiss)
+        .keepsTypedWords(!closesFreely)
+        .closesOnEscape("Back", enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// Nothing picked, typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        !submitting && !startPicked && noteText.isEmpty
     }
 
     /// Top of the next hour, at least an hour out — a sane future default
@@ -1145,6 +1161,7 @@ struct GigNoShowSheet: View {
         .padding(Spacing.s5)
         .presentationDetentsFittingContentOnIPad([.height(320)])
         .accessibilityIdentifier("gigDetail.noShowSheet")
+        .keepsTypedWords(submitting || !descriptionText.isEmpty)
         // No ⌘↩: this cancels the task and counts against the other person.
         .closesOnEscape("Back", enabled: !submitting && descriptionText.isEmpty, perform: onDismiss)
     }
@@ -1612,11 +1629,13 @@ struct GigChangeOrderSheet: View {
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("gigDetail.changeSheet")
         .sendsOnCommandReturn("Send Request", enabled: isValid, isSending: submitting) { Task { await submit() } }
-        .closesOnEscape(
-            "Cancel",
-            enabled: !submitting && descriptionText.isEmpty && amountText.isEmpty && minutesText.isEmpty,
-            perform: onDismiss
-        )
+        .keepsTypedWords(!closesFreely)
+        .closesOnEscape("Cancel", enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// Nothing typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
+    private var closesFreely: Bool {
+        !submitting && descriptionText.isEmpty && amountText.isEmpty && minutesText.isEmpty
     }
 
     private var typePicker: some View {
@@ -1827,6 +1846,7 @@ struct GigRunningLateSheet: View {
         .presentationDetentsFittingContentOnIPad([.height(340)])
         .accessibilityIdentifier("gigDetail.runningLateSheet")
         .sendsOnCommandReturn("Send", enabled: true, isSending: submitting) { Task { await submit() } }
+        .keepsTypedWords(submitting || !noteText.isEmpty)
         .closesOnEscape("Back", enabled: !submitting && noteText.isEmpty, perform: onDismiss)
     }
 
