@@ -29,8 +29,8 @@ final class ReinventedListPlace {
         /// How many more pages may be read to find one.
         let pages: Int
         /// The map flies on to show the pin as the sheet rises: the list follows it from one area to the next, and each
-        /// that lands until then is looked through. In the past: the next list only.
-        var until = Date.distantPast
+        /// that lands until then is looked through. No flight: the next list only. Ten seconds later it is forgotten.
+        var until = Date()
         /// The list last looked through, and whether one of them had a row.
         var lookedIn: String?
         var found = false

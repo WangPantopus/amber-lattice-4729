@@ -74,7 +74,7 @@ extension ReinventedPulseModel {
     func arrive(_ page: ReinventedListResponse, revision: Int) async {
         let same = place.shown?.list == listKey
         let again = same && place.shown?.box == box
-        if again, place.isAtTop { return show(page, appending: false, revision: revision) }
+        if again, place.isAtTop { return showAgain(page, revision: revision) }
         guard again || same && place.shown?.box != nil && box != nil else { return land([page], keeping: [], revision: revision) }
         place.arriving += 1
         defer { place.arriving -= 1 }
@@ -92,9 +92,15 @@ extension ReinventedPulseModel {
             // Scrolled on meanwhile: another row is the one to keep.
             if spots.first?.rows != place.onScreen.first?.rows { continue }
             let held = hold(pages, spots)
-            if again, !held { return show(page, appending: false, revision: revision) }
+            if again, !held { return showAgain(page, revision: revision) }
             return land(held ? pages : [page], keeping: spots, revision: revision)
         }
+    }
+
+    /// The same list from its first page, and on to the row of a pin tapped meanwhile.
+    private func showAgain(_ page: ReinventedListResponse, revision: Int) {
+        show(page, appending: false, revision: revision)
+        seek()
     }
 
     /// A page holds whole posts: it is read off the main thread.
@@ -141,7 +147,7 @@ extension ReinventedPulseModel {
     /// A pin was tapped with the sheet lowered: the list that comes as it rises goes to the pin's row. `flies`: the map
     /// flies to show the pin too, and the list it stops at is the one that counts.
     func goTo(rows: [String], flies: Bool) {
-        place.sought = .init(rows: rows, pages: 3, until: flies ? Date().addingTimeInterval(4) : .distantPast)
+        place.sought = .init(rows: rows, pages: 3, until: Date().addingTimeInterval(flies ? 4 : 0))
     }
 
     /// Goes to the row that waited for this list, if one did.
@@ -151,8 +157,8 @@ extension ReinventedPulseModel {
             place.sought?.lookedIn = keepKey
         } else {
             place.sought = nil
-            // The flight is long over, and the list went to the row then.
-            if sought.found { return }
+            // The list went to the row while the map flew, or the tap is long past: the list isn't taken there now.
+            if sought.found || Date().timeIntervalSince(sought.until) > 10 { return }
         }
         look(for: sought.rows, pages: sought.pages)
     }
