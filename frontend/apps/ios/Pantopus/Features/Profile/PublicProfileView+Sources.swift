@@ -432,6 +432,8 @@ extension PublicProfileView {
                 )
                 .padding(.vertical, Spacing.s3)
             }
+            // A page-sized sheet on an iPad: the posts in the profile's column.
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationTitle("\(payload.header.firstName)'s posts")
             .navigationBarTitleDisplayMode(.inline)

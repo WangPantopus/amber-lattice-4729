@@ -25,6 +25,7 @@ import SwiftUI
 /// A list with the opened item beside it where both fit, else the list alone.
 struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeholder: View>: View {
     @Binding private var opened: Item?
+    private let hasRows: Bool
     private let onItemChanged: (@MainActor () -> Void)?
     private let list: (_ beside: Bool) -> ListContent
     private let detail: (Item) -> Detail
@@ -36,19 +37,23 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
 
     /// - Parameters:
     ///   - opened: the item open beside the list; set it from a row's tap where `list` is told `beside`.
+    ///   - hasRows: false once the list says it has none, or couldn't read them: the side beside it stays blank then, not
+    ///     "Pick a …" next to "No polls yet". True while it reads them, so the note doesn't blink on every tab change.
     ///   - onItemChanged: the opened item changed, or closed itself (`\.besideList`): read the list's rows again.
     ///   - list: the list; `beside` says whether a tap opens beside it (set `opened`) or pushes as before.
     ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back, and given
     ///     `\.besideList` to close itself and to say it changed.
-    ///   - placeholder: beside the list while nothing is open (a short "Pick a …" note).
+    ///   - placeholder: beside the list while nothing is open and it has rows (a short "Pick a …" note).
     init(
         opened: Binding<Item?>,
+        hasRows: Bool = true,
         onItemChanged: (@MainActor () -> Void)? = nil,
         @ViewBuilder list: @escaping (_ beside: Bool) -> ListContent,
         @ViewBuilder detail: @escaping (Item) -> Detail,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
         _opened = opened
+        self.hasRows = hasRows
         self.onItemChanged = onItemChanged
         self.list = list
         self.detail = detail
@@ -97,11 +102,15 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                 .frame(maxHeight: .infinity)
                 .background(Theme.Color.appBg)
             } else if beside {
-                placeholder()
-                    .centeredClearOfFold()
-                    .frame(width: detailWidth)
-                    .frame(maxHeight: .infinity)
-                    .background(Theme.Color.appBg)
+                ZStack {
+                    if hasRows {
+                        placeholder()
+                            .centeredClearOfFold()
+                    }
+                }
+                .frame(width: detailWidth)
+                .frame(maxHeight: .infinity)
+                .background(Theme.Color.appBg)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -154,6 +163,9 @@ enum ListBesideDetailWidth {
     /// The narrowest screen that holds both, with a little room: an iPad mini upright (744 pt) and the open Duo held
     /// sideways (867 pt inside its side strip) do; the open Duo upright (669 pt) and a third of an iPad don't.
     static let minimumScreenWidth: CGFloat = 720
+    /// The narrowest opened item that may put a side panel of its own beside its body. The list is a third pane then, so
+    /// it takes more room than the page needs alone: a 13" iPad held sideways, not an 11" one.
+    static let minimumDetailWithPanel: CGFloat = 840
 
     /// The list column in a screen this wide: up to the Duo's fold where it runs down the screen and leaves both sides
     /// room, else about a phone's width, a little more on a big window.
@@ -177,7 +189,8 @@ extension EnvironmentValues {
     /// This screen is open beside the list it was opened from (`ListBesideDetail`): it hides its own Back, since the
     /// list is right there. A screen it pushes doesn't inherit this; a sheet or cover it presents does, and isn't beside
     /// the list. The sheet helpers (`presentationDetentsFittingContentOnIPad` and the page-sized ones) turn it off; a
-    /// plain `.sheet` or `.fullScreenCover` puts `.environment(\.isOpenedBesideList, false)` on its content.
+    /// plain `.sheet` or `.fullScreenCover` puts `.sheetLeavesScreenColumn()` on its content, which clears this and
+    /// `besideList`.
     @Entry var isOpenedBesideList = false
 
     /// The list this screen is open beside (`ListBesideDetail`); nil everywhere else, where a screen that is done pops

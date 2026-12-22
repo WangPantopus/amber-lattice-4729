@@ -146,6 +146,9 @@ struct MomentsMarksEditor: View {
             if marking.tool == .resize, resetOnStrip { stripReset(below: frame, width: size.width) }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .onChange(of: frame.size, initial: true) { _, now in
+            if studio, duo.pose.isOpen { model.studioTextFrame(is: now) }
+        }
         .ignoresSafeArea()
     }
 

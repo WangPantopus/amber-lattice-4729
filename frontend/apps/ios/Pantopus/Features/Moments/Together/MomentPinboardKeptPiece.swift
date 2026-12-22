@@ -17,46 +17,55 @@ struct MomentPinboardKeptPiece: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Text(prompt.isEmpty ? "Pinboard · stays" : "Pinboard · \(prompt)")
-                    .pulseFont(12.5, weight: .bold)
-                    .foregroundStyle(Theme.Color.primaryTint)
-                    .lineLimit(2)
-                Color.clear
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 420)
-                    .overlay {
-                        AsyncImage(url: piece.picture) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: {
-                            Theme.Color.appSurfaceRaised
+            // Where the sheet holds two phone-wide columns (a page sheet on an iPad), the picture on the left and who
+            // added it on the right; elsewhere one column, as before.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    Text(prompt.isEmpty ? "Pinboard · stays" : "Pinboard · \(prompt)")
+                        .pulseFont(12.5, weight: .bold)
+                        .foregroundStyle(Theme.Color.primaryTint)
+                        .lineLimit(2)
+                    Color.clear
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 420)
+                        .overlay {
+                            AsyncImage(url: piece.picture) { image in
+                                image.resizable().scaledToFill()
+                            } placeholder: {
+                                Theme.Color.appSurfaceRaised
+                            }
                         }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .accessibilityHidden(true)
-                HStack(spacing: Spacing.s2) {
-                    if let author = piece.author {
-                        MomentAvatar(author: author, size: 28)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(piece.author?.name ?? "Someone")
-                            .pulseFont(15, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
-                        if let at = piece.at {
-                            Text([ReinventedAtlasModel.dayWords(at), ReinventedAtlasModel.timeWords(at)].filter { !$0.isEmpty }
-                                .joined(separator: " · "))
-                                .pulseFont(12)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(1)
-                        }
-                    }
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .accessibilityHidden(true)
                 }
-                .accessibilityElement(children: .combine)
-                Button("Close", action: onClose)
-                    .buttonStyle(.bordered)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("together.pinboard.keptPiece.close")
+                .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    HStack(spacing: Spacing.s2) {
+                        if let author = piece.author {
+                            MomentAvatar(author: author, size: 28)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(piece.author?.name ?? "Someone")
+                                .pulseFont(15, weight: .semibold)
+                                .foregroundStyle(Theme.Color.appText)
+                                .lineLimit(1)
+                            if let at = piece.at {
+                                Text([ReinventedAtlasModel.dayWords(at), ReinventedAtlasModel.timeWords(at)].filter { !$0.isEmpty }
+                                    .joined(separator: " · "))
+                                    .pulseFont(12)
+                                    .foregroundStyle(Theme.Color.appTextSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    Button("Close", action: onClose)
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("together.pinboard.keptPiece.close")
+                }
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
             }
             .padding(Spacing.s4)
         }

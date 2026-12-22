@@ -466,10 +466,12 @@ public struct YouTabRoot: View {
     @State private var stack = RouteStack<YouRoute>()
     /// On the copy of this root that wires a screen open beside a list (`openBeside(from:)`): where that screen stands.
     private var besidePlace: BesidePlace<YouRoute>?
-    /// The stack as this root's screens see it: a screen open beside a list finds itself on it, as if it were pushed.
+    /// The screens open beside a list now.
+    @State private var besidePlaces = BesidePlaces<YouRoute>()
+    /// The stack as this root's screens see it: a screen open beside a list is on it, as if it were pushed.
     private var path: RouteStack<YouRoute> {
-        get { stack.seen(from: besidePlace) }
-        nonmutating set { stack.take(newValue, from: besidePlace) }
+        get { stack.seen(from: besidePlace, with: besidePlaces) }
+        nonmutating set { stack.take(newValue, from: besidePlace, with: besidePlaces) }
     }
 
     @State private var showsSignOutConfirm = false
@@ -702,9 +704,9 @@ public struct YouTabRoot: View {
     /// of this root whose `path` has it right after its list.
     private func openBeside(from list: YouRoute?) -> OpenBeside {
         OpenBeside { key in
-            guard let route = key.base as? YouRoute else { return nil }
+            guard let route = key.base as? YouRoute, route.opensBesideList else { return nil }
             return AnyView(
-                OpenedBesideScreen(route: route, from: list) { place in
+                OpenedBesideScreen(route: route, from: list, among: besidePlaces) { place in
                     wired(at: place).launchScopedDestination(for: place.route)
                 }
                 .id(route)
@@ -791,8 +793,8 @@ public struct YouTabRoot: View {
 
     private var navigationPathBinding: Binding<NavigationPath> {
         Binding(
-            get: { path.navigationPath },
-            set: { path.replaceNavigationPath($0) }
+            get: { stack.navigationPath },
+            set: { stack.replaceNavigationPath($0) }
         )
     }
 
@@ -855,9 +857,15 @@ public struct YouTabRoot: View {
         }
     }
 
+    /// A pushed page's own Back takes that page, with what is open beside it, as the bar's Back does. The Back of a
+    /// screen open beside its list closes only that screen.
     @MainActor
     private func pop() {
-        if !path.isEmpty { path.removeLast() }
+        if besidePlace != nil {
+            if !path.isEmpty { path.removeLast() }
+        } else if !stack.isEmpty {
+            stack.removeLast()
+        }
     }
 
     /// A closed business has no screens left: back to My businesses (which
@@ -1814,7 +1822,7 @@ public struct YouTabRoot: View {
                 onDeleted: {
                     Task { @MainActor in
                         pop()
-                        if path.last == .supportTrainDetail(supportTrainId: trainId) { pop() }
+                        if path.last == .supportTrainDetail(supportTrainId: trainId) { path.removeLast() }
                     }
                 },
                 // Someone who isn't an organizer gets the train's own page, as on the web.
@@ -2617,7 +2625,8 @@ public struct YouTabRoot: View {
                     onOpenTask: { taskId in path.append(.householdTaskDetail(homeId: homeId, taskId: taskId)) },
                     onAddTask: { path.append(.addHouseholdTask(homeId: homeId)) }
                 ),
-                isActive: path.last == route
+                // Still on top with a task open beside it.
+                isActive: (besidePlace == nil ? stack.last : path.last) == route
             )
         case let .householdTaskDetail(homeId, taskId):
             HouseholdTaskDetailView(homeId: homeId, taskId: taskId) {
@@ -3148,6 +3157,12 @@ extension YouRoute {
 /// First-launch scope (`LaunchFeatures`): the screens of features hidden for
 /// the first launch. A screen serving two cut features needs both switched on.
 extension YouRoute {
+    /// Whether a list may show it beside itself: not a screen that leaves with `dismiss()`, which would take the list.
+    fileprivate var opensBesideList: Bool {
+        if case .scheduling = self { return false }
+        return isAvailableAtLaunch
+    }
+
     var isAvailableAtLaunch: Bool {
         switch self {
         // Launch cut #1 (Beacon): audience, Beacon feeds, broadcasts, memberships.

@@ -325,6 +325,9 @@ struct CatalogImportLineEditor: View {
     let categories: [CatalogImportCategoryDTO]
     @Environment(\.dismiss) private var dismiss
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 620
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -390,6 +393,8 @@ struct CatalogImportLineEditor: View {
         }
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("catalogImport.editor")
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     private func label(_ text: String) -> some View {

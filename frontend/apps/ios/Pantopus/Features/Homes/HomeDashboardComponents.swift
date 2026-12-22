@@ -190,7 +190,9 @@ struct BrandNewHomeSection: View {
     let onStep: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        // Where the page holds two columns, the setup steps on the left and the emergency info beside them; one column
+        // (phones, narrow windows) in this order.
+        WideColumns {
             DashboardCard(title: "Welcome home", accent: Theme.Color.home) {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     HStack(alignment: .top, spacing: Spacing.s3) {
@@ -222,10 +224,13 @@ struct BrandNewHomeSection: View {
                     }
                 }
             }
+            .placeColumn(.leading, order: 0)
 
             EmergencyInfoRow(info: brandNew.content.overview.emergency) {
                 onStep("view_emergency")
             }
+            .padding(.top, Spacing.s4)
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
         }
     }
 }
@@ -552,7 +557,7 @@ struct HomeDashboardErrorView: View {
                     subcopy: message,
                     cta: EmptyState.CTA(title: "Try again") { await MainActor.run { onRetry() } }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             },
             cta: { NoCTA() }
         )

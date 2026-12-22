@@ -155,11 +155,7 @@ struct BillDetailView: View {
         onEdit: @escaping @Sendable () -> Void = {},
         onChanged: @escaping @Sendable () -> Void = {}
     ) {
-        _viewModel = State(initialValue: BillDetailViewModel(
-            homeId: homeId,
-            billId: billId,
-            onChanged: onChanged
-        ) {
+        _viewModel = State(initialValue: BillDetailViewModel(homeId: homeId, billId: billId, onChanged: onChanged) {
             Task { @MainActor in onBack() }
         })
         self.onBack = onBack
@@ -184,10 +180,7 @@ struct BillDetailView: View {
                     onRemove: removeBill
                 )
             case let .error(message):
-                ErrorShell(
-                    message: message,
-                    onBack: onBack
-                ) {
+                ErrorShell(message: message, onBack: onBack) {
                     Task { await viewModel.load() }
                 }
             }
@@ -249,7 +242,7 @@ private struct ErrorShell: View {
                     subcopy: message,
                     cta: EmptyState.CTA(title: "Try again") { onRetry() }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }

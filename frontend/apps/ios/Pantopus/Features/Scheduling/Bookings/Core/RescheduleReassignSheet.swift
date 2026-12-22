@@ -40,6 +40,9 @@ struct RescheduleReassignSheet: View {
                     onSelect: { id in Task { await viewModel.changeTimezone(id) } },
                     onDone: { showTimezone = false }
                 )
+                // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(isPresented: $viewModel.showSlotTaken) {
                 SlotTakenSheet(
@@ -61,23 +64,26 @@ struct RescheduleReassignSheet: View {
     private var pickerView: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
+                // Where the sheet holds two phone-wide columns (page-sized on an iPad): the booking, its new time
+                // and who takes it on the left, the day picker and times on the right; elsewhere one column in this
+                // order.
+                WideColumns {
                     // JSX SectionTitle: 16.5pt/700 (not the shared 17pt SheetTitle).
                     Text(viewModel.canReassign && viewModel.eligibleHostCount > 0 ? "Reschedule & reassign" : "Pick a new time")
                         .font(.system(size: 16.5, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    currentToNew
+                        .schedulingSection(.leading, order: 0)
+                    currentToNew.schedulingSection(.leading, order: 1)
                     // JSX FrameMemberPicker: the "Assign to" avatar rail sits
                     // between the current→new header and the tz/day/slot picker.
                     if viewModel.canReassign {
-                        assignToSection
+                        Group { assignToSection }.schedulingSection(.leading, order: 2)
                     }
-                    slotSection
+                    Group { slotSection }.schedulingSection(.trailing, order: 3)
                     // FrameMemberPicker shows the reassign explainer when a
                     // teammate is targeted.
                     if viewModel.canReassign, viewModel.selectedReassignHostId != nil {
-                        reassignExplainer
+                        reassignExplainer.schedulingSection(.leading, order: 4)
                     }
                 }
                 .padding(.horizontal, Spacing.s4)

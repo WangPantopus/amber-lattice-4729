@@ -614,12 +614,12 @@ public struct HubTabRoot: View {
     @State private var stack = RouteStack<HubRoute>()
     /// On the copy of this root that wires a screen open beside a list (`openBeside(from:)`): where that screen stands.
     private var besidePlace: BesidePlace<HubRoute>?
-    /// The screens open beside a list now: their Mail models are kept with the stack's (`mailScreenModels`).
+    /// The screens open beside a list now.
     @State private var besidePlaces = BesidePlaces<HubRoute>()
-    /// The stack as this root's screens see it: a screen open beside a list finds itself on it, as if it were pushed.
+    /// The stack as this root's screens see it: a screen open beside a list is on it, as if it were pushed.
     private var path: RouteStack<HubRoute> {
-        get { stack.seen(from: besidePlace) }
-        nonmutating set { stack.take(newValue, from: besidePlace) }
+        get { stack.seen(from: besidePlace, with: besidePlaces) }
+        nonmutating set { stack.take(newValue, from: besidePlace, with: besidePlaces) }
     }
 
     @State private var navigationReady = false
@@ -650,6 +650,8 @@ public struct HubTabRoot: View {
     /// Identity Center presented when the drawer's context pill is tapped
     /// (LAUNCHER / Option A switching path).
     @State private var navDrawerIdentityCenter = false
+    /// The side menu's row opened last on this stack (`openMenuRow`).
+    @State private var menuRoute: HubRoute?
     /// Set when that Identity Center's Public profile card is tapped: the
     /// profile cover opens on the audience profile once the sheet is gone.
     @State private var opensAudienceProfileAfterIdentityCenter = false
@@ -657,7 +659,12 @@ public struct HubTabRoot: View {
     @State private var mailboxModelBox = MailboxRootModelBox()
     /// The mail screens' models while their routes are on the stack: a fold replaces the Mail tab's presentation,
     /// not its letters, searches and drafts.
-    @State private var mailScreenModels = MailScreenModels()
+    @State private var stackMailModels = MailScreenModels()
+    /// Those, or for a Mail screen open beside a list its own, which go with it.
+    private var mailScreenModels: MailScreenModels {
+        besidePlace?.keeps(MailScreenModels.init) ?? stackMailModels
+    }
+
     /// The card table its mail screens open, shown from here so the halves of side-by-side Mail can redraw under it.
     @State private var cardTableSlot = CardTableCoverSlot()
     /// The Mail tab shows two halves (the open Duo held sideways): what the Mailbox opens goes beside it.
@@ -707,9 +714,15 @@ public struct HubTabRoot: View {
         return ""
     }
 
+    /// A pushed page's own Back takes that page, with what is open beside it, as the bar's Back does. The Back of a
+    /// screen open beside its list closes only that screen.
     @MainActor
     private func pop() {
-        if !path.isEmpty { path.removeLast() }
+        if besidePlace != nil {
+            if !path.isEmpty { path.removeLast() }
+        } else if !stack.isEmpty {
+            stack.removeLast()
+        }
     }
 
     /// The single-business owner view (A10.7), on its dashboard or on the frame a notice is about.
@@ -958,8 +971,8 @@ public struct HubTabRoot: View {
             tabStacks
                 .cardTableCoverSlot(cardTableSlot)
         }
-        .onChange(of: path.routes) { old, routes in
-            mailScreenModels.retain(routes + besidePlaces.routes)
+        .onChange(of: stack.routes) { old, routes in
+            mailScreenModels.retain(routes)
             cardTableSlot.keep { mailScreenModels.holds($0) }
             // Laid open, a booklet stays so while it's the piece open beside the Mailbox.
             if laidOpenBookletId != nil, laidOpenBookletId != path.openMailPieceId { laidOpenBookletId = nil }
@@ -967,6 +980,7 @@ public struct HubTabRoot: View {
             if mode == .mailbox, mailSideBySide, HubRoute.mailboxReadsAgain(from: old, to: routes) {
                 Task { await mailTabMailboxModel.load() }
             }
+            rootTabs.openRoutes[owningTab] = routes
         }
         .onChange(of: router.pending) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
@@ -979,8 +993,10 @@ public struct HubTabRoot: View {
         .onChange(of: addHomeRequest) { _, _ in
             consumeAddHomeRequestIfNeeded()
         }
-        .onChange(of: path.isEmpty, initial: true) { _, atRoot in
+        .onChange(of: stack.isEmpty, initial: true) { _, atRoot in
             if mode == .hub { rootTabs.placeAtRoot = atRoot }
+            // A Business Mode tab starts at its root each time the mode does, whatever its last stack held.
+            if atRoot { rootTabs.openRoutes[owningTab] = nil }
             // Back on the root (a save, a join or a removal may have changed it).
             if atRoot, navigationReady { Task { await resolvePlaceRoot() } }
         }
@@ -1030,8 +1046,7 @@ public struct HubTabRoot: View {
                     path.append(.waitingRoom(homeId: home.homeId))
                 }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         }
         .findPeopleSheet(isPresented: $showFindPeople)
         // The side menu is `RootTabView`'s, over every tab: its choices
@@ -1092,23 +1107,25 @@ public struct HubTabRoot: View {
 
     /// The screens a list on this stack shows beside itself (`\.openBeside`): each wired as when it is pushed, on a copy
     /// of this root whose `path` has it right after its list.
-    private func openBeside(from list: HubRoute?) -> OpenBeside {
-        OpenBeside { key in
-            guard let route = key.base as? HubRoute else { return nil }
+    private func openBeside(from list: HubRoute?) -> OpenBeside? {
+        // The Mail tab has two halves of its own where they fit, built from the stack: turned from one column to two, it
+        // keeps what is on the stack and would lose what is beside a list.
+        guard mode != .mailbox else { return nil }
+        return OpenBeside { key in
+            guard let route = key.base as? HubRoute, route.opensBesideList else { return nil }
             return AnyView(
-                OpenedBesideScreen(route: route, from: list) { place in
+                OpenedBesideScreen(route: route, from: list, among: besidePlaces) { place in
                     let root = wired(at: place)
                     root.launchScopedDestination(for: place.route) { root.path.append($0) }
                 }
+                // Its card table is its own, and closes with it (`cardTableSlot` follows the stack).
+                .environment(\.cardTableCoverSlot, nil)
                 .id(route)
             )
         }
     }
 
     private func wired(at place: BesidePlace<HubRoute>) -> Self {
-        let othersBeside = besidePlaces.routes
-        // Opened just now: a Mail screen starts anew, as when it's pushed, not where an earlier look at it was left.
-        if besidePlaces.add(place) { mailScreenModels.retain(stack.routes + othersBeside) }
         var root = self
         root.besidePlace = place
         return root
@@ -1468,13 +1485,36 @@ public struct HubTabRoot: View {
         case let .open(destination, context):
             if let route = Self.route(forDrawer: destination, context: context) {
                 // A Home's or Business's overview from the switcher opens on Place's root.
-                if destination == .homeOverview || destination == .businessOverview { path.removeAll { _ in true } }
-                path.append(route)
+                let isOverview = destination == .homeOverview || destination == .businessOverview
+                if isOverview { path.removeAll { _ in true } }
+                openMenuRow(route)
+                menuRoute = isOverview ? nil : route
             }
         case .backToPlace:
             path.removeAll { _ in true }
         case .identityCenter:
             navDrawerIdentityCenter = LaunchFeatures.personas
+        }
+    }
+
+    /// A menu row's screen, on top of this stack. The sidebar stays in view over it, so there the next row's screen takes
+    /// its place (one that has opened something, or holds something unfinished, stays under), and the row of the screen
+    /// on top opens nothing twice.
+    private func openMenuRow(_ route: HubRoute) {
+        guard rootTabs.showsSidebar else {
+            path.append(route)
+            return
+        }
+        guard path.last != route else { return }
+        guard let menuRoute, path.last == menuRoute, !rootTabs.holdsUnfinishedScreen(in: [.place]) else {
+            path.append(route)
+            return
+        }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            path.removeLast()
+            path.append(route)
         }
     }
 
@@ -1695,8 +1735,8 @@ public struct HubTabRoot: View {
 
     private var navigationPathBinding: Binding<NavigationPath> {
         Binding(
-            get: { path.navigationPath },
-            set: { path.replaceNavigationPath($0) }
+            get: { stack.navigationPath },
+            set: { stack.replaceNavigationPath($0) }
         )
     }
 
@@ -1721,6 +1761,8 @@ public struct HubTabRoot: View {
     private func consumeAddHomeRequestIfNeeded() {
         guard mode == .hub, navigationReady, rootTabs.selected == .place, addHomeRequest != nil else { return }
         addHomeRequest = nil
+        // The sidebar's row stays in view over the screen it opened.
+        if rootTabs.showsSidebar, path.last == .addHome { return }
         path.append(.addHome)
     }
 
@@ -2467,6 +2509,9 @@ public struct HubTabRoot: View {
                     Task { @MainActor in push(.homeRecord(homeId: id)) }
                 }
             )
+            // Another Home picked in the sidebar takes this one's place in the stack: its own identity, or SwiftUI keeps
+            // the first Home's view model and shows its facts.
+            .id(homeId)
         case let .homeRecord(homeId):
             HomeRecordView(
                 source: .home(homeId: homeId),
@@ -2823,7 +2868,8 @@ public struct HubTabRoot: View {
                     onOpenTask: { taskId in push(.householdTaskDetail(homeId: homeId, taskId: taskId)) },
                     onAddTask: { push(.addHouseholdTask(homeId: homeId)) }
                 ),
-                isActive: path.last == route && rootTabs.selected == owningTab
+                // Still on top with a task open beside it.
+                isActive: (besidePlace == nil ? stack.last : path.last) == route && rootTabs.selected == owningTab
             )
         case let .householdTaskDetail(homeId, taskId):
             HouseholdTaskDetailView(homeId: homeId, taskId: taskId) {
@@ -3238,7 +3284,7 @@ public struct HubTabRoot: View {
                 onOpenSaved: { push(.myPosts(initialTab: MyPostsTab.saved)) },
                 onOpenPost: { id in push(.pulsePost(postId: id)) }
             )
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarHiddenUnlessBesideList()
         case .mailboxVault:
             // T6.5e (P19.5) — Mailbox Vault list. Personal-pillar
             // surface — both the FAB ("Save mail to vault") and the
@@ -3730,7 +3776,7 @@ public struct HubTabRoot: View {
                 onDeleted: {
                     Task { @MainActor in
                         pop()
-                        if path.last == .supportTrainDetail(supportTrainId: trainId) { pop() }
+                        if path.last == .supportTrainDetail(supportTrainId: trainId) { path.removeLast() }
                     }
                 },
                 // Someone who isn't an organizer gets the train's own page, as on the web.
@@ -4312,7 +4358,9 @@ public struct HubTabRoot: View {
             // The old "Orders & receipts" is the hub's Receipts segment on "All", the list it was.
             activityHub(segment: .receipts, receiptsStart: .all, push: push)
         case let .activityHub(segment):
+            // "Active now" picked in the sidebar over the hub's own row: the segment it names.
             activityHub(segment: segment, push: push)
+                .id(segment)
 
         // MARK: - B1.6 batch-2 routing seam
         // Placeholder destinations. Each screen prompt (B2–B5) swaps the one
@@ -5091,6 +5139,14 @@ extension SchedulingRoute {
         default:
             LaunchFeatures.publicScheduling
         }
+    }
+}
+
+private extension HubRoute {
+    /// Whether a list may show it beside itself: not a screen that leaves with `dismiss()`, which would take the list.
+    var opensBesideList: Bool {
+        if case .scheduling = self { return false }
+        return isAvailableAtLaunch
     }
 }
 

@@ -68,6 +68,13 @@ public struct ToastView: View {
     }
 
     public var body: some View {
+        // Half folded like a book, on one side of the iPhone Duo's fold rather than across it; everywhere else the
+        // banner lays out as it always has.
+        banner
+            .besideFoldKeepingSize()
+    }
+
+    @ViewBuilder private var banner: some View {
         if let action {
             actionBody(action)
         } else {

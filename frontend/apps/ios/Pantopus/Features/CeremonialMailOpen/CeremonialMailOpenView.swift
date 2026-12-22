@@ -26,7 +26,7 @@
 //  .open with no intermediate transitions.
 //
 
-// swiftlint:disable file_length type_body_length
+// swiftlint:disable file_length
 
 import SwiftUI
 
@@ -255,20 +255,19 @@ private struct PorchFrame: View {
     let onTapOpen: @MainActor () -> Void
     let onSkipAnimation: @MainActor () -> Void
     let onClose: @MainActor () -> Void
+    /// The porch's size, for the envelope's.
+    @State private var size: CGSize = .zero
+
+    /// The envelope grows with a big window (an iPad, the open Duo) instead of staying phone-sized in its middle: by the
+    /// window's size past 600 by 900, up to half again. Every phone is narrower than that, so it stays as drawn there.
+    private var heroScale: CGFloat {
+        max(1, min(size.width / 600, size.height / 900, 1.5))
+    }
 
     var body: some View {
         ZStack {
-            // Porch background — radial sweep top + bottom + vignette
-            ZStack {
-                LinearGradient(
-                    colors: [letter.stationery.porchTopColor, letter.stationery.porchBottomColor],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                Color.black.opacity(0.18)
-                    .blendMode(.multiply)
-            }
-            .ignoresSafeArea()
+            CeremonialPorchBackground(stationery: letter.stationery)
+                .ignoresSafeArea()
 
             VStack(spacing: Spacing.s0) {
                 topChrome
@@ -287,6 +286,7 @@ private struct PorchFrame: View {
             .padding(.horizontal, Spacing.s6)
         }
         .foregroundColor(Color.white.opacity(0.92))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
     }
 
     private var topChrome: some View {
@@ -316,9 +316,7 @@ private struct PorchFrame: View {
     }
 
     private var titleStack: some View {
-        Text("A letter has\narrived for you")
-            .font(.system(size: 28, weight: .medium, design: .serif))
-            .multilineTextAlignment(.center)
+        CeremonialArrivalTitle(size: 28)
             .foregroundStyle(Color.white.opacity(phase == .sealed ? 1.0 : 0.6))
             .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
             .padding(.bottom, Spacing.s8)
@@ -342,11 +340,14 @@ private struct PorchFrame: View {
                 )
                 .frame(width: 320, height: 220)
                 .blur(radius: 12)
-            envelope
+            CeremonialEnvelope(letter: letter, phase: phase)
                 .scaleEffect(envelopeScale)
                 .offset(y: envelopeLift)
                 .shadow(color: Color.black.opacity(0.42), radius: 22, y: 16)
         }
+        // Scaled with its room, so the words above and below keep clear of it.
+        .scaleEffect(heroScale)
+        .frame(width: 320 * heroScale, height: 220 * heroScale)
         .padding(.bottom, 22)
         .contentShape(Rectangle())
         .onTapGesture { onTapOpen() }
@@ -354,73 +355,6 @@ private struct PorchFrame: View {
         .accessibilityHint(phase == .sealed
             ? "Double-tap to open the letter."
             : "Opening in progress.")
-    }
-
-    private var envelope: some View {
-        ZStack(alignment: .bottom) {
-            RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [letter.stationery.paperColor, letter.stationery.paperEdgeColor],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: 240, height: 158)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.md)
-                        .stroke(Color.black.opacity(0.22), lineWidth: 1)
-                )
-            // Flap triangle (closed: pointing down)
-            Triangle()
-                .fill(letter.stationery.paperEdgeColor)
-                .frame(width: 240, height: phase == .sealed ? 80 : 30)
-                .offset(y: phase == .sealed ? -78 : -8)
-                .opacity(phase == .sealed ? 1 : 0)
-                .animation(.easeOut(duration: 0.45), value: phase)
-            // Wax seal medallion (centered on the closed flap fold)
-            sealMedallion
-                .offset(y: phase == .sealed ? -55 : -82)
-                .scaleEffect(phase == .sealed ? 1 : 0.7)
-                .opacity(phase == .sealed ? 1 : 0.85)
-                .animation(.easeOut(duration: 0.45), value: phase)
-            // Letter paper peeking up
-            if phase == .breaking {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(Color(red: 250 / 255, green: 239 / 255, blue: 215 / 255))
-                    .frame(width: 196, height: 96)
-                    .offset(y: -42)
-                    .overlay(
-                        VStack(spacing: Spacing.s2) {
-                            ForEach(0..<4, id: \.self) { _ in
-                                Rectangle()
-                                    .fill(Color(red: 60 / 255, green: 40 / 255, blue: 20 / 255).opacity(0.25))
-                                    .frame(height: 1)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.horizontal, Spacing.s4)
-                            }
-                        }
-                        .frame(width: 196, height: 96)
-                        .offset(y: -42)
-                    )
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .frame(width: 240, height: 158)
-        .rotationEffect(.degrees(-3))
-    }
-
-    private var sealMedallion: some View {
-        ZStack {
-            Circle()
-                .fill(letter.seal.color)
-                .frame(width: 38, height: 38)
-                .overlay(Circle().stroke(Color.black.opacity(0.28), lineWidth: 0.6))
-            Text(String(letter.sender.displayName.prefix(1)))
-                .font(.system(size: 18, weight: .medium, design: .serif))
-                .italic()
-                .foregroundColor(Color.white.opacity(0.94))
-        }
     }
 
     private var senderStamp: some View {
@@ -535,17 +469,6 @@ private struct PorchFrame: View {
     }
 }
 
-private struct Triangle: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        p.closeSubpath()
-        return p
-    }
-}
-
 // MARK: - Frame 3: reading
 
 private struct ReadingFrame: View {
@@ -563,24 +486,14 @@ private struct ReadingFrame: View {
 
     var body: some View {
         ZStack {
-            letter.stationery.paperColor
-                .overlay(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.5), Color.clear],
-                        startPoint: .top,
-                        endPoint: .center
-                    )
-                )
+            CeremonialPaperBackground(stationery: letter.stationery)
                 .ignoresSafeArea()
             VStack(spacing: Spacing.s0) {
                 readingTopBar
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s0) {
                         senderRow
-                        ornament
-                        salutation
-                        bodyParagraphs
-                        signature
+                        CeremonialLetterWords(letter: letter)
                         if letter.voicePostscriptUri != nil {
                             voicePostscript
                                 .padding(.top, 18)
@@ -726,46 +639,6 @@ private struct ReadingFrame: View {
         return formatter.string(from: date)
     }
 
-    private var ornament: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(letter.seal.color.opacity(0.4)).frame(height: 1)
-            Circle().fill(letter.seal.color).frame(width: 4, height: 4)
-            Rectangle().fill(letter.seal.color.opacity(0.4)).frame(height: 1)
-        }
-        .padding(.vertical, 18)
-    }
-
-    private var salutation: some View {
-        Text("Dearest reader,")
-            .font(.system(size: 19, weight: .medium, design: .serif))
-            .italic()
-            .padding(.bottom, 14)
-    }
-
-    private var bodyParagraphs: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            ForEach(Array(letter.bodyParagraphs.enumerated()), id: \.offset) { _, paragraph in
-                Text(paragraph)
-                    .font(.system(size: 15, design: .serif))
-                    .lineSpacing(5)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .accessibilityIdentifier("ceremonialMailPaperBody")
-    }
-
-    private var signature: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("With warmth,")
-                .font(.system(size: 15, design: .serif))
-                .italic()
-            Text(letter.sender.displayName.split(separator: " ").first.map(String.init) ?? letter.sender.displayName)
-                .font(.custom("Snell Roundhand", size: 28))
-                .foregroundStyle(letter.seal.color)
-        }
-        .padding(.top, Spacing.s2)
-    }
-
     private var voicePostscript: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Text("· VOICE POSTSCRIPT ·")
@@ -882,6 +755,8 @@ private struct ReadingFrame: View {
         }
         // Not stretched across an iPad window.
         .mailPadBarWidth()
+        // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .padding(.bottom, 14)
@@ -908,6 +783,12 @@ private struct ReplyHandoffFrame: View {
     let letter: CeremonialMailLetter
     let onBack: @MainActor () -> Void
     let onContinue: @MainActor () -> Void
+    /// The page's width: their letter goes beside the reply where it holds two columns.
+    @State private var pageWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The page's content at most where their letter sits beside the reply: two columns of about a phone's width.
+    private static let twoColumnsWidth: CGFloat = 960
 
     var body: some View {
         ZStack {
@@ -915,15 +796,24 @@ private struct ReplyHandoffFrame: View {
             VStack(spacing: Spacing.s0) {
                 topBar
                 ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                    // Their letter in one column and the reply in the other where the page holds two (`WideColumns`),
+                    // the whole letter showing there; one column in this order elsewhere, the letter's first lines.
+                    WideColumns {
                         letterPreview
+                            .placeColumn(.leading, order: 0)
                         composeSurface
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                     }
-                    // A form's width on an iPad, centered.
-                    .mailPadFormWidth()
-                    .padding(.horizontal, Spacing.s4)
+                    // A form's width on an iPad, centered; wider where their letter sits beside the reply.
+                    .mailPadFormWidth(WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
+                        ? Self.twoColumnsWidth : MailPadLayout.formWidth)
+                    .wideColumnsMargins()
                     .padding(.top, Spacing.s4)
                     .padding(.bottom, 60)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+                    // The two columns across an iPad window wide enough.
+                    .wideColumnsScreen()
                 }
                 .scrollIndicators(.hidden)
             }
@@ -1011,11 +901,7 @@ private struct ReplyHandoffFrame: View {
                 }
                 Spacer()
             }
-            Text(previewText)
-                .font(.system(size: 13, design: .serif))
-                .foregroundStyle(letter.ink.color.opacity(0.82))
-                .lineLimit(3)
-                .lineSpacing(2)
+            ReplyHandoffLetterText(letter: letter)
         }
         .padding(14)
         .background(letter.stationery.paperColor)
@@ -1025,11 +911,6 @@ private struct ReplyHandoffFrame: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: letter.ink.color.opacity(0.12), radius: 8, y: 4)
-    }
-
-    private var previewText: String {
-        if let first = letter.bodyParagraphs.first { return first }
-        return ""
     }
 
     private var composeSurface: some View {
@@ -1136,6 +1017,21 @@ private struct ReplyHandoffFrame: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 9))
             .accessibilityHidden(true)
+    }
+}
+
+/// Their letter's words over the reply's paper: its first lines in one column, as drawn for a phone, and the whole letter
+/// where it sits beside the reply's paper in two columns (`WideColumns`), filling the room the second column leaves.
+private struct ReplyHandoffLetterText: View {
+    let letter: CeremonialMailLetter
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        Text(split ? letter.bodyParagraphs.joined(separator: "\n\n") : letter.bodyParagraphs.first ?? "")
+            .font(.system(size: 13, design: .serif))
+            .foregroundStyle(letter.ink.color.opacity(0.82))
+            .lineLimit(split ? nil : 3)
+            .lineSpacing(2)
     }
 }
 

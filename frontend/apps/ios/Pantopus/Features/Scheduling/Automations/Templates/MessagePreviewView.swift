@@ -17,6 +17,9 @@ struct MessagePreviewView: View {
 
     /// Channel tab order per the design (Push first).
     private let order: [WorkflowChannel] = [.push, .email, .inApp, .sms]
+    /// The preview's width, for whether every channel fits side by side (`showsEveryChannel`).
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Inline draft from an editor.
     init(
@@ -51,6 +54,9 @@ struct MessagePreviewView: View {
             AutoSheetHeader(title: "Preview", onClose: onClose)
             content
         }
+        // Here rather than on the loaded page: the width is known before the message is, so an iPad opens on every
+        // channel instead of on the tabs first.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Color.appBg)
         .task { await model.load() }
         .accessibilityIdentifier("scheduling.templates.preview")
@@ -68,16 +74,24 @@ struct MessagePreviewView: View {
         }
     }
 
+    /// Where the preview holds two phone-wide columns (a page-sized sheet on an iPad), every channel shows at once,
+    /// two by two with its name, instead of one at a time behind the tabs.
+    private var showsEveryChannel: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
+    }
+
     private var loadedBody: some View {
         VStack(spacing: Spacing.s0) {
-            AutoUnderlineTabs(
-                tabs: order.map(\.label),
-                selectedIndex: order.firstIndex(of: model.activeChannel) ?? 0,
-                accent: model.accent
-            ) { model.activeChannel = order[$0] }
+            if !showsEveryChannel {
+                AutoUnderlineTabs(
+                    tabs: order.map(\.label),
+                    selectedIndex: order.firstIndex(of: model.activeChannel) ?? 0,
+                    accent: model.accent
+                ) { model.activeChannel = order[$0] }
+            }
             ScrollView {
                 VStack(spacing: Spacing.s4) {
-                    stage
+                    if showsEveryChannel { everyChannel } else { stage(model.activeChannel) }
                     Color.clear.frame(height: Spacing.s2)
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -87,9 +101,22 @@ struct MessagePreviewView: View {
         }
     }
 
-    private var stage: some View {
+    /// Every channel's mock with its name, two by two.
+    private var everyChannel: some View {
+        WideColumns {
+            ForEach(Array(order.enumerated()), id: \.element) { index, channel in
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    AutoOverline(text: channel.label)
+                    stage(channel)
+                }
+                .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+            }
+        }
+    }
+
+    private func stage(_ channel: WorkflowChannel) -> some View {
         VStack {
-            channelMock
+            channelMock(channel)
         }
         .frame(maxWidth: .infinity)
         .padding(Spacing.s4)
@@ -98,8 +125,8 @@ struct MessagePreviewView: View {
     }
 
     @ViewBuilder
-    private var channelMock: some View {
-        switch model.activeChannel {
+    private func channelMock(_ channel: WorkflowChannel) -> some View {
+        switch channel {
         case .push: pushMock
         case .email: emailMock
         case .inApp: inAppMock

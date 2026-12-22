@@ -12,6 +12,8 @@
 import SwiftUI
 
 struct InsightsPeriodFilterSheet: View {
+    /// A card in the middle of an iPad window (`presentationDetentsFittingContentOnIPad`) draws no drag handle.
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
     let eventTypeOptions: [InsightsFilterOption]
     let memberOptions: [InsightsFilterOption]
     var accent: Color = Theme.Color.primary600
@@ -71,7 +73,12 @@ struct InsightsPeriodFilterSheet: View {
 
     private var header: some View {
         VStack(spacing: Spacing.s2) {
-            Capsule().fill(Theme.Color.appBorder).frame(width: 36, height: 5).padding(.top, Spacing.s2)
+            Capsule()
+                .fill(Theme.Color.appBorder)
+                .frame(width: 36, height: 5)
+                // None on a card in the middle of an iPad window, which isn't dragged; the room stays.
+                .opacity(isFittedCard ? 0 : 1)
+                .padding(.top, Spacing.s2)
             HStack {
                 Button("Reset") { working = .default }
                     .font(.system(size: 13, weight: .semibold))

@@ -43,6 +43,9 @@ struct BookingChatScreen: View {
             mode: .dm
         ) { dismiss() }
             .toolbar(.hidden, for: .navigationBar)
+            // Pushed or a full-screen cover, never beside a list itself: it keeps its Back when the order it is opened from
+            // is open beside My orders and has none.
+            .environment(\.isOpenedBesideList, false)
     }
 
     private var threadMode: ChatThreadMode {

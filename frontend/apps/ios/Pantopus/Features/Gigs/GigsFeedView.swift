@@ -512,7 +512,6 @@ public struct GigsFeedView: View {
 
     private func emptyFrame(_ empty: GigsFeedEmpty) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.briefcase, size: 32, strokeWidth: 1.8, color: Theme.Color.primaryInk)
                 .frame(width: 72, height: 72)
                 .background(Theme.Color.primary50)
@@ -552,10 +551,10 @@ public struct GigsFeedView: View {
             .accessibilityIdentifier("gigsEmptyPostTask")
             radiusHint(empty.radiusMiles)
                 .padding(.top, Spacing.s4)
-            Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Half folded like a book, the button keeps beside the fold instead of on the crease.
+        .centeredClearOfFold()
         .accessibilityIdentifier("gigsFeedEmpty")
     }
 
@@ -663,7 +662,6 @@ public struct GigsFeedView: View {
 
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 40, color: Theme.Color.error)
             Text("Couldn't load Gigs")
                 .font(.system(size: 18, weight: .bold))
@@ -685,10 +683,10 @@ public struct GigsFeedView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsFeedRetry")
-            Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Half folded like a book, the button keeps beside the fold instead of on the crease.
+        .centeredClearOfFold()
         .accessibilityIdentifier("gigsFeedError")
     }
 }

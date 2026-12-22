@@ -182,9 +182,11 @@ extension View {
     func momentsProfileSheet(_ profile: Binding<MomentsViewerProfile?>, systemScheme: ColorScheme) -> some View {
         sheet(item: profile) { shown in
             MomentsProfilePage(profile: shown) { profile.wrappedValue = nil }
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Theme.Color.appBg)
+                // Over a post opened beside a list, this sheet is a screen of its own: what it opens keeps its Back.
+                .environment(\.isOpenedBesideList, false)
                 .environment(\.colorScheme, systemScheme)
                 .preferredColorScheme(systemScheme)
         }
@@ -241,8 +243,10 @@ struct MomentsProfilePage: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            // A page-sized sheet on an iPad: each page in the reading column, as in a tab's stack.
             page(profile.initialChat.map(Step.chat) ?? (profile.isBusiness ? .business(profile.id) : .person(profile.id)))
-                .navigationDestination(for: Step.self) { page($0) }
+                .readableColumn()
+                .navigationDestination(for: Step.self) { page($0).readableColumn() }
         }
         // A ring tapped here would open a second viewer over the first: the Moment under this page is one close away.
         .environment(\.momentsRingsPlay, false)

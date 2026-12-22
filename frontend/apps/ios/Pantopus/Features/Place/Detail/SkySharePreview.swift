@@ -139,6 +139,8 @@ struct SkySharePreview: View {
         .padding(.bottom, Spacing.s4)
         .background(Theme.Color.appBg)
         .presentationDetents([.large])
+        // The sky's picture fills the room it is given: page-sized on an iPad, not a tall narrow form.
+        .presentationSizingPageOnIPad()
         // What's being drawn finishes before the preview can be swiped away.
         .interactiveDismissDisabled(busy)
         .sheet(item: $file) { file in

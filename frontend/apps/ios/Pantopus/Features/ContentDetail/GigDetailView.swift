@@ -144,7 +144,7 @@ public struct GigDetailView: View {
                 },
                 failure: bidFailure
             )
-            .presentationDetents([.large])
+            .presentationDetentsFittingContentOnIPad([.large])
         }
         .sheet(item: $deliveryTarget, onDismiss: { viewModel.retireDeliveryProof() }, content: { target in
             DeliveryProofSheetView(
@@ -161,6 +161,10 @@ public struct GigDetailView: View {
         .sheet(isPresented: $showTipSheet) { tipSheet }
         .sheet(item: $refundTarget, onDismiss: { Task { await viewModel.refreshAfterRefund() } }, content: { target in
             GigRefundView(model: target)
+                // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
+                // doesn't pass its content's height to the card); the full sheet on phones, as before.
+                .frame(idealHeight: 520)
+                .presentationDetentsFittingContentOnIPad([.large])
         })
         .sheet(
             item: $authorizationTarget,
@@ -171,6 +175,10 @@ public struct GigDetailView: View {
             },
             content: { target in
                 GigAssignedAuthorizationView(model: target)
+                    // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
+                    // doesn't pass its content's height to the card); the full sheet on phones, as before.
+                    .frame(idealHeight: 380)
+                    .presentationDetentsFittingContentOnIPad([.large])
             }
         )
         .sheet(
@@ -181,7 +189,13 @@ public struct GigDetailView: View {
                 viewModel.stopRecovery.refresh()
                 Task { await viewModel.refreshAfterRefund() }
             },
-            content: { target in GigStopView(model: target) }
+            content: { target in
+                GigStopView(model: target)
+                    // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
+                    // doesn't pass its content's height to the card); the full sheet on phones, as before.
+                    .frame(idealHeight: 540)
+                    .presentationDetentsFittingContentOnIPad([.large])
+            }
         )
         .modifier(GigLifecycleSheets(
             viewModel: viewModel,
@@ -796,7 +810,7 @@ public struct GigDetailView: View {
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity)
-        .presentationDetents([.height(410)])
+        .presentationDetentsFittingContentOnIPad([.height(410)])
         .presentationBackground(Theme.Color.appSurface)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tip.amount")
@@ -1021,7 +1035,7 @@ private struct GigLifecycleSheets: ViewModifier {
                     },
                     onCancel: { reviewTarget = nil }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
     }
 

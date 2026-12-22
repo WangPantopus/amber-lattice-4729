@@ -18,13 +18,6 @@ struct PlanPlacePicker: View {
     var offersHereNow = false
     let onClose: () -> Void
 
-    /// How long the picker keeps asking while the server gathers a new area's places.
-    static let gatherLimit: TimeInterval = 150
-    static let slowLine = "Places near you are taking longer than usual to load. Try again in a minute."
-    static let unavailableLine = "Places near you aren't loading right now. Try again in a minute."
-    /// No fix, no home and no last map center (as on Android).
-    static let noLocationLine = "Share your location or add your home to find places nearby."
-
     /// What "You're here now" says while it looks, or after it found nothing.
     private enum HereNow {
         case idle, locating, noPlace, noLocation, failed, stillLoading
@@ -52,6 +45,12 @@ struct PlanPlacePicker: View {
     @State private var attribution: String?
     /// "Pick it on the map" is open (PlanPlaceMapPick).
     @State private var pickingOnMap = false
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// On a big screen (a page-sized sheet) the map is beside the list, as tall as the sheet.
+    private var mapBeside: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -68,29 +67,34 @@ struct PlanPlacePicker: View {
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    searchField
-                    if chosen != nil || center != nil { miniMap }
-                    suggestions
-                    list
-                    if let attribution {
-                        Text("Places \(attribution)")
+            HStack(alignment: .top, spacing: Spacing.s4) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        searchField
+                        if !mapBeside, chosen != nil || center != nil { miniMap }
+                        suggestions
+                        list
+                        if let attribution {
+                            Text("Places \(attribution)")
+                                .planFont(.caption)
+                                .foregroundStyle(Theme.Color.appTextMuted)
+                        }
+                        Text(PlanPrivateCopy.pickerFoot(isPrivate: model.isPrivate))
                             .planFont(.caption)
-                            .foregroundStyle(Theme.Color.appTextMuted)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
                     }
-                    Text(PlanPrivateCopy.pickerFoot(isPrivate: model.isPrivate))
-                        .planFont(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s1)
+                    .padding(.bottom, Spacing.s6)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s1)
-                .padding(.bottom, Spacing.s6)
+                .scrollDismissesKeyboard(.interactively)
+                if mapBeside, chosen != nil || center != nil { miniMap.padding([.top, .trailing, .bottom], Spacing.s4) }
             }
-            .scrollDismissesKeyboard(.interactively)
             footer
         }
         .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .presentationSizingPageOnIPad()
         .task(id: nearbyRetry) { await loadNearby() }
         .task(id: [query, String(searchRetry), center.map { "\($0.latitude),\($0.longitude)" } ?? ""]) {
             await search()
@@ -147,7 +151,8 @@ struct PlanPlacePicker: View {
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        .frame(height: 150)
+        .frame(height: mapBeside ? nil : 150)
+        .frame(maxHeight: mapBeside ? .infinity : nil)
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(alignment: .bottomTrailing) { if center != nil { PlanPlaceMapPickChip() } }
         .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { if center != nil { pickingOnMap = true } } }

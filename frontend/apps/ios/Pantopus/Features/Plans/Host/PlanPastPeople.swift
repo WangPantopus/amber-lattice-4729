@@ -206,6 +206,8 @@ struct PlanPastPeopleScreen: View {
         .background(Theme.Color.appSurfaceMuted.ignoresSafeArea())
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        // Past plans and their people: page-sized on an iPad.
+        .presentationSizingPageOnIPad()
         .alert("Share your address?", isPresented: $model.asksAboutAddress) {
             Button("Invite") { Task { await model.agreeToShareAddress(onSent: onSent) } }
             Button("Not now", role: .cancel) {}

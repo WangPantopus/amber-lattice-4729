@@ -261,6 +261,8 @@ public struct BusinessTeamView: View {
                     )
                 }
             )
+            // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
+            .presentationSizingPageOnIPad()
         }
     }
 
@@ -340,7 +342,11 @@ private struct SectionBlock<Content: View>: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                 Spacer()
             }
-            VStack(spacing: Spacing.s2) {
+            // One card a row on every iPhone (none is two 280 pt cards wide); side by side on an iPad and the open Duo.
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s2, alignment: .top)],
+                spacing: Spacing.s2
+            ) {
                 content
             }
         }

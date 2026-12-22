@@ -39,7 +39,7 @@ struct DispatchDetailView: View {
         }
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("dispatch.detail")
         .task { await model.load() }
         .onChange(of: scenePhase) { _, phase in

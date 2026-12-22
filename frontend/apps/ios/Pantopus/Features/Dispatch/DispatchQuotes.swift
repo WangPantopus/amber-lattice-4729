@@ -84,9 +84,16 @@ struct DispatchQuotesSection: View {
                     ForEach(quotes) { card($0).frame(maxWidth: .infinity) }
                 }
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
+                // Side by side where they all fit at a readable width (three need 676 pt: the iPad's 840 pt column);
+                // else a row to scroll, as on a phone and in the open Duo's 672 pt column.
+                ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: Spacing.s2) {
-                        ForEach(quotes) { card($0).frame(width: 250) }
+                        ForEach(quotes) { card($0).frame(minWidth: 220, idealWidth: 220, maxWidth: .infinity) }
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: Spacing.s2) {
+                            ForEach(quotes) { card($0).frame(width: 250) }
+                        }
                     }
                 }
             }
@@ -229,6 +236,7 @@ struct DispatchApproveSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
         .interactiveDismissDisabled(model.working != nil)
         .accessibilityIdentifier("dispatch.approve")
     }
@@ -318,6 +326,9 @@ struct DispatchAccessSheet: View {
     @State private var problem: String?
     @FocusState private var typing: Bool
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 540
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -366,7 +377,8 @@ struct DispatchAccessSheet: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .onAppear {
             if let raw = model.dispatch?.access?.kind, let known = DispatchAccessKind(rawValue: raw) { kind = known }
             note = model.dispatch?.access?.instructions ?? ""

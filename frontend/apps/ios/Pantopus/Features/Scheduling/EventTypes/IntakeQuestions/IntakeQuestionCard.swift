@@ -27,6 +27,8 @@ struct IntakeQuestionRow: View {
     let isLast: Bool
     let canMoveUp: Bool
     let canMoveDown: Bool
+    /// Its editor is open beside the list (a big screen); in one column the editor takes the row's place instead.
+    var isOpenBeside = false
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onMoveUp: () -> Void
@@ -52,6 +54,7 @@ struct IntakeQuestionRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isOpenBeside ? .isSelected : [])
 
                 Button(action: onDelete) {
                     Icon(.trash2, size: 15, color: Theme.Color.appTextMuted)

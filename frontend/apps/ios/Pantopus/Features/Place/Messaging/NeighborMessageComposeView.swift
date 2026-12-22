@@ -52,40 +52,45 @@ struct NeighborMessageComposeView: View {
     private var composer: some View {
         ZStack(alignment: .bottom) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    PlaceDetailSectionLabel(text: "To")
-                    if let recipient = viewModel.recipient {
-                        ComposeRecipientCard(
-                            recipient: recipient,
-                            unit: $viewModel.recipientUnit,
-                            onChange: viewModel.changeRecipient
-                        )
-                        .disabled(viewModel.sending)
-                    } else {
-                        ChooseNeighborCard(viewModel: viewModel)
-                    }
-                    PrivacyNote()
-
-                    PlaceDetailSectionLabel(text: "Choose a note")
-                    VStack(spacing: 8) {
-                        ForEach(viewModel.templates) { template in
-                            TemplateRow(
-                                template: template,
-                                selected: template.id == viewModel.selectedTemplateId
-                            ) { viewModel.selectedTemplateId = $0 }
+                // One column on a phone; where two fit (an iPad's column), who and which note on the left, how it
+                // arrives and the safety card on the right, so the preview stays in view while a note is picked.
+                PlaceColumns {
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlaceDetailSectionLabel(text: "To")
+                        if let recipient = viewModel.recipient {
+                            ComposeRecipientCard(
+                                recipient: recipient,
+                                unit: $viewModel.recipientUnit,
+                                onChange: viewModel.changeRecipient
+                            )
+                            .disabled(viewModel.sending)
+                        } else {
+                            ChooseNeighborCard(viewModel: viewModel)
                         }
+                        PrivacyNote()
+
+                        PlaceDetailSectionLabel(text: "Choose a note")
+                        VStack(spacing: 8) {
+                            ForEach(viewModel.templates) { template in
+                                TemplateRow(
+                                    template: template,
+                                    selected: template.id == viewModel.selectedTemplateId
+                                ) { viewModel.selectedTemplateId = $0 }
+                            }
+                        }
+                        .disabled(viewModel.sending)
+                        TemplateNote()
                     }
-                    .disabled(viewModel.sending)
-                    TemplateNote()
+                    .placeColumn(.leading, order: 0)
 
-                    PlaceDetailSectionLabel(text: "How it's delivered")
-                    DeliveryPreview(
-                        messageBody: viewModel.selectedTemplate?.body
-                            ?? "Choose a note above to preview how it arrives."
-                    )
+                    VStack(alignment: .leading, spacing: 0) {
+                        PlaceDetailSectionLabel(text: "How it's delivered")
+                        DeliveryPreview(note: viewModel.selectedTemplate?.body)
 
-                    PlaceDetailSectionLabel(text: "Good to know")
-                    SafetyCard()
+                        PlaceDetailSectionLabel(text: "Good to know")
+                        SafetyCard()
+                    }
+                    .placeColumn(.trailing, order: 1)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, viewModel.sendError == nil ? 132 : 220)
@@ -250,7 +255,14 @@ private struct TemplateNote: View {
 // MARK: - Delivery preview
 
 private struct DeliveryPreview: View {
-    let messageBody: String
+    /// The chosen note; nil until one is.
+    let note: String?
+    @Environment(\.placeColumnsSplit) private var beside
+
+    /// The notes are above the preview in one column, and beside it in two.
+    private var messageBody: String {
+        note ?? (beside ? "Choose a note to preview how it arrives." : "Choose a note above to preview how it arrives.")
+    }
 
     var bodyView: some View {
         VStack(alignment: .leading, spacing: 12) {

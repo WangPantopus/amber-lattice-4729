@@ -307,7 +307,8 @@ struct MailPiecePlaceholder: View {
                 .frame(maxWidth: 260)
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Centered in the pane, and beside the half-folded Duo's fold rather than on it.
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("mailPiecePlaceholder")

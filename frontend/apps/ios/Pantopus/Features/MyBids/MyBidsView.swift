@@ -42,7 +42,7 @@ public struct MyBidsView: View {
                         Task { await viewModel.confirmWithdraw(reason: reason) }
                     }
                 )
-                .presentationDetents([.medium])
+                .presentationDetentsFittingContentOnIPad([.medium])
             }
             .sheet(item: $bindable.editBidTarget) { target in
                 EditBidSheetView(
@@ -53,7 +53,7 @@ public struct MyBidsView: View {
                     onCancel: { viewModel.cancelEditBid() },
                     failure: editBidFailure
                 )
-                .presentationDetents([.large])
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(item: $bindable.leaveReviewTarget) { target in
                 LeaveReviewSheetView(
@@ -63,7 +63,7 @@ public struct MyBidsView: View {
                     },
                     onCancel: { viewModel.cancelLeaveReview() }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .sheet(isPresented: $bindable.isFilterPresented) {
                 ActivityFilterSheet(

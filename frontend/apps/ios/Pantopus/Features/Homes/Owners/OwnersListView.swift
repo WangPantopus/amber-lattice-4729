@@ -76,6 +76,8 @@ public struct OwnersListView: View {
                         viewModel.handleInviteCompleted()
                     }
                 }
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
             }
             .alert(
                 "Remove owner?",
@@ -142,6 +144,7 @@ public struct OwnersListView: View {
                 .accessibilityIdentifier("ownersList_transferCTA")
             }
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
+            .padBottomActionWidth()
             .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)

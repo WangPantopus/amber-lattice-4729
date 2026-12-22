@@ -50,7 +50,7 @@ public struct FABCreateCTA: View {
                 sheetVisible = false
                 onSelect(id)
             }
-            .presentationDetents([.fraction(0.35), .medium])
+            .presentationDetentsFittingContentOnIPad([.fraction(0.35), .medium])
         }
     }
 }

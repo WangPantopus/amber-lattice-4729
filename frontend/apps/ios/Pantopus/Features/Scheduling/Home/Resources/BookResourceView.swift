@@ -68,11 +68,13 @@ struct BookResourceView: View {
     private var formBody: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    reminderRow
-                    whenSection
-                    forWhomSection
-                    notesSection
+                // Where the screen holds two phone-wide columns: the rules and the day's hours on the left, who
+                // it's for and the note on the right; elsewhere one column in this order.
+                WideColumns {
+                    reminderRow.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    whenSection.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    forWhomSection.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                    notesSection.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
                 .padding(Spacing.s3)
                 .padding(.bottom, Spacing.s6)
@@ -140,7 +142,9 @@ struct BookResourceView: View {
     }
 
     private var hourGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 4), spacing: Spacing.s2) {
+        // Four across on a phone; on a big screen as many hours as fit at the narrowest phone's cell width, so a narrow
+        // window still has four.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 4, minimum: 60, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(viewModel.hours, id: \.self) { hour in
                 let state = viewModel.cellState(for: hour)
                 Button { viewModel.tap(hour: hour) } label: {

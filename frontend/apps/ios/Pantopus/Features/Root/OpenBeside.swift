@@ -8,10 +8,17 @@
 //  wired in the tab roots. Through `\.openBeside` a list asks its root for the
 //  screen it would have pushed and shows it beside itself.
 //
-//  That screen can't tell the difference. To it, its root's `path` has it on
-//  the stack right after its list, as if it had been pushed: what it opens goes
-//  on the stack over both, and when it leaves (Back, Delete, "Done", home gone)
-//  it closes beside the list, where a plain pop would have taken the list away.
+//  That screen can't tell the difference. The root's `path` has it on the stack
+//  right after its list, as if it had been pushed, for that screen and for the
+//  ones opened over it: what it opens goes on the stack over both, and when it
+//  leaves (Back, Delete, "Done", home gone) it closes beside the list, where a
+//  plain pop would have taken the list away. The stack itself never has it.
+//
+//  Two things a pushed screen may do take the list along, so they are out:
+//  `dismiss()` (it pops the page the list is on; the roots don't offer the
+//  routes that leave that way, and the list pushes them) and hiding or naming
+//  the navigation bar, which is the list's (`navigationBarHiddenUnlessBesideList`,
+//  `navigationTitleUnlessBesideList`).
 //
 
 import SwiftUI
@@ -38,10 +45,11 @@ struct OpenBeside {
 }
 
 extension EnvironmentValues {
-    /// The tab root's screens for a list to open beside itself: a `HubRoute`'s in the Place and Business Mode stacks (and
-    /// the Mail tab as one stack), a `YouRoute`'s in the Profile stack. Nil where a list has no root to ask (another
-    /// tab's stack, the Mail tab's two halves, a screen that is itself open beside a list): it pushes there as always,
-    /// and shouldn't lay out a second column at all.
+    /// The tab root's screens for a list to open beside itself: a `HubRoute`'s in the Place and Business Mode stacks, a
+    /// `YouRoute`'s in the Profile stack. Nil where a list has no root to ask (another tab's stack, the Mail tab with its
+    /// own two halves, a screen that is itself open beside a list): it pushes there as always, and shouldn't lay out a
+    /// second column at all. A sheet or cover with a stack of its own inherits it: put `.environment(\.openBeside, nil)`
+    /// on that stack, or what the item pushes lands under the cover.
     @Entry var openBeside: OpenBeside?
 }
 
@@ -59,22 +67,58 @@ extension ListOfRowsView {
     }
 }
 
-/// Where a screen open beside a list stands: on the stack right after its list, as far as that screen can tell.
+extension View {
+    /// Hides the stack's navigation bar for a screen with a header of its own. Beside a list the bar is the list's, its
+    /// title and its Back, and stays.
+    func navigationBarHiddenUnlessBesideList() -> some View {
+        modifier(BarHiddenUnlessBesideList())
+    }
+}
+
+private struct BarHiddenUnlessBesideList: ViewModifier {
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+
+    func body(content: Content) -> some View {
+        content.toolbar(isOpenedBesideList ? .automatic : .hidden, for: .navigationBar)
+    }
+}
+
+/// Where a screen open beside a list stands: on the stack right after its list, as far as the root's screens can tell.
 @MainActor
 final class BesidePlace<Route: Hashable> {
     let route: Route
     /// The list's route; nil for a list that is the stack's root.
-    private let list: Route?
+    fileprivate let list: Route?
     /// The list the screen is beside: closes the screen, and reads its rows again.
     fileprivate var besideList: BesideList?
+    /// The screen itself, which alone keeps this: gone once another row is opened or the list is left.
+    fileprivate weak var screen: BesideScreen<Route>?
     /// The change being made now took the screen off, so the rest of it ("back until My homes") sees the stack without
-    /// it. Only for that change: a callback that comes later (a delete that finished after another row was opened) finds
-    /// the screen on the stack again and takes that off, never the list.
+    /// it. Only for that change: a callback of the screen that comes later finds it on the stack again and takes that
+    /// off, never the list.
     fileprivate private(set) var isOff = false
+    private var isClosed = false
 
     fileprivate init(route: Route, list: Route?) {
         self.route = route
         self.list = list
+    }
+
+    /// What its root makes for this screen alone (a Mail screen's model), kept as long as the screen is.
+    func keeps<Kept: AnyObject>(_ make: () -> Kept) -> Kept {
+        if let kept = screen?.kept as? Kept { return kept }
+        let made = make()
+        screen?.kept = made
+        return made
+    }
+
+    /// Beside its list on this stack now.
+    fileprivate func isOpen(on routes: [Route]) -> Bool {
+        screen != nil && !isClosed && hasList(in: routes)
+    }
+
+    fileprivate func hasList(in routes: [Route]) -> Bool {
+        list.map { routes.contains($0) } ?? true
     }
 
     /// Where the screen is among these routes: after its list, or last once the list is gone.
@@ -83,56 +127,99 @@ final class BesidePlace<Route: Hashable> {
         return routes.lastIndex(of: list).map { $0 + 1 } ?? routes.count
     }
 
-    fileprivate func takeOff() {
+    /// `closing` false: its list goes too, and takes the screen along. Nothing closes for a screen that is gone already.
+    fileprivate func takeOff(closing: Bool) {
         isOff = true
         Task { @MainActor [weak self] in self?.isOff = false }
+        guard closing, !isClosed, screen != nil else { return }
+        isClosed = true
         besideList?.close()
     }
 }
 
-/// The screens open beside a list on one stack, for what its root keeps only while a screen is there.
+/// A screen open beside a list, for as long as it is there.
+@MainActor
+private final class BesideScreen<Route: Hashable> {
+    let place: BesidePlace<Route>
+    /// What the root made for it (`BesidePlace.keeps`). Its callbacks lead back to the place, which doesn't lead here, so
+    /// all of it goes with the screen.
+    var kept: AnyObject?
+
+    init(place: BesidePlace<Route>) {
+        self.place = place
+        place.screen = self
+    }
+}
+
+/// The screens open beside the lists on one stack.
 @MainActor
 final class BesidePlaces<Route: Hashable> {
-    private let open = NSHashTable<BesidePlace<Route>>.weakObjects()
-
-    var routes: [Route] {
-        open.allObjects.map(\.route)
+    private struct Entry {
+        weak var place: BesidePlace<Route>?
     }
 
-    /// False for a screen that is here already.
-    func add(_ place: BesidePlace<Route>) -> Bool {
-        guard !open.contains(place) else { return false }
-        open.add(place)
-        return true
+    private var entries: [Entry] = []
+
+    fileprivate func add(_ place: BesidePlace<Route>) {
+        entries.removeAll { $0.place == nil || $0.place === place }
+        entries.append(Entry(place: place))
+    }
+
+    /// The ones on a stack of these routes, and the screen at `place` itself, for its own callbacks.
+    fileprivate func onStack(of routes: [Route], asSeenFrom place: BesidePlace<Route>?) -> [BesidePlace<Route>] {
+        var places = entries.compactMap(\.place).filter { $0 !== place && !$0.isOff && $0.isOpen(on: routes) }
+        if let place, !place.isOff { places.append(place) }
+        return places
     }
 }
 
 extension RouteStack {
-    /// The stack as the screen at `place` sees it: with that screen on it. The stack itself for a pushed screen (nil).
+    /// The stack with the screens open beside its lists on it, each after its list: what the root's screens see. The
+    /// stack itself while there are none, as always on a phone. `place`: the screen open beside a list that asks.
     @MainActor
-    func seen(from place: BesidePlace<Route>?) -> RouteStack {
-        guard let place, !place.isOff else { return self }
-        var seen = routes
-        seen.insert(place.route, at: place.index(in: routes))
+    func seen(from place: BesidePlace<Route>?, with places: BesidePlaces<Route>) -> RouteStack {
+        let beside = places.onStack(of: routes, asSeenFrom: place)
+        guard !beside.isEmpty else { return self }
         var stack = self
-        stack.replace(with: seen)
+        stack.replace(with: seen(with: beside))
         return stack
     }
 
-    /// Takes over what the screen at `place` made of the stack it sees. That screen itself never goes on the stack: taken
-    /// off, it closes beside its list.
     @MainActor
-    mutating func take(_ changed: RouteStack, from place: BesidePlace<Route>?) {
-        guard let place, !place.isOff else {
+    private func seen(with beside: some Collection<BesidePlace<Route>>) -> [Route] {
+        beside.reduce(into: routes) { seen, place in
+            seen.insert(place.route, at: place.index(in: seen))
+        }
+    }
+
+    /// Takes over what a screen made of the stack it sees. The screens beside a list never go on the stack: taken off,
+    /// they close beside their lists.
+    @MainActor
+    mutating func take(_ changed: RouteStack, from place: BesidePlace<Route>?, with places: BesidePlaces<Route>) {
+        let beside = places.onStack(of: routes, asSeenFrom: place)
+        guard !beside.isEmpty else {
             self = changed
             return
         }
-        let index = place.index(in: routes)
+        // A screen beside a list pops "the last one" when it leaves, and the person can use the list until then: when
+        // something else is on top by now (a form the list opened), it is still the screen itself that goes.
+        if let place, !place.isOff {
+            let before = seen(with: beside.dropLast())
+            if place.index(in: before) < before.count, changed.routes == seen(with: beside).dropLast() {
+                place.takeOff(closing: true)
+                return
+            }
+        }
         var kept = changed.routes
-        if kept.indices.contains(index), kept[index] == place.route, kept.prefix(index) == routes.prefix(index) {
-            kept.remove(at: index)
-        } else {
-            place.takeOff()
+        for place in beside.reversed() {
+            let hasList = place.hasList(in: kept)
+            // Right after its list; where it stood, for a screen whose list had gone before.
+            let index = place.hasList(in: routes) ? (hasList ? place.index(in: kept) : nil) : place.index(in: routes)
+            if let index, kept.indices.contains(index), kept[index] == place.route {
+                kept.remove(at: index)
+            } else {
+                place.takeOff(closing: hasList)
+            }
         }
         // The smallest change, so the screens that stay keep their place.
         if kept.starts(with: routes) {
@@ -149,23 +236,35 @@ extension RouteStack {
 
 /// A tab root's screen for a route, open beside a list.
 struct OpenedBesideScreen<Route: Hashable, Screen: View>: View {
-    @State private var place: BesidePlace<Route>
+    @State private var opened: BesideScreen<Route>
+    private let places: BesidePlaces<Route>
     private let screen: (BesidePlace<Route>) -> Screen
     @Environment(\.besideList) private var besideList
 
-    /// `list`: the route of the list it opens from, nil for the stack's root. `screen` builds it as the root pushes it, on
-    /// a copy of the root whose `path` is seen from the place given.
-    init(route: Route, from list: Route?, @ViewBuilder screen: @escaping (BesidePlace<Route>) -> Screen) {
-        _place = State(initialValue: BesidePlace(route: route, list: list))
+    /// `list`: the route of the list it opens from, nil for the stack's root. `places`: the root's. `screen` builds it as
+    /// the root pushes it, on a copy of the root that is told the place given.
+    init(
+        route: Route,
+        from list: Route?,
+        among places: BesidePlaces<Route>,
+        @ViewBuilder screen: @escaping (BesidePlace<Route>) -> Screen
+    ) {
+        _opened = State(initialValue: BesideScreen(place: BesidePlace(route: route, list: list)))
+        self.places = places
         self.screen = screen
     }
 
     var body: some View {
-        place.besideList = besideList
-        return screen(place)
+        screen(opened.place)
             // In the reading column, as when it is pushed: centered in its side of the screen.
             .readableColumn()
             // A list in it pushes, over both: two side by side is enough.
             .environment(\.openBeside, nil)
+            // It doesn't grow out of its row, and a post keeps its pull to refresh, as beside the feed (`PulseSplitView`).
+            .environment(\.itemZoomNamespace, nil)
+            .onAppear {
+                opened.place.besideList = besideList
+                places.add(opened.place)
+            }
     }
 }

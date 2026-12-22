@@ -81,6 +81,9 @@ extension HomePostalVerificationView {
                 .scaledFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
+        // A button, not a banner, across a wide iPad window; half folded like a book, on one side of the Duo's fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s4)

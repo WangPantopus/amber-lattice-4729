@@ -38,6 +38,8 @@ struct EventTypeListView: View {
     @State private var viewModel: EventTypeListViewModel
     /// Resolved CGRect of the tapped overflow button (coordinate space: root VStack).
     @State private var menuAnchorRect: CGRect = .zero
+    /// The row whose overflow menu opened last: a share from that menu points at its "…" button.
+    @State private var menuRowID: String?
 
     init(viewModel: EventTypeListViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -66,7 +68,16 @@ struct EventTypeListView: View {
                     .onChange(of: viewModel.menuTarget) { _, target in
                         guard let target, let anchor = anchors[target.id] else { return }
                         menuAnchorRect = proxy[anchor]
+                        menuRowID = target.id
                     }
+                // The share sheet opened from a row's menu, from that row's "…" button: on an iPad a popover pointing
+                // at it, following the button when the window turns or resizes.
+                let shareRect = menuRowID.flatMap { anchors[$0] }.map { proxy[$0] } ?? menuAnchorRect
+                Color.clear
+                    .frame(width: shareRect.width, height: shareRect.height)
+                    .allowsHitTesting(false)
+                    .systemShareSheet(item: $viewModel.shareItem) { [$0.link] }
+                    .position(x: shareRect.midX, y: shareRect.midY)
                 // Custom floating popover (design `OverflowMenu`).
                 if let target = viewModel.menuTarget {
                     EventTypeOverflowMenu(
@@ -99,9 +110,6 @@ struct EventTypeListView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.actionError ?? "")
-        }
-        .sheet(item: $viewModel.shareItem) { item in
-            SystemShareSheet(items: [item.link])
         }
         .overlay(alignment: .bottom) { copiedToast }
         .onChange(of: viewModel.showCopiedToast) { _, shown in
@@ -266,18 +274,24 @@ struct EventTypeListView: View {
                     .foregroundStyle(viewModel.owner.theme.accent)
                     .padding(.leading, Spacing.s1)
                     .padding(.top, 2)
-                ForEach(viewModel.visibleTypes) { eventType in
-                    EventTypeRowCard(
-                        eventType: eventType,
-                        meta: viewModel.rowMeta(for: eventType),
-                        isHidden: viewModel.isHidden(eventType),
-                        isSecret: viewModel.isSecret(eventType),
-                        canEdit: viewModel.canEdit,
-                        hostsBadge: viewModel.hostsBadge(for: eventType),
-                        onTap: { viewModel.openEventType(eventType) },
-                        onToggle: { Task { await viewModel.toggleHidden(eventType) } },
-                        onMenu: { viewModel.menuTarget = eventType }
-                    )
+                if !viewModel.visibleTypes.isEmpty {
+                    // Two across where the window holds two phone-wide columns; one under another elsewhere.
+                    WideColumns {
+                        ForEach(Array(viewModel.visibleTypes.enumerated()), id: \.element.id) { index, eventType in
+                            EventTypeRowCard(
+                                eventType: eventType,
+                                meta: viewModel.rowMeta(for: eventType),
+                                isHidden: viewModel.isHidden(eventType),
+                                isSecret: viewModel.isSecret(eventType),
+                                canEdit: viewModel.canEdit,
+                                hostsBadge: viewModel.hostsBadge(for: eventType),
+                                onTap: { viewModel.openEventType(eventType) },
+                                onToggle: { Task { await viewModel.toggleHidden(eventType) } },
+                                onMenu: { viewModel.menuTarget = eventType }
+                            )
+                            .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s2)
+                        }
+                    }
                 }
             }
             .padding(.horizontal, Spacing.s3)
@@ -343,7 +357,7 @@ struct EventTypeListView: View {
                 .padding(.top, Spacing.s1)
         }
         .padding(.horizontal, Spacing.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     // MARK: Copied toast
@@ -614,27 +628,73 @@ private struct EventTypesEmptyTemplates: View {
                 .tracking(0.6)
                 .foregroundStyle(Theme.Color.appTextMuted)
                 .padding(.bottom, Spacing.s2)
-            HStack(spacing: 7) {
-                ForEach([15, 30, 60], id: \.self) { mins in
-                    Button { onTemplate(mins) } label: {
-                        HStack(spacing: 5) {
-                            Icon(.clock, size: 12, color: Theme.Color.primaryInk)
-                            Text("\(mins) min")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Theme.Color.appTextStrong)
-                        }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 7)
-                        .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-                        .background(Theme.Color.appSurface, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
+            if WideLayout.isBigScreen {
+                // On a big screen each template is a card that says what it makes, three across; a narrow window keeps
+                // the chips.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s3) { templateCards }
+                    templateChips
                 }
+                .frame(maxWidth: 560)
+            } else {
+                templateChips
             }
         }
         .padding(.horizontal, Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("scheduling.eventTypes.empty")
+    }
+
+    private static let templates = [15, 30, 60]
+
+    private var templateChips: some View {
+        HStack(spacing: 7) {
+            ForEach(Self.templates, id: \.self) { mins in
+                Button { onTemplate(mins) } label: {
+                    HStack(spacing: 5) {
+                        Icon(.clock, size: 12, color: Theme.Color.primaryInk)
+                        Text("\(mins) min")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.Color.appTextStrong)
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 7)
+                    .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .background(Theme.Color.appSurface, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var templateCards: some View {
+        ForEach(Self.templates, id: \.self) { mins in
+            Button { onTemplate(mins) } label: {
+                VStack(spacing: Spacing.s1) {
+                    Icon(.clock, size: 18, color: Theme.Color.primaryInk)
+                        .frame(width: 38, height: 38)
+                        .background(Theme.Color.primary50)
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .padding(.bottom, Spacing.s1)
+                    Text("\(mins) min")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Video call")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .padding(Spacing.s3)
+                .frame(minWidth: 112, maxWidth: .infinity)
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                        .stroke(Theme.Color.appBorder, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
@@ -680,7 +740,7 @@ private struct CalmEmptyState: View {
             }
         }
         .padding(.horizontal, Spacing.s8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("scheduling.eventTypes.empty")
     }
 }

@@ -11,6 +11,7 @@ import SwiftUI
 
 public struct MarketplaceView: View {
     @State private var viewModel: MarketplaceViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var searchFocused: Bool
     private let onOpenListing: @MainActor (String) -> Void
     private let onCompose: @MainActor () -> Void
@@ -269,8 +270,12 @@ public struct MarketplaceView: View {
         .accessibilityIdentifier("marketplaceGrid")
     }
 
+    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns), and the phone's two again at
+    /// the accessibility text sizes, where the cards' words need the width.
     private var gridColumns: [GridItem] {
-        [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
+        dynamicTypeSize.isAccessibilitySize
+            ? [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
+            : WideLayout.gridColumns(phone: 2, minimum: 160, spacing: 10)
     }
 
     private func errorFrame(message: String) -> some View {
@@ -378,87 +383,7 @@ private struct MarketplaceRadiusHint: View {
     }
 }
 
-// MARK: - Card
-
-private struct ListingCard: View {
-    let content: MarketplaceCardContent
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            ListingImage(content: content)
-                .frame(maxWidth: .infinity)
-                .frame(height: 104)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(content.title)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .frame(minHeight: 28, alignment: .top)
-                Text(content.price)
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(content.isFree ? Theme.Color.success : Theme.Color.primaryInk)
-                Text(content.metaLine)
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, Spacing.s2)
-            .padding(.bottom, 10)
-        }
-        .frame(maxWidth: .infinity)
-        .background(Theme.Color.appSurface)
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
-private struct ListingImage: View {
-    let content: MarketplaceCardContent
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            LinearGradient(
-                colors: [content.placeholderGradient.start, content.placeholderGradient.end],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            if let url = content.imageUrl {
-                CachedAsyncImage(url: url) { phase in
-                    switch phase {
-                    case let .success(image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    default:
-                        Icon(content.placeholderIcon, size: 34, strokeWidth: 1.6, color: .white.opacity(0.85))
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Icon(content.placeholderIcon, size: 34, strokeWidth: 1.6, color: .white.opacity(0.85))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            if let badge = content.conditionBadge {
-                Text(badge.uppercased())
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Color.black.opacity(0.78))
-                    .clipShape(Capsule())
-                    .padding(.top, 6)
-                    .padding(.leading, 6)
-                    .accessibilityLabel("Condition: \(badge)")
-            }
-        }
-        .clipped()
-    }
-}
+// MARK: - Skeleton card
 
 private struct ListingSkeletonCard: View {
     var body: some View {

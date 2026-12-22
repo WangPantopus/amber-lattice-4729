@@ -99,6 +99,9 @@ public struct MailTranslationView: View {
                 .padding(.horizontal, WideLayout.margin)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s16)
+                // Original and translation side by side take a big window's width beside the panel, instead of two
+                // narrow columns in the reading column; read on paper, the letter keeps the column's reading width.
+                .readableColumnWidens(from: content.viewMode == .side ? WideLayout.minimumScreenWidth : .infinity)
             }
             .background(Theme.Color.appBg)
         } narrow: {

@@ -125,6 +125,7 @@ struct MomentsViewer: View {
             // drag, and what opened the viewer shows through.
             .modifier(MomentsDragFollow(motion: motion, fades: !isCard))
             .modifier(MomentsCoverBackdrop(isCover: !isCard))
+            .modifier(MomentAnswersBeside(session: session, isCard: isCard, holdsColumn: holdsColumn))
             // Watching is always dark. A card is inside the tab, so only the card goes dark, not the app.
             .environment(\.colorScheme, .dark)
             .preferredColorScheme(isCard ? nil : .dark)
@@ -164,13 +165,13 @@ struct MomentsViewer: View {
                 set: { if $0 || showsSeenBySheet { session.showsSeenBy = $0 } }
             )) {
                 MomentsSeenBySheet(model: model)
-                    .presentationDetents([.fraction(0.56), .large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.fraction(0.56), .large], dragIndicator: .visible)
                     .presentationBackground(Theme.Color.appSurface)
                     .environment(\.colorScheme, systemScheme)
                     .preferredColorScheme(systemScheme)
             }
             .momentsViewerProfile(session: session, systemScheme: systemScheme)
+            .background { MomentsViewerKeys(session: session) }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("moments.viewer")
     }
@@ -456,7 +457,7 @@ extension MomentsViewer {
         let text = session.replyText
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         Task {
-            if await model.reply(text) {
+            if await session.reply(text) {
                 session.replyText = ""
                 closeReply()
             }

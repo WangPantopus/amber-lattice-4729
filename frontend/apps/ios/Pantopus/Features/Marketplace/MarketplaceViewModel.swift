@@ -234,7 +234,7 @@ public final class MarketplaceViewModel {
         )
     }
 
-    private static func priceLabel(price: Double?, isFree: Bool, layer: String?, listingType: String?) -> String {
+    static func priceLabel(price: Double?, isFree: Bool, layer: String?, listingType: String?) -> String {
         if isFree { return "Free" }
         guard let price else { return "—" }
         let base = if price.truncatingRemainder(dividingBy: 1) == 0 {
@@ -270,7 +270,7 @@ public final class MarketplaceViewModel {
         return "\(Int(interval / 604_800))w"
     }
 
-    private static func conditionBadge(condition: String?, layer: String?, isFree: Bool) -> String? {
+    static func conditionBadge(condition: String?, layer: String?, isFree: Bool) -> String? {
         if layer == "rentals" || isFree { return nil }
         guard let condition, !condition.isEmpty else { return nil }
         switch condition {
@@ -283,7 +283,7 @@ public final class MarketplaceViewModel {
         }
     }
 
-    private static func placeholderIcon(category: String?, layer: String?) -> PantopusIcon {
+    static func placeholderIcon(category: String?, layer: String?) -> PantopusIcon {
         if layer == "vehicles" { return .car }
         if layer == "rentals" { return .keyRound }
         switch category ?? "" {

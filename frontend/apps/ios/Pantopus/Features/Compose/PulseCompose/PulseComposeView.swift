@@ -2,10 +2,8 @@
 //  PulseComposeView.swift
 //  Pantopus
 //
-//  Pulse compose form — replaces the `NotYetAvailableView` placeholder
-//  previously routed under `HubRoute.composePost(intent:)`. Wraps a
-//  `FormShell` whose body is `PulseComposeContent` and which routes
-//  submit through `PulseComposeViewModel`.
+//  Pulse compose form: a `FormShell` whose body is `PulseComposeContent`
+//  and which routes submit through `PulseComposeViewModel`.
 //
 
 import SwiftUI
@@ -133,6 +131,8 @@ public struct PulseComposeView: View {
                     openedEarlierPost = nil
                 }
             }
+            // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+            .presentationSizingPageOnIPad()
         }
         .fullScreenCover(isPresented: $showsCamera, onDismiss: { suggestsAfterPicking = false }, content: {
             SystemCameraPicker(isPresented: $showsCamera) { image in
@@ -163,8 +163,9 @@ public struct PulseComposeView: View {
                 },
                 onDismiss: { showsPlacePicker = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            // As a card sized to its content the search list would grow and shrink with its results: a steady height.
+            .frame(idealHeight: 560)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
@@ -216,6 +217,7 @@ public struct PulseComposeView: View {
                 if managesDismiss { dismiss() }
             }
         }
+        .environment(\.postPresentationHost, nil) // An earlier post opens its photos and links itself: a host under here can't.
     }
 
     private var signedInUserId: String? {
@@ -277,11 +279,14 @@ public struct PulseComposeView: View {
                 Task { await viewModel.loadForEdit() }
             }
         case .ready:
-            PulseComposeContent(
-                state: viewModel.contentState,
-                actions: actions.withPostLayers(of: viewModel),
-                returnsToField: viewModel.returnsToField
-            )
+            // The post as Pulse will show it, beside the fields where the window holds two columns.
+            PulseComposeBesidePreview(state: viewModel.contentState, postType: viewModel.effectivePostType) {
+                PulseComposeContent(
+                    state: viewModel.contentState,
+                    actions: actions.withPostLayers(of: viewModel),
+                    returnsToField: viewModel.returnsToField
+                )
+            }
             // Words the AI suggested are checked before they go out under the person's name.
             .alert(
                 "Post this?",

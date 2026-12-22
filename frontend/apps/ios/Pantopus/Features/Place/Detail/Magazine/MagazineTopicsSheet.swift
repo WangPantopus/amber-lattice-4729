@@ -14,6 +14,8 @@ import SwiftUI
 struct MagazineTopicsSheet: View {
     let model: AroundYouMagazineModel
     @Environment(\.dismiss) private var dismiss
+    /// How tall the note and the topics are, for the card on an iPad.
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -59,6 +61,7 @@ struct MagazineTopicsSheet: View {
                     }
                 }
                 .padding(Spacing.s4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
             .background(Theme.Color.appBg)
             .navigationTitle("Around you topics")
@@ -71,8 +74,8 @@ struct MagazineTopicsSheet: View {
             }
         }
         .task { await model.loadPreferences() }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .modifier(MagazineTopicsCardHeight(contentHeight: contentHeight))
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("aroundYouTopicsSheet")
     }
 
@@ -112,5 +115,20 @@ struct MagazineTopicsSheet: View {
         .accessibilityHint(muted ? "Shows \(topic.label) again." : "Mutes \(topic.label).")
         .accessibilityAddTraits(.isToggle)
         .accessibilityIdentifier("aroundYouTopic_\(topic.id)")
+    }
+}
+
+/// A navigation stack doesn't size itself to what it shows, so the card in the middle of an iPad window
+/// (`presentationDetentsFittingContentOnIPad`) is given the height of the note and the topics; it scrolls past that.
+/// Phones keep their detents.
+private struct MagazineTopicsCardHeight: ViewModifier {
+    let contentHeight: CGFloat
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+
+    /// The navigation bar over the topics, and a little room under them.
+    private static let barRoom: CGFloat = 72
+
+    func body(content: Content) -> some View {
+        content.frame(idealHeight: isFittedCard ? max(320, contentHeight + Self.barRoom) : nil)
     }
 }

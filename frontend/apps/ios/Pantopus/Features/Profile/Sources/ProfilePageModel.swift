@@ -101,6 +101,8 @@ final class ProfilePageModel {
     var selectedTab: ProfileSourcesTab.Key = .person
     /// The month opened on the Record chart, and what the server sent for it.
     var openedMonth: ProfileRingMonth?
+    /// The chart has the month beside it on the page (two columns), so no card opens for it.
+    var monthIsBesideChart = false
     private(set) var monthLines: ProfileMonthDTO?
     private(set) var monthLoading = false
     /// The piece opened from Work.
@@ -192,6 +194,8 @@ final class ProfilePageModel {
                 scrollsToTabs = tab != .person
             }
             if previewAs == nil { watchPage() }
+            // The month beside its chart follows the page it was read with.
+            if monthIsBesideChart, let openedMonth { await readLines(of: openedMonth) }
             if content.isOwner, previewAs == nil {
                 async let pieces: ProfileMyPiecesDTO? = try? await client.request(ProfilePageEndpoints.myPieces())
                 async let asked = readAsks()
@@ -218,15 +222,19 @@ final class ProfilePageModel {
 
     /// Opens a month of the rings (board 13). A month the server doesn't answer closes the sheet (CONTRACT §1).
     func open(month: ProfileRingMonth) async {
+        // Beside its chart, the open month can be tapped again.
+        guard openedMonth != month else { return }
         openedMonth = month
         monthLines = nil
         monthLoading = true
         defer { monthLoading = false }
-        if let answer = await read(month), openedMonth == month {
-            monthLines = answer
-        } else if openedMonth == month {
-            closeMonth()
-        }
+        await readLines(of: month)
+    }
+
+    private func readLines(of month: ProfileRingMonth) async {
+        let answer = await read(month)
+        guard openedMonth == month else { return }
+        if let answer { monthLines = answer } else { closeMonth() }
     }
 
     /// The month before or after with something this viewer may open; the sheet stays on this month when there is none.

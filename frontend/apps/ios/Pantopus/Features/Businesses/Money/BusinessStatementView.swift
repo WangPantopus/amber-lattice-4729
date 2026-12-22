@@ -27,11 +27,13 @@ public struct BusinessStatementView: View {
                 monthSwitcher
                 stateBody
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.bottom, Spacing.s10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
+        // On a window that holds two columns the statement takes the window's whole width (`WideColumns`).
+        .wideColumnsScreen()
         .navigationTitle("Statement")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -127,16 +129,41 @@ public struct BusinessStatementView: View {
         }
         headlineBanner(statement.headline)
         StatementTiles(totals: statement.totals)
-        if statement.totals.sales == 0, statement.payouts.isEmpty {
-            Text("No sales in \(BusinessMoneyFormat.monthTitle(statement.month)).")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Spacing.s4)
-                .accessibilityIdentifier("statement.empty")
-        } else {
-            StatementSoldSection(channels: statement.byChannel, refunded: statement.totals.refundedCents > 0)
-            StatementAddsUpSection(totals: statement.totals)
+        let noSales = statement.totals.sales == 0 && statement.payouts.isEmpty
+        let hasMore = !noSales || (statement.giftCardOrders?.orders ?? 0) > 0
+            || !(statement.mailSpend?.campaigns.isEmpty ?? true) || !statement.newFromPantopus.isEmpty
+        // On a wide window: what was sold and how it adds up in one column, the payouts and the rest beside them.
+        // Elsewhere one column, in this order, as on a phone.
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                if noSales {
+                    Text("No sales in \(BusinessMoneyFormat.monthTitle(statement.month)).")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Spacing.s4)
+                        .accessibilityIdentifier("statement.empty")
+                } else {
+                    StatementSoldSection(channels: statement.byChannel, refunded: statement.totals.refundedCents > 0)
+                    StatementAddsUpSection(totals: statement.totals)
+                }
+            }
+            .placeColumn(.leading, order: 0)
+            if hasMore {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    more(statement, noSales: noSales)
+                }
+                // In one column the gap is the stack's own; beside the other column it is left out.
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+            }
+        }
+    }
+
+    /// The payouts, gift cards, the month's mail campaigns and its new customers.
+    @ViewBuilder
+    private func more(_ statement: BusinessStatementDTO, noSales: Bool) -> some View {
+        if !noSales {
             StatementPayoutsSection(payouts: statement.payouts, waitingCents: statement.totals.waitingCents)
         }
         if let gifts = statement.giftCardOrders, gifts.orders > 0 {
@@ -226,6 +253,9 @@ struct StatementNewCustomersSheet: View {
     let month: String
     let customers: [BusinessStatementDTO.NewCustomer]
     @Environment(\.dismiss) private var dismiss
+    /// The iPad card's height: the bar and the line above the list, and one row per customer, at the default text size.
+    @ScaledMetric(relativeTo: .body) private var chromeHeight: CGFloat = 140
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 70
 
     var body: some View {
         NavigationStack {
@@ -264,8 +294,8 @@ struct StatementNewCustomersSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: chromeHeight + rowHeight * CGFloat(customers.count))
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("statementNewCustomers.sheet")
     }
 

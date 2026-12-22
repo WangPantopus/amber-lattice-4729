@@ -151,8 +151,9 @@ public struct BusinessOwnerView: View {
                 }
             }
             // Preview, catalog and inbox draw over the dashboard, and their Back
-            // returns to it; a swipe from the edge would close the dashboard too.
-            .swipeBackDisabled(mode != .owner)
+            // returns to it; a swipe from the edge would close the dashboard too. Only the punch card's frame holds
+            // typing of its own; the others' forms are sheets.
+            .swipeBackDisabled(mode != .owner, onlyStepsBack: mode != .punchCard)
             .sheet(isPresented: $scansCoupon) { couponScanner }
             .task {
                 await viewModel.load()
@@ -603,7 +604,7 @@ struct OwnerEditFrame: View {
                         scrollBody(in: profile) {
                             withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(Self.reviewsAnchor, anchor: .top) }
                         }
-                        .padding(.horizontal, Spacing.s4)
+                        .wideColumnsMargins(Spacing.s4)
                         .padding(.bottom, 130)
                     }
                 }
@@ -615,6 +616,8 @@ struct OwnerEditFrame: View {
             }
         }
         .background(Theme.Color.appBg)
+        // On a window that holds two columns the dashboard takes the window's whole width (`WideColumns`).
+        .wideColumnsScreen()
         .overlay(alignment: .bottom) {
             OwnerDock(onPreview: onPreview, onEditPage: onEditPage, canEdit: content.allows("profile.edit"))
         }
@@ -639,102 +642,130 @@ struct OwnerEditFrame: View {
         }
     }
 
+    /// One part of the dashboard in the column it goes in on a wide window (`WideColumns`).
+    private func part(_ column: PlaceColumn, _ order: Int, trimsTop: CGFloat = 0, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) { content() }
+            .placeColumn(column, order: order, trimsTop: trimsTop)
+    }
+
+    /// On a wide window: running the business (what to do now, the numbers, orders, team, inbox, bookings, mail, money)
+    /// in the leading column, the page people see (categories, about, hours, area, services, pages, Moments) and its
+    /// reviews beside it. Elsewhere one column, in this order, as on a phone.
     private func scrollBody(in profile: BusinessProfileContent, onOpenReviews: @escaping @MainActor () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            if let home {
-                BusinessCommandCenter(
-                    pendingOrders: home.openOrders == nil ? 0 : content.pendingOrders ?? 0,
-                    actions: home,
-                    onPostMoment: onShareMoment
-                )
+        WideColumns {
+            part(.leading, 0) {
+                if let home {
+                    BusinessCommandCenter(
+                        pendingOrders: home.openOrders == nil ? 0 : content.pendingOrders ?? 0,
+                        actions: home,
+                        onPostMoment: onShareMoment
+                    )
+                }
+                topCards(onOpenReviews: onOpenReviews)
+                ProfileStrengthCard(strength: content.profileStrength) { _ in onEditPage() }
+                    .disabled(!content.allows("profile.edit"))
+                    .padding(.top, Spacing.s3)
             }
-            topCards(onOpenReviews: onOpenReviews)
-            ProfileStrengthCard(strength: content.profileStrength) { _ in onEditPage() }
-                .disabled(!content.allows("profile.edit"))
-                .padding(.top, Spacing.s3)
 
-            OwnerSectionHeader(title: "Categories", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                .disabled(!content.allows("profile.edit"))
-            BizCategoryRow(categories: profile.categories)
+            // The page's first header starts level with the command center beside it (18 pt over its 14).
+            part(.trailing, 1, trimsTop: 4) {
+                profileSections(profile)
+            }
 
-            OwnerSectionHeader(title: "About", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                .disabled(!content.allows("profile.edit"))
-            aboutSection
-                .disabled(!content.allows("profile.edit"))
+            part(.leading, 2) {
+                ordersSection
 
-            OwnerSectionHeader(title: "Hours", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                .disabled(!content.allows("profile.edit"))
-            hoursSection
-                .disabled(!content.allows("profile.edit"))
+                punchCardSection
 
-            locationsSection
+                // No gallery backend yet: the Photos rail only offered "Add photo", which
+                // opens the page editor, where the gallery is hidden too (#552).
 
-            OwnerSectionHeader(title: "Service area", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                .disabled(!content.allows("profile.edit"))
-            serviceAreaSection
-                .disabled(!content.allows("profile.edit"))
+                if content.allows("team.view") {
+                    OwnerSectionHeader(
+                        title: "Team",
+                        actionLabel: content.allows("team.manage") ? "Manage" : "View",
+                        actionIcon: .users,
+                        onAction: onOpenTeam
+                    )
+                    TeamSummaryRow(onOpen: onOpenTeam, canManage: content.allows("team.manage"))
+                }
+            }
 
-            OwnerSectionHeader(
-                title: "Services",
-                actionLabel: "Manage",
-                actionIcon: .slidersHorizontal,
-                onAction: onManageCatalog
-            )
-            .disabled(!content.allows("catalog.edit"))
-            ManageServicesList(services: profile.services, onManage: onManageCatalog)
-                .disabled(!content.allows("catalog.edit"))
+            part(.trailing, 3) {
+                OwnerSectionHeader(title: "Pages", actionLabel: "Manage", actionIcon: .fileText, onAction: onOpenPages)
+                    .disabled(!content.allows("pages.edit"))
+                PagesSummaryRow(onOpen: onOpenPages)
+                    .disabled(!content.allows("pages.edit"))
 
-            ordersSection
+                shareMomentSection
+            }
 
-            punchCardSection
+            part(.leading, 4) {
+                if content.allows("inbox.reply") {
+                    OwnerSectionHeader(title: "Inbox", actionLabel: "Open", actionIcon: .inbox, onAction: onOpenInbox)
+                    OwnerNavRow(
+                        icon: .inbox,
+                        title: "Messages & mentions",
+                        subtitle: "Conversations with this business and posts that mention it",
+                        identifier: "businessOwner.inboxRow",
+                        onOpen: onOpenInbox
+                    )
+                }
 
-            // No gallery backend yet: the Photos rail only offered "Add photo", which
-            // opens the page editor, where the gallery is hidden too (#552).
+                bookingsSection
 
-            if content.allows("team.view") {
+                mailOffersSection
+
+                insightsAndCustomersSection
+
+                moneyAndLegalSection
+            }
+
+            part(.trailing, 5) {
                 OwnerSectionHeader(
-                    title: "Team",
-                    actionLabel: content.allows("team.manage") ? "Manage" : "View",
-                    actionIcon: .users,
-                    onAction: onOpenTeam
+                    title: "Reviews",
+                    actionLabel: content.reviewsToReplyLabel,
+                    actionIcon: .messageSquare
                 )
-                TeamSummaryRow(onOpen: onOpenTeam, canManage: content.allows("team.manage"))
+                .id(Self.reviewsAnchor)
+                reviewsSection
             }
-
-            OwnerSectionHeader(title: "Pages", actionLabel: "Manage", actionIcon: .fileText, onAction: onOpenPages)
-                .disabled(!content.allows("pages.edit"))
-            PagesSummaryRow(onOpen: onOpenPages)
-                .disabled(!content.allows("pages.edit"))
-
-            shareMomentSection
-
-            if content.allows("inbox.reply") {
-                OwnerSectionHeader(title: "Inbox", actionLabel: "Open", actionIcon: .inbox, onAction: onOpenInbox)
-                OwnerNavRow(
-                    icon: .inbox,
-                    title: "Messages & mentions",
-                    subtitle: "Conversations with this business and posts that mention it",
-                    identifier: "businessOwner.inboxRow",
-                    onOpen: onOpenInbox
-                )
-            }
-
-            bookingsSection
-
-            mailOffersSection
-
-            insightsAndCustomersSection
-
-            moneyAndLegalSection
-
-            OwnerSectionHeader(
-                title: "Reviews",
-                actionLabel: content.reviewsToReplyLabel,
-                actionIcon: .messageSquare
-            )
-            .id(Self.reviewsAnchor)
-            reviewsSection
         }
+    }
+
+    /// What the page says (categories, about, hours, locations, service area, services), each with its Edit.
+    @ViewBuilder
+    private func profileSections(_ profile: BusinessProfileContent) -> some View {
+        OwnerSectionHeader(title: "Categories", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        BizCategoryRow(categories: profile.categories)
+
+        OwnerSectionHeader(title: "About", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        aboutSection
+            .disabled(!content.allows("profile.edit"))
+
+        OwnerSectionHeader(title: "Hours", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        hoursSection
+            .disabled(!content.allows("profile.edit"))
+
+        locationsSection
+
+        OwnerSectionHeader(title: "Service area", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        serviceAreaSection
+            .disabled(!content.allows("profile.edit"))
+
+        OwnerSectionHeader(
+            title: "Services",
+            actionLabel: "Manage",
+            actionIcon: .slidersHorizontal,
+            onAction: onManageCatalog
+        )
+        .disabled(!content.allows("catalog.edit"))
+        ManageServicesList(services: profile.services, onManage: onManageCatalog)
+            .disabled(!content.allows("catalog.edit"))
     }
 
     @ViewBuilder private var aboutSection: some View {
@@ -1380,6 +1411,8 @@ struct OwnerDock: View {
             .accessibilityIdentifier("businessOwner.editPage")
             .disabled(!canEdit)
         }
+        // On an iPad the two buttons keep a button's width, centered, however wide the dashboard.
+        .padBottomActionWidth()
         .padding(.horizontal, 14)
         .padding(.top, 10)
         .padding(.bottom, Spacing.s2)

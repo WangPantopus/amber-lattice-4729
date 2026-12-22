@@ -25,8 +25,7 @@ public struct GigSavedSearchesSheet: View {
             content
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .task { await viewModel.load() }
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("savedSearchesSheet")

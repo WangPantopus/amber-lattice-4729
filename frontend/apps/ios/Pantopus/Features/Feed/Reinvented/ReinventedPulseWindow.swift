@@ -2,7 +2,7 @@
 //  ReinventedPulseWindow.swift
 //  Pantopus
 //
-//  "Pulse, reinvented" phase 6 (PHASE-6 §8 M, the founder's words of 2026-11-28 16:35): on a screen 700 pt wide or more
+//  "Pulse, reinvented" phase 6 (PHASE-6 §8 M, the founder's words of 2026-11-28 16:35): on a screen 660 pt wide or more
 //  the map is the whole screen and the list is a window floating on it. Its header moves it anywhere over the map; let
 //  go, it stays (wholly on the screen, taking the height it wants as far as the room under it allows; within 24 pt of an
 //  edge it settles against it, 12 pt off, and on the right beside the rail). A handle at its bottom makes it shorter

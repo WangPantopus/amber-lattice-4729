@@ -153,13 +153,15 @@ public struct HomeRecordsView: View {
                 if viewModel.rooms.count > 1 {
                     roomChips
                 }
-                if WideLayout.isPad {
-                    // On an iPad, as many assets across as fit at a phone card's width.
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
-                        spacing: Spacing.s3
-                    ) {
-                        assetCards
+                if WideLayout.mayBeBigScreen {
+                    // On a big screen, as many assets across as fit at a phone card's width.
+                    if !viewModel.filteredAssets.isEmpty {
+                        LazyVGrid(
+                            columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
+                            spacing: Spacing.s3
+                        ) {
+                            assetCards
+                        }
                     }
                 } else {
                     assetCards
@@ -177,6 +179,7 @@ public struct HomeRecordsView: View {
             .padding(.bottom, Spacing.s10)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
         .accessibilityIdentifier("homeRecords_list")
     }
 
@@ -250,7 +253,7 @@ public struct HomeRecordsView: View {
 
     @ViewBuilder
     private func assetDetail(_ asset: HomeRecordAsset) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             // The details beside the linked mail, where the window holds two columns.
             ScrollView {
                 WideColumns {
@@ -437,6 +440,10 @@ public struct HomeRecordsView: View {
                 }
             }
         }
+        // A card sized to its suggestions on an iPad; the phone's full sheet as before. The navigation stack doesn't pass
+        // its content's height on, so it says it: the title bar and about 64 pt a row, never shorter than the note.
+        .frame(idealHeight: max(400, CGFloat(viewModel.suggestions.count) * 64 + 100))
+        .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("homeRecords_suggestions")
     }
 
@@ -502,6 +509,8 @@ public struct HomeRecordsView: View {
                 .environment(\.colorScheme, .light)
                 // Not stretched across an iPad window.
                 .mailPadBarWidth()
+                // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .accessibilityIdentifier("homeRecords_undoBar")
             }

@@ -152,7 +152,9 @@ struct HomeOfferSettingsSheet: View {
             }
         }
         .task { await viewModel.load() }
-        .presentationDetents([.medium, .large])
+        // The iPad card's height: the title bar and the settings (a navigation stack doesn't pass its content's on).
+        .frame(idealHeight: 620)
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeOfferSettings")
     }

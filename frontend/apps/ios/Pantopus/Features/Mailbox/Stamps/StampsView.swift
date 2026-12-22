@@ -59,8 +59,7 @@ public struct StampsView: View {
             onDismiss: { Task { await stamps.refresh(history: true) } },
             content: {
                 StampBooksSheet(store: stamps, season: season)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             }
         )
     }
@@ -137,7 +136,7 @@ private struct StampsRealWalletBody: View {
     var body: some View {
         ScrollView {
             Group {
-                if WideLayout.isPad {
+                if WideLayout.mayBeBigScreen {
                     padColumns
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
@@ -176,6 +175,8 @@ private struct StampsRealWalletBody: View {
             .buttonStyle(.plain)
             // Not stretched across an iPad window.
             .mailPadBarWidth()
+            // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appBg)
@@ -814,7 +815,8 @@ private struct StampsErrorBody: View {
             .accessibilityIdentifier("stampsRetry")
         }
         .padding(.horizontal, Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Centered, and beside the half-folded Duo's fold rather than on it.
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("stampsError")
     }
@@ -876,11 +878,11 @@ private struct StampCollectionSection: View {
     /// The stamps in a column; on an iPad, in a grid of as many across as fit at a phone row's width.
     @ViewBuilder
     private func stampRows(_ stamps: [CollectedStamp]) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 260), spacing: Spacing.s4, alignment: .topLeading)],
+                columns: WideLayout.gridColumns(phone: 1, minimum: 260, spacing: Spacing.s4, alignment: .topLeading),
                 alignment: .leading,
-                spacing: Spacing.s3
+                spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2
             ) {
                 ForEach(stamps) { stamp in
                     CollectedStampRow(stamp: stamp)
@@ -1036,10 +1038,10 @@ private struct StampsThemesBody: View {
                     .font(.system(size: 11, weight: .bold))
                     .tracking(0.7)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                if WideLayout.isPad {
-                    // On an iPad, as many themes across as fit at a phone row's width.
+                if WideLayout.mayBeBigScreen {
+                    // On a big screen, as many themes across as fit at a phone row's width.
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 300), spacing: Spacing.s2, alignment: .top)],
+                        columns: WideLayout.gridColumns(phone: 1, minimum: 300, spacing: Spacing.s2, alignment: .top),
                         spacing: Spacing.s2
                     ) {
                         themeRows(content)

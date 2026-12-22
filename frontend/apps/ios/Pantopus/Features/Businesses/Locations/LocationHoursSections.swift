@@ -206,6 +206,8 @@ struct HolidayHoursSheet: View {
     @State private var isSaving = false
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
+    /// The iPad card's height for this form at the default text size, with a day's other hours open.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 500
 
     init(draft: HolidayDraft, viewModel: BusinessLocationEditorViewModel) {
         self.draft = draft
@@ -258,7 +260,8 @@ struct HolidayHoursSheet: View {
             }
         }
         .interactiveDismissDisabled(isSaving)
-        .presentationDetents([.medium, .large])
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("holidaySheet")
     }
 

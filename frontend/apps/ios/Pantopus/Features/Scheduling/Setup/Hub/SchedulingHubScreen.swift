@@ -18,7 +18,6 @@ struct SchedulingHubScreen: View {
     @State private var model: SchedulingHubModel
     @State private var didLoad = false
     @State private var showCopyToast = false
-    @State private var shareURL: ShareURLItem?
 
     init(owner: SchedulingOwner, push: @escaping @MainActor (SchedulingRoute) -> Void) {
         _model = State(wrappedValue: SchedulingHubModel(owner: owner, push: push))
@@ -48,9 +47,6 @@ struct SchedulingHubScreen: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .top) { copyToast }
-        .sheet(item: $shareURL) { item in
-            HubShareSheet(items: [item.url])
-        }
         .onAppear {
             if didLoad {
                 Task { await model.refresh() }
@@ -92,32 +88,41 @@ struct SchedulingHubScreen: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(spacing: Spacing.s0) {
-                    if !model.canEdit {
-                        viewOnlyBanner
+                    // Where the window holds two phone-wide columns: the summary and booking link on the left, the agenda
+                    // and the rows to manage on the right; elsewhere one column in this order.
+                    WideColumns {
+                        if !model.canEdit {
+                            viewOnlyBanner.schedulingSection(.leading, order: 0, spacing: Spacing.s0)
+                        }
+                        summaryCard.schedulingSection(.leading, order: 1, spacing: Spacing.s0)
+                        if !model.owner.isPersonal {
+                            HubComposedNote(owner: model.owner, members: composedMembers)
+                                .padding(.top, 14)
+                                .schedulingSection(.leading, order: 2, spacing: Spacing.s0)
+                        }
+                        HubLinkCard(
+                            owner: model.owner,
+                            handle: model.bookingHandle,
+                            name: model.displayName,
+                            role: model.displayRole,
+                            paused: model.isPaused,
+                            readOnly: !model.canEdit,
+                            previewTimes: model.previewTimes,
+                            onCopy: copyLink,
+                            shareURL: shareURL
+                        )
+                        .schedulingSection(.leading, order: 3, spacing: Spacing.s0)
+                        statusRow.schedulingSection(.leading, order: 4, spacing: Spacing.s0)
+                        // A Group, so each of the agenda's headers and days is a card of its own.
+                        Group { agenda }.schedulingSection(.trailing, order: 5, spacing: Spacing.s0)
+                        manageSection.schedulingSection(.trailing, order: 6, spacing: Spacing.s0)
                     }
-                    summaryCard
-                    if !model.owner.isPersonal {
-                        HubComposedNote(owner: model.owner, members: composedMembers)
-                            .padding(.top, 14)
-                    }
-                    HubLinkCard(
-                        owner: model.owner,
-                        handle: model.bookingHandle,
-                        name: model.displayName,
-                        role: model.displayRole,
-                        paused: model.isPaused,
-                        readOnly: !model.canEdit,
-                        previewTimes: model.previewTimes,
-                        onCopy: copyLink,
-                        onShare: shareLink
-                    )
-                    statusRow
-                    agenda
-                    manageSection
+                    .wideColumnsMargins(Spacing.s0)
                     Color.clear.frame(height: (model.canEdit ? 96 : Spacing.s6) + (model.pauseError == nil ? 0 : 60))
                 }
             }
             .background(Theme.Color.appBg)
+            .wideColumnsScreen()
             statusFooter
         }
     }
@@ -132,7 +137,7 @@ struct SchedulingHubScreen: View {
             content: summaryContent,
             owner: model.owner,
             nameFor: { model.eventTypeName(for: $0) },
-            onShare: shareLink,
+            shareURL: shareURL,
             onRetry: { Task { await model.retrySummary() } },
             onInsights: { model.openInsights() },
             readOnly: !model.canEdit
@@ -325,18 +330,10 @@ struct SchedulingHubScreen: View {
         }
     }
 
-    private func shareLink() {
-        guard let url = URL(string: model.bookingShareURL.isEmpty ? "https://\(model.bookingHandle)" : model.bookingShareURL)
-        else { return }
-        shareURL = ShareURLItem(url: url)
-    }
-
-    private func footerAction() {
-        if model.isPaused {
-            Task { await model.setPaused(false) }
-        } else {
-            shareLink()
-        }
+    /// What the Share buttons share; they open the share sheet from themselves (on an iPad a popover pointing at the
+    /// button) and do nothing without it.
+    private var shareURL: URL? {
+        URL(string: model.bookingShareURL.isEmpty ? "https://\(model.bookingHandle)" : model.bookingShareURL)
     }
 }
 
@@ -403,25 +400,6 @@ private struct SchedulingHubSkeleton: View {
     }
 }
 
-// MARK: - Share sheet
-
-private struct ShareURLItem: Identifiable {
-    let url: URL
-    var id: String {
-        url.absoluteString
-    }
-}
-
-private struct HubShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context _: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_: UIActivityViewController, context _: Context) {}
-}
-
 private extension SchedulingHubScreen {
     // MARK: Error
 
@@ -465,7 +443,9 @@ private extension SchedulingHubScreen {
                     .accessibilityIdentifier("schedulingPauseError")
             }
             if model.canEdit {
-                HubFooterCTA(owner: model.owner, isPaused: model.isPaused, action: footerAction)
+                HubFooterCTA(owner: model.owner, isPaused: model.isPaused, shareURL: shareURL) {
+                    Task { await model.setPaused(false) }
+                }
             }
         }
     }

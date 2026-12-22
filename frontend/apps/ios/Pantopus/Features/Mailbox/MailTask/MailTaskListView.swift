@@ -33,9 +33,13 @@ public struct MailTaskListView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             topBar
+            // Out of the reading column on a big iPad window (`wideColumnsScreen`), up to three tasks across.
             content
+                .mailPadFormWidth(MailPadLayout.cardScreenWidth)
         }
         .background(Theme.Color.appBg)
+        // An iPad window wide enough gives the tasks its width.
+        .wideColumnsScreen()
         .accessibilityIdentifier("mailTaskList")
         .task { await viewModel.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -120,6 +124,8 @@ public struct MailTaskListView: View {
     private var content: some View {
         if viewModel.mode == .create {
             createFrame
+                // A form: half folded like a book, the iPhone Duo keeps it on the page beside the fold.
+                .readableColumnBesideFold()
         } else {
             switch viewModel.state {
             case .loading:
@@ -186,18 +192,21 @@ public struct MailTaskListView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
     }
 
     /// The tasks one under another; on an iPad, as many across as fit at a phone card's width.
     @ViewBuilder
     private func taskCards(_ rows: [MailTaskRow]) -> some View {
-        if WideLayout.isPad {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
-                spacing: Spacing.s3
-            ) {
-                ForEach(rows) { row in
-                    taskCard(row)
+        if WideLayout.mayBeBigScreen {
+            if !rows.isEmpty {
+                LazyVGrid(
+                    columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
+                    spacing: Spacing.s3
+                ) {
+                    ForEach(rows) { row in
+                        taskCard(row)
+                    }
                 }
             }
         } else {

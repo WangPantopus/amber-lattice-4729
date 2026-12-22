@@ -6,9 +6,10 @@
 //  `EditBusinessPageView` (which edits business *profile* fields): this one
 //  drives `/api/businesses/:id/pages/:pageId/blocks`, `…/publish` and
 //  `…/revisions`. Mirrors RN `src/app/businesses/[id]/page-editor.tsx`.
+//  Pushed from the list of pages, or open beside it on a big screen.
 //
 
-// swiftlint:disable type_body_length
+// swiftlint:disable file_length type_body_length
 
 import SwiftUI
 
@@ -17,10 +18,17 @@ import SwiftUI
 public struct BusinessPageBlocksView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @State private var viewModel: BusinessPageBlocksViewModel
     @State private var showsDiscardConfirm = false
+    /// The screen's width, for the side-by-side layout on a wide window.
+    @State private var width: CGFloat = 0
     private let pageTitle: String
     private let onBack: @MainActor () -> Void
+    /// Beside the list of pages: a save or a publish started or ended.
+    private var onSaving: (@MainActor (Bool) -> Void)?
+    /// Beside the list of pages: the version that is live now.
+    private var onPublished: (@MainActor (Int) -> Void)?
 
     public init(
         businessId: String,
@@ -35,6 +43,20 @@ public struct BusinessPageBlocksView: View {
         self.onBack = onBack
     }
 
+    /// Beside the list of pages (`ListBesideDetail`). It has no Back: the list's Back and rows ask about unsaved edits
+    /// (`BesideForm`).
+    init(
+        businessId: String,
+        pageId: String,
+        pageTitle: String,
+        onSaving: @escaping @MainActor (Bool) -> Void,
+        onPublished: @escaping @MainActor (Int) -> Void
+    ) {
+        self.init(businessId: businessId, pageId: pageId, pageTitle: pageTitle) {}
+        self.onSaving = onSaving
+        self.onPublished = onPublished
+    }
+
     /// Test seam.
     init(
         viewModel: BusinessPageBlocksViewModel,
@@ -47,6 +69,87 @@ public struct BusinessPageBlocksView: View {
     }
 
     public var body: some View {
+        if isOpenedBesideList {
+            besideList
+        } else {
+            pushed
+        }
+    }
+
+    /// A screen of its own, with its Back and the preview switch in the navigation bar.
+    private var pushed: some View {
+        editor
+            .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+            .navigationTitle(pageTitle.isEmpty ? "Page editor" : pageTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(true)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { requestBack() } label: {
+                        Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
+                    }
+                    .accessibilityLabel("Back")
+                    .accessibilityIdentifier("businessPageBlocks.back")
+                }
+                // Beside the blocks on a wide window the page is always in view, so there is nothing to switch.
+                if !isWide {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        previewSwitch { previewIcon }
+                    }
+                }
+            }
+            .alert("Discard unsaved edits?", isPresented: $showsDiscardConfirm) {
+                Button("Discard edits", role: .destructive) { requestBack(discardingChanges: true) }
+                Button("Keep editing", role: .cancel) {}
+            }
+    }
+
+    /// The navigation bar is the list's: the page's name and the preview switch go over the blocks.
+    private var besideList: some View {
+        VStack(spacing: Spacing.s0) {
+            HStack(spacing: Spacing.s2) {
+                Text(pageTitle.isEmpty ? "Page editor" : pageTitle)
+                    .scaledFont(20, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("businessPageBlocks.title")
+                Spacer(minLength: Spacing.s2)
+                if !isWide {
+                    previewSwitch {
+                        previewIcon
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s2)
+            editor
+        }
+        .background(Theme.Color.appBg)
+        .hasUnsavedChanges(viewModel.hasChanges)
+        .onChange(of: viewModel.isSaving || viewModel.isPublishing) { _, isSaving in onSaving?(isSaving) }
+        .onChange(of: viewModel.publishedRevision) { _, revision in onPublished?(revision) }
+    }
+
+    /// The blocks, or the page as visitors see it.
+    private func previewSwitch(@ViewBuilder label: () -> some View) -> some View {
+        Button { viewModel.isPreviewing.toggle() } label: { label() }
+            .accessibilityLabel(viewModel.isPreviewing ? "Exit preview" : "Preview")
+            .accessibilityIdentifier("businessPageBlocks.previewToggle")
+    }
+
+    private var previewIcon: some View {
+        Icon(
+            viewModel.isPreviewing ? .pencil : .eye,
+            size: 20,
+            color: viewModel.isPreviewing ? Theme.Color.business : Theme.Color.appText
+        )
+    }
+
+    private var editor: some View {
         ZStack(alignment: .bottom) {
             content
             if let toast = viewModel.toastMessage {
@@ -58,38 +161,13 @@ public struct BusinessPageBlocksView: View {
             }
         }
         .background(Theme.Color.appBg)
-        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // On a window that holds two columns the editor takes the window's whole width: the blocks beside the page.
+        .wideColumnsScreen()
         // Back asks before unsaved edits are dropped; the edge swipe would leave without asking.
         .swipeBackDisabled(viewModel.hasChanges || viewModel.isSaving || viewModel.isPublishing)
-        .navigationTitle(pageTitle.isEmpty ? "Page editor" : pageTitle)
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { requestBack() } label: {
-                    Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
-                }
-                .accessibilityLabel("Back")
-                .accessibilityIdentifier("businessPageBlocks.back")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { viewModel.isPreviewing.toggle() } label: {
-                    Icon(
-                        viewModel.isPreviewing ? .pencil : .eye,
-                        size: 20,
-                        color: viewModel.isPreviewing ? Theme.Color.business : Theme.Color.appText
-                    )
-                }
-                .accessibilityLabel(viewModel.isPreviewing ? "Exit preview" : "Preview")
-                .accessibilityIdentifier("businessPageBlocks.previewToggle")
-            }
-        }
         .task { await viewModel.load() }
         .refreshable { await viewModel.refresh() }
-        .alert("Discard unsaved edits?", isPresented: $showsDiscardConfirm) {
-            Button("Discard edits", role: .destructive) { requestBack(discardingChanges: true) }
-            Button("Keep editing", role: .cancel) {}
-        }
         .sheet(isPresented: pickerBinding) {
             BusinessPageBlockTypePicker(
                 onSelect: { kind in
@@ -138,12 +216,27 @@ public struct BusinessPageBlocksView: View {
             ) { await viewModel.refresh() }
                 .accessibilityIdentifier("businessPageBlocks.error")
         case .loaded:
-            if viewModel.isPreviewing {
-                previewBody
-            } else {
-                editorBody
+            // A wide window: the blocks on the left, the page as visitors will see it on the right, following every
+            // edit. Elsewhere one or the other, as on a phone. Each keeps its place, so turning or resizing the window
+            // keeps where the list was scrolled to.
+            HStack(spacing: Spacing.s0) {
+                if isWide || !viewModel.isPreviewing {
+                    editorBody
+                        .frame(width: isWide ? max(380, (width * 0.42).rounded()) : nil)
+                }
+                if isWide {
+                    Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
+                }
+                if isWide || viewModel.isPreviewing {
+                    previewBody(showsExit: !isWide)
+                }
             }
         }
+    }
+
+    /// A window that holds two columns (the shared rule).
+    private var isWide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
     }
 
     private var loadingSkeleton: some View {
@@ -159,7 +252,9 @@ public struct BusinessPageBlocksView: View {
 
     // MARK: - Preview mode
 
-    private var previewBody: some View {
+    /// The page as visitors will see it. On a phone it replaces the blocks until Exit preview; beside them on a wide
+    /// window it has no Exit.
+    private func previewBody(showsExit: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
             HStack(spacing: Spacing.s2) {
                 Icon(.eye, size: 16, color: Theme.Color.warning)
@@ -177,12 +272,14 @@ public struct BusinessPageBlocksView: View {
                     .padding(Spacing.s4)
             }
 
-            VStack(spacing: Spacing.s0) {
-                PrimaryButton(title: "Exit preview") { viewModel.isPreviewing = false }
-                    .accessibilityIdentifier("businessPageBlocks.exitPreview")
+            if showsExit {
+                VStack(spacing: Spacing.s0) {
+                    PrimaryButton(title: "Exit preview") { viewModel.isPreviewing = false }
+                        .accessibilityIdentifier("businessPageBlocks.exitPreview")
+                }
+                .padding(Spacing.s4)
+                .background(Theme.Color.appSurface)
             }
-            .padding(Spacing.s4)
-            .background(Theme.Color.appSurface)
         }
         .accessibilityIdentifier("businessPageBlocks.previewMode")
     }
