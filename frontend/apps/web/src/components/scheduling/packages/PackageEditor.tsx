@@ -12,7 +12,7 @@
 // than faked. "Redeems against" maps to the single optional event_type_id.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import { ChevronLeft, Info, Lock, Power } from "lucide-react";
 import * as api from "@pantopus/api";
@@ -59,7 +59,7 @@ export default function PackageEditor({
   id: string;
   owner: SchedulingOwnerRef;
 }) {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const pillar = pillarForOwner(owner.ownerType);
   const isNew = id === "new";
 

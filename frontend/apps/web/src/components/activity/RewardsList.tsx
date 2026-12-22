@@ -9,8 +9,8 @@ import ClaimGiftCard from '@/components/giftCards/ClaimGiftCard';
 import { dealText, rewardsText } from '@/components/loyalty/loyaltyWords';
 import PunchCard from '@/components/loyalty/PunchCard';
 import { useMyGiftCards, useMyLoyaltyCards } from '@/components/loyalty/useRewards';
-import { doorwayHref } from '@/lib/doorway';
 import { HEADING, Spinner } from './transactions';
+import { EmptyWays } from './WarmEmpty';
 
 // "Rewards" (Phase C1), moved here unchanged: the Rewards segment of "Orders, bookings & rewards". Punch cards, with the
 // rewards that are ready, and, while they are on for the person, gift cards.
@@ -114,7 +114,7 @@ export default function RewardsList({ signedIn, nothing }: { signedIn: boolean; 
               <Gift className="mx-auto mb-2 h-10 w-10 text-app-text-muted" aria-hidden />
               <p className="text-sm font-semibold text-app-text">No punch cards yet</p>
               <p className="mt-1 text-sm text-app-text-secondary">When you order by card from a business with a punch card, yours shows up here.</p>
-              <Link href={doorwayHref()} className="mt-3 inline-block text-sm font-semibold text-violet-700 hover:underline">Find a business</Link>
+              <EmptyWays />
             </div>
           )}
         </section>

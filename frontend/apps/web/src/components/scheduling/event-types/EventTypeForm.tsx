@@ -7,7 +7,8 @@
 // Intake questions (B3) open as a local sheet here and persist on their own.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import {
   Bell,
@@ -68,7 +69,7 @@ const LIST_PATH = "/app/scheduling/event-types";
 
 export default function EventTypeForm({ id }: { id: string }) {
   const isNew = id === "new";
-  const router = useRouter();
+  const router = useOwnerRouter();
   const searchParams = useSearchParams();
   const owner = useSchedulingOwner();
   const pillar = pillarForOwner(owner.ownerType);

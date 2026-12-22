@@ -192,6 +192,7 @@ struct BusinessSubTabHub<Content: View>: View {
                         .readableColumn()
                         .opacity(sub == current ? 1 : 0)
                         .allowsHitTesting(sub == current)
+                        .keysRest(while: sub != current)
                         .accessibilityHidden(sub != current)
                         .environment(\.isHiddenSubTab, sub != current)
                 }
