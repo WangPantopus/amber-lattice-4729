@@ -131,23 +131,9 @@ private struct PlanAddTimeSheet: View {
         VStack(spacing: 0) {
             PlanNavBar(title: "Add a time", leading: .close) { dismiss() }
             ScrollView {
-                PlanFormCard {
-                    PlanDateRow(
-                        label: "Starts",
-                        date: $start,
-                        components: [.date, .hourAndMinute],
-                        range: Date()...Date().addingTimeInterval(TimeInterval(daysAhead) * 86400)
-                    )
-                    Divider().overlay(Theme.Color.appBorder)
-                    PlanDateRow(
-                        label: "Ends",
-                        date: $end,
-                        components: [.hourAndMinute],
-                        range: start.addingTimeInterval(15 * 60)...start.addingTimeInterval(8 * 3600)
-                    )
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
+                PlanAddTimeCard(start: $start, end: $end, daysAhead: daysAhead)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s2)
             }
             Button("Add this time") { onAdd(PlanDateOptionDraft(start: start, end: end)) }
                 .planButton(.primary)
@@ -158,5 +144,36 @@ private struct PlanAddTimeSheet: View {
         .background(Theme.Color.appBg)
         .presentationDetentsFittingContentOnIPad([.medium])
         .onChange(of: start) { old, new in end = end.addingTimeInterval(new.timeIntervalSince(old)) }
+    }
+}
+
+/// The day and the times. The month is open where the sheet is a card as tall as what is in it (an iPad): half a phone's
+/// or the Duo's screen has no room for one.
+private struct PlanAddTimeCard: View {
+    @Binding var start: Date
+    @Binding var end: Date
+    let daysAhead: Int
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+
+    var body: some View {
+        let days = Date()...Date().addingTimeInterval(TimeInterval(daysAhead) * 86400)
+        PlanFormCard {
+            PlanMonthBesideTimes(start: $start, range: days, picksDay: isFittedCard, stacks: true, expectedWidth: 480) { month in
+                PlanDateRow(
+                    label: "Starts",
+                    date: $start,
+                    components: [.date, .hourAndMinute],
+                    range: days,
+                    hasMonth: month.isOpen
+                )
+                Divider().overlay(Theme.Color.appBorder)
+                PlanDateRow(
+                    label: "Ends",
+                    date: $end,
+                    components: [.hourAndMinute],
+                    range: start.addingTimeInterval(15 * 60)...start.addingTimeInterval(8 * 3600)
+                )
+            }
+        }
     }
 }
