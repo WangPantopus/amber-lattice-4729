@@ -75,7 +75,7 @@ public extension View {
         _ detents: Set<PresentationDetent>? = nil,
         dragIndicator: Visibility = .automatic
     ) -> some View {
-        modifier(PageFittedSheetOnIPad(detents: detents, dragIndicator: dragIndicator))
+        modifier(SheetFitsContentOnIPad(isPageWide: true, detents: detents, dragIndicator: dragIndicator))
     }
 
     /// The same, for a sheet whose height the screen follows or sets (`presentationDetents(_:selection:)`): in a
@@ -86,26 +86,7 @@ public extension View {
         selection: Binding<PresentationDetent>,
         dragIndicator: Visibility = .automatic
     ) -> some View {
-        modifier(PageFittedSheetOnIPad(detents: detents, selection: selection, dragIndicator: dragIndicator))
-    }
-}
-
-private struct PageFittedSheetOnIPad: ViewModifier {
-    let detents: Set<PresentationDetent>?
-    var selection: Binding<PresentationDetent>?
-    let dragIndicator: Visibility
-    /// Read so a resize across the regular/compact line makes the choice below again (`SheetFitsContentOnIPad`).
-    @Environment(\.horizontalSizeClass) private var sheetWidthClass
-    @Environment(\.appSceneID) private var sceneID
-
-    func body(content: Content) -> some View {
-        content.sheetRules(SheetRules(
-            isFitted: SheetFitsContentOnIPad.fitsContent(sheetWidthClass, in: sceneID),
-            isPageWide: true,
-            detents: detents,
-            selection: selection,
-            dragIndicator: dragIndicator
-        ))
+        modifier(SheetFitsContentOnIPad(isPageWide: true, detents: detents, selection: selection, dragIndicator: dragIndicator))
     }
 }
 
@@ -148,25 +129,6 @@ private struct SheetRules: ViewModifier {
     }
 }
 
-private extension View {
-    /// On an iPad the rules are on an empty view behind the content (the system reads them from anywhere in a sheet): they
-    /// change when the window is resized across the regular/compact line, and on the content itself that made it anew, with
-    /// its text, focus and scroll place lost. The handle is a value, so it stays on the content, over one the content asks
-    /// for itself. Elsewhere the rules never change and are on the content.
-    @ViewBuilder
-    func sheetRules(_ rules: SheetRules) -> some View {
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            sheetLeavesScreenColumn()
-                .environment(\.sheetIsFittedCard, rules.isFitted)
-                .presentationDragIndicator(rules.handle)
-                .background { Color.clear.modifier(rules) }
-        } else {
-            sheetLeavesScreenColumn()
-                .modifier(rules)
-        }
-    }
-}
-
 extension View {
     /// A sheet is not in the reading column of the screen it covers: a top bar in it keeps to the sheet
     /// (`topBarSpansWindow()` reads the column's room, which a sheet would otherwise take from the screen under it).
@@ -186,28 +148,49 @@ public extension EnvironmentValues {
 }
 
 private struct SheetFitsContentOnIPad: ViewModifier {
-    let detents: Set<PresentationDetent>
+    /// As wide as a page, for content that lays out across it.
+    var isPageWide = false
+    let detents: Set<PresentationDetent>?
     var selection: Binding<PresentationDetent>?
     let dragIndicator: Visibility
-    /// The sheet's own width class changes when the window is resized across the regular/compact line (a form sheet
-    /// becomes a phone sheet): reading it makes the choice below again.
-    @Environment(\.horizontalSizeClass) private var sheetWidthClass
     @Environment(\.appSceneID) private var sceneID
+    /// When the window is resized across the regular/compact line, the sheet's own width class or its size changes (a card
+    /// becomes a phone sheet): reading them makes the choice below again.
+    @Environment(\.horizontalSizeClass) private var sheetWidthClass
+    @State private var wasCard: Bool?
 
     func body(content: Content) -> some View {
-        content.sheetRules(SheetRules(
-            isFitted: Self.fitsContent(sheetWidthClass, in: sceneID),
-            isPageWide: false,
+        let rules = SheetRules(
+            isFitted: Self.fitsContent(sheetWidthClass, wasCard, in: sceneID),
+            isPageWide: isPageWide,
             detents: detents,
             selection: selection,
             dragIndicator: dragIndicator
-        ))
+        )
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // The rules are on an empty view behind the content (the system reads them from anywhere in a sheet): changed
+            // on the content itself they made it anew, with its text, focus and scroll place lost. The handle is a value,
+            // so it stays on the content, over one the content asks for itself.
+            content
+                .sheetLeavesScreenColumn()
+                .environment(\.sheetIsFittedCard, rules.isFitted)
+                .presentationDragIndicator(rules.handle)
+                .background { Color.clear.modifier(rules) }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
+                    wasCard = Self.fitsContent(sheetWidthClass, wasCard, in: sceneID)
+                }
+        } else {
+            // They never change here.
+            content
+                .sheetLeavesScreenColumn()
+                .modifier(rules)
+        }
     }
 
     /// An iPad whose app window is regular width. The sheet's own width class isn't the window's: a form sheet can be compact
     /// inside a regular window. `sceneID` is the window the sheet is in (`\.appSceneID`): two windows side by side can
     /// differ. Where it isn't known, the window in use, which is the one that just opened the sheet.
-    static func fitsContent(_: UserInterfaceSizeClass?, in sceneID: String?) -> Bool {
+    private static func fitsContent(_: UserInterfaceSizeClass?, _: Bool?, in sceneID: String?) -> Bool {
         // The fitted sizes are iOS 18's.
         guard #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad else { return false }
         let scene = sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
