@@ -41,9 +41,10 @@ struct ManageTrainDays {
         let rows = byDay[day] ?? []
         let open = kinds(of: rows.filter(\.isEditable)).joined(separator: " and ")
         let covered = kinds(of: rows.filter { !$0.isEditable }).joined(separator: " and ")
-        return [TrainDay.label(day), open.isEmpty ? nil : "\(open) open", covered.isEmpty ? nil : "\(covered) covered"]
-            .compactMap(\.self)
-            .joined(separator: ", ")
+        var says = [TrainDay.label(day)]
+        if !open.isEmpty { says.append("\(open) open") }
+        if !covered.isEmpty { says.append("\(covered) covered") }
+        return says.joined(separator: ", ")
     }
 
     private func kinds(of rows: [ManageSlotRow]) -> [String] {

@@ -134,7 +134,7 @@ struct TrainMonthCalendar: View {
             legend
         }
         .frame(minWidth: Self.narrowest, idealWidth: Self.narrowest, maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: Bool.self) { $0.size.width >= Self.saysKindsFrom } action: { saysKinds = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { saysKinds = $0 >= Self.saysKindsFrom }
         // A day chosen elsewhere (the list) brings its month.
         .onChange(of: chosen) { turnedTo = nil }
         .accessibilityElement(children: .contain)
