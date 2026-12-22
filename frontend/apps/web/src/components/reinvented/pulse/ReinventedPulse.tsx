@@ -1474,7 +1474,13 @@ export default function ReinventedPulse() {
   // Once that list is here it goes to its top, and the row stands out from when Pulse is what they see: the screen that made
   // it can still be over the list, and the browser on another tab.
   useLayoutEffect(() => {
-    if (!landing || landing !== leads || view !== 'pulse' || opening || stale || !list.data || list.isPlaceholderData) return;
+    if (!landing) return;
+    // They went on to another list, or chose filters, before it came: no row of theirs is to come.
+    if (landing !== leads) {
+      setLanding(null);
+      return noMoreToCome();
+    }
+    if (view !== 'pulse' || opening || stale || !list.data || list.isPlaceholderData) return;
     const row = shown.find((it) => (it.type === 'post' ? it.post.id === landing : it.id === landing || burstIds.get(it.id)?.includes(landing)));
     // A list kept from before it was made is read again first.
     if (!row && waiting) return;
