@@ -699,7 +699,8 @@ extension ClaimOwnershipWizardViewModel: WizardStepNaming {
             switch step {
             case .start: "Your home"
             case .upload: isBillCheck ? "Your bill" : "Your document"
-            case .success: "Sent for review"
+            // A bill can verify the person at once, with nothing sent for review.
+            case .success: isBillCheck ? "Done" : "Sent for review"
             }
         }
     }

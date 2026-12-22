@@ -241,9 +241,9 @@ extension HomeInvitationDecisionView {
     /// (one each side of the Duo's fold); under each other where the window is narrow.
     private func decision(_ context: HomeInvitationDecisionContext) -> some View {
         WideColumns {
-            invitationCard(facts(context))
+            InvitationCard { facts(context) }
                 .placeColumn(.leading, order: 0)
-            invitationCard(answer(context))
+            InvitationCard { answer(context) }
                 .padding(.top, Spacing.s4)
                 .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
         }
@@ -252,15 +252,6 @@ extension HomeInvitationDecisionView {
         .padding(.vertical, Spacing.s5)
         .frame(maxWidth: .infinity, minHeight: pageHeight)
         .wideColumnsScreen()
-    }
-
-    private func invitationCard(_ content: some View) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-        return content
-            .padding(Spacing.s5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(Theme.Color.appSurface))
-            .overlay(shape.strokeBorder(Theme.Color.appBorder, lineWidth: 1))
     }
 
     private func facts(_ context: HomeInvitationDecisionContext) -> some View {
@@ -342,5 +333,22 @@ extension HomeInvitationDecisionView {
         .frame(minHeight: 44)
         .disabled(!model.canDecide)
         .accessibilityIdentifier("homeInvitationDecline")
+    }
+}
+
+private struct InvitationCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+        content()
+            .padding(Spacing.s5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(Theme.Color.appSurface))
+            .overlay(shape.strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            // Under each other, as wide as the page is while an answer is checked (`shortPageCard`), so it doesn't jump.
+            .frame(maxWidth: isBeside ? .infinity : 520)
+            .frame(maxWidth: .infinity)
     }
 }

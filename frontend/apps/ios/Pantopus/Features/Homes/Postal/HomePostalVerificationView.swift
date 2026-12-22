@@ -269,7 +269,7 @@ struct HomePostalVerificationView: View {
                 identifier: "homePostalLine2"
             )
             // One row where they fit, as an address is written; under each other on a phone.
-            FittingColumns(minimum: 136, most: 3, spacing: Spacing.s3) {
+            FittingColumns(minimum: 160, most: 3, spacing: Spacing.s3) {
                 PantopusTextField(
                     "City",
                     text: $viewModel.address.city,

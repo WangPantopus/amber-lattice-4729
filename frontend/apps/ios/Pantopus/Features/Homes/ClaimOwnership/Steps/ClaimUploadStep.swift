@@ -43,7 +43,9 @@ struct ClaimUploadStepContent: View {
     var selectedDocumentType: String?
     var submitError: String?
     /// The files picked so far, shown under the step on a big screen too narrow for the wizard's own preview beside it.
-    var pickedFiles: [ClaimPickedFile] = []
+    var pickedFiles: [ClaimSlotFile] = []
+    /// Opens a slot's file over the whole screen.
+    var onOpen: (ClaimEvidenceSlot) -> Void = { _ in }
     var onPick: (String) -> Void = { _ in }
     var onRemove: (String) -> Void = { _ in }
     var onSelectDocumentType: (String) -> Void = { _ in }
@@ -98,8 +100,8 @@ struct ClaimUploadStepContent: View {
                 .placeColumn(.trailing, order: 6, trimsTop: Spacing.s4)
         }
         if WideLayout.isBigScreen, !showsPreviewBeside {
-            ForEach(Array(pickedFiles.enumerated()), id: \.offset) { index, file in
-                ClaimFilePreview(file: file)
+            ForEach(Array(pickedFiles.enumerated()), id: \.element.id) { index, picked in
+                ClaimFilePreview(file: picked.file) { onOpen(picked.slot) }
                     .padding(.top, Spacing.s4)
                     .placeColumn(.trailing, order: 7 + index, trimsTop: Spacing.s4)
             }
@@ -197,6 +199,8 @@ private struct InfoBanner: View {
 
 struct ClaimUploadStep: View {
     @Bindable var viewModel: ClaimOwnershipWizardViewModel
+    /// Opens a slot's file over the whole screen.
+    let onOpenFile: (ClaimEvidenceSlot) -> Void
     @State private var pickerSlot: ClaimEvidenceSlot?
     @State private var showPicker = false
 
@@ -236,7 +240,8 @@ struct ClaimUploadStep: View {
             documentOptions: viewModel.documentOptions,
             selectedDocumentType: viewModel.selectedDocumentType,
             submitError: viewModel.startLoadError == nil ? viewModel.submitError : nil,
-            pickedFiles: viewModel.activeSlots.compactMap { viewModel.slots[$0]?.pickedFile },
+            pickedFiles: viewModel.pickedFiles,
+            onOpen: onOpenFile,
             onPick: { id in
                 if viewModel.canPick, let slot = ClaimEvidenceSlot(rawValue: id) { pickerSlot = slot
                     showPicker = true
