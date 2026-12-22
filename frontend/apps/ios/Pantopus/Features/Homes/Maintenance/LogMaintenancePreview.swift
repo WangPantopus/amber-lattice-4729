@@ -15,14 +15,14 @@ struct LogMaintenancePreview: View {
         let entry = viewModel.entryAsTyped
         HomeFormPreview(
             title: "How it reads in the log",
-            caption: entry.status == "completed" ? "It stands under Completed in the maintenance log." : nil,
+            caption: entry?.status == "completed" ? "It stands under Completed in the maintenance log." : nil,
             identifier: "logMaintenancePreview"
         ) {
-            if viewModel.isLoadingExisting {
+            if let entry {
+                MaintenanceEntryPicture(task: entry, draft: viewModel.extras)
+            } else if viewModel.submitError == nil {
                 Shimmer(height: 110, cornerRadius: Radii.lg)
                 Shimmer(height: 220, cornerRadius: Radii.lg)
-            } else {
-                MaintenanceEntryPicture(task: entry, draft: viewModel.extras)
             }
         }
     }

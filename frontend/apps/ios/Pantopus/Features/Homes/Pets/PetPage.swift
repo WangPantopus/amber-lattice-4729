@@ -113,6 +113,16 @@ struct PetCare: View {
         }
     }
 
+    /// The number to call. The field is free text, so the first number in it, without an extension or a second one.
+    private var vetCall: URL? {
+        guard let text = pet.vetPhone else { return nil }
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.phoneNumber.rawValue)
+        let found = detector?.firstMatch(in: text, options: [], range: NSRange(text.startIndex..., in: text))?.phoneNumber
+        // A short local number isn't recognized as one; it is all the field holds.
+        guard let number = found ?? (text.contains(where: \.isLetter) ? nil : text) else { return nil }
+        return number.split { ";,".contains($0) }.first.flatMap { BusinessMapOpen.call(String($0)) }
+    }
+
     var body: some View {
         let facts = facts
         let notes = pet.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -121,7 +131,7 @@ struct PetCare: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("petPage_vet")
         }
-        if !isPicture, let phone = pet.vetPhone, let url = BusinessMapOpen.call(phone) {
+        if !isPicture, let url = vetCall {
             GhostButton(title: "Call the vet") { openURL(url) }
                 .accessibilityIdentifier("petPage_callVet")
         }

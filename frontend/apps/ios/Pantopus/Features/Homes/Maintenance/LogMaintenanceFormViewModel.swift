@@ -52,8 +52,8 @@ final class LogMaintenanceFormViewModel {
     var receipt: MaintenanceDraftFile?
     private(set) var existingReceiptId: String?
     private(set) var receiptChanged = false
-    /// A new entry is work that is done; an edited one keeps the status it was read with.
-    private var status = "completed"
+    /// The entry being edited, as it was read; nil for a new one, and until it is read.
+    private var saved: MaintenanceTaskDTO?
     private(set) var isReadingReceipt = false
     var nextDueEnabled: Bool
     var nextDueDate: Date
@@ -182,7 +182,7 @@ final class LogMaintenanceFormViewModel {
         photos = snapshot.photos
         receipt = snapshot.receipt
         existingReceiptId = existing?.documentId
-        if let existing { status = existing.status }
+        saved = existing
         nextDueEnabled = snapshot.nextDueEnabled
         nextDueDate = snapshot.nextDueDate
         recurrence = snapshot.recurrence
@@ -298,7 +298,7 @@ final class LogMaintenanceFormViewModel {
         photos = []
         receipt = nil
         existingReceiptId = dto.documentId
-        status = dto.status
+        saved = dto
         receiptChanged = false
         recurrence = MaintenanceRecurrence(raw: dto.recurrence) ?? .none
         if let dueIso = dto.dueDate, let parsedDue = MaintenanceListViewModel.parseDate(dueIso) {
@@ -505,8 +505,11 @@ final class LogMaintenanceFormViewModel {
         draftStore.upsert(extras, for: taskId)
     }
 
-    /// The entry as it is typed, as its page will show it (`LogMaintenancePreview`).
-    var entryAsTyped: MaintenanceTaskDTO {
+    /// The entry as it is typed, as its page will show it (`LogMaintenancePreview`); nil until the one being edited is
+    /// read. A new entry is work that is done. An edited one keeps its status, and the day it was done unless another is
+    /// picked: work that is only planned has none, though the form has a day in its field.
+    var entryAsTyped: MaintenanceTaskDTO? {
+        guard hasLoadedExisting else { return nil }
         let hasReceipt = receiptChanged ? receipt != nil : existingReceiptId != nil
         let contact = performerContact.trimmingCharacters(in: .whitespaces)
         return MaintenanceTaskDTO(
@@ -520,8 +523,10 @@ final class LogMaintenanceFormViewModel {
             cost: Self.parseCost(costText),
             recurrence: recurrence.rawValue,
             dueDate: nextDueEnabled ? Self.isoDayString(from: nextDueDate) : nil,
-            performedAt: Self.isoTimestampString(from: dateCompleted),
-            status: status,
+            performedAt: saved != nil && dateCompleted == initial.dateCompleted
+                ? saved?.performedAt
+                : Self.isoTimestampString(from: dateCompleted),
+            status: saved?.status ?? "completed",
             documentId: hasReceipt ? "receipt" : nil
         )
     }

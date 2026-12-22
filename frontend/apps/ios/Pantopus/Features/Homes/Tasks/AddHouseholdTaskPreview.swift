@@ -66,6 +66,8 @@ struct AddHouseholdTaskPreview: View {
             isOpen: isNew
         )
         .accessibilityElement(children: .combine)
+        // The list's own row, here only to look at.
+        .accessibilityRemoveTraits(.isButton)
         .accessibilityIdentifier(isNew ? "addHouseholdTaskPreview_new" : "addHouseholdTaskPreview_open")
     }
 }
@@ -74,7 +76,12 @@ struct AddHouseholdTaskPreview: View {
 struct HouseholdTaskSurroundings {
     /// The open tasks in the list's order, from the read that allows adding one. None for an edit, which reads only its
     /// own task.
-    var openTasks: [HomeTaskDTO] = []
+    var openTasks: [HomeTaskDTO] = [] {
+        didSet { dueDates = openTasks.map { $0.dueAt.flatMap(HouseholdTasksListViewModel.parseDate) } }
+    }
+
+    /// When each of them is due, read once rather than at every letter typed.
+    private(set) var dueDates: [Date?] = []
     /// The members' names as the task list says them, the viewer's own too.
     var memberNames: [String: String] = [:]
     /// The task being edited, as it was read.
@@ -105,11 +112,11 @@ extension AddHouseholdTaskFormViewModel {
     /// Where the new task goes among the open ones, in the order the server lists them (`compareHomeTasks`, home.js):
     /// by the day they are due, those without one last, and the newest first where that is the same.
     func placeAmongOpenTasks(of task: HomeTaskDTO) -> Int {
-        guard let due = task.dueAt.flatMap(HouseholdTasksListViewModel.parseDate) else {
-            return around.openTasks.firstIndex { $0.dueAt.flatMap(HouseholdTasksListViewModel.parseDate) == nil } ?? around.openTasks.count
+        let due = task.dueAt.flatMap(HouseholdTasksListViewModel.parseDate)
+        let after = around.dueDates.firstIndex { other in
+            guard let other else { return true }
+            return due.map { other >= $0 } ?? false
         }
-        return around.openTasks.firstIndex { other in
-            other.dueAt.flatMap(HouseholdTasksListViewModel.parseDate).map { $0 >= due } ?? true
-        } ?? around.openTasks.count
+        return after ?? around.openTasks.count
     }
 }
