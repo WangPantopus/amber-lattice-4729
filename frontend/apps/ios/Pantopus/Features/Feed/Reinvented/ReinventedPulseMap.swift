@@ -220,15 +220,16 @@ final class ReinventedMapModel {
         let span = region?.span ?? MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
         let centre = region.flatMap { region in open.map { $0.centre(putting: coordinate, in: region) } } ?? coordinate
         if let now = region?.center, ReinventedMapBox.near(now, centre) { return false }
-        fly(MKCoordinateRegion(center: centre, span: span))
+        fly(MKCoordinateRegion(center: centre, span: span), fresh: false)
         return true
     }
 
     /// The map's own flight. One that starts on the globe and lands close in keeps the satellite style until it lands,
     /// and a short fade covers the change (`MapGlobe.coverLanding`): MapKit stops a camera animation when the style
-    /// changes under it, and the map came to rest part of the way.
-    func fly(_ target: MKCoordinateRegion, seconds: Double = 0.6) {
-        start.onGlobe = false
+    /// changes under it, and the map came to rest part of the way. `fresh`: to another place than the one the list was read
+    /// for; not to a pin or a group in view, tapped.
+    func fly(_ target: MKCoordinateRegion, seconds: Double = 0.6, fresh: Bool = true) {
+        (start.onGlobe, start.fresh) = (false, fresh)
         // No time at all (an opening move with Reduce Motion on): shown at once.
         guard seconds > 0 else {
             position = .region(target)
@@ -352,7 +353,7 @@ final class ReinventedMapModel {
             stack = group.id
             return false
         }
-        fly(group.region)
+        fly(group.region, fresh: false)
         return true
     }
 }

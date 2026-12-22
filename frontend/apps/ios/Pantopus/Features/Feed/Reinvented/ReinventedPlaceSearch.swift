@@ -366,7 +366,6 @@ extension ReinventedPulseView {
 
     /// "See what's near me" is about to fly the map to where they are: an open list steps down to show it.
     func goNearMe() {
-        map.start.fresh = true
         if !wide, height == .full { setHeight(.half) }
     }
 

@@ -42,8 +42,8 @@ struct ReinventedMapOpening {
     var flown = false
     /// Location was not allowed when it opened, and the map has not been taken to the person since.
     var withoutLocation = false
-    /// The flight out takes the person somewhere new (from the opening globe to its pins, or to where they are): nobody has
-    /// read the list there, so it starts at its top, not at the row that was first on the screen.
+    /// The flight out takes the person to another place (`fly`): the list there starts at its top, not at the row that was
+    /// first on the screen. That one stays for a move by their own hand (2026-12-22).
     var fresh = false
 }
 
@@ -163,7 +163,6 @@ extension ReinventedMapModel {
         // The globe's own rest is dropped: the landing is what is read, and what the first look looks at.
         start.locating = false
         start.held = nil
-        start.fresh = true
         fly(Self.townRegion(around: found.point), seconds: fromGlobe ? Self.openingSeconds : 0.6)
     }
 
@@ -238,7 +237,6 @@ extension ReinventedMapModel {
         guard restsOnOpeningGlobe, !start.flown, !atlas, ReinventedSearchedPlace.shared.place == nil,
               let pins = Self.area(of: answer, least: Self.townSpan) else { return false }
         start.flown = true
-        start.fresh = true
         flyFit(pins, into: ReinventedSearchedPlace.shared.lastOpen, seconds: Self.openingSeconds)
         return true
     }

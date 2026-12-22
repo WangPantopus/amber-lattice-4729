@@ -178,7 +178,8 @@ final class ReinventedPulseModel {
             waits += 1
         }
         guard !Task.isCancelled else { return }
-        if toTop { place.startsAtTop = true }
+        // Nor does a row of Explore's shelf stay when nothing else is drawn: the new rows would come above it, out of sight.
+        if toTop || isLocallyEmpty { place.startsAtTop = true }
         if next == nil, load == .loaded, !items.isEmpty {
             // What the map showed is read no more; it only stays drawn.
             place.unread = place.unread || counting || couldNotRefresh || place.arriving > 0 || place.shown?.box != box
