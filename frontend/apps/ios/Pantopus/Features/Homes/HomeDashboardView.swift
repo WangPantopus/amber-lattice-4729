@@ -352,6 +352,8 @@ struct HomeDashboardView: View {
                                         .padding(.top, Spacing.s4)
                                         .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                                 }
+                                // Only while there are two columns to fill it: the overview alone keeps a reading width.
+                                .wideColumnsScreen()
                             } else {
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
                                     homeIntelligenceStack
