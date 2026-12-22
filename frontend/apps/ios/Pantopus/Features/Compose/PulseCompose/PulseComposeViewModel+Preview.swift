@@ -66,17 +66,23 @@ struct PulseComposeReach: Hashable {
 }
 
 extension PulseComposeReach {
-    /// A saved post's own, fixed when it went out.
+    /// The audiences the server lists to the people around a post's place (`distribution_targets`, `POST /api/posts`).
+    private static let aroundPlace: Set<String> = ["nearby", "neighborhood", "saved_place", "target_area"]
+
+    /// A saved post's own, fixed when it went out. Nil where its stored fields don't agree on one answer ("Followers" from
+    /// before, which opens for anyone signed in), or name people this line has no words for: a Beacon's members, verified
+    /// homes, the whole country.
     init?(saved post: PostDetailDTO, place: String?) {
         switch (post.audience, post.visibility) {
         case ("household", _): self = .household
-        case (_, "private"): self = .onlyYou
-        case ("connections", _), ("network", _), ("followers", _), (_, "connections"): self = .connections
-        // The curator account's posts for the whole country.
-        case ("national", _): return nil
-        default:
-            let isOpen = PostShareAudience.isOpen(readScope: post.readScope, visibility: post.visibility, audience: post.audience)
-            self = .nearby(place, opensByLink: !post.madeUpName && post.allowExternalShare != false && isOpen)
+        case _ where post.readScope != nil && post.readScope != "public": return nil
+        case (_, "private") where post.readScope == nil: self = .onlyYou
+        case ("connections", _), ("network", _), (nil, "connections"): self = .connections
+        case let (audience, visibility):
+            guard audience.map(Self.aroundPlace.contains) ?? true,
+                  PostShareAudience.isOpen(readScope: post.readScope, visibility: visibility, audience: audience)
+            else { return nil }
+            self = .nearby(place, opensByLink: !post.madeUpName && post.allowExternalShare != false)
         }
     }
 }
