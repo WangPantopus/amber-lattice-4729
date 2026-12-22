@@ -152,7 +152,7 @@ const BIRTHDAY: OccasionWords = {
   after: {
     pageTitle: 'Free birthday card to write and send online | Pantopus',
     shareTitle: 'Send a birthday card they open with a candle',
-    description: 'Write a birthday card and send its link. They blow out the candle and it opens, right away or on the day. Free, with no account and no app.',
+    description: 'Write a birthday card with your own photo or a picture of ours. They blow out a candle to open it, or you print it at home. Free, with no account.',
     heading: 'A birthday card, written by you',
     lead: 'Pick a front and write on the back. They blow out a candle to open it.',
     opens: 'As soon as they tap the link you send, or at 7 a.m. on their birthday where they are, if you choose the day. Until then its page shows who it’s from, and nobody can read it.',
@@ -180,7 +180,7 @@ const THANKS: OccasionWords = {
   after: {
     pageTitle: 'Free thank-you card to write and send online | Pantopus',
     shareTitle: 'Send a thank-you card',
-    description: 'Write a thank-you card, sign it and send its link. It opens with one tap, in any browser. Free, with no account and no app.',
+    description: 'Write a thank-you card with your own photo or a picture of ours. Send its link, or print it at home. Free, with no account and no app.',
     heading: 'A thank-you card, in your own words',
     lead: 'Say what it was for. It opens with one tap.',
     opens: 'As soon as they tap the link you send. Thanks shouldn’t wait.',
@@ -203,7 +203,7 @@ const MOVED: OccasionWords = {
   after: {
     pageTitle: 'Free “We’ve moved” card with your new address | Pantopus',
     shareTitle: 'Tell people you’ve moved',
-    description: 'Write one card, add your new address and send its link. They turn the key, read it and copy the address. Free, with no account and no app.',
+    description: 'Write one card with your new address, and your own photo if you like. Send its link, or print it at home. Free, with no account and no app.',
     heading: 'We’ve moved',
     lead: 'Write one card, add your new address and send it to the people who should have it.',
     opens: 'As soon as they tap the link you send.',
