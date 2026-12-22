@@ -49,6 +49,8 @@ struct VerifyDetailsStep: View {
                 .padding(.top, Spacing.s5)
                 .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5)
         }
+        // Its own group for VoiceOver, so what follows is read after all of it.
+        .accessibilityElement(children: .contain)
 
         VerifyEncryptionFootnote()
     }

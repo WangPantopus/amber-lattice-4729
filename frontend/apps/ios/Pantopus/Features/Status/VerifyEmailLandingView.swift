@@ -208,7 +208,7 @@ struct VerifyEmailLandingView: View {
         let isBeside = isWide && room.width >= 600 && !dynamicTypeSize.isAccessibilitySize
         let layout = isBeside
             ? AnyLayout(HStackLayout(spacing: Spacing.s10)) : AnyLayout(VStackLayout(spacing: Spacing.s5))
-        return VStack(spacing: Spacing.s5) {
+        let result = VStack(spacing: Spacing.s5) {
             Spacer(minLength: Spacing.s10)
             layout {
                 chrome.halo
@@ -235,7 +235,15 @@ struct VerifyEmailLandingView: View {
             Spacer(minLength: Spacing.s10)
         }
         .padding(.horizontal, Spacing.s6)
-        .frame(maxWidth: .infinity, minHeight: isWide ? room.height : nil)
+        .frame(maxWidth: .infinity)
+        return Group {
+            if WideLayout.mayBeBigScreen {
+                // In the middle of the page, off the crease of a Duo half folded like a laptop.
+                result.centeredClearOfFold(minHeight: isWide ? room.height : 0)
+            } else {
+                result
+            }
+        }
         .accessibilityIdentifier(stateID)
     }
 

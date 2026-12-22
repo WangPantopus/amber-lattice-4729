@@ -58,9 +58,15 @@ struct HomeResidencyQueueView: View {
                         ForEach(Array(page.claims.enumerated()), id: \.element.id) { index, claim in
                             card(claim)
                                 .padding(.top, index == 0 ? 0 : Spacing.s3)
-                                .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index, trimsTop: Spacing.s3)
+                                .placeColumn(
+                                    index.isMultiple(of: 2) ? .leading : .trailing,
+                                    order: index,
+                                    trimsTop: index == 0 ? 0 : Spacing.s3
+                                )
                         }
                     }
+                    // Its own group for VoiceOver, so what follows is read after all of it.
+                    .accessibilityElement(children: .contain)
                 } else {
                     ForEach(page.claims) { card($0) }
                 }

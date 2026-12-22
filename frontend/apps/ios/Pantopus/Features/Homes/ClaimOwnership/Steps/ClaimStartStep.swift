@@ -57,6 +57,7 @@ struct ClaimStartStep: View {
                     .padding(.top, Spacing.s5)
                     .placeColumn(.trailing, order: 1, trimsTop: Spacing.s5)
             }
+            .accessibilityElement(children: .contain)
         }
     }
 
@@ -120,6 +121,8 @@ private struct ClaimMethodPicker: View {
                 .padding(.top, Spacing.s3)
                 .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
             }
+            // Its own group for VoiceOver, so what follows is read after all of it.
+            .accessibilityElement(children: .contain)
         }
         .accessibilityIdentifier("claimOwnershipMethodPicker")
     }

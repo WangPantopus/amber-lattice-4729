@@ -184,6 +184,8 @@ struct AddHomeShortFindStep: View {
 struct AddHomeShortRoleStep: View {
     @Bindable var viewModel: AddHomeWizardViewModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The step's width, for the cards' row.
+    @State private var width: CGFloat = 0
 
     var body: some View {
         AddHomeShortLabel(text: viewModel.form.address.street)
@@ -205,9 +207,10 @@ struct AddHomeShortRoleStep: View {
         .accessibilityIdentifier("addHome_short_countyNote")
     }
 
-    /// One under the other on phones; side by side on a big screen, below the accessibility text sizes.
+    /// One under the other on phones and in a narrow window; side by side on a big screen where each card gets about
+    /// 190 pt, below the accessibility text sizes.
     private var roles: some View {
-        let across = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+        let across = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 600
         let layout = across
             ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s2)) : AnyLayout(VStackLayout(spacing: Spacing.s2))
         return layout {
@@ -217,6 +220,7 @@ struct AddHomeShortRoleStep: View {
         }
         // The cards side by side are as tall as the tallest.
         .fixedSize(horizontal: false, vertical: across)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     private func row(_ role: AddHomeRole, fillsHeight: Bool) -> some View {

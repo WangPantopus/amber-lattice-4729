@@ -315,7 +315,6 @@ struct HomePostalVerificationView: View {
                 .accessibilityIdentifier("homePostalVerifyCode")
         }
     }
-
 }
 
 extension HomePostalVerificationView {

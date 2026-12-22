@@ -334,7 +334,11 @@ public struct HomeClaimReviewView: View {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 ownershipClaim(item)
                                     .padding(.top, index == 0 ? 0 : Spacing.s3)
-                                    .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index, trimsTop: Spacing.s3)
+                                    .placeColumn(
+                                        index.isMultiple(of: 2) ? .leading : .trailing,
+                                        order: index,
+                                        trimsTop: index == 0 ? 0 : Spacing.s3
+                                    )
                             }
                         }
                     } else {
