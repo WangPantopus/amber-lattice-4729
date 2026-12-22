@@ -14,6 +14,7 @@ import SwiftUI
 /// NavigationStack wrapper for the Inbox tab.
 public struct InboxTabRoot: View {
     @Environment(AuthManager.self) private var auth
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     /// Regular width (the iPhone Duo open) puts the list and the open conversation side by side.
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -207,7 +208,7 @@ public struct InboxTabRoot: View {
                 viewModel: conversationModel(for: dest),
                 mode: dest.kind,
                 onUseAIDraft: { draft in
-                    path.append(draftRoute(for: draft))
+                    if let composer = draft.opens { rootTabs?.assistantDraft = composer } else { path.append(draftRoute(for: draft)) }
                 },
                 onContentLoaded: { completeConversationArrival(dest) },
                 onOpenProfile: { userId in

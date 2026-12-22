@@ -45,9 +45,11 @@ interface IntentSelectorProps {
   allowedTypes?: readonly string[];
   /** data-testid on the "Share something…" button that starts a post. */
   promptTestId?: string;
+  /** What each kind is called where the new Pulse is on (its one name for each kind); without it, the labels above. */
+  nameOf?: (intent: IntentDef) => string;
 }
 
-export default function IntentSelector({ onSelect, user, activeSurface, allowedTypes, promptTestId }: IntentSelectorProps) {
+export default function IntentSelector({ onSelect, user, activeSurface, allowedTypes, promptTestId, nameOf = (intent) => intent.label }: IntentSelectorProps) {
   const isNetworkSurface = activeSurface === 'connections';
   const sharePrompt = activeSurface === 'connections'
     ? 'Share something with your connections…'
@@ -90,7 +92,7 @@ export default function IntentSelector({ onSelect, user, activeSurface, allowedT
               }}
             >
               <span className="flex-shrink-0">{intent.icon}</span>
-              {intent.label}
+              {nameOf(intent)}
             </button>
           ))}
         </div>

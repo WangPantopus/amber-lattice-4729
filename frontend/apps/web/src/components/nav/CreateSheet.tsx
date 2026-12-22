@@ -4,11 +4,13 @@ import { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { ArrowLeft, CalendarPlus, Camera, ChevronRight, Megaphone, Sparkles, Store, X, type LucideIcon } from 'lucide-react';
+import BottomSheet from '@/components/ui/BottomSheet';
 import { openFeedComposer, openPulseStudio } from '@/lib/feedComposerEvents';
 import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
 import { useReinventedOn } from '@/components/reinvented/pulse/useReinventedOn';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useDispatchOn } from '@/lib/dispatch';
+import { doorwayHref } from '@/lib/doorway';
 import { pickBusiness, useMyBusinessList } from './ownerBusinesses';
 
 const WhatDoYouNeed = dynamic(() => import('@/components/dispatch/WhatDoYouNeed'), { ssr: false });
@@ -49,12 +51,6 @@ function Sheet({ onClose }: { onClose: () => void }) {
   const [asking, setAsking] = useState(false);
   const [askGone, setAskGone] = useState(false);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   const go = (path: string) => { onClose(); router.push(path); };
   const postToPulse = () => { onClose(); openFeedComposer(); };
   const postMoment = () => {
@@ -67,14 +63,13 @@ function Sheet({ onClose }: { onClose: () => void }) {
   };
   const findHelp = () => {
     if (dispatchOn && !askGone) setAsking(true);
-    else go('/app/discover');
+    else go(doorwayHref());
   };
 
   return (
-    <div className="fixed inset-0 z-[75] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby="create-sheet-title" data-testid="create-sheet">
-      <button type="button" aria-label="Close" className="absolute inset-0 bg-black/35 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-[28px] border border-app-border bg-app-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[28px] sm:pb-5">
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-app-border sm:hidden" aria-hidden />
+    // Above the tablet's side menu too, open (z 60) when its "Post or ask" was tapped.
+    <BottomSheet open overTable onClose={onClose} labelledBy="create-sheet-title">
+      <div className="pb-[env(safe-area-inset-bottom)]" data-testid="create-sheet">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             {asking && (
@@ -106,7 +101,7 @@ function Sheet({ onClose }: { onClose: () => void }) {
           </>
         )}
       </div>
-    </div>
+    </BottomSheet>
   );
 }
 

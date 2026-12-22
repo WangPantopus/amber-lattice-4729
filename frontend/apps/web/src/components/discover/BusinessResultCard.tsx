@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { CATEGORY_MAP } from './constants';
+import { categoryLabel } from './constants';
 import type { DiscoverySearchResult, CatalogPreviewItem } from '@pantopus/api';
 import { EndorsementBadge } from '@/components/endorsement';
 import { businessPagePath } from '@/components/business/public/publicEvents';
@@ -66,7 +66,7 @@ export default function BusinessResultCard({
   const showEndorsement = result.endorsement_count >= 2;
   const categoryLabels = (result.categories || [])
     .slice(0, 3)
-    .map((c: string) => CATEGORY_MAP[c] || c);
+    .map(categoryLabel);
 
   return (
     <div className="bg-surface rounded-2xl shadow-sm border border-app p-4 hover:shadow-md transition-shadow">
@@ -137,7 +137,7 @@ export default function BusinessResultCard({
             )}
           </span>
         )}
-        <span className="text-app-muted">·</span>
+        {rating != null && <span className="text-app-muted">·</span>}
         <span>{distance}</span>
 
         {showNeighborCount && (
