@@ -230,7 +230,7 @@ struct ShareCardGrid: Equatable {
     }
 
     func rows<Item>(of items: [Item]) -> [[Item]] {
-        stride(from: 0, to: items.count, by: across).map { Array(items[$0 ..< min($0 + across, items.count)]) }
+        stride(from: 0, to: items.count, by: across).map { Array(items[$0..<min($0 + across, items.count)]) }
     }
 
     /// A phone's row. All of them show at once: four across at the size of the phone's own share cards, five a little
