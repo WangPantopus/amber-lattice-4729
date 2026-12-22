@@ -320,7 +320,7 @@ class PackageEditorViewModel
         private fun SchedulingError.message(): String =
             when (this) {
                 is SchedulingError.Generic -> message
-                is SchedulingError.Secret -> "Only the owner can edit packages."
+                is SchedulingError.Secret -> "Your role can't change packages. Ask the owner."
                 else -> "Couldn't save the package."
             }
 

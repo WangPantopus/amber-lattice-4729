@@ -63,7 +63,7 @@ data class BusinessPaymentsContent(
                 BusinessPayoutStage.SetupIncomplete -> "Stripe needs more information before this business can take payments."
                 BusinessPayoutStage.Verifying -> "Stripe is verifying the business. Usually 1–2 business days."
                 BusinessPayoutStage.Onboarded ->
-                    "Payments reach this account 48 hours after the customer pays. Its balance and payouts are in Stripe."
+                    "Payments reach this account 48 hours after the customer pays, at the earliest. Its balance and payouts are in Stripe."
             }
 }
 

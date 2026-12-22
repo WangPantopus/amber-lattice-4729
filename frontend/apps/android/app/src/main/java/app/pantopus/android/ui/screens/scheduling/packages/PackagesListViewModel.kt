@@ -186,7 +186,7 @@ class PackagesListViewModel
 
         private fun SchedulingError.listMessage(): String =
             when (this) {
-                is SchedulingError.Secret -> "Only the owner can manage packages."
+                is SchedulingError.Secret -> "Your role can't change packages. Ask the owner."
                 is SchedulingError.Generic -> message
                 else -> "Couldn't load your packages."
             }
