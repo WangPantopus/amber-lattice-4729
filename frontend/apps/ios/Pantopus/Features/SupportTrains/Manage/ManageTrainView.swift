@@ -616,8 +616,10 @@ public struct ManageTrainView: View {
     private func datesSection(_: ManageTrainContent) -> some View {
         ManageDatesSection(
             rows: viewModel.slotRows,
+            today: viewModel.trainToday,
             isBusy: viewModel.isSubmitting,
             onAdd: { viewModel.startAddSlot() },
+            onAddOn: { viewModel.startAddSlot(on: $0) },
             onEdit: { viewModel.startEditSlot($0) },
             onRemove: { row in
                 viewModel.requestConfirm(

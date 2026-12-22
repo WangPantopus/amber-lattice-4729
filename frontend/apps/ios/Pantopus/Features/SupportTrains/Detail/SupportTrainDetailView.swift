@@ -190,8 +190,9 @@ public struct SupportTrainDetailView: View {
             },
             onClose: { viewModel.dismissReserve() }
         )
-        // A card sized to the step in the middle of an iPad window; a full sheet on a phone, as before.
-        .presentationDetentsFittingContentOnIPad([.large])
+        // A card as wide as the calendar and the dates beside it, as tall as the step, in the middle of an iPad window; a
+        // full sheet on a phone, as before.
+        .presentationSizingPageFittedOnIPad([.large])
     }
 
     @ViewBuilder
