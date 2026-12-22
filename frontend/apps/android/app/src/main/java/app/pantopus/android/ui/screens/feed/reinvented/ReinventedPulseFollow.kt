@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import javax.inject.Inject
 import kotlin.math.roundToInt
@@ -152,6 +153,9 @@ class ReinventedFollowViewModel
 
         /** The point the rows on screen were read from: their next pages name the same one, or the list starts over. */
         private var listedFrom: ReinventedPoint? = null
+
+        /** The first row on screen, as the list drawn says: the one that keeps its place when the area is read. */
+        var standing: () -> String? = { null }
 
         /** Where the list stands once the first page asked for now has come. */
         private var place = ReinventedPlace.Top
@@ -316,7 +320,7 @@ class ReinventedFollowViewModel
             val mine = ++serial
             val from = at
             val id = key(area)
-            val seen = kept[id]
+            val seen = kept[id]?.takeUnless { lacksRow(it, area) }
             if (seen != null) {
                 // Seen before in this visit: its rows at once, refreshed quietly behind them.
                 show(seen, appending = false, revision = cards.actionRevision, area = area, from = from)
@@ -333,8 +337,9 @@ class ReinventedFollowViewModel
                             delay(SLOW_MS)
                             if (serial == mine) _state.update { it.copy(stale = false, failed = it.list.items.isNotEmpty()) }
                         }
-                    val answer = repository.listInBox(area, from, chip, filters, cursor = null, first = ownNew.first(circle = false))
+                    val first = repository.listInBox(area, from, chip, filters, cursor = null, first = ownNew.first(circle = false))
                     slow.cancel()
+                    val answer = withTimeoutOrNull(SLOW_MS) { readTo(first, area, from) } ?: first
                     if (serial != mine) return@launch
                     when (answer) {
                         is NetworkResult.Success -> {
@@ -354,6 +359,37 @@ class ReinventedFollowViewModel
                             }
                     }
                 }
+        }
+
+        /** The list keeps its place, and [page] of [area] lacks the row it stands at, though that row lies in there. */
+        private fun lacksRow(
+            page: ReinventedListResponse,
+            area: ReinventedBox,
+        ): Boolean {
+            val row = standing().takeIf { place != ReinventedPlace.Top } ?: return false
+            val there = _state.value.list.items.firstOrNull { it.rowKey == row }?.point ?: return false
+            return area.holds(there) && page.items.none { it.rowKey == row }
+        }
+
+        /**
+         * [first], an area's first page; with as many more in one as it takes to hold the row the list stands at ([lacksRow];
+         * a pin's can be far down), at most [MORE_PAGES]. Not there after all: the first page alone.
+         */
+        private suspend fun readTo(
+            first: NetworkResult<ReinventedListResponse>,
+            area: ReinventedBox,
+            from: ReinventedPoint?,
+        ): NetworkResult<ReinventedListResponse> {
+            var all = (first as? NetworkResult.Success)?.data ?: return first
+            var pages = 0
+            while (lacksRow(all, area)) {
+                val cursor = all.nextCursor?.takeIf { pages < MORE_PAGES } ?: return first
+                val answer = repository.listInBox(area, from, chip, filters, cursor, ownNew.first(circle = false))
+                val next = answer as? NetworkResult.Success ?: return first
+                all = all.copy(items = all.items + next.data.items, nextCursor = next.data.nextCursor, end = next.data.end)
+                pages += 1
+            }
+            return NetworkResult.Success(all)
         }
 
         private fun show(

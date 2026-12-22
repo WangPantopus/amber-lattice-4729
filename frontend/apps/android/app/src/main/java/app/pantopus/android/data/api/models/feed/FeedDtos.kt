@@ -80,6 +80,9 @@ data class FeedPost(
     @Json(name = "event_end_date") val eventEndDate: String? = null,
     @Json(name = "event_venue") val eventVenue: String? = null,
     @Json(name = "lost_found_type") val lostFoundType: String? = null,
+    /** The point the post shows on the map; null without a place. */
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     /** What a Heads-up warns of (`road_hazard`, `power_outage`, …, `other`). */
     @Json(name = "safety_alert_kind") val safetyAlertKind: String? = null,
     /** How many chose each of the five signals ("Want to go"); only for a reader with `pulse_reinvented` on. */

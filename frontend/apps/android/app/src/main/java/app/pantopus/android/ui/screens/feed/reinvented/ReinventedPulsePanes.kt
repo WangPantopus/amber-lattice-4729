@@ -10,6 +10,7 @@ import androidx.compose.material.pullrefresh.PullRefreshIndicator
 import androidx.compose.material.pullrefresh.pullRefresh
 import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -125,6 +126,10 @@ internal fun ReinventedListPane(
     val whole = rememberWholeListDrawn(open && !keepsArea, twoLists(pane, places).takeIf { around }) || !around
     val shown = if (whole) wholeList(pane, places) else smallList(pane, places, dims = !open)
     if (!whole) ShowPinsRow(pane, places)
+    DisposableEffect(pane.follow, places) {
+        pane.follow.standing = { places.small.firstRow()?.row }
+        onDispose { pane.follow.standing = { null } }
+    }
     val pull = rememberPullRefreshState(refreshing = shown.state.refreshing, onRefresh = shown.onPull)
     val dim by animateFloatAsState(if (shown.dimmed) DIMMED else 1f, label = "follow")
     Column(modifier) {
