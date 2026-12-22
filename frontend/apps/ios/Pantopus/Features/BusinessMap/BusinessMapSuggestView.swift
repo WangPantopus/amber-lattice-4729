@@ -60,7 +60,7 @@ struct BusinessMapSuggestOverlay: View {
                         .pulseFont(sized: 12, weight: .semibold)
                         .foregroundStyle(Theme.Color.primaryTint)
                         .pointerHighlightsWords()
-                        .hitArea(horizontal: 12, vertical: 14)
+                        .hitAreaOnBigScreens(horizontal: 12, vertical: 14)
                 }
                 .buttonStyle(.plain)
             }
@@ -250,7 +250,7 @@ struct BusinessMapAddressPill: View {
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(Theme.Color.primary50))
                     .pointerLift(cornerRadius: Radii.pill)
-                    .hitArea(horizontal: 10, vertical: 10)
+                    .hitAreaOnBigScreens(horizontal: 10, vertical: 10)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Clear \(address.label)")
