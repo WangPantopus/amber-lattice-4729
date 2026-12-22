@@ -307,6 +307,7 @@ struct BizStepper: View {
             .frame(width: 26, height: 26)
             .background(Theme.Color.appSurface, in: Circle())
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: 9, vertical: 9)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -346,6 +347,7 @@ struct BizSheetHeader: View {
                 }
                 .frame(width: 28, height: 28)
                 .pointerLift(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")

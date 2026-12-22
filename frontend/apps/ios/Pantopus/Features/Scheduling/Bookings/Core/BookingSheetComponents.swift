@@ -192,6 +192,7 @@ struct IntakeAnswersDisclosure: View {
                 }
                 .contentShape(Rectangle())
                 .marginRowPointer()
+                .hitAreaOnBigScreens(vertical: 5)
             }
             .buttonStyle(.plain)
             .disabled(pairs.isEmpty)
@@ -277,6 +278,7 @@ struct ReasonChipRow<Reason: Hashable>: View {
                     )
                     .clipShape(Capsule())
                     .pointerCardHover(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(vertical: 5)
             }
             .buttonStyle(.plain)
         }

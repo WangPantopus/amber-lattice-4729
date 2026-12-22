@@ -54,6 +54,7 @@ struct SetupTopBar: View {
                     .frame(width: 36, height: 36)
                     .pointerClickArea()
                     .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s1)
             }
             .accessibilityIdentifier(leading == .back ? "schedulingTopBarBack" : "schedulingTopBarClose")
             .accessibilityLabel(leading == .back ? "Back" : "Close")
@@ -67,6 +68,7 @@ struct SetupTopBar: View {
                     .pointerClickArea()
                     .pointerHighlight(cornerRadius: Radii.md)
                     .hoverEffectDisabled(onTrailing == nil)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s1)
             }
             .accessibilityIdentifier("schedulingTopBarTrailing")
             .accessibilityLabel(trailingLabel ?? "More options")
@@ -121,6 +123,9 @@ struct SetupIdentityPills: View {
             .frame(height: 32)
             .background(on ? choice.accent : Color.clear)
             .clipShape(Capsule())
+            .clickTakesAll()
+            .pointerCardHover(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 6)
         }
         .accessibilityIdentifier("schedulingPillar_\(choice.rawValue)")
         .accessibilityAddTraits(on ? [.isSelected] : [])
@@ -200,6 +205,7 @@ struct SetupPrimaryCTA: View {
             .background(enabled ? owner.theme.accent : Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(enabled ? owner.theme.ctaShadow : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .disabled(!enabled)
         .accessibilityIdentifier("schedulingPrimaryCTA")
@@ -258,6 +264,7 @@ struct SetupMiniToggle: View {
         }
         .animation(.easeInOut(duration: 0.15), value: isOn)
         .pointerLift(cornerRadius: Radii.pill)
+        .hitAreaOnBigScreens(horizontal: 6, vertical: 13)
         .accessibilityAddTraits(isOn ? [.isSelected] : [])
     }
 }
@@ -284,6 +291,7 @@ struct SetupSectionHeader: View {
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
                     .pointerHighlight(outset: Spacing.s2)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
             }
         }

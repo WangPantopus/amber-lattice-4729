@@ -123,6 +123,7 @@ struct PkgTopBar<Trailing: View>: View {
                         .frame(width: 36, height: 36)
                         .clickTakesAll()
                         .pointerHighlight()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s1)
                 }
                 .accessibilityLabel("Back")
                 .backHiddenBesideList()
@@ -161,6 +162,7 @@ struct PkgTopBarIconButton: View {
                 .frame(width: 36, height: 36)
                 .clickTakesAll()
                 .pointerHighlight()
+                .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s1)
         }
         .accessibilityLabel(accessibilityLabel)
     }
@@ -346,6 +348,7 @@ struct PkgSegmented: View {
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
                         .clickTakesAll()
                         .pointerCardHover(cornerRadius: 7)
+                        .hitAreaOnBigScreens(vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -390,6 +393,7 @@ struct PkgStepper: View {
                 .frame(width: 36, height: 36)
                 .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s1)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -625,6 +629,7 @@ struct PkgStripeGate: View {
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .pointerLift(cornerRadius: Radii.lg)
+                    .hitAreaOnBigScreens(vertical: 2)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 2)
@@ -704,6 +709,7 @@ struct PkgErrorState: View {
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
             Spacer()

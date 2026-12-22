@@ -170,6 +170,7 @@ struct HubSummaryCard: View {
                 }
                 .foregroundStyle(theme.accent)
                 .pointerHighlight(outset: Spacing.s2)
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
             }
             .accessibilityIdentifier("schedulingSummarySeeInsights")
         }
