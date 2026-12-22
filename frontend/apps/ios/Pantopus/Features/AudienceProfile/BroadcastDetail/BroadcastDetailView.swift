@@ -121,16 +121,25 @@ public struct BroadcastDetailView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // In the loaded page's columns, so nothing moves when it arrives.
+            PadSectionStack {
                 Shimmer(height: 180, cornerRadius: Radii.xl)
+                    .padSectionColumn(.leading, order: 0)
                 Shimmer(height: 72, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                 Shimmer(height: 96, cornerRadius: Radii.lg)
-                ForEach(0..<3, id: \.self) { _ in
+                    .padding(.top, Spacing.s3)
+                    .padSectionColumn(.trailing, order: 2)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 72, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s3)
+                        .padSectionColumn(.leading, order: 3 + index)
                 }
             }
             .padding(Spacing.s4)
         }
+        .padSectionScreen()
         .accessibilityIdentifier("broadcastDetailLoading")
     }
 

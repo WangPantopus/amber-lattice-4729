@@ -104,6 +104,7 @@ struct ProfileCardColumns<Item, ID: Hashable, Card: View>: View {
             }
             // The cards' order is theirs alone: without this VoiceOver reads what follows the list before its second card.
             .accessibilityElement(children: .contain)
+            .wideColumnsScreen()
         } else {
             ForEach(items, id: id) { card($0) }
         }
@@ -129,6 +130,7 @@ struct ProfileHalves<Leading: View, Trailing: View>: View {
             }
             // As in `ProfileCardColumns`: what follows the halves is read after both.
             .accessibilityElement(children: .contain)
+            .wideColumnsScreen()
         } else {
             leading()
             trailing()
@@ -141,5 +143,14 @@ extension View {
     /// month opened from the Record chart). In one column it is the next block.
     func besideBlockBefore() -> some View {
         layoutValue(key: ProfileBlockBesideKey.self, value: true)
+    }
+
+    /// For a page whose two columns stand one on each side of the iPhone Duo's fold: half folded like a book, it asks for
+    /// one page of the two (`readableColumnBesideFold()`) only while `oneColumn`, when its one column would run across
+    /// the crease.
+    func keepsToOnePage(while oneColumn: Bool) -> some View {
+        background {
+            if oneColumn { Color.clear.readableColumnBesideFold() }
+        }
     }
 }

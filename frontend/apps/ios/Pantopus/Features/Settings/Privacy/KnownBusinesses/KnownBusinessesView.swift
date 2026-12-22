@@ -65,7 +65,19 @@ public struct KnownBusinessesView: View {
         case .loading:
             VStack(spacing: Spacing.s3) {
                 Shimmer(height: 60, cornerRadius: Radii.md)
-                Shimmer(height: 220, cornerRadius: Radii.lg)
+                if WideLayout.isBigScreen {
+                    // The loaded page's cards and columns, so nothing moves when they arrive.
+                    WideColumns {
+                        ForEach(0..<4, id: \.self) { index in
+                            Shimmer(height: 72, cornerRadius: Radii.lg)
+                                .padding(.bottom, Spacing.s3)
+                                .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                        }
+                    }
+                    .wideColumnsScreen()
+                } else {
+                    Shimmer(height: 220, cornerRadius: Radii.lg)
+                }
             }
         case .unavailable:
             EmptyState(

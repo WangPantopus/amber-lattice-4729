@@ -98,8 +98,9 @@ struct AssistantRulesView: View {
 
     private var skeleton: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                ForEach(0..<2, id: \.self) { _ in
+            // In the loaded page's columns on a big screen, so nothing moves when it arrives.
+            PadSectionStack {
+                ForEach(0..<2, id: \.self) { index in
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         HStack {
                             Shimmer(height: 14, cornerRadius: Radii.xs)
@@ -111,10 +112,14 @@ struct AssistantRulesView: View {
                     .padding(Spacing.s3)
                     .background(Theme.Color.appSurface)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .padding(.top, index == 0 ? Spacing.s0 : Spacing.s3)
+                    .padSectionColumn(index == 0 ? .leading : .trailing, order: index, trimsTop: index == 0 ? Spacing.s0 : Spacing.s3)
                 }
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
         }
+        .padSectionScreen()
         .accessibilityIdentifier("rules.loading")
     }
 
