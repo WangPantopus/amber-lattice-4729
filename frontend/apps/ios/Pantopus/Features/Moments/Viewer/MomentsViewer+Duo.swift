@@ -116,7 +116,7 @@ extension MomentsViewer {
                 let frame = place.frame
                 ZStack(alignment: .topLeading) {
                     if let column = place.column {
-                        besideColumn
+                        MomentBesideColumn(session: session)
                             .frame(width: column.width, height: max(min(column.maxY, geo.size.height - Spacing.s3) - column.minY, 0))
                             .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
                             .shadow(color: .black.opacity(0.32), radius: 22, x: 0, y: 12)
@@ -150,8 +150,14 @@ extension MomentsViewer {
     /// a sheet. Shown while there is something for it: the signals (`pulse_reinvented` on), shown replies, or Seen by.
     /// The Duo keeps its approved boards (a real fold), and so does a card beside the map.
     var columnBeside: Bool {
-        guard !isCard, duo.pose.isWide, duo.fold == nil else { return false }
+        guard holdsColumn else { return false }
         return signalsOn || model.shownReplies != nil || (session.showsSeenBy && model.isMine)
+            || MomentPlayStore.shared.answered(on: model.moment?.id) != nil
+    }
+
+    /// The window is one a column can stand in, whether there is something for it now or not.
+    var holdsColumn: Bool {
+        !isCard && duo.pose.isWide && duo.fold == nil
     }
 
     /// Where the frame and the column go, in the screen's points. Without a column: the frame as tall as the screen in
@@ -174,16 +180,6 @@ extension MomentsViewer {
         let top = max(frame.minY, duo.insets.top + Spacing.s3, duo.occludedBottom(from: columnLeft, to: columnLeft + column) + Spacing.s2)
         let bottom = min(frame.maxY, size.height - max(duo.insets.bottom, Spacing.s3))
         return (frame, CGRect(x: columnLeft, y: top, width: column, height: max(bottom - top, 0)))
-    }
-
-    /// The column: Seen by on your own Moment while it is open, else the words, signals and replies.
-    @ViewBuilder private var besideColumn: some View {
-        if session.showsSeenBy, model.isMine {
-            MomentsSeenBySheet(model: model, topPadding: Spacing.s4) { session.showsSeenBy = false }
-                .background(Theme.Color.appSurface)
-        } else {
-            ReinventedPostWindowColumn(session: session)
-        }
     }
 
     // MARK: - The Moment in a column or a frame

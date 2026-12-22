@@ -123,6 +123,8 @@ struct MomentsLibraryScreen: View {
     /// "Select" is on: a tap picks or drops one, in the order they'll post.
     @State private var selecting = false
     @State private var picked: [PHAsset] = []
+    /// Where the grid is scrolled to, for when the picked ones' column makes it narrower.
+    @State private var place = MomentsLibraryPlace()
     /// "1 Post (stays)" was tapped: the picked ones are being read for the composer.
     @State private var readingPost = false
     @Environment(\.momentsDuoScreen) private var duo
@@ -133,8 +135,14 @@ struct MomentsLibraryScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: picksBeside ? duo.fold?.width ?? 0 : 0) {
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if picksBeside {
+                    MomentsLibraryPicked(picked: $picked, busy: readingPost || opening != nil) { pickedActions }
+                        .frame(width: duo.libraryPicksWidth)
+                }
+            }
             if let error = model.error {
                 Text(error)
                     .font(.system(size: 14, weight: .semibold))
@@ -144,11 +152,8 @@ struct MomentsLibraryScreen: View {
                     .background(Capsule().fill(Theme.Color.errorSolid.opacity(0.9)))
                     .padding(.vertical, Spacing.s2)
             }
-            if selecting, model.offersPost, (2...9).contains(picked.count) {
-                // Moment | Post (the new Pulse's +): several picked together are one Post that stays, or that many Moments.
-                ReinventedPickedChoice(count: picked.count, busy: readingPost || opening != nil, onPost: postPicked, onMoments: usePicked)
-            } else if selecting, !picked.isEmpty {
-                nextButton
+            if selecting, !picked.isEmpty {
+                if !picksBeside { pickedActions }
             } else {
                 MomentsModeTabs(model: model)
                     .padding(.bottom, Spacing.s1)
@@ -170,18 +175,7 @@ struct MomentsLibraryScreen: View {
             }
         }
         .task { await open() }
-        .sheet(isPresented: $showsAlbums) {
-            MomentsAlbumsSheet(
-                sections: albums,
-                current: album?.id ?? MomentsAlbum.recentsID,
-                onChoose: show
-            ) {
-                showsAlbums = false
-            }
-            .presentationSizingPageOnIPad()
-            .presentationDragIndicator(.visible)
-            .task { albums = await MomentsAlbums.sections() }
-        }
+        .sheet(isPresented: albumsOpen(popover: false)) { albumsList }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.library")
     }
@@ -202,6 +196,14 @@ struct MomentsLibraryScreen: View {
             }
             Spacer()
             albumButton
+                // On a big screen the albums hang from the title, and the grid stays in view beside them.
+                .background {
+                    if WideLayout.mayBeBigScreen {
+                        Color.clear.popover(isPresented: albumsOpen(popover: true), arrowEdge: .top) {
+                            albumsList.frame(idealWidth: 400, maxWidth: .infinity, idealHeight: 640, maxHeight: .infinity)
+                        }
+                    }
+                }
             Spacer()
             selectButton
         }
@@ -236,6 +238,7 @@ struct MomentsLibraryScreen: View {
     /// "Select" / "Cancel", across from Close: several at once, each its own Moment.
     private var selectButton: some View {
         Button(selecting ? "Cancel" : "Select") {
+            if duo.pose.isWide { place.keep() }
             selecting.toggle()
             picked = []
         }
@@ -250,7 +253,6 @@ struct MomentsLibraryScreen: View {
         .accessibilityIdentifier("moments.library.select")
     }
 
-    /// "Next · 3": on to the first one's Post sheet.
     /// The picked ones go on as Moments, in the order picked (Next).
     private func usePicked() {
         guard opening == nil, let first = picked.first else { return }
@@ -271,26 +273,35 @@ struct MomentsLibraryScreen: View {
         }
     }
 
-    private var nextButton: some View {
-        Button {
-            usePicked()
-        } label: {
-            ZStack {
-                Text("Next · \(picked.count)")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .opacity(opening == nil ? 1 : 0)
-                if opening != nil { ProgressView().tint(.white) }
-            }
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Capsule().fill(Theme.Color.primarySolid))
-            .contentShape(Capsule())
+    /// What to do with the picked ones: Moment | Post (the new Pulse's +), where several picked together are one Post that
+    /// stays or that many Moments; else "Next · 3".
+    @ViewBuilder
+    private var pickedActions: some View {
+        if model.offersPost, (2...9).contains(picked.count) {
+            ReinventedPickedChoice(count: picked.count, busy: readingPost || opening != nil, onPost: postPicked, onMoments: usePicked)
+        } else if !picked.isEmpty {
+            MomentsLibraryNext(count: picked.count, busy: opening != nil, action: usePicked)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, Spacing.s4)
-        .padding(.vertical, Spacing.s2)
-        .accessibilityLabel("Next, \(picked.count) picked")
-        .accessibilityIdentifier("moments.library.next")
+    }
+
+    /// The picked ones have a column beside the grid (a big screen held sideways), with what to do with them under them.
+    private var picksBeside: Bool {
+        selecting && duo.pose.isWide
+    }
+
+    private func albumsOpen(popover: Bool) -> Binding<Bool> {
+        Binding(
+            get: { showsAlbums && WideLayout.isBigScreen == popover },
+            set: { shown in if !shown, WideLayout.isBigScreen == popover { showsAlbums = false } }
+        )
+    }
+
+    private var albumsList: some View {
+        MomentsAlbumsSheet(sections: albums, current: album?.id ?? MomentsAlbum.recentsID, onChoose: show) {
+            showsAlbums = false
+        }
+        .presentationDragIndicator(.visible)
+        .task { albums = await MomentsAlbums.sections() }
     }
 
     @ViewBuilder
@@ -319,6 +330,13 @@ struct MomentsLibraryScreen: View {
     }
 
     private func grid(_ assets: MomentsAlbumAssets) -> some View {
+        ScrollViewReader { reader in
+            pictures(assets)
+                .onChange(of: picksBeside) { _, _ in place.restore(in: reader) }
+        }
+    }
+
+    private func pictures(_ assets: MomentsAlbumAssets) -> some View {
         ScrollView {
             if status == .limited {
                 Text("Showing the photos you allowed. Change this in Settings.")
@@ -343,6 +361,7 @@ struct MomentsLibraryScreen: View {
                     .accessibilityIdentifier("moments.library.item.\(index)")
                 }
             }
+            .modifier(MomentsLibraryPlaceReader(place: place))
         }
     }
 
@@ -401,74 +420,6 @@ struct MomentsLibraryScreen: View {
             await model.use(asset: asset)
             opening = nil
         }
-    }
-}
-
-/// One photo or video in the grid; a video shows its length, and one too long to post can't be chosen.
-private struct MomentsLibraryCell: View {
-    let asset: PHAsset
-    let isOpening: Bool
-    /// "Select" is on, and this one's place among the ones picked (1 posts first).
-    var selecting = false
-    var order: Int?
-    let onTap: () -> Void
-
-    var body: some View {
-        let tooLong = asset.mediaType == .video
-            && asset.duration > MomentsMediaExport.longestVideoSeconds + MomentsMediaExport.videoSecondsTolerance
-        Button(action: onTap) {
-            MomentsLibraryThumbnail(asset: asset)
-                .aspectRatio(1, contentMode: .fit)
-                .overlay(alignment: .bottomTrailing) {
-                    if asset.mediaType == .video {
-                        Text(duration)
-                            .font(.system(size: 12, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.6), radius: 1)
-                            .padding(6)
-                    }
-                }
-                .overlay {
-                    if tooLong { Color.black.opacity(0.55) }
-                    if isOpening { ProgressView().tint(.white) }
-                    if order != nil { Color.white.opacity(0.18) }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if selecting, !tooLong { badge }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(tooLong)
-        .accessibilityLabel(label(tooLong: tooLong) + (order.map { ", picked, number \($0)" } ?? ""))
-        .accessibilityAddTraits(order == nil ? [] : .isSelected)
-    }
-
-    /// An empty ring until it's picked, then its number.
-    private var badge: some View {
-        ZStack {
-            Circle().fill(order == nil ? Color.black.opacity(0.25) : Theme.Color.primarySolid)
-            Circle().strokeBorder(Color.white, lineWidth: 1.5)
-            if let order {
-                Text("\(order)")
-                    .font(.system(size: 13, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-            }
-        }
-        .frame(width: 24, height: 24)
-        .padding(6)
-    }
-
-    private var duration: String {
-        let seconds = Int(asset.duration.rounded())
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
-    }
-
-    private func label(tooLong: Bool) -> String {
-        guard asset.mediaType == .video else { return "Photo" }
-        return tooLong ? "Video, \(duration), too long to post" : "Video, \(duration)"
     }
 }
 

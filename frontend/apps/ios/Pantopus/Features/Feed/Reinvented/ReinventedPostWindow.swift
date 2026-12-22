@@ -235,14 +235,14 @@ struct ReinventedPostWindowHost: View {
             if laid.beside {
                 HStack(spacing: Spacing.s0) {
                     viewer(session, card: laid.card)
-                    column(session)
+                    MomentBesideColumn(session: session)
                         .frame(width: Self.column, height: laid.card.height)
                 }
             } else {
                 // Upright, or on one screen of the open Duo: the column under the picture, in the same window.
                 viewer(session, card: laid.card)
                     .frame(width: frame.width)
-                column(session)
+                MomentBesideColumn(session: session)
                     .frame(width: frame.width, height: laid.column)
             }
         }
@@ -331,21 +331,10 @@ struct ReinventedPostWindowHost: View {
         return nil
     }
 
-    /// The column, or on your own Moment "Seen by" in its place while it is open: in its card form the viewer leaves Seen
-    /// by to whoever shows it (as the Moments tab shows it beside its card, board O6).
-    @ViewBuilder
-    private func column(_ session: MomentsWatchSession) -> some View {
-        if session.showsSeenBy, session.model.isMine {
-            MomentsSeenBySheet(model: session.model, topPadding: Spacing.s4) { session.showsSeenBy = false }
-                .background(Theme.Color.appSurface)
-        } else {
-            ReinventedPostWindowColumn(session: session)
-        }
-    }
-
     private func viewer(_ session: MomentsWatchSession, card: CGSize) -> some View {
         ReinventedPostWindowViewer(session: session, scheme: colorScheme, onShowPlace: showPlace) { model.closeMoment() }
             .equatable()
+            .environment(\.momentAnswersBeside, true)
             .frame(width: card.width, height: card.height)
     }
 
