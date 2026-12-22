@@ -29,7 +29,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 
 - **Production** runs the December 17 promotion ([#6111](https://github.com/WangPantopus/amber-lattice-4729/pull/6111)). Nothing has been promoted since.
 - **Store builds 2.3.0** were cut from that promotion and uploaded the same night, to TestFlight and Play's internal track. The last public versions written down here are iPhone 2.2.0 and Android 2.2.1, on December 3.
-- **Waiting on `dev` for your next promotion**, with 29 database migrations: Wave D, Wave 1, the easier navigation with Business Mode, the business catalog's second version, and three pieces with no section of their own: the new homepage ([#6112](https://github.com/WangPantopus/amber-lattice-4729/pull/6112) to [#6115](https://github.com/WangPantopus/amber-lattice-4729/pull/6115), [#6128](https://github.com/WangPantopus/amber-lattice-4729/pull/6128)), search suggestions with Ask the Map ([#6437](https://github.com/WangPantopus/amber-lattice-4729/pull/6437), [#6439](https://github.com/WangPantopus/amber-lattice-4729/pull/6439)) and profile links that open the app ([#6127](https://github.com/WangPantopus/amber-lattice-4729/pull/6127)). Real-World Dispatch and gift cards come along switched off.
+- **Waiting on `dev` for your next promotion**, with 29 database migrations: Wave D, Wave 1, the easier navigation with Business Mode, the business catalog's second version, and three pieces with no section of their own: the new homepage ([#6112](https://github.com/WangPantopus/amber-lattice-4729/pull/6112) to [#6115](https://github.com/WangPantopus/amber-lattice-4729/pull/6115), [#6128](https://github.com/WangPantopus/amber-lattice-4729/pull/6128)), search suggestions with Ask the Map ([#6437](https://github.com/WangPantopus/amber-lattice-4729/pull/6437), [#6439](https://github.com/WangPantopus/amber-lattice-4729/pull/6439)) and profile links that open the app ([#6127](https://github.com/WangPantopus/amber-lattice-4729/pull/6127)). Added late on December 21: step 1 of Pulse, made simple, with one more migration (its own section). Real-World Dispatch and gift cards come along switched off.
 - **On for everyone in production**, from the migrations, the release checklist and the live site: Pulse, reinvented; business claim and the business file; payment links, tips, refunds and the business statement; Moments with elevation; Around you; card shelves, travelling cards and thank-you cards; the public business directory. Also live, with no section of their own: Today's long brief, businesses answering people in Pulse, quotes and bookings, and the business insights.
 - **Off in production** unless you switched them on yourself: mail campaigns and Earn, faster home verification, guests answering a plan in a browser, the bring list, occasions, the plans' paid steps and extras, and sports. For the business map, see its section.
 
@@ -2063,7 +2063,7 @@ These are yours, in order:
 - [ ] **Promote `dev` to `master`** when the walk is good. There is no switch to hold it back. Each business still decides: ordering is off for it until it publishes a catalog with "Take pickup orders now" on, or turns it on in its ordering settings. The main migration (`20261219022800`) briefly holds up writes to catalog items, customer lists and reviews.
 - [ ] **Registers, when you want them:** a Square developer app and a Shopify app, then `POS_TOKEN_ENCRYPTION_KEY` (a different value for staging and production), `SQUARE_CLIENT_ID`, `SQUARE_CLIENT_SECRET`, `SQUARE_WEBHOOK_SIGNATURE_KEY`, `SQUARE_ENV`, `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET`. The addresses to type in at each are in the [release checklist](docs/release/prod-config-checklist.md).
 - [ ] **Decide about Square's payment permission.** Square's own apps may list a pickup order only once a payment is recorded on it, which needs `PAYMENTS_WRITE`. Your document rules it out, so Pantopus doesn't ask for it: an order sent to Square may not show on the register.
-- [ ] **Optional: texts for orders nobody answers.** A business gets a second notification after two minutes; a text needs `TWILIO_ORDER_ALERT_FROM`, the number it is sent from.
+- [ ] **Optional: texts for orders nobody answers.** A business gets a second notification after two minutes; a text needs `TWILIO_ORDER_ALERT_FROM`, the number it is sent from. **Not before a small server repair that isn't written yet:** the number a shop enters here must be shown only to those who may change its settings. Best before the next promotion.
 - [ ] **Apple Pay on the web** needs `pantopus.com` registered with Stripe (Settings → Payment methods → Payment method domains).
 - [ ] **New store builds** carry the iPhone and Android screens. Older apps keep working and show none of it.
 - [ ] **Stripe test mode**: to check a payout end to end, accept the acknowledgement about collecting requirements in Stripe's Connect platform profile; until then no test business can be fully approved from here, so no order's payout has been seen end to end.
@@ -2195,7 +2195,7 @@ These are yours:
 
 ## Easier navigation: side menu, Orders, bookings & rewards, Pay & Wallet and Business Mode (added December 20)
 
-You asked on December 20 for Pantopus to be the easiest app to find your way around, from your spec and prototype, without removing or breaking anything. All of it is in `dev`, on the web, iPhone and Android, and goes to staging with it. It is on for everyone once there: no new switch, no server or database change. What each screen holds now, and where every older row went, is in [docs/product/nav-simplification](docs/product/nav-simplification/README.md).
+You asked on December 20 for Pantopus to be the easiest app to find your way around, from your spec and prototype, without removing or breaking anything. All of it is in `dev`, on the web, iPhone and Android, and goes to staging with it. It is on for everyone once there: no new switch and no database change; on the server only two things changed, what the assistant knows about the menus and how the business map reads a wide view. What each screen holds now, and where every older row went, is in [docs/product/nav-simplification](docs/product/nav-simplification/README.md).
 
 In short:
 
@@ -2204,25 +2204,90 @@ In short:
 - **🔍 and + on Today and Pulse**, a quick strip under the house on Today, and Needs you listing ready orders, bills, quotes and new business orders. Every Today card stays; the Personal bottom bar is unchanged.
 - **Business Mode:** on the apps, a business's own bottom bar Home · Orders · Catalog · Money · Customers (by permission: counter staff never see Money) and a six-row setup menu with `← Back to Personal`; on the web, the same five pillars in the business sidebar and sub-tabs in the page.
 
+**Second round (December 21 and 22).** You asked what else could be better. Every screen was compared again with your spec and prototype, this time with production's own switches on (the first check had the business map and mail campaigns off, which production has on), and the gaps were closed. Nothing was removed.
+
+Easier now:
+
+- **Today:** Needs you sits right under the house, above the hourly forecast, in the same words on the three apps, and no longer pushes your older reminders out.
+- **Order, book & shop** is one page behind every way in: search, Order pickup, Book a service, Ask for a quote, what you ordered before, then the businesses, each with its own button. Map is one tap inside and has a way back. Where few businesses are on Pantopus yet, "More businesses nearby" lists places from the map, to look at only.
+- **A business's Home opens on the counter:** what waits (new orders, booking requests, quotes asked), then Take payment · Mark sold out · Send invoice or quote · Post a Moment, and each button does the thing itself. The setup steps fold away. Money starts with Counter QR · Pay link · Send invoice. Tabs show counts ("Orders 2").
+- **The menu** shows the person's photo, or the business's logo and whole name, whether the business is open for orders, and its live page one tap away.
+- **On the phones** Delete account has its own row in Settings (the older way still works, and the store page and help name both), Back returns to the tab you came from, and a chat notification opens over the business tab.
+- **A business's Activity log** says what happened in words ("Accepted an order: P-101") instead of the server's codes.
+
+Repaired:
+
+- **A business's booking setup belonged to the person signed in.** "Connect Stripe" there set up the owner's own payout account instead of the shop's, and its reminders and booking limits opened the owner's own. **This is in production today, on the web and the phones,** until this is promoted and the new apps are out ([6611](https://github.com/WangPantopus/amber-lattice-4729/pull/6611)).
+- **Order, book & shop on the web** ran off the side of a phone screen, and with the business map on, every way in opened the bare map instead of the page. Only on staging, never in production.
+- **The business map could stop the server.** Opened by somebody without a home, it asked for the whole country at once, and the server answered nobody meanwhile. It came with the new business catalog, so it was on staging and never in production ([6544](https://github.com/WangPantopus/amber-lattice-4729/pull/6544)).
+- **The narrow icon menu on a computer** opened under the pointer with its rows moved, so a click could open the page above the one you aimed at ([6546](https://github.com/WangPantopus/amber-lattice-4729/pull/6546)).
+- **The assistant** knows the new menu, where the older rows went, and the Pulse each person has.
+
 **Checked together** on one local server and database on `dev` with made-up people and businesses (a beginner with and without a home, a customer with a ready order, a bill, a booking, a punch card and a quote, a bakery owner with two new orders, an owner of two businesses, counter-only staff, and a person with Pulse, reinvented off), in Chrome at 1920 px and 375 px, the iPhone app in a simulator and the Android app in an emulator, Light and Dark, Large Text on iPhone, with relaunches (Business Mode remembered, Personal bar order unchanged), every old link and notification address, and against the production server's code (`master`), where new parts hide instead of breaking. Details: `~/pantopus-nav-simplification/status/walk-final.md`. Found on the way and fixed: the Orders tab showing an error against the older server and long business names squeezed in the web menu ([6282](https://github.com/WangPantopus/amber-lattice-4729/pull/6282)); "Active now" leaving out waiting quotes on iPhone ([6283](https://github.com/WangPantopus/amber-lattice-4729/pull/6283)); a personal link opened in Business Mode staying inside it, and a new-order notification tapped on a closed app opening outside Business Mode ([6294](https://github.com/WangPantopus/amber-lattice-4729/pull/6294) Android, [6403](https://github.com/WangPantopus/amber-lattice-4729/pull/6403) iPhone).
 
 **Not checked:** real phones and real pushes; staging and production themselves; Pay & Wallet past the iPhone's own passcode prompt (it asks for the phone's passcode first, as Wallet & Payments did).
 
+**The second round, checked** (December 22) on a local server brought to `dev`'s newest code and database changes, with the same made-up people and businesses and production's own switches, each of them also off for one person: the web's production build at phone, tablet and computer widths, the iPhone app in a simulator, and the Android app in an emulator on a GitHub machine, as you allowed. Every row of the web's old menus and pages, and every text and way into a screen of the two older apps, was compared with the new ones: nothing is gone that wasn't meant to move. Old links and notifications still open the right place. The new web and the new Android app were also used against production's server of today: what it doesn't have yet stays away. Details: `~/pantopus-nav-simplification/status/walk-round2.md`.
+
+**Where it stands on December 22.** The server's and the web's part are in `dev`, and most of the iPhone's. The iPhone's last pull request ([6662](https://github.com/WangPantopus/amber-lattice-4729/pull/6662)) and Android's ([6513](https://github.com/WangPantopus/amber-lattice-4729/pull/6513), [6661](https://github.com/WangPantopus/amber-lattice-4729/pull/6661)) are built and go in when their last pictures are read and their checks on GitHub are green. One last pass over both phones is still to come, from December 28: the iPhone app once more from end to end, also against production's server, and on Android the real map, "View" on a place and the pages that lead to Stripe.
+
+**Not checked in the second round:** real phones and real pushes; staging and production themselves (a search over the whole country on staging needs your own sign-in); a real Stripe account.
+
 These are yours:
 
-- [ ] **Walk it on staging** after the next promotion: the side menu, Orders, bookings & rewards, Pay & Wallet, 🔍 and + on Today and Pulse, and Business Mode with your own business (and a staff account without Money access, if you have one).
-- [ ] **New store builds** carry the iPhone and Android screens. Today's store apps keep their current menus and keep working against the new server.
-- [ ] **Promote `dev` to `master`** when staging looks right (one merge-commit PR, as always). The web changes go live with it.
+- [ ] **Walk it on staging** (staging.pantopus.com; the phones need a build made from `dev`): the side menu, Orders, bookings & rewards, Pay & Wallet, 🔍 and + on Today and Pulse, Order, book & shop, and Business Mode with your own business (and a staff account without Money access, if you have one).
+- [ ] **Wait for the last two phone pull requests ([6662](https://github.com/WangPantopus/amber-lattice-4729/pull/6662), [6661](https://github.com/WangPantopus/amber-lattice-4729/pull/6661)).** **New store builds** carry the iPhone and Android screens, and the payout repair for the phones. Today's store apps keep their current menus and keep working against the new server.
+- [ ] **Promote `dev` to `master`** when staging looks right (one merge-commit PR, as always). The web changes go live with it, the payout repair among them.
+- [ ] **After that, owners who pressed "Connect Stripe" in a business's booking setup press it once more.** What they set up before is their own account; the business still has none. The page now shows only the business's.
 
 **Decide.** Each works as written today; say which you want changed.
 
 - [ ] **The new Pulse's +.** It kept your own + chooser (a Moment, a post, with how long each lasts) and gained "Start a Plan", "Find help or quotes" and the "Posting for <Business>?" line under them, instead of the spec's plain four-tile sheet. It has no second +, and a shopping-bag "Order, book & shop" button sits beside 💬 (two magnifiers would have sat side by side).
-- [ ] **Rows the spec did not name** (Search, My Pulse, Support Trains, Beacon, listings, tasks and bids where those are on) are in a collapsed **More** group, so nothing disappears. On the desktop web sidebar, Scheduling, Audience and My Beacon kept their place.
+- [ ] **Rows the spec did not name** (Search, My Pulse, Support Trains, Beacon, listings, tasks and bids where those are on) are in a collapsed **More** group, so nothing disappears. Since the second round the desktop web sidebar does the same with Scheduling, Audience and My Beacon.
 - [ ] **Counter staff.** The spec's example shows Home · Orders · Catalog, but staff can open the punch card today, so they also get Customers (Reviews, Loyalty & Offers). They never see Money.
 - [ ] **One set of words on all three apps** where the docs differed: Catalog's sub-tabs "Items & stock · Hours & booking · Registers", and the exit "← Back to Personal".
-- [ ] **"Active now" counts waiting quotes:** bills to pay, ready pickup orders, bookings today and quotes waiting, on all three apps.
+- [ ] **What "Active now" counts,** the same on all three apps: pickup orders ready and in progress, bills to pay, bookings today, new booking times to answer, quotes waiting and requests to answer.
 - [ ] **Universal links on iPhone.** Emailed `pantopus.com/app/...` links (an invoice, My bookings) open Safari, not the app, because the iPhone link file never claimed `/app/*`. Unchanged by this build; claiming them is a small web change if you want the app to open.
 - [ ] **Large Text on iPhone.** The side menu's text keeps its size at Large Text, as before this build; the screens behind it grow. Say if the menu should grow too.
+- [ ] **A business's Money has no search and no PDF statement.** Your spec names both; the server has neither yet (a month's statement comes as a spreadsheet). Say if you want them built.
+- [ ] **"Mark sold out" on the Home of a business that only sells services** opens a list with nothing to switch off. It stays, because your spec shows the four buttons always; say if it should be hidden there.
+- [ ] **A pickup order's receipt is on the order,** under Orders, and not in Receipts, which holds bills, bookings, quotes, session packages and plans. Say if you want it in both.
+- [ ] **Gift cards on the phones.** People can buy and use them there; a business can set them up only on the web. Say if you want that screen in the apps.
+- [ ] **One sentence in both phone apps' cookie policy** says "Analytics is opt-in via Settings → Privacy", and there is no such setting. It is live today. Your wording to change, or a setting to add.
+- [ ] **Small things left for later:** on a phone-wide browser about one screen of filters comes before the first result in Order, book & shop; the arrow keys don't move along a strip of tabs; the small "CHRISTMAS" line on the Christmas card is a little faint; in dark, the new Pulse's blue is faint on a searched place; in a window 1,024 to about 1,180 px wide the messages button covers the right end of `Save package` (as before this build); on the web, someone who may not change a business's services still finds `Limits & notice` on the hours page and is refused only at `Done` (also older); a new Android app that still meets today's production server reads "We couldn't find this order." under Catalog → Registers, until that server is promoted.
+
+## Pulse, made simple: step 1 (added December 21)
+
+You asked for Pulse and Moments to be easy to use and good to scroll and post in. The walk through all three apps found that people couldn't get to the list or trust its order. You approved the first step the same day, and it is built on the web, iPhone and Android. [What was wrong, what changed and the rules that hold now](docs/product/pulse-made-simple-2026-12-21/README.md).
+
+It is for everyone with the new Pulse on, which is everyone in production, so the website changes with your next promotion and the phones with their next store builds. The older Pulse is as it was.
+
+- [x] **The list opens with a swipe up,** and opens at the size the person last chose. One tap opens a post, and the map stays still.
+- [x] **The order is the one our public page promises:** by distance from the person's own place, then newest. Moving the map no longer shuffles the list.
+- [x] **Your own new post comes first,** with one line that says who can see it. "Set your Home once…" waits at least 8 seconds after it.
+- [x] **One name for each kind of post,** said once on its card, and the author reads "Omar wants to go, thanks to your post".
+- [x] **A post from the Studio says where it is, safely:** only the town at home, under a made-up name or on a plain street.
+- [x] **The admin Funnel page counts** how the list is opened, and how many Moments and Posts that are begun get posted, are refused or are left, and where.
+
+**Checked** by using all three apps on one local server with made-up people; the page above says how. **Not checked:** real phones, real pushes, and staging and production in use.
+
+These are yours:
+
+- [ ] **Try it on staging** with the website on a phone: swipe up in the list, open a post with one tap, post something and see it come first.
+- [ ] **Promote `dev` to `master`** when it looks right. The website changes for everyone with it.
+- [ ] **New store builds, after that promotion,** carry the iPhone and Android parts. Apps already in the stores keep working as they do now.
+- [ ] **A minute on a real Android phone:** move the map a little and see that the list keeps its place, then tap a pin and see its post come up. The emulator can't move the map.
+- [ ] **Look at the admin Funnel page** about two weeks after the new builds are out: how many of the Moments and Posts that people begin get posted, and where the others stop.
+
+**Decide.** None of this is built.
+
+- [ ] **Step 2, one way to post:** Post opens a short writing screen like a Moment's, set to stay, instead of the full form. It changes your November 29 choice.
+- [ ] **Step 3, a reason to come back:** a question from someone you know waits at the top until it's answered, "Mark solved" comes to the phones, and a card offers only the reactions that fit. It changes the order our public page prints, and your five words of November 26.
+
+**Found on the way, not from this work and not changed:**
+
+- [ ] **The website asks for the location by itself on a first visit.** Until the switch's answer is known, a new device shows the older Pulse for a moment, and that one asks at once. On November 30 you decided that Pulse asks only on a tap.
+- [ ] **On the iPhone, the page is cut off at the right after a place search,** so + and Reply are out of reach. The searched place's name never shrinks, and with "Battle Ground" the page was a fifth wider than the phone. By the code, longer names do this in today's store version too; the shopping bag that joined the row on December 20 makes short ones do it as well, so it is best fixed before the next store build.
 
 ## Big screens: iPad and the iPhone Duo (added December 21)
 

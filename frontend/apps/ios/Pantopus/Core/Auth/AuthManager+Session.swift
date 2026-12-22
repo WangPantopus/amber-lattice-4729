@@ -682,8 +682,7 @@ extension AuthManager {
         try? HomeDocumentTemporaryFiles.clearPreviousLaunch()
         // The next person on this device must not read the last account's
         // notifications on the lock screen or in Notification Center.
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        NotificationLine.removeAll()
         // Nor keep getting its pushes: the logout that deletes this phone's token
         // on the server may never get there, and a session that ended some other
         // way sends none. Dropping the token too means the next sign-in can't hand

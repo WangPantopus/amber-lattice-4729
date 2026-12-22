@@ -3,6 +3,7 @@ package app.pantopus.android.data.auth
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import app.pantopus.android.core.network.HomeDocumentTemporaryFiles
+import app.pantopus.android.core.notifications.LiveCards
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ChatBadgeCoordinator
 import app.pantopus.android.data.chats.ChatConversationPreferences
@@ -64,6 +65,7 @@ class AccountDeviceData
         private val momentsPosting: MomentsPosting,
         private val momentSignals: MomentSignalStore,
         private val postcards: PostcardWidgetStore,
+        private val liveCards: LiveCards,
         private val ownNew: ReinventedOwnNewStore,
     ) {
         /** Never throws: a part that fails is logged and the rest is still cleared. */
@@ -71,6 +73,7 @@ class AccountDeviceData
         suspend fun clear() {
             // First, so a reply still in flight can't write the last account's data back (generation number).
             ReinventedHomePromptOffers.clearAccount()
+            liveCards.clearAccount()
             ownNew.clearAccount()
             momentSignals.clearAccount()
             postcards.clearAccount()

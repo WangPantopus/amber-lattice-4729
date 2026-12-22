@@ -21,6 +21,7 @@ jest.mock('@pantopus/api', () => ({
   onTokenChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
   payments: { getPaymentForGig: jest.fn(), refreshPaymentStatus: jest.fn(), continueAuthorization: jest.fn() },
   gigs: { checkNoShow: jest.fn().mockResolvedValue(null), startGig: jest.fn() },
+  businesses: { getBusinessOwnerPrompt: jest.fn().mockResolvedValue({ show_gig_prompt: false }) },
 }));
 
 jest.mock('../src/components/ui/toast-store', () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
