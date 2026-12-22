@@ -152,12 +152,8 @@ public final class UnboxingViewModel {
         defer { isBusy = false }
         do {
             let upload = try await uploader.uploadFile(
-                MultipartFile(
-                    fieldName: "file",
-                    filename: "unboxing-\(UUID().uuidString.prefix(8)).jpg",
-                    mimeType: "image/jpeg",
-                    data: data
-                ),
+                // From the photo library it comes as it was taken (HEIC, PNG): named by what it is.
+                MultipartFile.photo(data, name: "unboxing-\(UUID().uuidString.prefix(8))"),
                 formFields: ["file_type": "mailbox_unboxing", "visibility": "private"]
             )
             let result = await client.perform(

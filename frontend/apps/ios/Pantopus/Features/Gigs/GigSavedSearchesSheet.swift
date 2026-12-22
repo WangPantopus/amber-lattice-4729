@@ -44,6 +44,7 @@ public struct GigSavedSearchesSheet: View {
             } label: {
                 Icon(.x, size: 20, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlight()
             }
             .buttonStyle(.plain)

@@ -51,6 +51,7 @@ struct InviteRecipientCard: View {
             Button(action: onClear) {
                 Icon(.x, size: 12, color: Theme.Color.appTextSecondary)
                     .frame(width: 32, height: 32)
+                    .hitArea(horizontal: 6, vertical: 6)
             }
             .accessibilityLabel("Clear recipient search")
             .accessibilityIdentifier("startSupportTrainClearInviteSearch")
