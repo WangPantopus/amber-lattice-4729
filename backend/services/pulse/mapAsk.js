@@ -162,9 +162,11 @@ async function businessesAround(user, box) {
 
 /** The ones in view or close by; without any, the best of what was found, told as farther away. */
 function nearbyOf(found, box) {
-  const near = found.filter((b) => b.rank_m == null || b.rank_m <= NEAR_M
-    || (b.lat >= box.south && b.lat <= box.north && b.lng >= box.west && b.lng <= box.east));
-  return near.length ? near : found.slice(0, 1).map((b) => ({ ...b, farther: true }));
+  // One that says no place at all is neither.
+  const placed = found.filter((b) => b.rank_m != null);
+  const near = placed.filter((b) => b.rank_m <= NEAR_M
+    || (b.lat != null && b.lat >= box.south && b.lat <= box.north && b.lng >= box.west && b.lng <= box.east));
+  return near.length ? near : placed.slice(0, 1).map((b) => ({ ...b, farther: true }));
 }
 
 /** The businesses that answer the question, or the ones around for "What's around". */

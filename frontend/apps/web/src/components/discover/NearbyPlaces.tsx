@@ -100,7 +100,7 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
     enabled: !!ask,
     staleTime: 2 * 60_000,
     // As the map's list: some of the places here are still being read, so it is asked again, quietly.
-    refetchInterval: ({ state }) => (state.data?.listings_pending && state.dataUpdateCount < 3 ? 1_500 : false),
+    refetchInterval: ({ state }) => (state.data?.listings_pending && state.dataUpdateCount + state.errorUpdateCount < 3 ? 1_500 : false),
     retry: 1,
   });
   const answer = ask ? read.data : undefined;

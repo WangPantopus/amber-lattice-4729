@@ -658,6 +658,8 @@ export default function ReinventedPulse() {
   const [listening, setListening] = useState(false);
   /** The answer about All time, kept over the change of time that shows it. */
   const allTimeLit = useRef<Lit | null>(null);
+  const timeNow = useRef(time);
+  timeNow.current = time;
   useEffect(() => {
     setLit(allTimeLit.current);
     allTimeLit.current = null;
@@ -2774,8 +2776,12 @@ export default function ReinventedPulse() {
                     if (!box) return false;
                     const next = await askMap(litHere.q, box, 'all').catch(() => null);
                     if (!next) return false;
-                    allTimeLit.current = next;
-                    setTime('all');
+                    // Set to All time meanwhile: nothing changes any more to bring it in.
+                    if (timeNow.current === 'all') setLit(next);
+                    else {
+                      allTimeLit.current = next;
+                      setTime('all');
+                    }
                     return true;
                   }}
                   onClear={() => setLit(null)}

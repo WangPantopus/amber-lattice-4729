@@ -1244,7 +1244,7 @@ router.get('/discover', verifyToken, async (req, res) => {
   try {
     const { q = '', limit = 20, offset = 0 } = req.query;
     const viewerId = req.user.id;
-    const queryText = String(q || '').trim();
+    const queryText = require('../services/businessMap/searchWords').typedText(q);
     const safeLimit = Math.min(parseInt(limit) || 20, 50);
     const safeOffset = Math.max(parseInt(offset) || 0, 0);
 
@@ -1279,12 +1279,13 @@ router.get('/discover', verifyToken, async (req, res) => {
 
     // 1) The published businesses that hold what was typed: in their name, kind, items, description or town, wherever
     // they are (services/businessDiscovery/textSearch.js).
-    let rows;
+    let rows = [];
+    let unread = false;
     try {
       rows = await businessesByText({ q: queryText, center, towns: true, limit: safeOffset + safeLimit });
     } catch (searchErr) {
       logger.error('Business discover search error', { error: searchErr.message });
-      return res.status(500).json({ error: 'Failed to search businesses' });
+      unread = true;
     }
     const pageRows = rows.slice(safeOffset, safeOffset + safeLimit);
 
@@ -1325,6 +1326,8 @@ router.get('/discover', verifyToken, async (req, res) => {
       }
     }
 
+    // Without the businesses on Pantopus the listings still answer; with neither, the apps offer to try again.
+    if (unread && !listings?.length) return res.status(500).json({ error: 'Failed to search businesses' });
     res.json(listings !== undefined ? { businesses: result, listings } : { businesses: result });
   } catch (err) {
     logger.error('Business discover error', { error: err.message });

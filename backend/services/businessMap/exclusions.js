@@ -37,7 +37,7 @@ const SUBMISSION_SELECT = [
 ].join(', ');
 
 // { version, at, release, claimed: Map(id → business_user_id), byBusiness: Map(business_user_id → id),
-//   suppressed: Set(id), overrides: Map(id → Override), submissions: Map(id → Submission),
+//   suppressed: Set(id), twice: Set(id) (suppressed only as another row's double), overrides: Map(id → Override), submissions: Map(id → Submission),
 //   where: Map(id → { geohash6, group, pinnable }), taken: [{ name, street, lat, lng }] }
 let state = null;
 let loading = null;
@@ -136,7 +136,7 @@ async function load() {
       .not('attributes->claim', 'is', null)
       .order('business_user_id')),
     readAll(() => supabaseAdmin.from('BusinessListingReport')
-      .select('pantopus_id')
+      .select('pantopus_id, kind')
       .eq('status', 'accepted')
       .in('kind', HIDING_KINDS)
       .order('pantopus_id')),
@@ -164,6 +164,9 @@ async function load() {
     if (!byBusiness.has(c.business_user_id)) byBusiness.set(c.business_user_id, osmId);
   }
   const suppressed = new Set([...reports.map((r) => r.pantopus_id), ...atHomes].map(idOf));
+  // The double of a listing that stays: the business is still there.
+  const ended = new Set([...reports.filter((r) => r.kind !== 'duplicate').map((r) => r.pantopus_id), ...atHomes].map(idOf));
+  const twice = new Set([...suppressed].filter((id) => !ended.has(id)));
   const overrides = new Map();
   for (const row of overrideRows) {
     if (!row.pantopus_id) continue;
@@ -186,7 +189,7 @@ async function load() {
   for (const [id, place] of submissions) {
     if (suppressed.has(id) || claimed.has(id) || overrides.has(id)) taken.push({ id, name: place.name, street: place.street, lat: place.lat, lng: place.lng });
   }
-  const says = { claimed, byBusiness, suppressed, overrides, submissions, where, taken };
+  const says = { claimed, byBusiness, suppressed, twice, overrides, submissions, where, taken };
   return { version: versionOf(says), at: Date.now(), release: catalog.status().release, ...says };
 }
 

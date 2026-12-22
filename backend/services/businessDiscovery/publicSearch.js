@@ -133,9 +133,9 @@ function sortRows(rows, sort) {
  * @param {string[]|null} [args.entityTypes]
  * @param {number} [args.candidateLimit=200]  how many of the nearest businesses are read
  * @param {string} [args.q]            what was typed, as given (items are matched by it when it is 2–80 characters)
- * @returns {Promise<{ rows: object[], matchedItems: Map<string, object[]>|null, further: object[] }>} `matchedItems` is
+ * @returns {Promise<{ rows: object[], matchedItems: Map<string, object[]>|null, further: () => Promise<object[]> }>} `matchedItems` is
  *   business id → its matching item cards (storefrontItems.card), or null when nothing was typed or the catalog could not
- *   be read. `further`: with words typed that nothing in the radius (or the box) holds, the businesses outside it that do.
+ *   be read. `further`: reads the businesses outside the radius (or the box) that hold the typed words.
  * @throws when the businesses cannot be read
  */
 async function findCandidates({
@@ -174,9 +174,10 @@ async function findCandidates({
       && (!box || r.shown_lat === null
         || (r.shown_lat >= box.south && r.shown_lat <= box.north && r.shown_lng >= box.west && r.shown_lng <= box.east));
     const inside = (await businessesByText({ ...where, radiusMeters: reach, loose: false })).filter(isInside);
-    if (inside.length) return { inside, further: [] };
+    const outside = (all) => all.filter((r) => !isInside(r));
+    if (inside.length) return { inside, further: async () => outside(await businessesByText(where)) };
     const anywhere = await businessesByText(where);
-    return { inside: anywhere.filter(isInside), further: anywhere.filter((r) => !isInside(r)) };
+    return { inside: anywhere.filter(isInside), further: async () => outside(anywhere) };
   };
   const [nearby, byText] = await Promise.all([
     readNearby(),
@@ -210,7 +211,7 @@ async function findCandidates({
     rows = rows.filter((r) => matchedItems?.has(String(r.business_user_id)) || textMatches(r, words));
   }
 
-  return { rows, matchedItems, further: byText?.further || [] };
+  return { rows, matchedItems, further: byText?.further || (async () => []) };
 }
 
 /**

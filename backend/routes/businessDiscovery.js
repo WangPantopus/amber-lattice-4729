@@ -701,6 +701,7 @@ router.get('/suggest', verifyToken, suggestLimiter, async (req, res) => {
 router.get('/search', verifyToken, async (req, res) => {
   try {
     const userId = req.user.id;
+    const queryWords = require('../services/businessMap/searchWords').typedText(req.query.q);
 
     // 1. Parse params
     let radiusMiles = parseFloat(req.query.radius_miles) || SEARCH_DEFAULT_RADIUS_MILES;
@@ -754,6 +755,11 @@ router.get('/search', verifyToken, async (req, res) => {
       const halfDiagonalMiles = Math.hypot((box.north - box.south) * 69 / 2,
         (box.east - box.west) * 69 * Math.cos(centerLat * Math.PI / 180) / 2);
       radiusMiles = Math.min(Math.max(halfDiagonalMiles, 0.5), SEARCH_MAX_RADIUS_MILES);
+    } else if (box && !req.query.radius_miles) {
+      // Around a point in it: as far as its farthest side, so a business there and its unclaimed listing are told as one.
+      const reach = Math.max((box.north - centerLat) * 69, (centerLat - box.south) * 69,
+        (box.east - centerLon) * 69 * Math.cos(centerLat * Math.PI / 180), (centerLon - box.west) * 69 * Math.cos(centerLat * Math.PI / 180));
+      radiusMiles = Math.min(Math.max(reach, radiusMiles), SEARCH_MAX_RADIUS_MILES);
     }
 
     // If no explicit center, resolve from viewer's home
@@ -786,7 +792,7 @@ router.get('/search', verifyToken, async (req, res) => {
       // A Verified filter keeps few of them, so it reads as many of the nearest as one read answers.
       candidateLimit: req.query.verified_only === 'true' || (listingsOn && req.query.verified === 'true') ? 1000 : 200,
       entityTypes,
-      q: req.query.q,
+      q: queryWords,
     });
     let matchedItems = found.matchedItems;
 
@@ -810,7 +816,6 @@ router.get('/search', verifyToken, async (req, res) => {
     // holds, neither a business on Pantopus nor a listing, the answer is the closest that do, and says so.
     let listingsPart = {};
     let expanded = null;
-    const queryWords = String(req.query.q || '').trim();
     if (listingsOn) {
       const { besides, closestMatches } = require('../services/businessMap/closest');
       const onPantopus = req.query.on_pantopus === 'true';
@@ -829,9 +834,11 @@ router.get('/search', verifyToken, async (req, res) => {
         // A business on Pantopus and its unclaimed listing are one.
         const listings = besides(inView.listings, results);
         listingsPart = { ...inView, listings, listings_total: inView.listings_total - (inView.listings.length - listings.length) };
-        if (queryWords.length >= 2 && page === 1 && inView.listings_page === 1 && !results.length && !inView.listings_total) {
+        // While some of the shops in view are still being read, one of them may be it: asked again in a moment.
+        if (queryWords.length >= 2 && page === 1 && inView.listings_page === 1 && !results.length && !inView.listings_total
+          && !inView.listings_pending) {
           expanded = await closestMatches({
-            q: queryWords, center, businesses: found.further.filter(keep), listingsToo: !onPantopus && !verifiedChip,
+            q: queryWords, center, businesses: (await found.further()).filter(keep), listingsToo: !onPantopus && !verifiedChip,
             limit: pageSize, groups: mapGroups, openNow, now,
           });
         }
@@ -848,7 +855,7 @@ router.get('/search', verifyToken, async (req, res) => {
       listingsPart = {
         listings: expanded.listings, listings_total: expanded.listings.length, listings_page: 1, listings_has_more: false,
       };
-      const itemText = storefrontItems.searchText(req.query.q);
+      const itemText = storefrontItems.searchText(queryWords);
       if (itemText && results.length) {
         matchedItems = await storefrontItems.matchedItemsFor(results.map(r => r.business_user_id), itemText).catch(() => null);
       }

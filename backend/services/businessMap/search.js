@@ -34,11 +34,13 @@ function metres(lat1, lng1, lat2, lng2) {
 function boxAround(center, halfM, within = WORLD) {
   const dLat = halfM / 111320;
   const dLng = halfM / (111320 * Math.max(0.1, Math.cos((center.lat * Math.PI) / 180)));
+  // Half the way round and more is all the way round: from Guam the states are across the date line.
+  const around = dLng >= 180;
   return catalog.viewOf({
     south: Math.max(within.south, center.lat - dLat),
     north: Math.min(within.north, center.lat + dLat),
-    west: Math.max(within.west, center.lng - dLng),
-    east: Math.min(within.east, center.lng + dLng),
+    west: around ? within.west : Math.max(within.west, center.lng - dLng),
+    east: around ? within.east : Math.min(within.east, center.lng + dLng),
   });
 }
 
@@ -342,6 +344,13 @@ async function nearestMatching(handle, { q, center, groups, openNow, typing, wan
   const { terms, stems, street } = wordsOf(q, { typing });
   if (!stems.length) return [];
   const found = new Map();
+  // With Open now, only the open ones count towards enough: at night the nearest twenty may all be closed.
+  const openNows = new Map();
+  const counts = (row) => {
+    if (!openNow) return true;
+    if (!openNows.has(row.pantopus_id)) openNows.set(row.pantopus_id, openNowOf(row, now) === true);
+    return openNows.get(row.pantopus_id);
+  };
   // A typed address is looked for in names first ("24 Hour Fitness"), then in the streets of places people go to.
   for (const byStreet of street ? [false, true] : [false]) {
     let best = { rows: [], half: 0 };
@@ -354,7 +363,8 @@ async function nearestMatching(handle, { q, center, groups, openNow, typing, wan
       const closer = read.byWords ? best.rows.filter((r) => !has.has(r.row.pantopus_id)) : [];
       best = { rows: [...read.rows, ...closer], half };
       const enough = half < NEAR_M ? want : Math.min(want, FAR_WANT);
-      if (best.rows.filter((r) => metres(center.lat, center.lng, r.row.lat, r.row.lng) <= half).length >= enough) break;
+      let counted = 0;
+      if (best.rows.some(({ row }) => metres(center.lat, center.lng, row.lat, row.lng) <= half && counts(row) && (counted += 1) >= enough)) break;
       if (half === FAR_M) break;
       // The index answers for a wide box as quickly as for a small one.
       if (read.byWords && half < 8000) half = 8000;
@@ -451,6 +461,7 @@ function withExtra(listings, extra, { center, want = NEAR_WANT, openNow = false,
 
 // ---------------------------------------------------------------- mistyped words
 
+const MOST_WORDS = 10;
 // The words in the names around a point, how often each is used: kept for a few places at a time.
 const WORDS_ROWS_MOST = 40000;
 const wordsAround = new Map(); // `${file}|${geohash-5 cell}` → Map(word → times)
@@ -494,7 +505,8 @@ function timesOfKind(words, kind) {
  */
 function closestWords(handle, q, center, { typing = false, found = 0, nearby = found } = {}) {
   const typed = searchWords.readQuery(q).split(' ').filter(Boolean);
-  if (!typed.some((word) => word.length >= 4 && !/\d/.test(word))) return null;
+  // Each word is held against every word used around here: only a few of them.
+  if (typed.length > MOST_WORDS || !typed.some((word) => word.length >= 4 && !/\d/.test(word))) return null;
   const words = wordsNear(handle, center);
   let changed = false;
   let sure = true;

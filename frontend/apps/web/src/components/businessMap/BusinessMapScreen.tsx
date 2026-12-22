@@ -328,7 +328,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
     // The first look at a place: some of its shops were still being read. Asked for again in a moment, twice at most.
-    refetchInterval: ({ state }) => (state.data?.listings_pending && state.dataUpdateCount < 3 ? 1_500 : false),
+    refetchInterval: ({ state }) => (state.data?.listings_pending && state.dataUpdateCount + state.errorUpdateCount < 3 ? 1_500 : false),
     retry: 1,
   });
   const answer: MapBusinessesResponse | undefined = mapRead.data;
@@ -378,7 +378,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     staleTime: 2 * 60_000,
     // As the map's own, while the first page is all there is.
     refetchInterval: ({ state }) =>
-      state.data?.pages.length === 1 && state.data.pages[0].listings_pending && state.dataUpdateCount < 3 ? 1_500 : false,
+      state.data?.pages.length === 1 && state.data.pages[0].listings_pending && state.dataUpdateCount + state.errorUpdateCount < 3 ? 1_500 : false,
     retry: 1,
   });
 
@@ -653,6 +653,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   // Counted from where a widened search came to rest: the map moved there by itself.
   const searchedFrom = widened?.key === searchKey && widened.box ? widened.box : searched?.box;
   const searchArea = words && searchedFrom && map && movedFrom(searchedFrom, map.open);
+  // "Nearby" is there too.
+  const itemsBox = (words && searchedFrom) || listBox;
 
   // ── Locate me ──
   const [locating, setLocating] = useState(false);
@@ -679,17 +681,24 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   };
 
   // ── Chips ──
-  const toggleGroup = (key: BusinessMapGroup) => {
+  /** The card closes; and once a widened search took the map to the closest match, the chips look there: the first area is out of sight. */
+  const beforeChips = () => {
     setChosen(null);
+    forgetPicked();
+    if (map && widened?.key === searchKey && widened.box) setSearched((s) => s && { ...s, box: map.open });
+  };
+  const toggleGroup = (key: BusinessMapGroup) => {
+    beforeChips();
     // One group at a time, as on the phones; a second tap clears it.
     setGroups((gs) => (gs.includes(key) ? [] : [key]));
   };
   const toggleFilter = (key: FilterChip) => {
-    setChosen(null);
+    beforeChips();
     setFilters((f) => ({ ...f, [key]: !f[key] }));
   };
   const anyFilter = groups.length > 0 || filters.open_now || filters.on_pantopus || filters.verified;
   const clearAll = () => {
+    beforeChips();
     setGroups([]);
     setFilters(NO_FILTERS);
   };
@@ -697,8 +706,13 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   // ── The sheet's line ──
   const cellsTotal = (answer?.cells ?? []).reduce((s, c) => s + c.count, 0);
   const viewTotal = answer?.listings_total ?? cellsTotal;
-  // The list counts what it has read, less than there is where businesses stand close together; the pins count them all.
-  const foundTotal = Math.max(listingsTotal, words ? 0 : answer?.listings_total ?? 0) + pantopusTotal;
+  // The list counts what it has read, less than there is where businesses stand close together; the pins count them all,
+  // the ones under the panel too: where every pin came, only those in the open part.
+  const pinned = answer?.listings ?? [];
+  const pinsHere = map && pinned.length && pinned.length >= (answer?.listings_total ?? 0)
+    ? pinned.filter((l) => holds(map.open, { latitude: l.lat, longitude: l.lng })).length
+    : answer?.listings_total ?? 0;
+  const foundTotal = Math.max(listingsTotal, words ? 0 : pinsHere) + pantopusTotal;
   // Asking again for the shops that were still being read says nothing: what is shown stands.
   const askingAgain = mapRead.isFetching && !mapRead.isPlaceholderData && !!answer?.listings_pending;
   const listingAgain = list.isFetching && !list.isPlaceholderData && !!list.data?.pages[0].listings_pending;
@@ -881,7 +895,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     <>
       {itemsKnown && <ResultKinds items={showItems} onChange={setAsItems} />}
       {showItems ? (
-        <ItemResults words={words} point={listBox ? { lat: (listBox.north + listBox.south) / 2, lng: (listBox.east + listBox.west) / 2 } : null}
+        <ItemResults words={words} point={itemsBox ? { lat: (itemsBox.north + itemsBox.south) / 2, lng: (itemsBox.east + itemsBox.west) / 2 } : null}
           radiusMiles={listBox ? metresBetween(listBox.south, listBox.west, listBox.north, listBox.east) / 2 / 1609.344 : undefined} />
       ) : rowsFor()}
     </>

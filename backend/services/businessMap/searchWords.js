@@ -20,6 +20,8 @@ const { fold } = require('../businessCatalog/format');
 
 const MAX_TERMS = 6;
 const MAX_FORMS = 14;
+// As much of a typed text as is read. A longer one is no name and no kind, and every word of it is work.
+const MOST_TYPED = 100;
 
 // Longer words that begin like these are something else ("Parker", "Washington", "Portland", "Bankruptcy").
 const WHOLE = new Set(['bank', 'bell', 'book', 'camp', 'card', 'care', 'cart', 'cell', 'cook', 'deli', 'east', 'fair',
@@ -297,6 +299,9 @@ const apart = (text) => text.replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z
 // Written this way so often that some signs have it, and too far off for the rule about mistyped words (closestWords).
 const MISWRITTEN = /\brestraunt(s?)\b/g;
 
+/** What somebody typed, as much of it as is read. */
+const typedText = (raw) => String(raw ?? '').trim().slice(0, MOST_TYPED).trim();
+
 /** The typed text folded, with letters and digits apart ("feast316" → "feast 316") and "near me" left out. */
 function readQuery(raw) {
   const folded = fold(raw);
@@ -336,15 +341,20 @@ const ALSO_FOUND = (() => {
 const STAND_ALONE = new Set([...KINDS.flat().map((written) => written.replace(/\*$/, '')), ...ALONE]
   .filter((word) => !NOT_ALONE.has(word)));
 const STARTS = [...ALSO_FOUND.keys()].filter((key) => !key.includes(' ') && key.length >= 5);
+// How a word goes on that begins with one they know and still means it: 'landscap' with 'ers', 'coffee' with 'shop'. Any
+// other is a name of its own: Burgerville is no word for burgers, nor Thriftway for thrift shops.
+const ENDING = /^(?:e|e?s|i?ers?|ors?|e?ry|ies|y|ians?|ists?|i?c?al|ics?|ings?|ed)$/;
+const PLACE_ENDING = /^(?:shops?|stores?|houses?|bars?)$/;
 const LONGEST_PHRASE = Math.max(...[...ALSO_FOUND.keys()].map((key) => key.split(' ').length));
 
-/** The forms the tables give a word: as typed, as its one or many, or as the beginning of a word they know ("barbec"). */
-function sameAs(word) {
+/** The forms the tables give a word: as typed, as its one or many, or, half typed, as the beginning of one they know ("barbec"). */
+function sameAs(word, { typing = false } = {}) {
   const out = new Set();
   for (const key of oneAndMany(word)) for (const form of ALSO_FOUND.get(key) || []) out.add(form);
   if (!out.size && word.length >= 4) {
-    // The start of a word they know, or a word that begins with one they give as a start ('landscapers').
-    const known = STARTS.find((key) => key.startsWith(word)) || STARTS.find((key) => word.startsWith(key));
+    // The start of a word they know, or one they know with another ending ('landscapers').
+    const known = (typing && STARTS.find((key) => key.startsWith(word))) || STARTS.find((key) => word.startsWith(key)
+      && (PLACE_ENDING.test(word.slice(key.length)) || (STARTS_ONLY.has(key) && ENDING.test(word.slice(key.length)))));
     for (const form of (known && ALSO_FOUND.get(known)) || []) out.add(form);
   }
   return out;
@@ -355,7 +365,8 @@ function ownForms(word, { typing = false } = {}) {
   // Half typed, it is the start of a word; once long enough to be one, what its ending turns into as well.
   if (typing) return word.length < 5 ? [word] : [word, ...ownForms(word)];
   const [one, many = one] = oneAndMany(word);
-  if (one.length <= 3 || /^\d+$/.test(word) || WHOLE.has(one)) return [...new Set([`${one} `, `${many} `])];
+  // Two or three Chinese or Japanese signs are a word, not a short one: '東京' begins 東京ラーメン.
+  if ((one.length <= 3 && /^[\x20-\x7e]+$/.test(one)) || /^\d+$/.test(word) || WHOLE.has(one)) return [...new Set([`${one} `, `${many} `])];
   // One: the start of a word ('painter' finds Painters). Many: the one as a whole word beside it, never as a start
   // ('vegas' is not vegan).
   const out = new Set(word === one ? [one, ...(many.startsWith(one) ? [] : [many])] : [`${one} `, many]);
@@ -405,9 +416,10 @@ function withoutFiller(raw) {
 
 const STREET_WORD = /\b(?:st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pkwy|parkway|cir|circle|pl|place|hwy|highway)\b/;
 
-/** Does the typed text read as a street address ("316 NE Dallas St", "1700 main")? */
+/** Does the typed text read as a street address ("316 NE Dallas St", "1700 main")? A name that begins with a number ("7 eleven") doesn't. */
 function readsAsAddress(raw) {
   const text = String(raw || '').trim().toLowerCase();
+  if (!STREET_WORD.test(text) && cut(readQuery(text).split(' ').filter(Boolean))[0]?.length > 1) return false;
   return /^\d{1,6}\s+[a-z0-9]/.test(text) || (STREET_WORD.test(text) && /\d/.test(text));
 }
 
@@ -427,7 +439,7 @@ function readTerms(raw, { typing = false } = {}) {
     const text = piece.join(' ');
     const last = typing && i === pieces.length - 1;
     if (piece.length > 1) return { text, own: [last ? text : `${text} `], same: ALSO_FOUND.get(text) || [] };
-    return { text, own: ownForms(text, { typing: last }), same: sameAs(text) };
+    return { text, own: ownForms(text, { typing: last }), same: sameAs(text, { typing: last }) };
   });
   // Two words some write as one ("home depot" finds Homedepot), and one we took apart ("3m" is 3 and m, and 3M).
   for (let i = 0; i + 1 < pieces.length; i += 1) {
@@ -556,6 +568,6 @@ function knownShort(word) {
 }
 
 module.exports = {
-  readTerms, termsOf, withoutFiller, readsAsAddress, namesAKind, isKind, kindIn, isKnown, closestKnown, pack, unpack, has, holds, hayOf, textOf, matches, indexed, readQuery, oneAndMany,
+  typedText, readTerms, termsOf, withoutFiller, readsAsAddress, namesAKind, isKind, kindIn, isKnown, closestKnown, pack, unpack, has, holds, hayOf, textOf, matches, indexed, readQuery, oneAndMany,
   editDistance, knownShort, KNOWN, FILLER, MAX_TERMS,
 };

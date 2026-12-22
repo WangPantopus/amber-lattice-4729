@@ -302,6 +302,8 @@ const PARTLY_MS = 2000;
 // The first time anyone looks around a place, its storefronts are still to be compared with the catalog (osmFallback.js).
 // The ones that may hold the typed words get this long.
 const FIRST_LOOK_MS = 400;
+// And longer when nothing holds the words yet: one of those shops may be it, and without it the search looks further out.
+const NOTHING_YET_MS = 1500;
 
 /** map.listingsForMap, off the main thread. Throws when it can't be answered. */
 const listingsForMap = (params) => read('map', params);
@@ -324,7 +326,7 @@ async function listingsForSearch(params) {
     return read('search', { ...params, q, ex, extra });
   };
   let answer = await ask(params.q || '');
-  if (params.q && pending) answer = await ask(params.q, FIRST_LOOK_MS);
+  if (params.q && pending) answer = await ask(params.q, answer.listings_total ? FIRST_LOOK_MS : NOTHING_YET_MS);
   if (!params.q || answer.listings_total) return told(answer);
   // "best pizza in camas": with nothing found for every word, the ones that say nothing about a business are left out.
   const plain = searchWords.withoutFiller(params.q);
@@ -356,13 +358,14 @@ async function listingsNear(params) {
   const { q, center, groups = null, openNow = false, typing = false, loose = false, want = 40, now = new Date() } = rest;
   const key = ['near:v2', map.release || 'none', ex.version || 0, center.lat.toFixed(4), center.lng.toFixed(4),
     cache.groupsKey(groups), openNow ? 1 : 0, typing ? 1 : 0, loose ? 1 : 0, want, String(q).trim().toLowerCase()].join(':');
+  // An answer that some storefronts weren't ready for won't do for one who waits for them.
   const kept = cache.search.get(key);
-  if (kept !== undefined) return kept;
+  if (kept !== undefined && !(patient && kept.partly)) return kept;
   const beside = (text, radius, waitMs = 0) => osmFallback.rowsForLists({
     view: searchMod.boxAround(center, radius), center, ...searchMod.wordsOf(text, { typing }), groups, ex, waitMs,
   });
   try {
-    const answer = await cache.flights.search.run(key, async () => {
+    const answer = await cache.flights.search.run(patient ? `${key}:patient` : key, async () => {
       const [fresh, first] = await Promise.all([
         askPool('near', map.handle.file, rest, ex, Date.now() + ANSWER_MS),
         beside(q, OSM_NEAR_M, patient ? FIRST_LOOK_MS : 0),
@@ -375,7 +378,10 @@ async function listingsNear(params) {
         const meant = await beside(fresh.q, OSM_FURTHER_M);
         osm = { rows: [...osm.rows, ...meant.rows], complete: osm.complete && meant.complete };
       }
-      const whole = { q: fresh.q, meant: fresh.meant, listings: searchMod.withExtra(fresh.listings, osm.rows, { center, want, openNow, now }) };
+      const whole = {
+        q: fresh.q, meant: fresh.meant, partly: !osm.complete,
+        listings: searchMod.withExtra(fresh.listings, osm.rows, { center, want, openNow, now }),
+      };
       cache.search.set(key, whole, { weight: Math.max(1, whole.listings.length), ttlMs: osm.complete ? undefined : PARTLY_MS });
       return whole;
     }, { onCoalesced: () => cache.search.noteCoalesced() });
