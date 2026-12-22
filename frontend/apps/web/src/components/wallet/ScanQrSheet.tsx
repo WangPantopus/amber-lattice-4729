@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { QrCode, X } from 'lucide-react';
+import BottomSheet from '@/components/ui/BottomSheet';
 
 // "Scan QR" on Pay & Wallet, web (navigation simplification, lead's answer to Q1): a computer has no camera scanner here,
 // and a counter or coupon QR is a Pantopus link that a phone's own camera opens. So this says how, and opens a pasted
@@ -31,11 +32,6 @@ export default function ScanQrSheet({ onClose }: { onClose: () => void }) {
   const [link, setLink] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   const open = () => {
     const path = pantopusPath(link, window.location.origin);
@@ -45,16 +41,15 @@ export default function ScanQrSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Scan QR" data-testid="scan-qr-sheet">
-      <button type="button" aria-label="Close" className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative w-full max-w-md rounded-t-3xl border border-app-border bg-app-surface p-5 shadow-2xl sm:rounded-3xl">
+    <BottomSheet open onClose={onClose} labelledBy="scan-qr-title">
+      <div className="pb-[env(safe-area-inset-bottom)]" data-testid="scan-qr-sheet">
         <div className="mb-4 flex items-start justify-between gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" aria-hidden>
             <QrCode className="h-6 w-6" />
           </span>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-app-text-muted hover:bg-app-hover hover:text-app-text"><X className="h-5 w-5" /></button>
         </div>
-        <h2 className="text-base font-semibold text-app-text">Scan QR</h2>
+        <h2 id="scan-qr-title" className="text-base font-semibold text-app-text">Scan QR</h2>
         <p className="mt-1 text-sm text-app-text-secondary">
           Point your phone’s camera at a Pantopus counter or coupon QR: it opens the payment page in Pantopus.
         </p>
@@ -76,6 +71,6 @@ export default function ScanQrSheet({ onClose }: { onClose: () => void }) {
           {problem && <p id="scan-qr-problem" role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{problem}</p>}
         </form>
       </div>
-    </div>
+    </BottomSheet>
   );
 }

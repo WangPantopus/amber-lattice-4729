@@ -13,6 +13,7 @@ import { ArrowLeft, CalendarPlus, ChevronRight, Hourglass, Pin, Sparkles, Store,
 import BottomSheet from '@/components/ui/BottomSheet';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useDispatchOn } from '@/lib/dispatch';
+import { doorwayHref } from '@/lib/doorway';
 import { pickBusiness, useMyBusinessList } from '@/components/nav/ownerBusinesses';
 
 const WhatDoYouNeed = dynamic(() => import('@/components/dispatch/WhatDoYouNeed'), { ssr: false });
@@ -123,7 +124,7 @@ export default function CreateChooser({
         )}
         <MoreRow title="Find help or quotes" line={dispatchOn && !askGone ? 'Ask Pantopus to match local pros or helpers' : 'Search local pros and businesses'}
           Icon={Sparkles} tone="text-violet-700 dark:text-violet-300" tile="bg-violet-50 dark:bg-violet-900/30"
-          onClick={() => (dispatchOn && !askGone ? setAsking(true) : go('/app/discover'))} testId="pulse-create-find-help" />
+          onClick={() => (dispatchOn && !askGone ? setAsking(true) : go(doorwayHref()))} testId="pulse-create-find-help" />
       </ul>
       {business && (
         <button type="button" onClick={() => go(`/app/businesses/${business.id}/dashboard`)} data-testid="pulse-create-switch-business"

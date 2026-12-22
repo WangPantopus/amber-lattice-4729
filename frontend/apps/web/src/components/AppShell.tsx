@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
@@ -79,6 +79,7 @@ import { isSwitchedOff } from '@/components/reinvented/switchOff';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
+import { doorwayHref } from '@/lib/doorway';
 import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
 import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
@@ -211,9 +212,14 @@ const INITIAL_APP_STATE: AppShellState = {
 // page in the same keyed <main>, so the page mounts once.
 function shellFrame(content: React.ReactNode) {
   return (
-    // The script sets --desktop-sidebar on this element before React loads.
+    // The script sets --desktop-sidebar on this element before React loads. Only the server's HTML runs it: one that
+    // React draws in the browser never runs, so there it is plain text, which React doesn't warn about.
     <div className="min-h-screen bg-app text-app" suppressHydrationWarning>
-      <script dangerouslySetInnerHTML={{ __html: COLLAPSED_SIDEBAR_SCRIPT }} />
+      <script
+        type={typeof window === 'undefined' ? undefined : 'text/plain'}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: COLLAPSED_SIDEBAR_SCRIPT }}
+      />
       <header className="fixed top-0 left-0 right-0 md:left-[64px] lg:left-[var(--desktop-sidebar,240px)] h-14 bg-surface border-b border-app z-50" />
       <aside className="hidden md:block fixed top-0 left-0 bottom-0 md:w-[64px] lg:w-[var(--desktop-sidebar,240px)] bg-surface border-r border-app z-40">
         <div className="h-14 border-b border-app" />
@@ -425,6 +431,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const visualWidth = hoverExpanded && showCollapsed ? SIDEBAR_EXPANDED : sidebarWidth;
   // Whether to show labels (full text) in sidebar items
   const showLabels = !showCollapsed || hoverExpanded;
+  // The narrow sidebar, open over the page under the pointer: every part keeps the height it has closed, so the row the
+  // pointer is on stays under it (RailOpen).
+  const railOpen = showCollapsed && hoverExpanded;
   // Launch cut #2 (Personas): the Identity Center is hidden; privacy and
   // blocking stay in Settings.
   const showIdentityNavigation = webFeatureFlags.identityFirewall && launchFeatures.personas;
@@ -461,7 +470,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
   // Prefetch notifications when user hovers/focuses the bell in the top bar.
   const prefetchNotifications = useCallback(() => {
-    router.prefetch('/app/notifications');
+    router.prefetch('/app/notifications', { kind: 'full' });
     // Must match useInfiniteQuery on /app/notifications: same key + InfiniteData shape.
     // Older prefetchQuery used this key family with a flat API payload and crashed hasNextPage (pages.length).
     queryClient.prefetchInfiniteQuery({
@@ -487,10 +496,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
     });
   }, [router, queryClient]);
 
-  const openDiscover = () => {
-    const q = discoverQuery.trim();
-    router.push(q ? `/app/discover?q=${encodeURIComponent(q)}` : '/app/discover');
-  };
+  const openDiscover = () => router.push(doorwayHref(discoverQuery));
 
   const creatingFeedPost = useRef(false);
   const handleCreateFeedPost = async (data: PostComposerSubmitData) => {
@@ -627,8 +633,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         </form>
 
         {/* Search icon (mobile) */}
-        {/* While the business map is on this opens the map, with its own search box; otherwise today's search. */}
-        <button onClick={() => router.push('/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
+        {/* Order, book & shop: the list, with the business map one tap from it while it is on (lib/doorway.ts). */}
+        <button onClick={() => router.push(doorwayHref())} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
           <Search className="w-[20px] h-[20px] text-app-muted" />
         </button>
 
@@ -676,6 +682,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           onFocus={() => { if (mapScreen && showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true }); }}
           onBlur={(e) => { if (hoverExpanded && !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: false }); }}
         >
+          <RailOpen.Provider value={railOpen}>
           {/* ── Brand ── */}
           <div className="h-14 flex items-center gap-3 flex-shrink-0 border-b border-app overflow-hidden" style={sidebarHeaderPadStyle}>
             {showLabels ? (
@@ -692,10 +699,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
           {/* ── Context Switcher ── */}
           <div className="border-b border-app flex-shrink-0 overflow-hidden" style={sidebarSectionPadStyle}>
-            {showLabels ? <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} /> : <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} compact />}
+            {showLabels ? <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} low={railOpen} /> : <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} compact />}
             {/* Personal: 1-tap into your business (NAV-4), and "Active now" only while something is active (spec 2.2). */}
-            {isPersonalContext && <OwnerChip collapsed={!showLabels} />}
-            {isPersonalContext && <ActiveNowPill collapsed={!showLabels} enabled={shellReadsReleased} />}
+            {isPersonalContext && <OwnerChip collapsed={!showLabels} low={railOpen} />}
+            {isPersonalContext && <ActiveNowPill collapsed={!showLabels} low={railOpen} enabled={shellReadsReleased} />}
           </div>
 
           {/* ── Navigation ── */}
@@ -718,7 +725,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <MenuFooter showLabels={showLabels} settingsActive={isSettingsRoute} onNavigate={() => {}} />
 
             {/* User row */}
-            <button onClick={() => router.push('/app/profile')} className={`w-full flex items-center hover-bg-app transition ${showLabels ? 'gap-3 px-4 py-2.5' : 'justify-center py-2.5'}`} title={!showLabels ? userName || 'Profile' : undefined}>
+            <button onClick={() => router.push('/app/profile')} className={`w-full flex items-center hover-bg-app transition ${showLabels ? `gap-3 px-4 ${railOpen ? 'py-2' : 'py-2.5'}` : 'justify-center py-2.5'}`} title={!showLabels ? userName || 'Profile' : undefined}>
               <div className="w-8 h-8 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-semibold text-sm flex-shrink-0">{avatarUrl ? <Image src={avatarUrl} alt="" width={32} height={32} sizes="32px" quality={75} className="w-full h-full object-cover" /> : userInitial}</div>
               {showLabels && (
                 <div className="flex-1 min-w-0 text-left">
@@ -728,20 +735,16 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
               )}
             </button>
 
-            {/* Collapse toggle (desktop only, not during hover-expand) */}
-            {isDesktop && !hoverExpanded && !mapScreen && (
+            {/* Collapse toggle (desktop only). Drawn while the narrow sidebar is open under the pointer too: a mouse never
+                found it there before, and it keeps the rows above it where they are. */}
+            {isDesktop && !mapScreen && (
               <button onClick={() => sidebarDispatch({ type: 'TOGGLE_COLLAPSED' })} className={`w-full flex items-center text-app-muted hover-bg-app transition text-xs border-t border-app ${showLabels ? 'gap-2 px-4 py-2.5' : 'justify-center py-2.5'}`} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-                {collapsed ? (
-                  <ChevronsRight className="w-4 h-4" />
-                ) : (
-                  <>
-                    <ChevronsLeft className="w-4 h-4" />
-                    <span className="whitespace-nowrap">Collapse</span>
-                  </>
-                )}
+                {collapsed ? <ChevronsRight className="w-4 h-4" /> : <ChevronsLeft className="w-4 h-4" />}
+                {showLabels && <span className="whitespace-nowrap">{collapsed ? 'Keep open' : 'Collapse'}</span>}
               </button>
             )}
           </div>
+          </RailOpen.Provider>
         </aside>
       )}
 
@@ -967,7 +970,9 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
 
   // ── Prefetch on hover/focus of primary nav items ──────────
   // Each prefetcher:
-  //  1. router.prefetch() → warms the Next.js route bundle + RSC payload
+  //  1. router.prefetch() → warms the Next.js route bundle + RSC payload. `kind: 'full'`
+  //     asks for the whole page, so opening it waits for nothing; on its own the call
+  //     loads only a page's frame, up to its first loading screen.
   //  2. queryClient.prefetchQuery() → warms the React Query cache (where
   //     the destination page's query key is known ahead of time)
   // Place, Today and Messages warm their screen's own query definition, so
@@ -979,28 +984,28 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   // Place — warm the route bundle + the primary-home query (the
   // intelligence query key needs the home id, not known on hover).
   const prefetchPlace = useCallback(() => {
-    router.prefetch('/app/place');
+    router.prefetch('/app/place', { kind: 'full' });
     queryClient.prefetchQuery(primaryHomeQuery());
   }, [router, queryClient]);
 
   // Today — the briefing tab; the query key is known ahead of time.
   const prefetchToday = useCallback(() => {
-    router.prefetch('/app/today');
+    router.prefetch('/app/today', { kind: 'full' });
     queryClient.prefetchQuery(hubTodayQuery());
   }, [router, queryClient]);
 
   const prefetchNearby = useCallback(() => {
-    router.prefetch('/app/feed');
+    router.prefetch('/app/feed', { kind: 'full' });
   }, [router]);
 
   // Mail — the Mailbox's Me drawer (launch cut #10: only while Mailbox is on).
   const prefetchMail = useCallback(() => {
-    router.prefetch('/app/mailbox/personal');
+    router.prefetch('/app/mailbox/personal', { kind: 'full' });
   }, [router]);
 
   // Messages — the conversation list.
   const prefetchMessages = useCallback(() => {
-    router.prefetch('/app/chat');
+    router.prefetch('/app/chat', { kind: 'full' });
     // The list's reads and its encrypted copy load with Messages, so a first hover waits for them.
     void import('@/lib/conversations')
       .then(({ conversationsQuery }) => queryClient.prefetchQuery(conversationsQuery())).catch(() => {});
@@ -1009,14 +1014,14 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   // Scheduling hub — the hub query key needs the active owner (resolved client-side
   // via the in-hub pillar switcher), so warm just the route bundle on hover.
   const prefetchScheduling = useCallback(() => {
-    router.prefetch('/app/scheduling');
+    router.prefetch('/app/scheduling', { kind: 'full' });
   }, [router]);
 
   // Audience destination — unified-IA §3.1 + §3.6. Gated per-user behind
   // audience_profile (P0.8) so users without access don't see a 6th tab. Asked only while Beacon is on.
   const audienceFlag = useFeatureFlagState('audience_profile', { enabled: launchFeatures.beacon });
   const prefetchAudience = useCallback(() => {
-    router.prefetch('/app/audience');
+    router.prefetch('/app/audience', { kind: 'full' });
     queryClient.prefetchQuery({
       queryKey: queryKeys.audienceMe(),
       queryFn: () => api.personas.getMyPersona().catch(() => null),
@@ -1040,8 +1045,8 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
       <SidebarItem icon={NavIcons.today} label="Today" active={startsWith('/app/today') || startsWith('/app/hub/today')} onClick={() => go('/app/today')} onPrefetch={prefetchToday} showLabel={showLabels} testId="sidebar-today" />
       {/* The Pulse tab, named Nearby until the founder's November 7 decision (its test id stays). */}
       <SidebarItem icon={NavIcons.pulse} label="Pulse" active={startsWith('/app/feed') || startsWith('/app/beacons') || startsWith('/app/gigs') || startsWith('/app/marketplace')} onClick={() => go('/app/feed')} onPrefetch={prefetchNearby} showLabel={showLabels} testId="sidebar-nearby" />
-      {momentsOn && !reinventedOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments')} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
-      {plansOn && <SidebarItem icon={NavIcons.plans} label="Plans" active={startsWith('/app/plans')} onClick={() => go('/app/plans')} onPrefetch={() => router.prefetch('/app/plans')} showLabel={showLabels} testId="sidebar-plans" />}
+      {momentsOn && !reinventedOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments', { kind: 'full' })} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
+      {plansOn && <SidebarItem icon={NavIcons.plans} label="Plans" active={startsWith('/app/plans')} onClick={() => go('/app/plans')} onPrefetch={() => router.prefetch('/app/plans', { kind: 'full' })} showLabel={showLabels} testId="sidebar-plans" />}
       {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(cardsOpen && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
       {/* While Christmas cards are open (Mail's "Send a Christmas card" row shows), the send flow is one step away,
           right under Mail (TABCARD 2d, founder 2026-11-13). */}
@@ -1080,9 +1085,20 @@ type PersonalMenuRows = {
   mailUnread: number;
 };
 
+/** True inside the narrow sidebar while it is open over the page: its rows are where they were closed, not a pixel lower. */
+const RailOpen = createContext(false);
+
 function SidebarSectionLabel({ label, showLabel }: { label: string; showLabel: boolean }) {
-  if (!showLabel) return <SidebarDivider showLabel={false} />;
-  return <div className="px-4 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-app-muted" role="presentation">{label}</div>;
+  const railOpen = useContext(RailOpen);
+  if (showLabel && !railOpen) return <div className="px-4 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-app-muted" role="presentation">{label}</div>;
+  // The narrow sidebar: a line while it is closed, the name in the same room while it is open.
+  return (
+    <div className="mx-2 flex h-[17px] items-center">
+      {showLabel
+        ? <span className="px-2 text-[11px] font-semibold uppercase leading-none tracking-wider text-app-muted" role="presentation">{label}</span>
+        : <span className="h-px flex-1 bg-app-border" />}
+    </div>
+  );
 }
 
 function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: PersonalMenuRows; showLabels: boolean; phone: boolean; onNavigate: () => void }) {
@@ -1110,12 +1126,12 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
   return (
     <div className="space-y-0.5" data-testid="personal-menu-sections">
       <SidebarSectionLabel label="Do" showLabel={showLabels} />
-      <SidebarItem icon={Store} label="Order, book & shop" active={onDoorway} onClick={() => go('/app/discover')} onPrefetch={() => router.prefetch('/app/discover')} showLabel={showLabels} testId="menu-order-book-shop" />
+      <SidebarItem icon={Store} label="Order, book & shop" active={onDoorway} onClick={() => go(doorwayHref())} onPrefetch={() => router.prefetch(doorwayHref(), { kind: 'full' })} showLabel={showLabels} testId="menu-order-book-shop" />
       <SidebarItem icon={PlusCircle} label="Post or ask" onClick={() => { onNavigate(); openCreateSheet(); }} showLabel={showLabels} testId="menu-post-or-ask" />
-      <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet')} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
+      <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet', { kind: 'full' })} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
 
       <SidebarSectionLabel label="Activity" showLabel={showLabels} />
-      <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref())} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
+      <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref(), { kind: 'full' })} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
 
       <SidebarSectionLabel label="My places" showLabel={showLabels} />
       <SidebarItem icon={House} label={noHome ? 'Add your home' : 'My Homes'} active={onHomes} onClick={() => go(noHome ? '/app/homes/new' : '/app/homes')} showLabel={showLabels} testId="menu-my-homes" />
@@ -1165,11 +1181,12 @@ function MenuFooter({ showLabels, settingsActive, onNavigate }: { showLabels: bo
     router.push(path);
     onNavigate();
   };
-  if (!showLabels) {
+  const railOpen = useContext(RailOpen);
+  if (!showLabels || railOpen) {
     return (
       <>
-        <SidebarItem icon={NavIcons.settings} label="Settings" active={settingsActive} onClick={() => go('/app/profile/settings')} showLabel={false} testId="menu-settings" />
-        <SidebarItem icon={HelpCircle} label="Help" onClick={() => go('/help')} showLabel={false} testId="menu-help" />
+        <SidebarItem icon={NavIcons.settings} label="Settings" active={settingsActive} onClick={() => go('/app/profile/settings')} showLabel={showLabels} testId="menu-settings" />
+        <SidebarItem icon={HelpCircle} label="Help" onClick={() => go('/help')} showLabel={showLabels} testId="menu-help" />
       </>
     );
   }
@@ -1352,7 +1369,8 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
       setSetupChoice(null);
     }
   }, [storageKey]);
-  const setupOpen = setupAlwaysOpen || !showLabels || activeIsSetup || (setupChoice ?? setupDone === false);
+  const railOpen = useContext(RailOpen);
+  const setupOpen = setupAlwaysOpen || !showLabels || railOpen || activeIsSetup || (setupChoice ?? setupDone === false);
   const toggleSetup = () => {
     const next = !setupOpen;
     setSetupChoice(next);
@@ -1377,8 +1395,8 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
       {showPillars && <SidebarDivider showLabel={showLabels} />}
       {showPillars && pillars.map((visible) => row(visible, 'violet'))}
 
-      <SidebarDivider showLabel={showLabels} />
-      {showLabels && !setupAlwaysOpen ? (
+      {!showLabels || railOpen ? <SidebarSectionLabel label="Business setup" showLabel={showLabels} /> : <SidebarDivider showLabel />}
+      {railOpen ? null : showLabels && !setupAlwaysOpen ? (
         <button type="button" onClick={toggleSetup} aria-expanded={setupOpen} data-testid="business-setup-toggle"
           className="flex w-full items-center justify-between rounded-lg px-4 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-app-muted hover-bg-app">
           Business setup
@@ -1447,6 +1465,7 @@ function SidebarItem({
           : 'bg-blue-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-200 border-l-[3px] border-primary-600 dark:border-primary-400';
 
   const inactiveClasses = 'text-app-muted hover-bg-app border-l-[3px] border-transparent';
+  const railOpen = useContext(RailOpen);
   const ariaLabel = count != null && count > 0 ? `${label}, ${count} ${countLabel}` : undefined;
 
   if (!showLabel) {
@@ -1464,9 +1483,9 @@ function SidebarItem({
 
   // Full mode with label
   return (
-    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
+    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 ${railOpen ? 'h-10' : 'py-2.5'} rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
       <Icon className="w-5 h-5 flex-shrink-0" />
-      <span className={`flex-1 text-left ${wrap ? 'break-words leading-snug' : 'truncate'}`}>{label}</span>
+      <span className={`flex-1 text-left ${wrap ? `break-words ${railOpen ? 'text-[13px] leading-[15px]' : 'leading-snug'}` : 'truncate'}`}>{label}</span>
       {accessory}
       {count != null && count > 0 && <span className="min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full flex items-center justify-center bg-red-600 text-white">{count > 99 ? '99+' : count}</span>}
     </button>
