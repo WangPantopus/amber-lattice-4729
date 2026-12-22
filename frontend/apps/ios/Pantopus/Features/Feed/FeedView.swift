@@ -1370,6 +1370,7 @@ public struct FeedView: View {
                 onQuote: beginQuote
             )
         )
+        .opensInOwnWindow(seeded ? nil : row.windowLink)
         // The post opens out of this card and closes back into it.
         .itemZoomSource(.post, id: row.id)
     }

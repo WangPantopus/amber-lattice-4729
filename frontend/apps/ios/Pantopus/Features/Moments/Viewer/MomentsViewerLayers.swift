@@ -182,8 +182,7 @@ enum MomentLayerScreen {
     static func shown(in geo: GeometryProxy) -> CGRect {
         let whole = CGRect(origin: .zero, size: geo.size)
         let global = geo.frame(in: .global)
-        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow?.bounds }.first
-        guard let window else { return whole }
+        guard let window = AppScenes.currentWindow?.bounds else { return whole }
         let visible = global.intersection(window)
         guard !visible.isNull, visible.width > 120, visible.height > 120 else { return whole }
         return visible.offsetBy(dx: -global.minX, dy: -global.minY)

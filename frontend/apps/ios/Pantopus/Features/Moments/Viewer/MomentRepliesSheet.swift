@@ -318,6 +318,9 @@ struct MomentRepliesSheet: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(model.sending || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .sendsOnCommandReturn(
+                        enabled: !model.sending && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) { Task { await model.send() } }
                     .accessibilityIdentifier("moments.replies.send")
                 }
             } else {

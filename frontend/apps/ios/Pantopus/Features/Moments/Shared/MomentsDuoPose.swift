@@ -56,6 +56,8 @@ struct MomentsDuoScreen: Equatable {
     var pose: MomentsDuoPose = .phone
     var size: CGSize = .zero
     var insets = EdgeInsets()
+    /// The bottom inset without the keyboard: `insets.bottom`, and while someone types what it was before.
+    var restingBottom: CGFloat = 0
     /// The fold, open (flat or half folded); nil closed and on phones.
     var fold: CGRect?
     /// What the system keeps for itself over the screen: the clock and Wi-Fi block, and closed, the camera circle.
@@ -104,10 +106,9 @@ struct MomentsDuoScreen: Equatable {
         // Moment's 9:16, as big as fits and centred in the half: the camera's frame, the Post picture and the marks
         // editor take its size, and match the Moment people see.
         let top = max(12, insets.top + Spacing.s1)
-        // A resting inset only: the keyboard (taller than any bar) is left out, so the card keeps its size while typing;
-        // whoever types ends it at the keyboard (the map's card does, board O5).
-        let resting = insets.bottom > Self.keyboardOver ? 0 : insets.bottom
-        let bottom = size.height - max(12, resting + Spacing.s2)
+        // The bar's inset, never the keyboard's, so the card keeps its size and place while typing; whoever types ends
+        // it at the keyboard (the map's card does, board O5).
+        let bottom = size.height - max(12, restingBottom + Spacing.s2)
         let room = CGRect(x: minX, y: top, width: max(maxX - minX, 0), height: max(bottom - top, 0))
         let width = min(room.width, (room.height * 9 / 16).rounded())
         let height = min(room.height, (width * 16 / 9).rounded())
@@ -146,8 +147,7 @@ struct MomentsDuoScreen: Equatable {
     static var windowIsWide: Bool {
         #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
-            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-            guard let window = windows.first(where: \.isKeyWindow),
+            guard let window = AppScenes.currentWindow,
                   let fold = window.reservedRegions(kind: .division, options: .includeInactive).first
             else { return false }
             return fold.frame.height > fold.frame.width
@@ -203,6 +203,13 @@ extension MomentsDuoScreen {
         }
         return screen
     }
+
+    /// This reading with the bottom inset `before` it had, when the inset now is the keyboard's (`restingBottom`).
+    func resting(after before: MomentsDuoScreen) -> MomentsDuoScreen {
+        var screen = self
+        screen.restingBottom = insets.bottom > Self.keyboardOver ? before.restingBottom : insets.bottom
+        return screen
+    }
 }
 
 extension View {
@@ -214,7 +221,7 @@ extension View {
             Color.clear
                 .onGeometryChange(for: MomentsDuoScreen.self) { proxy in
                     MomentsDuoScreen.read(proxy)
-                } action: { screen.wrappedValue = $0.onBigWindow() }
+                } action: { screen.wrappedValue = $0.onBigWindow().resting(after: screen.wrappedValue) }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }

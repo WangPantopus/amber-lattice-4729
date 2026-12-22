@@ -247,7 +247,6 @@ struct ReinventedPostWindowHost: View {
             }
         }
         .modifier(chrome(size: frame))
-        .background { keys(session) }
     }
 
     /// A post in today's post screen (unedited), or a kept Moment's card, in a window 520 pt wide.

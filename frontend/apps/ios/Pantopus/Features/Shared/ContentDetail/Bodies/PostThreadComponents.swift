@@ -66,6 +66,7 @@ struct CommentComposer: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
+            .sendsOnCommandReturn(enabled: canSend, perform: onSend)
             .accessibilityIdentifier("pulsePostDetail-sendComment")
             .accessibilityLabel(LaunchFeatures.pulseRedesign ? "Send reply" : "Send comment")
         }
