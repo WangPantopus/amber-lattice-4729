@@ -749,6 +749,7 @@ public struct PublicProfileView: View {
                     Button("Disconnect", role: .destructive) { viewModel.showDisconnectConfirm = true }
                 } label: {
                     ProfileActionButton(title: "Connected", icon: .check, style: .secondary, showsChevron: true)
+                        .pointerLift(cornerRadius: Radii.lg)
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
@@ -1018,7 +1019,7 @@ private struct ErrorLayout: View {
 }
 
 /// A profile its owner keeps to themselves ("Only you"), or one a block hides: said plainly, with no Try again,
-/// since reading it again can't open it. The top bar's back chevron leaves.
+/// since reading it again can't open it. The top bar's back chevron leaves, or its ✕ beside a list.
 private struct RefusedLayout: View {
     var leading: ProfileTopBar.Leading = .back
     let onBack: @MainActor () -> Void

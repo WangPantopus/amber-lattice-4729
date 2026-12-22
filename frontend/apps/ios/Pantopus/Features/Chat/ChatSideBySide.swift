@@ -30,6 +30,9 @@ extension EnvironmentValues {
         set { self[SelectedConversationRowIdKey.self] = newValue }
     }
 
+    /// Whether the chats picked in this list open beside it: only the open one's row looks picked then.
+    @Entry var chatOpensBesideList = false
+
     /// Whether a conversation's header shows Back. Not where the conversation is the first screen of its column
     /// beside the list.
     var chatConversationShowsBack: Bool {
@@ -100,11 +103,30 @@ extension EnvironmentValues {
     @Entry var isInPanel = false
 }
 
+private extension EnvironmentValues {
+    /// How far a panel runs on before its content: over the open Duo's fold, which the content stays clear of.
+    @Entry var panelEdge: CGFloat = 0
+}
+
 extension View {
+    /// Put it on a line, or on a band's colour, that crosses the content: in a panel it starts at the panel's edge, over
+    /// the open Duo's fold, instead of at the content's.
+    func startsAtPanelEdge() -> some View {
+        modifier(StartsAtPanelEdge())
+    }
+
     /// Put it on a panel's title. VoiceOver goes to a sheet by itself when it opens, and stays on the screen when a
     /// panel does: the title takes it there, once.
     func titlesPanel() -> some View {
         modifier(TitlesPanel())
+    }
+}
+
+private struct StartsAtPanelEdge: ViewModifier {
+    @Environment(\.panelEdge) private var edge
+
+    func body(content: Content) -> some View {
+        content.padding(.leading, -edge)
     }
 }
 
@@ -216,6 +238,7 @@ private struct PanelBeside<Panel: View>: ViewModifier {
         let width = room - margins.leading - margins.trailing
         let taken = splits ? min(width, max(0, room - edges.screen - margins.trailing)) : 0
         let inset = splits && fillsColumn ? max(0, ((width - taken - readingWidth) / 2).rounded(.down)) : 0
+        let edge = splits ? edges.panel - edges.screen : 0
         content
             .safeAreaPadding(.horizontal, inset)
             .environment(\.readableColumnInsets, splits && fillsColumn ? besidePanel(inset: inset, taken: taken) : column)
@@ -240,8 +263,9 @@ private struct PanelBeside<Panel: View>: ViewModifier {
                     if isBeside {
                         panel(true)
                             .environment(\.isInPanel, true)
+                            .environment(\.panelEdge, edge)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(.leading, splits ? edges.panel - edges.screen : 0)
+                            .padding(.leading, edge)
                             .background(Theme.Color.appSurface)
                             .overlay(alignment: .leading) {
                                 Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea()

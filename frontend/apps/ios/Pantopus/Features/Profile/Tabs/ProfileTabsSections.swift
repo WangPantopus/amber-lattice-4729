@@ -113,6 +113,7 @@ public struct ProfilePortfolioSection: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityIdentifier("profilePortfolioAddButton")
         }
 
@@ -170,6 +171,7 @@ public struct ProfilePortfolioSection: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
     }
 
     private var emptyState: some View {
@@ -211,6 +213,7 @@ private struct PortfolioCard: View {
                 thumbnail
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityLabel("Open \(item.title)")
 
             VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -239,6 +242,7 @@ private struct PortfolioCard: View {
                         .frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("profilePortfolioDelete_\(item.id)")
                 .accessibilityLabel("Delete \(item.title)")
             }
@@ -284,23 +288,38 @@ private struct AddPortfolioItemSheet: View {
     @State private var pickedData: Data?
     @State private var pickedName: String = "portfolio.jpg"
     @State private var pickedMime: String = "image/jpeg"
+    /// A photo dropped in is still loading: Add waits for it.
+    @State private var isAddingDrop = false
+    /// The last photo dropped in couldn't be read.
+    @State private var dropFailed = false
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
 
     var body: some View {
         FormShell(
             title: "Add portfolio item",
             rightActionLabel: nil,
             bottomActionLabel: "Add",
-            isValid: !title.trimmingCharacters(in: .whitespaces).isEmpty && pickedData != nil,
+            isValid: !title.trimmingCharacters(in: .whitespaces).isEmpty && pickedData != nil && !isAddingDrop,
             isDirty: true,
             isSaving: viewModel.isMutating,
             onClose: { viewModel.showAddSheet = false },
             onCommit: submit
         ) {
-            Button { showsPicker = true } label: { picker }
-                .buttonStyle(.plain)
-                .padding(.horizontal, Spacing.s4)
-                .formColumnGroup()
-                .accessibilityIdentifier("portfolioAddPhotoButton")
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Button { showsPicker = true } label: { picker }
+                    .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: Radii.lg)
+                    .accessibilityIdentifier("portfolioAddPhotoButton")
+                if dropFailed {
+                    Text("Couldn't load that photo. Choose one under 10 MB, then try again.")
+                        .font(.system(size: PantopusTextStyle.small.size))
+                        .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("portfolioAddPhotoError")
+                }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .formColumnGroup()
 
             FormFieldGroup("Details") {
                 PantopusTextField(
@@ -339,6 +358,7 @@ private struct AddPortfolioItemSheet: View {
                                     .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                            .pointerLift(cornerRadius: Radii.pill)
                         }
                     }
                 }
@@ -352,6 +372,11 @@ private struct AddPortfolioItemSheet: View {
             guard let newValue else { return }
             selection = nil
             load(newValue)
+        }
+        .addsDroppedPhotos(limit: 1, enabled: !viewModel.isMutating, isAdding: $isAddingDrop) { photos, someFailed in
+            dropFailed = someFailed
+            guard let photo = photos.first else { return }
+            keep(photo.data, ext: photo.filename.map { ($0 as NSString).pathExtension }, mimeType: photo.mimeType)
         }
     }
 
@@ -379,7 +404,8 @@ private struct AddPortfolioItemSheet: View {
                 }
             }
         }
-        .frame(height: 140)
+        // Beside the fields on an iPad's card, about their height; over them on a phone as before.
+        .frame(height: isFittedCard ? 240 : 140)
     }
 
     private func submit() {
@@ -399,13 +425,15 @@ private struct AddPortfolioItemSheet: View {
         Task {
             let data = try? await item.loadTransferable(type: Data.self)
             let type = item.supportedContentTypes.first
-            let ext = type?.preferredFilenameExtension ?? "jpg"
-            await MainActor.run {
-                pickedData = data
-                pickedName = "portfolio-\(Int(Date().timeIntervalSince1970)).\(ext)"
-                pickedMime = type?.preferredMIMEType ?? "image/jpeg"
-            }
+            keep(data, ext: type?.preferredFilenameExtension, mimeType: type?.preferredMIMEType)
         }
+    }
+
+    private func keep(_ data: Data?, ext: String?, mimeType: String?) {
+        if data != nil { dropFailed = false }
+        pickedData = data
+        pickedName = "portfolio-\(Int(Date().timeIntervalSince1970)).\(ext ?? "jpg")"
+        pickedMime = mimeType ?? "image/jpeg"
     }
 }
 
@@ -452,6 +480,7 @@ public struct ProfileGigsSection: View {
                         ProfileGigCard(row: row)
                     }
                     .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: Radii.lg)
                     .accessibilityIdentifier("profileGigRow_\(row.id)")
                 }
             case let .error(message):
@@ -633,6 +662,7 @@ public struct ProfileGigReviewsSection: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("profileReviewsFilter_\(filter.rawValue)")
             }
             Spacer(minLength: Spacing.s0)
@@ -742,6 +772,7 @@ private struct GigReviewCard: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .disabled(review.reviewerId == nil)
 
                 Spacer(minLength: Spacing.s0)
@@ -781,6 +812,7 @@ private struct GigReviewCard: View {
                                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                            .pointerLift(cornerRadius: Radii.md)
                             .accessibilityLabel("Open review photo")
                         }
                     }
@@ -840,11 +872,13 @@ private struct ProfileMediaViewer: View {
                 Spacer()
                 Button(action: onClose) {
                     Icon(.x, size: 20, color: Theme.Color.appText)
+                        .pointerHighlightsIcon()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
             }
             .padding(Spacing.s4)
+            .closesOnEscape(perform: onClose)
 
             if let url {
                 CachedAsyncImage(url: url) { phase in

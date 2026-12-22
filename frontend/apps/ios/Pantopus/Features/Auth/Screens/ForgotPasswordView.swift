@@ -104,6 +104,7 @@ struct ForgotPasswordView: View {
                 }
                 .background(viewModel.canSubmit ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
                 .disabled(!viewModel.canSubmit)
                 .accessibilityIdentifier("forgotPasswordSubmitButton")
                 .accessibilityLabel(viewModel.isLoading ? "Sending reset link" : "Send reset link")
@@ -141,6 +142,7 @@ private struct ForgotPasswordTopBar: View {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                 }
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("forgotPasswordBackButton")
                 Spacer()

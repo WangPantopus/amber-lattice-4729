@@ -61,6 +61,7 @@ struct ProfilePieceSheet: View {
                     }
                 }
             }
+            .closesOnEscape(perform: onClose)
             .navigationDestination(item: $changing) { pieceId in
                 ProfilePieceEditor(start: .change(pieceId: pieceId)) { outcome in
                     changing = nil
@@ -337,7 +338,7 @@ private struct ProfilePieceGallery: View {
                 } else {
                     TabView(selection: $shown) {
                         ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                            Button { onOpen(index) } label: { picture(item) }
+                            Button { onOpen(index) } label: { picture(item).pointerCardHover(cornerRadius: 0) }
                                 .buttonStyle(.plain)
                                 .tag(index)
                                 .accessibilityLabel(spoken(item, index))
@@ -365,7 +366,7 @@ private struct ProfilePieceGallery: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: Spacing.s2) {
                             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                                Button { shown = index } label: { thumb(item, chosen: index == shown) }
+                                Button { shown = index } label: { thumb(item, chosen: index == shown).pointerLift(cornerRadius: 8) }
                                     .buttonStyle(.plain)
                                     .id(index)
                                     .accessibilityLabel(spoken(item, index))
@@ -489,6 +490,7 @@ private struct ProfilePieceAttachmentRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, detail].compactMap(\.self).joined(separator: ". "))
         .accessibilityHint(video ? "Plays it" : "Opens it")

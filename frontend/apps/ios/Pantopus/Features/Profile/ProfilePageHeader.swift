@@ -224,7 +224,7 @@ private struct ProfileTrustLine: View {
     var body: some View {
         if let onTap, facts.isVerifiedNeighbor {
             // A one-line row: the tap area grows to 44 pt without moving anything.
-            Button(action: onTap) { content.hitArea(vertical: 13) }
+            Button(action: onTap) { content.pointerHighlightsWords().hitArea(vertical: 13) }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(facts.spoken)
@@ -307,9 +307,7 @@ struct ProfileExpandableText: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
                 }
             if !isExpanded, fullHeight > shownHeight + 1 {
-                Button {
-                    isExpanded = true
-                } label: {
+                Button { isExpanded = true } label: {
                     Text("more")
                         .scaledFont(16, weight: .semibold)
                         .foregroundStyle(Theme.Color.primaryInk)
@@ -317,6 +315,7 @@ struct ProfileExpandableText: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityHidden(true)
                 .accessibilityIdentifier("publicProfileBioMore")
             }
@@ -404,7 +403,7 @@ struct ProfileActionButton: View {
 extension ProfileActionButton {
     /// The same look as a tappable button. VoiceOver reads `spoken`, or the title.
     func button(spoken: String? = nil, action: @escaping @MainActor () -> Void) -> some View {
-        Button(action: action) { self }
+        Button(action: action) { pointerLift(cornerRadius: Radii.lg) }
             .buttonStyle(.plain)
             .accessibilityLabel(spoken ?? title)
     }
@@ -461,6 +460,7 @@ struct ProfileTopBar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel(leading == .back ? "Back" : "Close")
                 .accessibilityIdentifier("publicProfileBack")
                 .backHiddenBesideList(when: leading == .back)
@@ -482,6 +482,7 @@ struct ProfileTopBar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel(moreLabel)
                 .accessibilityIdentifier("publicProfileMore")
             } else if title != nil {

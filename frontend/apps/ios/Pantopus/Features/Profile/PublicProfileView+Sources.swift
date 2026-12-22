@@ -322,6 +322,7 @@ extension PublicProfileView {
             Button("Disconnect", role: .destructive) { viewModel.showDisconnectConfirm = true }
         } label: {
             ProfileActionButton(title: "Connected", icon: .check, style: .secondary, showsChevron: true)
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -441,6 +442,7 @@ extension PublicProfileView {
                     Button("Close") { showSourcesPosts = false }
                 }
             }
+            .closesOnEscape { showSourcesPosts = false }
             .modifier(ProfilePostCardSurfaces(model: viewModel.postCards))
         }
     }

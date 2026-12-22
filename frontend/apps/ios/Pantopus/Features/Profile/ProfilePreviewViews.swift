@@ -172,6 +172,7 @@ struct ProfilePreviewMenu: View {
                             audienceRow(audience)
                         }
                         .buttonStyle(.plain)
+                        .pointerRowHover(cornerRadius: Radii.xl)
                         .accessibilityIdentifier("profilePreviewAs_\(audience.rawValue)")
                         if index < audiences.count - 1 {
                             Rectangle().fill(Theme.Color.appBorder).frame(height: 1).padding(.leading, 66)
@@ -193,6 +194,7 @@ struct ProfilePreviewMenu: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: 14)
                 .padding(.top, 14)
             }
             .padding(.horizontal, Spacing.s4)
@@ -200,6 +202,7 @@ struct ProfilePreviewMenu: View {
             .padding(.bottom, Spacing.s5)
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Cancel") { dismiss() }
         .accessibilityIdentifier("profilePreviewMenu")
     }
 
@@ -268,6 +271,7 @@ struct ProfilePreviewBanner: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("profilePreviewDone")
         }
         .padding(.vertical, Spacing.s2)
@@ -281,6 +285,7 @@ struct ProfilePreviewBanner: View {
         )
         .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s1)
+        .closesOnEscape("Done", perform: onDone)
         .accessibilityIdentifier("profilePreviewBanner")
     }
 

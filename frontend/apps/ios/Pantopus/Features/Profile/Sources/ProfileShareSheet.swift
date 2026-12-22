@@ -276,6 +276,7 @@ struct ProfileShareSheet: View {
                     .accessibilityLabel("Close")
                 }
             }
+            .closesOnEscape(enabled: model.saving.isEmpty, perform: onClose)
         }
         .task { await model.load() }
         .overlay(alignment: .bottom) {
@@ -334,6 +335,7 @@ struct ProfileShareSheet: View {
                 ProfileActionButton(title: "See it as a visitor", icon: .eye, style: .secondary)
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .padding(.top, Spacing.s3 + Spacing.s2)
             .accessibilityIdentifier("profileShareSeeAsVisitor")
             .padSectionColumn(.leading, order: 6, trimsTop: Spacing.s3)
@@ -366,6 +368,7 @@ struct ProfileShareSheet: View {
                         ProfileActionButton(title: "Pick a username", icon: .atSign)
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.lg)
                     .accessibilityIdentifier("profileSharePickUsername")
                 } else if let url = appURL {
                     let layout = typeSize.isAccessibilitySize

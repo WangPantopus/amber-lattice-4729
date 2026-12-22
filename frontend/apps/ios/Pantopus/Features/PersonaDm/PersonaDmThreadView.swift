@@ -18,6 +18,7 @@ public struct PersonaDmThreadView: View {
     private let onBack: @MainActor () -> Void
     private var onChanged: @MainActor () -> Void = {}
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @FocusState private var isTyping: Bool
     /// A bubble's widest on a big screen, where the whole width would make one very long line.
     @ScaledMetric(relativeTo: .callout) private var bubbleWidth: CGFloat = 560
 
@@ -71,6 +72,7 @@ public struct PersonaDmThreadView: View {
                         .frame(width: 40, height: 40)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("personaDmThreadBackButton")
             }
@@ -174,6 +176,7 @@ public struct PersonaDmThreadView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("personaDmThreadRetry")
             Spacer()
         }
@@ -293,7 +296,10 @@ public struct PersonaDmThreadView: View {
                     .padding(.horizontal, Spacing.s3)
                     .padding(.vertical, Spacing.s2)
                     .frame(minHeight: 40)
-                    .typesInFieldOnTap()
+                    .focused($isTyping)
+                    .typesInFieldOnTap($isTyping)
+                    // Esc on an iPad's keyboard leaves the text box, as in a chat.
+                    .closesOnEscape("Done", enabled: isTyping) { isTyping = false }
                     .background(Theme.Color.appSurface)
                     .overlay(
                         RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
@@ -320,7 +326,9 @@ public struct PersonaDmThreadView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .disabled(!viewModel.canSend)
+                .sendsOnCommandReturn(enabled: viewModel.canSend, isSending: viewModel.isSending) { Task { await viewModel.send() } }
                 .accessibilityLabel("Send message")
                 .accessibilityIdentifier("personaDmThreadSend")
             }

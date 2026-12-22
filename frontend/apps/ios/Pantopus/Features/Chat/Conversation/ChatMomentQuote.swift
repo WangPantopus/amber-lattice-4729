@@ -62,6 +62,7 @@ struct ChatMomentQuoteView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.md)
         // "Moment ended" opens nothing.
         .disabled(quote.ended || opening)
         .fullScreenCover(item: $watching) { session in

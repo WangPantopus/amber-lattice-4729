@@ -176,6 +176,7 @@ struct PublicProfileBroadcastCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityIdentifier("publicProfileBroadcastUnlock_\(post.id)")
             .accessibilityLabel("Subscribe to unlock \(unlockTierLabel) broadcast")
         }
@@ -595,6 +596,7 @@ struct PublicProfilePostsFeed: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .padding(.top, 18)
                 .accessibilityIdentifier(loadFailed ? "publicProfilePostsRetry" : "publicProfilePostsEmptyCTA")
             }
@@ -705,10 +707,10 @@ struct PublicProfilePostsFeed: View {
             }
             .padding(.horizontal, Spacing.s4)
             .frame(height: 40)
-            .background(emptyAccentColor)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .background(emptyAccentColor, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .padding(.top, Spacing.s4)
         .accessibilityLabel(emptyCTALabel)
         .accessibilityIdentifier(loadFailed ? "publicProfilePostsRetry" : "publicProfilePostsEmptyCTA")
@@ -844,6 +846,7 @@ struct LocalProfileTabStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlightsWords()
         .accessibilityLabel(count.map { "\(tab.label), \($0)" } ?? tab.label)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("publicProfileLocalTab_\(tab.rawValue)")

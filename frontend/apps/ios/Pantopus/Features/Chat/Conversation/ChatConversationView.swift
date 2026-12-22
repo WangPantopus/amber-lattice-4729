@@ -588,6 +588,9 @@ public struct ChatConversationView: View {
     @State private var timelineGeneration = 0
     /// Debug builds note missed frames while the thread is on screen.
     @State private var frameGapMonitor = ChatFrameGapMonitor()
+    /// Photos dropped on the conversation are on their way in: Send waits for them.
+    @State private var isAddingDrops = false
+    @Environment(\.appSceneID) private var sceneID
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -723,6 +726,7 @@ public struct ChatConversationView: View {
                         hasLandedAtLatest = false
                         Task { await viewModel.returnToLatest() }
                     }
+                    .pointerHighlightsWords()
                 }
                 .font(.footnote)
                 .padding(.horizontal, Spacing.s4)
@@ -765,7 +769,7 @@ public struct ChatConversationView: View {
                     ChatComposer(
                         text: text,
                         placeholder: composerPlaceholder,
-                        canSend: canSend && !isCreatorQuotaLocked,
+                        canSend: canSend && !isCreatorQuotaLocked && !isAddingDrops,
                         // The "−1" send-cost badge is a claim about the fan's
                         // quota — only shown once the allowance is known.
                         showsSendCost: mode == .fanThread && viewModel.fanEntitlement != nil && !isFanReplyLocked,
@@ -842,6 +846,7 @@ public struct ChatConversationView: View {
         .onAppear {
             frameGapMonitor.start()
             viewModel.presentationDidAppear()
+            viewModel.isInWindow(sceneID)
         }
         .onDisappear {
             frameGapMonitor.stop()
@@ -913,6 +918,7 @@ public struct ChatConversationView: View {
                     .presentationDetentsFittingContentOnIPad([.medium])
             }
         }
+        .modifier(ChatWindowInput(viewModel: viewModel, escape: escape, takesPhotos: takesPhotos, isAddingDrops: $isAddingDrops))
         // Over the conversation, not across it and the details beside it.
         .refreshFailureToast($viewModel.actionFailure)
         // Where the conversation has room (an iPad window, the open Duo sideways) the details open as a panel beside
@@ -1058,6 +1064,7 @@ public struct ChatConversationView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerCardHover(cornerRadius: Radii.lg)
             .padding(.horizontal, Spacing.s3)
             .padding(.top, Spacing.s2)
             .accessibilityLabel("Gig: \(context.title)")
@@ -1083,13 +1090,15 @@ public struct ChatConversationView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Dismiss notice")
             }
             .padding(.leading, Spacing.s3)
             .frame(minHeight: 44)
-            .background(Theme.Color.warningBg)
+            // Into the reading column's margins too, as the message box under it.
+            .background { Theme.Color.warningBg.ignoresSafeArea(edges: .horizontal).startsAtPanelEdge() }
             .overlay(alignment: .top) {
-                Rectangle().fill(Theme.Color.warningLight).frame(height: 1)
+                Rectangle().fill(Theme.Color.warningLight).frame(height: 1).startsAtPanelEdge()
             }
             .accessibilityIdentifier("chatSendLimitNotice")
         }
@@ -1156,6 +1165,28 @@ public struct ChatConversationView: View {
 
     private var isCreatorQuotaLocked: Bool {
         mode == .creatorThread && (resolvedCreatorContext.quota?.isMaxed ?? false)
+    }
+
+    /// What Esc puts away here, one thing at a time: the emoji, the messages picked, the reply or the edit (its words stay
+    /// in the box), then the details beside the conversation (not while a block is on its way: only they say when it
+    /// failed) or the Ask panel or sheet this is.
+    private var escape: ChatEscape? {
+        if emojiPickerPresented { return ChatEscape(title: "Close", whileTyping: true, perform: dismissComposerInput) }
+        if isSelecting { return ChatEscape(title: "Cancel", whileTyping: true, perform: exitSelection) }
+        if viewModel.replyingTo != nil || viewModel.editingMessageId != nil {
+            return ChatEscape(title: "Cancel", whileTyping: true) { viewModel.cancelMessageAction() }
+        }
+        if viewModel.isShowingDetails, !viewModel.isBlocking {
+            return ChatEscape(title: "Close") { viewModel.isShowingDetails = false }
+        }
+        if viewModel.aiTopic != nil { return ChatEscape(title: "Close", perform: onBack) }
+        return nil
+    }
+
+    /// The composer is up and open, so a photo dropped on the conversation can go with the next message.
+    private var takesPhotos: Bool {
+        !isSelecting && planContext?.closedNote == nil && viewModel.roomClosedNote == nil
+            && !isFanReplyLocked && !isCreatorQuotaLocked
     }
 
     @ViewBuilder private var actionBanner: some View {
@@ -1519,6 +1550,7 @@ public struct ChatConversationView: View {
                     .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: 14)
                 .accessibilityIdentifier("chatQuickChip_\(chip.id)")
             }
         }
@@ -1631,6 +1663,7 @@ extension ChatConversationView {
             .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: 14)
         .accessibilityLabel(card.question)
         .accessibilityIdentifier("chatAIPromptCard_\(card.id)")
     }
@@ -1664,6 +1697,7 @@ extension ChatConversationView {
                     .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: 14)
                 .accessibilityIdentifier("chatAIStarter_\(chip.id)")
             }
         }
@@ -2459,6 +2493,7 @@ extension ChatConversationView {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             Spacer()
         }
         .padding(.horizontal, Spacing.s6)
@@ -2567,6 +2602,7 @@ private struct FanMembershipStripe: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("chatFanManageMembership")
         }
         .padding(.leading, 14)
@@ -2618,6 +2654,7 @@ private struct FanQuotaGate: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("chatFanQuotaUpgrade")
         }
         .padding(.leading, 14)
@@ -2729,6 +2766,7 @@ private struct FanOpeners: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: Radii.lg)
                 .accessibilityIdentifier("chatFanOpener_\(opener.id)")
             }
         }
@@ -2779,12 +2817,14 @@ struct FanTierUpgradePromptSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityIdentifier("chatFanUpgradeConfirm")
         }
         .padding(.horizontal, Spacing.s5)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s6)
         .background(Theme.Color.appSurface)
+        .dismissesOnEscape()
         .accessibilityIdentifier("chatFanUpgradePromptSheet")
     }
 }
@@ -2841,6 +2881,7 @@ private struct ChatConversationHeader: View {
                         .hitArea(horizontal: 6, vertical: 6)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
             }
             identity
@@ -2853,7 +2894,7 @@ private struct ChatConversationHeader: View {
         .frame(height: mode == .creatorThread ? 64 : 56)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         // On an iPad the bar runs the window's width: Back in its top-left corner, the actions in its top-right.
         .topBarSpansWindow()
@@ -2865,6 +2906,7 @@ private struct ChatConversationHeader: View {
         if let onOpenProfile {
             Button(action: onOpenProfile) { identityContent }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityHint("Opens their profile")
         } else {
             identityContent
@@ -2984,6 +3026,7 @@ private struct ChatConversationHeader: View {
                         .hitArea(horizontal: 5, vertical: 5)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Conversation details")
             case .ai:
                 // A15.3 header actions: square-pen "New chat" then
@@ -2997,6 +3040,7 @@ private struct ChatConversationHeader: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .accessibilityLabel("New chat")
                     .accessibilityIdentifier("chatAINewChat")
                     Menu {
@@ -3010,6 +3054,7 @@ private struct ChatConversationHeader: View {
                         Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextStrong)
                             .frame(width: 34, height: 34)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .disabled(isDeletingAIChat)
                     .accessibilityLabel("More options")
@@ -3143,6 +3188,7 @@ private struct ChatCreatorAudienceStrip: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .padding(.horizontal, Spacing.s3)
         .padding(.top, 10)
         .accessibilityLabel("Open audience profile")
@@ -3331,6 +3377,7 @@ private struct CreatorUpgradeFanCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityIdentifier("chatCreatorUpgradeFanDismiss")
             // Enabled only once a creator→fan upgrade-offer endpoint
             // exists; there is none on the wire today.
@@ -3348,6 +3395,7 @@ private struct CreatorUpgradeFanCard: View {
                 .opacity(offer.canSendOffer ? 1 : 0.6)
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .disabled(!offer.canSendOffer)
             .accessibilityIdentifier("chatCreatorUpgradeFanSend")
         }
@@ -3597,6 +3645,7 @@ private struct ChatSelectionTopBar: View {
                     .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("chatSelectionCancel")
         }
         .padding(.horizontal, Spacing.s4)
@@ -3634,6 +3683,7 @@ private struct ChatSelectionDeleteBar: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(selectedCount == 0)
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
@@ -3731,6 +3781,7 @@ private struct ChatLinkPreviewCard: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityLabel("Link preview: \(metadata.title ?? metadata.description ?? metadata.site)")
         .accessibilityIdentifier("chatLinkPreview_\(metadata.url.absoluteString)")
     }
@@ -3801,6 +3852,7 @@ private struct ChatBubbleRow: View {
                     // A tap, not a button: the row stays one VoiceOver element, with the profile as a named action.
                     if let onOpenSender, !content.isContinuation {
                         ChatMiniAvatar(initials: initials, imageURL: content.senderAvatarURL)
+                            .pointerLift(cornerRadius: Radii.pill)
                             .hitArea(horizontal: 4, vertical: 11)
                             .onTapGesture(perform: onOpenSender)
                             .accessibilityIdentifier("chatSenderAvatar_\(content.id)")
@@ -3903,6 +3955,7 @@ private struct ChatBubbleRow: View {
                     .lineLimit(1)
                 if let onOpenSender {
                     label
+                        .pointerHighlightsWords()
                         .hitArea(vertical: 8)
                         .onTapGesture(perform: onOpenSender)
                         .padding(.bottom, 2)
@@ -4218,6 +4271,7 @@ private struct ChatBubbleRow: View {
                     photoBubble(url, moreCount: moreURLs.count)
                 }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: 18)
                 .accessibilityHint("Opens the photo full screen")
             } else {
                 photoBubble(url, moreCount: moreURLs.count)
@@ -4310,6 +4364,7 @@ private struct ChatBubbleRow: View {
                     attachmentFileRow(filename: filename, sizeLabel: sizeLabel)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityHint("Opens the file")
                 .accessibilityIdentifier("chatAttachmentOpen_\(content.id)")
             } else {
@@ -4389,6 +4444,7 @@ private struct ChatBubbleRow: View {
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityLabel("Upgrade to \(tier) to read")
             .accessibilityIdentifier("chatLockedUpgrade_\(content.id)")
         }
@@ -4444,6 +4500,7 @@ private struct ChatBubbleRow: View {
                     .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
             }
         }
         .accessibilityIdentifier("chatReactions_\(content.id)")
@@ -4578,6 +4635,7 @@ private struct ChatBubbleRow: View {
                         .frame(minHeight: 34)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .disabled(draft.pickup?.save == .saving)
                     .accessibilityIdentifier("chatAIDraftUse_\(draft.type)")
                 }
@@ -4728,6 +4786,7 @@ private struct ChatBubbleRow: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("chatRetry_\(content.id)")
                     case .refused:
                         Icon(.alertCircle, size: 11, color: Theme.Color.error)
@@ -4985,7 +5044,7 @@ private struct AttachmentStripView: View {
         }
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         .accessibilityIdentifier("chatAttachmentStrip")
     }
@@ -5017,6 +5076,7 @@ private struct AttachmentTile: View {
                         .frame(width: 18, height: 18)
                     Icon(.x, size: 11, strokeWidth: 3, color: Theme.Color.appTextInverse)
                 }
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44, alignment: .topTrailing)
                 .padding(.top, 3)
                 .padding(.trailing, 3)
@@ -5091,6 +5151,7 @@ private struct ChatComposer<AttachActions: View>: View {
     var onStop: @MainActor () -> Void = {}
     /// The keyboard's Send, held only weakly by the field's `.onSubmit`.
     @State private var returnKey = ChatComposerReturnKey()
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         // A15 `.composer` — [+ disc] → [input pill with trailing smile]
@@ -5100,6 +5161,7 @@ private struct ChatComposer<AttachActions: View>: View {
                 Icon(.plus, size: 19, strokeWidth: 2, color: Theme.Color.appTextStrong)
                     .frame(width: 36, height: 36)
                     .background(Theme.Color.appSurfaceSunken, in: Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -5129,6 +5191,7 @@ private struct ChatComposer<AttachActions: View>: View {
                 Button(action: onEmoji) {
                     Icon(isEmojiPickerPresented ? .keyboard : .smile, size: 17, color: Theme.Color.appTextMuted)
                         .frame(width: 24, height: 20)
+                        .pointerHighlightsIcon(reach: 6)
                         .hitArea(horizontal: 10, vertical: 12)
                 }
                 .buttonStyle(.plain)
@@ -5157,8 +5220,14 @@ private struct ChatComposer<AttachActions: View>: View {
         .padding(.bottom, Spacing.s4)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
+        .sendsOnCommandReturn(enabled: canSend && !isStreaming && takesCommandReturn, perform: onSend)
+    }
+
+    /// Not while another box is typed in: beside a post, the reply's is up with the Ask panel's, and either may have words.
+    private var takesCommandReturn: Bool {
+        composerFocused.wrappedValue || !TextEditingState.shared.isEditing(in: sceneID)
     }
 
     private var sendButton: some View {
@@ -5178,6 +5247,7 @@ private struct ChatComposer<AttachActions: View>: View {
                     radius: 8,
                     y: 3
                 )
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 if showsSendCost && canSend {
                     Text("-1")
@@ -5215,6 +5285,7 @@ private struct ChatComposer<AttachActions: View>: View {
                     .fill(Theme.Color.errorSolid)
                     .frame(width: 11, height: 11)
             }
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
@@ -5291,14 +5362,16 @@ private struct ChatComposerContextBanner: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Cancel message action")
         }
         .padding(.leading, Spacing.s3)
         .padding(.trailing, Spacing.s1)
         .frame(height: 50)
-        .background(barBackground)
+        // Into the reading column's margins too, as the message box under it.
+        .background { barBackground.ignoresSafeArea(edges: .horizontal).startsAtPanelEdge() }
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         .accessibilityIdentifier("chatComposerContext")
     }
@@ -5349,6 +5422,7 @@ private struct ChatTopicStrip: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
     }
 
     private func icon(for type: String) -> PantopusIcon {
@@ -5371,6 +5445,56 @@ enum ChatImageSniffer {
         if head.count >= 4, head[0] == 0x89, head[1] == 0x50, head[2] == 0x4E, head[3] == 0x47 { return ("image/png", "png") }
         if head.count >= 12, head[8] == 0x57, head[9] == 0x45, head[10] == 0x42, head[11] == 0x50 { return ("image/webp", "webp") }
         return nil
+    }
+}
+
+/// What Esc does in a conversation now.
+private struct ChatEscape {
+    let title: String
+    /// Also while words are typed. Else the first Esc leaves the text box.
+    var whileTyping = false
+    let perform: @MainActor () -> Void
+}
+
+/// What a conversation gets from the window it is in: which window that is, Esc from its keyboard, and the photos
+/// dropped on it from another app or window of an iPad, which go with the next message as ones from the + menu do.
+private struct ChatWindowInput: ViewModifier {
+    let viewModel: ChatConversationViewModel
+    let escape: ChatEscape?
+    let takesPhotos: Bool
+    @Binding var isAddingDrops: Bool
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content
+            // Five to a message.
+            .addsDroppedPhotos(
+                limit: max(0, 5 - viewModel.queuedAttachments.count),
+                enabled: takesPhotos,
+                isAdding: $isAddingDrops,
+                add: add
+            )
+            .closesOnEscape(escape?.title ?? "Done", enabled: escape != nil || TextEditingState.shared.isEditing(in: sceneID)) {
+                if let escape, escape.whileTyping || !TextEditingState.shared.isEditing(in: sceneID) {
+                    escape.perform()
+                } else {
+                    Keyboard.close()
+                }
+            }
+            // The window wasn't known yet when the conversation came up.
+            .onChange(of: sceneID) { _, id in viewModel.isInWindow(id) }
+    }
+
+    private func add(_ photos: [PulseComposePhoto], someFailed: Bool) {
+        for photo in photos {
+            viewModel.queueAttachment(
+                kind: .image,
+                filename: photo.filename ?? "photo.jpg",
+                mimeType: photo.mimeType ?? "image/jpeg",
+                data: photo.data
+            )
+        }
+        if someFailed { viewModel.actionFailure = "Couldn't load some photos. Choose photos under 10 MB, then try again." }
     }
 }
 

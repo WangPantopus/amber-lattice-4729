@@ -204,10 +204,15 @@ extension EditProfileView {
                     .frame(minHeight: 44)
                     .background(Theme.Color.primary100)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .disabled(neighbors.busy != nil || neighbors.loaded == nil)
             .accessibilityLabel(hasPhoto ? "Change the photo others see" : "Add the photo others see")
             .accessibilityIdentifier("editProfileNeighborPhoto")
+        }
+        .addsDroppedPhotos(limit: 1, enabled: neighbors.busy == nil && neighbors.loaded != nil) { photos, _ in
+            let isPNG = photos.first?.mimeType == "image/png"
+            uploadNeighborPhoto(isPNG: isPNG) { photos.first?.data }
         }
     }
 
@@ -232,13 +237,17 @@ extension EditProfileView {
     }
 
     func uploadNeighborPhoto(_ item: PhotosPickerItem) {
-        let isPNG = item.supportedContentTypes.contains { $0.conforms(to: .png) }
+        uploadNeighborPhoto(isPNG: item.supportedContentTypes.contains { $0.conforms(to: .png) }) {
+            try? await item.loadTransferable(type: Data.self)
+        }
+    }
+
+    private func uploadNeighborPhoto(isPNG: Bool, data: @escaping @MainActor () async -> Data?) {
         let mimeType = isPNG ? "image/png" : "image/jpeg"
         let filename = "profile-\(Int(Date().timeIntervalSince1970)).\(isPNG ? "png" : "jpg")"
         let neighbors = viewModel.neighbors
         Task {
-            let data = try? await item.loadTransferable(type: Data.self)
-            await neighbors.uploadPhoto(data, filename: filename, mimeType: mimeType)
+            await neighbors.uploadPhoto(data(), filename: filename, mimeType: mimeType)
         }
     }
 
@@ -295,6 +304,7 @@ extension EditProfileView {
             EditProfilePlaceRowLabel(row: row, opens: action != nil)
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
         .disabled(action == nil)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(row.identifier)
