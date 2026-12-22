@@ -23,6 +23,8 @@ public struct BusinessInboxView: View {
     @State private var openedPost: BusinessInboxOpened?
     /// A conversation or a post was listed since the inbox was opened.
     @State private var hasHadRows = false
+    /// The last answer had none; kept while the other section, or the same one again, is read.
+    @State private var hadNone = false
     @Environment(\.openBeside) private var openBeside
 
     private let onBack: @MainActor () -> Void
@@ -380,7 +382,7 @@ private extension BusinessInboxView {
     /// Nothing to pick so far, in either section: the note has the page to itself. The first row brings the two sides,
     /// and they stay.
     var isNew: Bool {
-        !hasRows && !hasHadRows
+        !hasHadRows && (viewModel.state == .loading ? hadNone : !hasRows)
     }
 
     /// The post beside the list was answered or changed on its own page: its card follows.
@@ -410,8 +412,10 @@ private extension BusinessInboxView {
             hasHadRows = true
             if let openedPost, !mentions.contains(where: { $0.id == openedPost.id }) { self.openedPost = nil }
         case .empty:
+            hadNone = true
             if viewModel.section == .messages { openedRoom = nil } else { openedPost = nil }
         case .error:
+            hadNone = true
             // For the conversations: this member may not read them any more. For the posts: only that they weren't read.
             if viewModel.section == .messages { openedRoom = nil }
         }
