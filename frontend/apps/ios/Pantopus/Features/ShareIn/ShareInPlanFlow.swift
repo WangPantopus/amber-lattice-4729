@@ -15,6 +15,7 @@ import SwiftUI
 
 struct ShareInPlanFlow: View {
     private let attachments: [ChatQueuedAttachment]
+    private let firstFrames: [String: UIImage]
     private let text: String
     private let onClose: @MainActor () -> Void
 
@@ -29,22 +30,38 @@ struct ShareInPlanFlow: View {
     @State private var beside: ShareInChatRoute
     @State private var planBeside: String?
 
-    init(attachments: [ChatQueuedAttachment], text: String, onClose: @escaping @MainActor () -> Void) {
+    init(
+        attachments: [ChatQueuedAttachment],
+        firstFrames: [String: UIImage],
+        text: String,
+        onClose: @escaping @MainActor () -> Void
+    ) {
         self.attachments = attachments
+        self.firstFrames = firstFrames
         self.text = text
         self.onClose = onClose
-        _beside = State(initialValue: ShareInChatRoute(attachments: attachments, text: text, roomId: nil))
+        _beside = State(initialValue: ShareInChatRoute(
+            attachments: attachments,
+            firstFrames: firstFrames,
+            text: text,
+            roomId: nil
+        ))
     }
 
     var body: some View {
         Group {
             if let roomId {
-                ShareInChatFlow(attachments: attachments, text: text, roomId: roomId, onClose: onClose)
+                ShareInChatFlow(
+                    attachments: attachments,
+                    firstFrames: firstFrames,
+                    text: text,
+                    roomId: roomId,
+                    onClose: onClose
+                )
             } else if WideLayout.mayBeBigScreen {
                 ShareInPickerBesideChat(
                     route: beside,
-                    note: "Pick a plan to open its chat here.",
-                    hasRows: plans.map { !$0.isEmpty } ?? !failed
+                    note: plans.map { !$0.isEmpty } ?? !failed ? "Pick a plan to open its chat here." : nil
                 ) { picker }
             } else {
                 picker
