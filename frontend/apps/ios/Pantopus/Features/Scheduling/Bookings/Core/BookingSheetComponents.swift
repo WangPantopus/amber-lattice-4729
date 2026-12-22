@@ -21,6 +21,38 @@ struct SheetTitle: View {
     }
 }
 
+extension View {
+    /// A sheet's title with a ✕ at its end, on a big screen only: the card stays open there while words are typed in it
+    /// (`keepsTypedWords`), so it needs a way out of its own. On a phone the title is as it was and the sheet is pulled down.
+    func closesSheetAtCorner() -> some View {
+        modifier(SheetCloseCorner())
+    }
+}
+
+private struct SheetCloseCorner: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        if WideLayout.isBigScreen {
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                content.frame(maxWidth: .infinity, alignment: .leading)
+                Button { dismiss() } label: {
+                    Icon(.x, size: 16, color: Theme.Color.appTextStrong)
+                        .frame(width: 28, height: 28)
+                        .background(Theme.Color.appSurfaceSunken, in: Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
+                        .hitArea(horizontal: Spacing.s2, vertical: Spacing.s2)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("scheduling.sheet.close")
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// Requester / attendee summary card with a verified pillar avatar.
 struct BookingRequesterCard: View {
     let booking: BookingDTO

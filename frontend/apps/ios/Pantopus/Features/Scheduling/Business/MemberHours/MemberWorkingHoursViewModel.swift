@@ -53,6 +53,8 @@ final class MemberWorkingHoursViewModel {
 
     private(set) var phase: Phase = .loading
     private(set) var days: [DayHours] = []
+    /// The week as it is saved.
+    private var savedDays: [DayHours] = []
     private(set) var scheduleId: String?
     var timezoneId: String = SchedulingTime.deviceTimeZoneIdentifier
     private var loadedTimezone: String = SchedulingTime.deviceTimeZoneIdentifier
@@ -79,6 +81,11 @@ final class MemberWorkingHoursViewModel {
         case .editSelf: "My booking hours"
         case let .readOnly(name): "\(name)'s booking hours"
         }
+    }
+
+    /// Nothing here differs from what is saved.
+    var isUntouched: Bool {
+        isReadOnly || (days == savedDays && timezoneId == loadedTimezone)
     }
 
     var formValid: Bool {
@@ -116,6 +123,7 @@ final class MemberWorkingHoursViewModel {
             timezoneId = schedule.timezone ?? SchedulingTime.deviceTimeZoneIdentifier
             loadedTimezone = timezoneId
             days = Self.buildDays(from: response.rules.filter { $0.scheduleId == schedule.id })
+            savedDays = days
             upcomingException = Self.nextException(response.overrides.filter { $0.scheduleId == schedule.id })
             phase = .ready
         } catch let error as SchedulingError {
@@ -191,6 +199,7 @@ final class MemberWorkingHoursViewModel {
                 SchedulingEndpoints.setRules(scheduleId: scheduleId, RulesRequest(rules: rules)),
                 as: RulesResponse.self
             )
+            savedDays = days
         } catch let error as SchedulingError {
             saveError = error.userMessage ?? "Couldn't save your hours. Try again."
             return false

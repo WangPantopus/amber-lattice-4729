@@ -31,12 +31,18 @@ struct DefaultRemindersView: View {
         onClose?() ?? dismiss()
     }
 
+    /// On a big screen neither Esc nor a tap beside the card drops what was changed; the ✕ does.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && model.isTouched
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
             AutoSheetHeader(
                 title: "Default reminders",
                 subhead: "Times come from each event you own. Per-event overrides stay.",
                 spansWindow: true,
+                escCloses: !holdsChanges,
                 onClose: close
             )
             content
@@ -44,6 +50,7 @@ struct DefaultRemindersView: View {
         .background(Theme.Color.appBg)
         .wideColumnsScreen()
         .navigationBarBackButtonHidden(true)
+        .keepsTypedWords(holdsChanges)
         .overlay(alignment: .bottom) { savedToast.besideFold() }
         .task { await model.load() }
         .accessibilityIdentifier("scheduling.reminders")

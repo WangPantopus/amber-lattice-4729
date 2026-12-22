@@ -54,6 +54,9 @@ final class RoundRobinAssignmentViewModel {
     private(set) var phase: Phase = .loading
     var selectedRule: Rule = .balanced
     private(set) var picks: [Pick] = []
+    /// The rule and the members as they are saved.
+    private var savedRule: Rule = .balanced
+    private var savedPicks: [Pick] = []
     private(set) var isSaving = false
     private(set) var saveError: String?
 
@@ -61,6 +64,11 @@ final class RoundRobinAssignmentViewModel {
 
     var checkedCount: Int {
         picks.filter(\.checked).count
+    }
+
+    /// Nothing here differs from what is saved.
+    var isUntouched: Bool {
+        selectedRule == savedRule && picks == savedPicks
     }
 
     var doneDisabled: Bool {
@@ -112,6 +120,8 @@ final class RoundRobinAssignmentViewModel {
                 ))
             }
             selectedRule = Self.inferRule(pool.assignees)
+            savedRule = selectedRule
+            savedPicks = picks
             phase = .ready
         } catch let error as SchedulingError {
             phase = .error(error.userMessage ?? "Couldn't load assignment.")
