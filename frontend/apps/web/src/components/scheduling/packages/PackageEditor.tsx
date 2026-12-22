@@ -49,6 +49,7 @@ import {
   ToggleRow,
 } from "@/components/scheduling/packages/ui";
 import PaidFeatureGate from "@/components/scheduling/packages/PaidFeatureGate";
+import { useCatalogLocked } from "@/components/scheduling/business/useCatalogLocked";
 
 const BASE = "/app/scheduling/packages";
 
@@ -62,10 +63,16 @@ export default function PackageEditor({
   const router = useOwnerRouter();
   const pillar = pillarForOwner(owner.ownerType);
   const isNew = id === "new";
+  // Without the right to change packages: the list, which says so, instead of a whole form the server refuses at the end.
+  const locked = useCatalogLocked(owner);
+  useEffect(() => {
+    if (locked) router.replace(BASE);
+  }, [locked, router]);
 
-  const [phase, setPhase] = useState<"loading" | "error" | "ready">(
+  const [read, setPhase] = useState<"loading" | "error" | "ready">(
     isNew ? "ready" : "loading",
   );
+  const phase = locked ? "loading" : read;
   const [form, setForm] = useState<PackageFormValues>(defaultPackageForm());
   const [eventTypes, setEventTypes] = useState<EventType[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});

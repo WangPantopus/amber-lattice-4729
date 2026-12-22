@@ -2269,16 +2269,23 @@ export default function ReinventedPulse() {
   };
 
   // The place searched, as a pill with ✕: in the top line by the scope pill, and at the top of the list.
+  const placeHere = view === 'pulse' && reach === 'around' ? searched : null;
+  const placeTown = placeHere?.label.split(',')[0];
+  const putPlaceAway = placeHere && (
+    <button type="button" className="rp-place-x" aria-label={`Stop showing ${placeHere.label}`} onClick={() => clearSearched(true)}>
+      <X size={13} aria-hidden />
+    </button>
+  );
   const placePill = (className: string) =>
-    searched && view === 'pulse' && reach === 'around' ? (
+    placeHere ? (
       <p className={className} role="status">
         <MapPin size={13} aria-hidden />
-        <span>{searched.label.split(',')[0]}</span>
-        <button type="button" aria-label={`Stop showing ${searched.label}`} onClick={() => clearSearched(true)}>
-          <X size={13} aria-hidden />
-        </button>
+        <span>{placeTown}</span>
+        {putPlaceAway}
       </p>
     ) : null;
+  // At a phone's width the line has room for one pill: the place's, whose pin and name open the dial.
+  const onePill = phoneTop && !!placeHere;
 
   // From the lens or an answer to another page: Back finds the map, the list and the answer as they were.
   const leaveFor = (href: string) => {
@@ -2309,7 +2316,7 @@ export default function ReinventedPulse() {
           <Menu size={18} aria-hidden />
         </button>
       )}
-      <div className="rp-scope-wrap">
+      <div className="rp-scope-wrap" data-place={onePill || undefined}>
         <button
           type="button"
           className="rp-scope"
@@ -2320,14 +2327,14 @@ export default function ReinventedPulse() {
             setScopeOpen((o) => !o);
           }}
         >
-          <span className="rp-scope-dot" data-reach={reach} aria-hidden />
-          {/* At a phone's width the place searched stands in for the name (the line has room for one of them). */}
-          {phoneTop && searched && view === 'pulse' && reach === 'around' ? <span className="sr-only">{placeName}</span> : <strong>{placeName}</strong>}
+          {onePill ? <MapPin size={13} aria-hidden /> : <span className="rp-scope-dot" data-reach={reach} aria-hidden />}
+          <strong>{onePill ? placeTown : placeName}</strong>
           {!phoneTop && (
             <span className="rp-scope-reach">{reach === 'around' && miles < 25 ? `${REACH_NAMES.around} · ${miles} mi` : REACH_NAMES[reach]}</span>
           )}
-          <ChevronDown size={phoneTop ? 12 : 14} aria-hidden />
+          {!onePill && <ChevronDown size={phoneTop ? 12 : 14} aria-hidden />}
         </button>
+        {onePill && putPlaceAway}
         {scopeOpen && (
           <ReachDial
             reach={reach}
@@ -2348,7 +2355,7 @@ export default function ReinventedPulse() {
           />
         )}
       </div>
-      {placePill('rp-place-pill')}
+      {!onePill && placePill('rp-place-pill')}
 
       {/* At a phone's width the line also holds the menu, the bell and Messages: Map | Atlas draws as two small icons there so
           the place pill keeps the town's name readable (LEAD-7's look, 08:39). */}
