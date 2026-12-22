@@ -19,11 +19,18 @@ struct SourcesSheets: ViewModifier {
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// The month a card opens for. A window that got wide enough moves it beside its chart: the card goes, the month
+    /// stays.
+    private var monthInCard: Binding<ProfileRingMonth?> {
+        Binding(
+            get: { page.monthIsBesideChart ? nil : page.openedMonth },
+            set: { if $0 == nil, !page.monthIsBesideChart { page.closeMonth() } }
+        )
+    }
+
     func body(content body: Content) -> some View {
         body
-            .sheet(
-                item: Binding(get: { page.openedMonth }, set: { if $0 == nil { page.closeMonth() } })
-            ) { _ in
+            .sheet(item: monthInCard) { _ in
                 ProfileMonthSheet(model: page, firstName: content.header.firstName) { link in
                     page.closeMonth()
                     view.openSourcesLink(link, payload: payload, page: page)

@@ -270,6 +270,8 @@ private struct AssistantMemoryEditor: View {
     @State private var error: String?
     @State private var isSaving = false
     @FocusState private var focused: Bool
+    /// The bar, a fact of five lines, its count and the note: an iPad's card can't read it through the stack.
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 290
 
     init(row: AssistantMemoryViewModel.Row, onSave: @escaping (String) async -> String?) {
         self.row = row
@@ -340,6 +342,7 @@ private struct AssistantMemoryEditor: View {
                 }
             }
         }
+        .frame(idealHeight: formHeight)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .onAppear { focused = true }
         .onChange(of: text) { _, _ in error = nil }
