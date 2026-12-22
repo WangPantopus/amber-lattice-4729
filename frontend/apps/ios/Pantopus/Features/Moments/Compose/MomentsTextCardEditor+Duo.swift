@@ -122,7 +122,8 @@ extension MomentsTextCardEditor {
                         .offset(x: column.minX, y: column.minY + 210)
                     MomentsModeTabs(model: model)
                         .frame(width: column.width)
-                        .offset(x: column.minX, y: column.minY + 328)
+                        // With Moment | Post under them (48 pt) both stay above the keyboard, as the tabs alone do.
+                        .offset(x: column.minX, y: column.minY + (postUnderTabs ? 272 : 328))
                 }
             }
             .ignoresSafeArea()

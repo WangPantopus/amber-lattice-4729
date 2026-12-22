@@ -102,6 +102,22 @@ extension MomentsDuoScreen {
         guard let fold else { return WideLayout.minimumColumn }
         return max(size.width - insets.trailing - fold.maxX, 0)
     }
+
+    /// The library's photos on the open Duo held sideways: as many as fit up to its fold (four), and as many of that size
+    /// past it (three), so that none lies on the fold and none changes size when the Duo is half folded or the picked
+    /// ones take the half past it. Nil on any other screen.
+    @MainActor var libraryColumns: [GridItem]? {
+        guard pose.isWide, let fold else { return nil }
+        let gap: CGFloat = 2
+        let half = fold.minX - insets.leading
+        let before = max(Int((half + gap) / (104 + gap)), 1)
+        let side = ((half - gap * CGFloat(before - 1)) / CGFloat(before)).rounded(.down)
+        let after = max(Int((libraryPicksWidth + gap) / (side + gap)), 0)
+        let overFold = fold.maxX - insets.leading - CGFloat(before) * side - gap * CGFloat(before - 1)
+        return (0..<(before + after)).map { index in
+            GridItem(.fixed(side), spacing: index == before - 1 ? max(overFold, gap) : gap)
+        }
+    }
 }
 
 /// "Next · 3": on to the first one's Post sheet.

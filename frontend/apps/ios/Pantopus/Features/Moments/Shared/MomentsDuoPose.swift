@@ -129,6 +129,13 @@ struct MomentsDuoScreen: Equatable {
         CGRect(x: 0, y: 0, width: fold?.minX ?? size.width / 2, height: size.height)
     }
 
+    /// Half folded like a book: how far in the controls centred under a whole-screen page start, so they stand past the
+    /// fold, in the half that has the camera's and the text card's; 0 in every other pose.
+    var pastFold: CGFloat {
+        guard pose == .wide(book: true), let fold else { return 0 }
+        return max(fold.maxX - insets.leading, 0)
+    }
+
     /// Where the map's top row sits from the screen's top (☰, the area and chat): 12 pt closed and open sideways,
     /// where nothing is above it (boards C1, O1); upright beside the clock corner, level with the clock (board U1).
     var topRowTop: CGFloat? {
