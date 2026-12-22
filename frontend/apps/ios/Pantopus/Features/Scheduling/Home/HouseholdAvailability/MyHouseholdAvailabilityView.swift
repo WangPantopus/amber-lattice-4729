@@ -368,6 +368,7 @@ private struct GreenSwitch: View {
     }
 }
 
+/// Quiet hours. It opens nothing yet, so it stays flat under the pointer.
 private struct DisclosureRow: View {
     let icon: PantopusIcon
     let label: String
@@ -394,8 +395,6 @@ private struct DisclosureRow: View {
                 .contentShape(Rectangle())
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, 11)
-                .clickTakesAll()
-                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("householdAvailability_quietHours")
