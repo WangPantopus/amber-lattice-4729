@@ -190,6 +190,13 @@ enum EditBusinessPageMapper {
         )
     }
 
+    /// The categories in the Category field, as "Café · Bakery".
+    static func categories(_ text: String) -> [String] {
+        text.split(separator: "·")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
     static func normalizeWebsite(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
@@ -273,14 +280,21 @@ enum EditBusinessPageMapper {
     }
 
     static func hoursPayload(from state: EditBusinessPageHoursState) -> [SetBusinessHoursDayRequest]? {
-        let rows: [EditBusinessPageHoursRow] = switch state {
-        case let .rows(list, _): list
-        case let .quickApply(list): list
-        }
-        guard rows.contains(where: \.isDirty) else { return nil }
+        guard hoursRows(in: state).contains(where: \.isDirty) else { return nil }
+        let payload = savedWeek(from: state)
+        return payload.isEmpty ? nil : payload
+    }
 
+    private static func hoursRows(in state: EditBusinessPageHoursState) -> [EditBusinessPageHoursRow] {
+        switch state {
+        case let .rows(rows, _), let .quickApply(rows): rows
+        }
+    }
+
+    /// The week as a save sends it, and as the page then lists it: a day nobody has set isn't in it.
+    static func savedWeek(from state: EditBusinessPageHoursState) -> [SetBusinessHoursDayRequest] {
         var payload: [SetBusinessHoursDayRequest] = []
-        for row in rows {
+        for row in hoursRows(in: state) {
             guard let index = dayLabels.firstIndex(of: row.dayLabel) ?? Int(row.id) else { continue }
             if !row.isDirty, let source = row.source {
                 payload.append(.init(
@@ -305,7 +319,7 @@ enum EditBusinessPageMapper {
                 }
             }
         }
-        return payload.isEmpty ? nil : payload
+        return payload
     }
 
     static func mapHours(_ hours: [BusinessHoursDTO]) -> EditBusinessPageHoursState {

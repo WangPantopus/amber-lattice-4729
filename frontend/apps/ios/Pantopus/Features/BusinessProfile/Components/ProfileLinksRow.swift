@@ -29,10 +29,15 @@ struct BusinessProfileLinks {
 
     /// The owner's preview of the page: what a customer is offered, doing nothing.
     static func preview(of content: BusinessProfileContent) -> BusinessProfileLinks {
+        preview(hasWebsite: content.websiteURL != nil, namesCategories: !content.allCategories.isEmpty)
+    }
+
+    /// The same for a page still being filled in.
+    static func preview(hasWebsite: Bool, namesCategories: Bool) -> BusinessProfileLinks {
         var links = BusinessProfileLinks()
         links.onFollow = {}
-        if content.websiteURL != nil { links.onWebsite = {} }
-        if !content.allCategories.isEmpty { links.onEndorse = {} }
+        if hasWebsite { links.onWebsite = {} }
+        if namesCategories { links.onEndorse = {} }
         return links
     }
 }

@@ -12,6 +12,9 @@ import SwiftUI
 
 @MainActor
 struct ServicesList: View {
+    /// How many a page shows before "See all".
+    static let shownFirst = 5
+
     let services: [BusinessServiceRow]
     /// "Ask for a quote" on a service; nil where nothing can be asked (the owner's preview).
     var onAskQuote: (@MainActor (BusinessServiceRow) -> Void)?

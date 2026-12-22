@@ -582,9 +582,6 @@ private struct BusinessProfileSections: View {
     /// Every service shows, past the first few.
     @State private var showsAllServices = false
 
-    /// How many services show before "See all".
-    private static let servicesShown = 5
-
     /// Over the first section.
     private static let topGap: CGFloat = 14
 
@@ -720,7 +717,7 @@ private struct BusinessProfileSections: View {
 
     @ViewBuilder private var servicesList: some View {
         let total = content.services.count
-        let hidesSome = total > Self.servicesShown
+        let hidesSome = total > ServicesList.shownFirst
         BizSectionHeader(
             title: "Services",
             seeAll: hidesSome ? (showsAllServices ? "Show fewer" : "See all \(total)") : nil
@@ -733,7 +730,8 @@ private struct BusinessProfileSections: View {
             )
         } else {
             ServicesList(
-                services: hidesSome && !showsAllServices ? Array(content.services.prefix(Self.servicesShown)) : content.services,
+                services: hidesSome && !showsAllServices
+                    ? Array(content.services.prefix(ServicesList.shownFirst)) : content.services,
                 onAskQuote: { onAskQuote($0) },
                 onBook: onBookService
             )

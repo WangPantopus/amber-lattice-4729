@@ -22,7 +22,7 @@ struct BusinessClaimPreview: View {
                 ClaimRecordCard(candidate: candidate)
             }
         } else {
-            BusinessPagePreview(title: title, page: model.pageSoFar)
+            BusinessPagePreview(title: title, page: model.pageSoFar, stage: model.step)
         }
     }
 

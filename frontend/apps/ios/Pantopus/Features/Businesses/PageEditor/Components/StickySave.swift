@@ -118,6 +118,9 @@ public struct EditBusinessStickySave: View {
                     .accessibilityIdentifier("editBusinessPage.publish")
                 }
             }
+            // On a big screen the buttons stay near each other, off a half-folded Duo's crease.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, 10)
             .padding(.bottom, 22)

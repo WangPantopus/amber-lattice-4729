@@ -218,26 +218,11 @@ public struct EditBusinessPageView: View {
                     rightEnabled: false,
                     onBack: onBack
                 ) {}
-                // Hand-rolled shimmer mirroring the loaded geometry — strip,
-                // banner, two section placeholders. Never a screen-level
-                // `ProgressView` per the iOS state-rule.
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        Shimmer(height: 32, cornerRadius: 0)
-                        Shimmer(height: 140, cornerRadius: Radii.lg)
-                            .padding(.horizontal, Spacing.s4)
-                        Shimmer(height: 24, cornerRadius: Radii.sm)
-                            .frame(width: 180)
-                            .padding(.horizontal, Spacing.s4)
-                        Shimmer(height: 88, cornerRadius: Radii.md)
-                            .padding(.horizontal, Spacing.s4)
-                        Shimmer(height: 24, cornerRadius: Radii.sm)
-                            .frame(width: 120)
-                            .padding(.horizontal, Spacing.s4)
-                        Shimmer(height: 240, cornerRadius: Radii.lg)
-                            .padding(.horizontal, Spacing.s4)
-                    }
-                    .padding(.top, Spacing.s4)
+                // Nothing is typed or scrolled yet for a fold to lose, so the shape follows the screen.
+                if WideLayout.isBigScreen {
+                    EditBusinessPageLoading()
+                } else {
+                    loadingShape
                 }
             }
             .accessibilityIdentifier("editBusinessPage.loading")
@@ -276,6 +261,7 @@ public struct EditBusinessPageView: View {
                 onUnpublish: unpublishAction,
                 onCloseBusiness: closeBusinessAction
             )
+            .livePreview(over: viewModel.rest)
             .disabled(viewModel.hasInFlightOperation)
         case .empty:
             VStack(spacing: Spacing.s0) {
@@ -315,6 +301,30 @@ public struct EditBusinessPageView: View {
                 .frame(maxHeight: .infinity)
             }
             .accessibilityIdentifier("editBusinessPage.error")
+        }
+    }
+
+    /// Hand-rolled shimmer mirroring the loaded geometry — strip, banner, two
+    /// section placeholders. Never a screen-level `ProgressView` per the iOS
+    /// state-rule.
+    private var loadingShape: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Shimmer(height: 32, cornerRadius: 0)
+                Shimmer(height: 140, cornerRadius: Radii.lg)
+                    .padding(.horizontal, Spacing.s4)
+                Shimmer(height: 24, cornerRadius: Radii.sm)
+                    .frame(width: 180)
+                    .padding(.horizontal, Spacing.s4)
+                Shimmer(height: 88, cornerRadius: Radii.md)
+                    .padding(.horizontal, Spacing.s4)
+                Shimmer(height: 24, cornerRadius: Radii.sm)
+                    .frame(width: 120)
+                    .padding(.horizontal, Spacing.s4)
+                Shimmer(height: 240, cornerRadius: Radii.lg)
+                    .padding(.horizontal, Spacing.s4)
+            }
+            .padding(.top, Spacing.s4)
         }
     }
 
@@ -361,6 +371,8 @@ public struct EditBusinessPageLoadedView: View {
     public let onUnpublish: (@MainActor () -> Void)?
     /// Owner only; nil hides the Close business section.
     public let onCloseBusiness: (@MainActor () -> Void)?
+    /// What the page beside the fields shows that isn't edited here; nil shows the fields alone (`livePreview(over:)`).
+    private var rest: EditBusinessPageRest?
 
     public init(
         content: EditBusinessPageContent,
@@ -434,82 +446,20 @@ public struct EditBusinessPageLoadedView: View {
                 onRight: onPreview
             )
             stripUnderTopBar
-            ScrollView {
-                // On a wide window: who the business is (pictures, name, description) and how to reach it (contact,
-                // location) in one column, its hours, services and the page's state beside them. Elsewhere one column,
-                // in this order, as on a phone.
-                WideColumns {
-                    EditBusinessBannerLogoEditor(
-                        banner: content.banner,
-                        logo: content.logo,
-                        uploading: uploadingMedia,
-                        onPick: onPickMedia
-                    )
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, Spacing.s4)
-                    .placeColumn(.leading, order: 0)
-
-                    nameAndTaglineSection
-                        .disabled(!canEditProfile)
-                        .sectionGap(.leading, order: 1)
-                    descriptionSection
-                        .disabled(!canEditProfile)
-                        .sectionGap(.leading, order: 2)
-                    // Beside the pictures it starts level with them.
-                    hoursSection
-                        .padding(.top, Spacing.s5)
-                        .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5 - Spacing.s4)
-                    servicesSection
-                        .sectionGap(.trailing, order: 4)
-                    // No gallery backend yet: the Gallery section only held add
-                    // tiles that did nothing, so it stays hidden until one exists.
-                    contactSection
-                        .disabled(!canEditProfile)
-                        .sectionGap(.leading, order: 5)
-                    locationSection
-                        .disabled(!canEditProfile || !canEditLocation)
-                        .sectionGap(.leading, order: 6)
-                    if let onUnpublish {
-                        unpublishSection(onUnpublish)
-                            .sectionGap(.trailing, order: 7)
-                    }
-                    if let onCloseBusiness {
-                        closeBusinessSection(onCloseBusiness)
-                            .sectionGap(.trailing, order: 8)
+            // Picked by device, which a fold doesn't change: what is typed stays, and the form its place.
+            if let rest, WideLayout.mayBeBigScreen {
+                EditBusinessPageBeside {
+                    AnyView(pageBeside(over: rest))
+                } fields: {
+                    VStack(spacing: Spacing.s0) {
+                        form
+                        footer
                     }
                 }
+            } else {
+                form
+                footer
             }
-            // On a window that holds two columns the editor takes the window's whole width (`WideColumns`).
-            .wideColumnsScreen()
-            .contentMargins(.bottom, Spacing.s4, for: .scrollContent)
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg)
-            if let accessMessage {
-                HStack(spacing: Spacing.s3) {
-                    Text(accessMessage)
-                        .pantopusTextStyle(.small)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Retry access", action: onRetryAccess)
-                        .font(Theme.Font.small)
-                        .foregroundStyle(Theme.Color.business)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                        .disabled(!canRetryAccess)
-                }
-                .padding(Spacing.s3)
-                .background(Theme.Color.appSurface)
-                .accessibilityIdentifier("editBusinessPage.accessNotice")
-            }
-            EditBusinessStickySave(
-                mode: stickyMode,
-                canSave: canEditProfile,
-                canPublish: canEditProfile,
-                onDiscard: onDiscard,
-                onSave: onSave,
-                onSaveDraft: onSaveDraft,
-                onPublish: onPublish
-            )
         }
     }
 
@@ -600,6 +550,106 @@ public struct EditBusinessPageLoadedView: View {
                 PromptBlock(prompt: prompt, onTap: onBeginDescription)
             }
         }
+    }
+}
+
+extension EditBusinessPageLoadedView {
+    /// Puts the business's page beside the fields on a big screen; `rest` is what it shows that isn't edited here.
+    func livePreview(over rest: EditBusinessPageRest?) -> Self {
+        var copy = self
+        copy.rest = rest
+        return copy
+    }
+
+    /// The page as it will be with what is typed.
+    private func pageBeside(over rest: EditBusinessPageRest) -> some View {
+        BusinessPagePreview(
+            // A published page can hold more than is drawn here: its reviews, its other places.
+            title: isSetupMode ? "Your page so far" : "What goes on your page",
+            page: content.page(over: rest, hoursRead: hoursLoaded)
+        )
+    }
+
+    private var form: some View {
+        ScrollView {
+            // On a wide window: who the business is (pictures, name, description) and how to reach it (contact,
+            // location) in one column, its hours, services and the page's state beside them. Elsewhere one column,
+            // in this order, as on a phone.
+            WideColumns {
+                EditBusinessBannerLogoEditor(
+                    banner: content.banner,
+                    logo: content.logo,
+                    uploading: uploadingMedia,
+                    onPick: onPickMedia
+                )
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 0)
+
+                nameAndTaglineSection
+                    .disabled(!canEditProfile)
+                    .sectionGap(.leading, order: 1)
+                descriptionSection
+                    .disabled(!canEditProfile)
+                    .sectionGap(.leading, order: 2)
+                // Beside the pictures it starts level with them.
+                hoursSection
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5 - Spacing.s4)
+                servicesSection
+                    .sectionGap(.trailing, order: 4)
+                // No gallery backend yet: the Gallery section only held add
+                // tiles that did nothing, so it stays hidden until one exists.
+                contactSection
+                    .disabled(!canEditProfile)
+                    .sectionGap(.leading, order: 5)
+                locationSection
+                    .disabled(!canEditProfile || !canEditLocation)
+                    .sectionGap(.leading, order: 6)
+                if let onUnpublish {
+                    unpublishSection(onUnpublish)
+                        .sectionGap(.trailing, order: 7)
+                }
+                if let onCloseBusiness {
+                    closeBusinessSection(onCloseBusiness)
+                        .sectionGap(.trailing, order: 8)
+                }
+            }
+        }
+        // On a window that holds two columns the editor takes the window's whole width (`WideColumns`).
+        .wideColumnsScreen()
+        .contentMargins(.bottom, Spacing.s4, for: .scrollContent)
+        .scrollDismissesKeyboard(.interactively)
+        .background(Theme.Color.appBg)
+    }
+
+    @ViewBuilder private var footer: some View {
+        if let accessMessage {
+            HStack(spacing: Spacing.s3) {
+                Text(accessMessage)
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Retry access", action: onRetryAccess)
+                    .font(Theme.Font.small)
+                    .foregroundStyle(Theme.Color.business)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .disabled(!canRetryAccess)
+            }
+            .padding(Spacing.s3)
+            .background(Theme.Color.appSurface)
+            .accessibilityIdentifier("editBusinessPage.accessNotice")
+        }
+        EditBusinessStickySave(
+            mode: stickyMode,
+            canSave: canEditProfile,
+            canPublish: canEditProfile,
+            onDiscard: onDiscard,
+            onSave: onSave,
+            onSaveDraft: onSaveDraft,
+            onPublish: onPublish
+        )
     }
 }
 
