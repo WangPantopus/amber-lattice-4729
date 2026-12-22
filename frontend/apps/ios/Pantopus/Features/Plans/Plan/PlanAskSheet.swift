@@ -71,6 +71,7 @@ struct PlanAskSheet: View {
         .presentationCornerRadius(26)
         // Opaque, as the boards draw the modal: the plan behind must not show through.
         .presentationBackground(Theme.Color.appSurface)
+        .keepsTypedWords(isChanged || isSending)
         .onAppear(perform: prefill)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planAskSheet")
@@ -106,7 +107,7 @@ struct PlanAskSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
-            .closesOnEscape(enabled: note == (previous?.note ?? "") && !isSending) { dismiss() }
+            .closesOnEscape(enabled: !isChanged && !isSending) { dismiss() }
         }
     }
 
@@ -256,6 +257,15 @@ struct PlanAskSheet: View {
     private var canSend: Bool {
         guard card.kind == .playdate else { return true }
         return !ages.isEmpty && staysWithKids
+    }
+
+    /// Something is typed or picked that isn't sent yet: only this sheet has it.
+    private var isChanged: Bool {
+        note != (previous?.note ?? "")
+            || partySize != (previous?.partySize ?? 1)
+            || kidsCount != (previous?.kidsCount ?? 1)
+            || ages != Set(previous?.kidsAgeBands ?? [])
+            || staysWithKids != (previous != nil && card.kind == .playdate)
     }
 
     private func prefill() {

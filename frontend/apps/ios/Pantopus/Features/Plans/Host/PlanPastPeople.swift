@@ -101,6 +101,13 @@ final class PlanPastPeopleModel {
         }
     }
 
+    /// Someone is taken out of a plan's people, or the invitations are on their way: closing now would drop that.
+    var holdsChoice: Bool {
+        // `skipped` is the chosen plan's: back at the plans, or opened again, it counts for nothing.
+        let takesSomeoneOut = chosenPlan != nil && !skipped.isEmpty
+        return isSending || (done == nil && (takesSomeoneOut || takenOut.values.contains { !$0.isEmpty }))
+    }
+
     func isChosen(_ person: PlanPastPersonDTO) -> Bool {
         person.canInvite && !skipped.contains(person.key)
     }
@@ -223,6 +230,7 @@ struct PlanPastPeopleScreen: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Color.appSurfaceMuted.ignoresSafeArea())
+        .keepsTypedWords(model.holdsChoice)
         .presentationDragIndicator(.visible)
         // Past plans and their people: page-sized on an iPad.
         .presentationSizingPageOnIPad()

@@ -132,8 +132,7 @@ struct HomeOfferSettingsSheet: View {
                     if homes.count > 1 { homePicker }
                     switch viewModel.state {
                     case .loading:
-                        Shimmer(height: 64, cornerRadius: Radii.lg)
-                        Shimmer(height: 96, cornerRadius: Radii.lg)
+                        loading
                     case let .error(message):
                         ErrorState(headline: "Couldn't load these settings", message: message) { await viewModel.load() }
                     case .loaded:
@@ -172,6 +171,22 @@ struct HomeOfferSettingsSheet: View {
             style: .tinted,
             identifier: "homeOfferSettings.home"
         )
+    }
+
+    /// The settings' two columns while they load, so nothing moves aside when they come; a phone's two bars.
+    private var loading: some View {
+        MailSheetColumns {
+            Shimmer(height: 64, cornerRadius: Radii.lg)
+                .placeColumn(.leading, order: 0)
+            Shimmer(height: 96, cornerRadius: Radii.lg)
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 1)
+            if WideLayout.isBigScreen {
+                Shimmer(height: 176, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4)
+            }
+        }
     }
 
     /// Whether offers come and how many, beside what kinds and who was stopped where the card holds two columns; one
@@ -360,6 +375,7 @@ private struct HomeOfferCategoryChips: View {
                         .overlay(Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
                         .contentShape(Rectangle())
                         .pointerLift(cornerRadius: Radii.pill)
+                        .mailTapReach(vertical: 2)
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)

@@ -133,6 +133,20 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         return listed - requests.count { $0.waits == nil }
     }
 
+    /// What the note beside the Active list names: the first row that waits for the person, else the first coming up (a
+    /// package and a quote without a visit have no time), else the first that goes on by itself. (`state` keeps its rows
+    /// while they are read again.)
+    var nextUp: (row: RowModel, hasTime: Bool)? {
+        guard scope == .active, case let .loaded(sections, _) = state else { return nil }
+        let goesOn = Set(requests.filter { $0.waits == nil }.map(DispatchRequestRows.rowID))
+        let now = sections.filter { $0.id != Self.comingUpId }.flatMap(\.rows)
+        if let waiting = now.first(where: { !goesOn.contains($0.id) }) { return (waiting, false) }
+        if let coming = sections.first(where: { $0.id == Self.comingUpId })?.rows.first {
+            return (coming, comingUp.contains { $0.startsAt != nil && Self.rowID($0) == coming.id })
+        }
+        return now.first.map { ($0, false) }
+    }
+
     public func load() async {
         await refresh()
     }
@@ -327,11 +341,15 @@ extension CustomerHubViewModel {
 // MARK: - Rows
 
 extension CustomerHubViewModel {
+    private static func rowID(_ item: CustomerTransactionDTO) -> String {
+        "customerHub.row.\(item.key)"
+    }
+
     private func row(_ item: CustomerTransactionDTO) -> RowModel {
         let buttons = buttons(item)
         let when = [item.whenText ?? item.dateText, item.detailText, item.refundedText].compactMap { $0 }.filter { !$0.isEmpty }
         return RowModel(
-            id: "customerHub.row.\(item.key)",
+            id: Self.rowID(item),
             title: item.title,
             subtitle: [item.business?.name, item.kindText].compactMap { $0 }.joined(separator: " \u{00B7} "),
             template: .fileChevron,

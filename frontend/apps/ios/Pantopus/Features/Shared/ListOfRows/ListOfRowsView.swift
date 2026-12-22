@@ -94,6 +94,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     private var besideDetail: (@MainActor (RowModel) -> AnyView?)?
     /// What shows beside the list while nothing is open.
     private var besidePlaceholder = ""
+    /// A screen's own note there, nil for the shell's (`besideNote(_:)`).
+    private var ownNote: (@MainActor (@escaping @MainActor (RowModel) -> Void) -> BesideListNote?)?
     /// The icon over it; nil for the rows' own.
     private var besideIcon: PantopusIcon?
     /// Its tabs' counts show there too.
@@ -509,6 +511,20 @@ private extension ListOfRowsView {
 
 // MARK: - Beside the list
 
+extension ListOfRowsView {
+    /// Beside the list while nothing is open, a note of the screen's own: what waits first, with a button that opens it
+    /// (after `opensBeside`). It is handed what a tap on a row does: opens it beside the list, or what the row says where
+    /// the screen has no view for it. Nil for the shell's note. Take what it names from the rows there were last, so it
+    /// doesn't change while they are read again.
+    func besideNote(
+        _ note: @escaping @MainActor (_ open: @escaping @MainActor (RowModel) -> Void) -> BesideListNote?
+    ) -> Self {
+        var copy = self
+        copy.ownNote = note
+        return copy
+    }
+}
+
 private extension ListOfRowsView {
     /// Whether its last result has rows: not when it is empty, or couldn't be read and never had any. Nil while it reads.
     var hasRows: Bool? {
@@ -540,6 +556,10 @@ private extension ListOfRowsView {
     }
 
     var besidePlaceholderView: some View {
+        let own = ownNote? { row in
+            if !openBeside(row) { row.onTap() }
+        }
+        if let own { return own }
         let counts = BesideListNote.counts(of: dataSource)
         return BesideListNote(
             icon: besideIcon ?? rowsIcon ?? .list,

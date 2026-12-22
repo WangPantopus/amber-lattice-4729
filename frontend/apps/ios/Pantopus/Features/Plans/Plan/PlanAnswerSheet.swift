@@ -73,14 +73,29 @@ struct PlanAnswerSheet: View {
         )
         .presentationCornerRadius(26)
         .presentationBackground(Theme.Color.appSurface)
+        .keepsTypedWords(isChanged || working != nil)
         .onAppear {
-            guard let prefill else { return }
-            adults = min(max(prefill.adults, 1), 10)
-            kids = min(max(prefill.kids, 0), 10)
-            note = prefill.note ?? ""
+            guard prefill != nil else { return }
+            adults = asOpened.adults
+            kids = asOpened.kids
+            note = asOpened.note ?? ""
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planAnswerSheet")
+    }
+
+    /// What the sheet opens with: their last answer, or one adult.
+    private var asOpened: PlanAnswerPrefill {
+        PlanAnswerPrefill(
+            adults: min(max(prefill?.adults ?? 1, 1), 10),
+            kids: min(max(prefill?.kids ?? 0, 0), 10),
+            note: prefill?.note ?? ""
+        )
+    }
+
+    /// Something is typed or counted that isn't sent yet: only this sheet has it.
+    private var isChanged: Bool {
+        PlanAnswerPrefill(adults: adults, kids: kids, note: note) != asOpened
     }
 
     private var header: some View {
@@ -106,7 +121,7 @@ struct PlanAnswerSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
-            .closesOnEscape(enabled: note == (prefill?.note ?? "") && working == nil) { dismiss() }
+            .closesOnEscape(enabled: !isChanged && working == nil) { dismiss() }
         }
     }
 
