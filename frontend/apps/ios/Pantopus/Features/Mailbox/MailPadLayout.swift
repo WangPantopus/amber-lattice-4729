@@ -37,10 +37,12 @@ extension View {
 }
 
 enum MailPadLayout {
-    /// A bottom bar's buttons on an iPad.
-    static let barWidth: CGFloat = 560
-    /// A one-column form on an iPad (Apple's forms keep about this width in a big window).
-    static let formWidth: CGFloat = 640
+    /// A one-column form or a card by itself on a big screen.
+    static let formWidth: CGFloat = 560
+    /// A bottom bar's buttons on a big screen: they end where the form above them does.
+    static let barWidth: CGFloat = formWidth
+    /// A letter's own words in one column on a big screen: a width to read at.
+    static let letterWidth: CGFloat = 640
     /// A screen of phone-wide cards (Community mail, Earn's offers, Mail tasks) on an iPad window: as many across as
     /// fit, three at most, so a big window adds margin rather than a fourth narrow card. Its side margins included.
     static let cardScreenWidth: CGFloat = 3 * 340 + 2 * Spacing.s3 + 2 * Spacing.s4

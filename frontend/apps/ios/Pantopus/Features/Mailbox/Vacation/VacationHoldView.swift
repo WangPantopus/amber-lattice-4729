@@ -77,7 +77,7 @@ public struct VacationHoldView: View {
                 }
                 .padding(.bottom, Spacing.s6)
                 // Two dates and a line about them: one column no wider than a form on a big screen.
-                .mailPadFormWidth(MailPadLayout.barWidth)
+                .mailPadFormWidth()
             }
             .background(Theme.Color.appBg)
         }
