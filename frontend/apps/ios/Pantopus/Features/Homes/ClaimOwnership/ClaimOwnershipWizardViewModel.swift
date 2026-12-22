@@ -704,4 +704,8 @@ extension ClaimOwnershipWizardViewModel: WizardStepNaming {
             }
         }
     }
+
+    var uncountedStep: Int? {
+        currentStep == .success ? stepTotal : nil
+    }
 }
