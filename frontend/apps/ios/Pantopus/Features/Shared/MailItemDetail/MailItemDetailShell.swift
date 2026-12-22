@@ -284,7 +284,7 @@ public struct MailItemDetailShell<
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("mailItemDetail_actions")
             // Not stretched across an iPad window where the page keeps one column.
-            .mailPadBarWidth(MailPadLayout.formWidth)
+            .mailPadBarWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s4)
             .padding(.top, Spacing.s3)

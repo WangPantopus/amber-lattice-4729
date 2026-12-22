@@ -38,13 +38,13 @@ extension MailPartyView {
     var discoverSkeleton: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Shimmer(width: 160, height: 14, cornerRadius: Radii.xs)
-            MailLoadingGrid(count: 3, minimum: 288) {
+            MailLoadingGrid(count: 3) {
                 Shimmer(height: 84, cornerRadius: Radii.lg)
             }
         }
         .padding(.horizontal, Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .mailWidensAtFold()
+        .mailCardGridWidens()
     }
 
     /// The piece, and beside it on a big screen what to do with it.
