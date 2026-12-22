@@ -23,6 +23,13 @@ struct MailItemReadingArea: Equatable {
     var readingHeight: CGFloat {
         size == .zero ? 0 : max(0, size.height - coveredBottom)
     }
+
+    /// How wide a picture of one size on phones is (a photograph, a document's front page): half its page on a big
+    /// screen, no smaller than on a phone and no bigger than `widest`.
+    @MainActor
+    func pictureWidth(phone: CGFloat, widest: CGFloat) -> CGFloat {
+        WideLayout.isBigScreen ? min(widest, max(phone, size.width / 2)) : phone
+    }
 }
 
 private struct MailItemReadingAreaKey: EnvironmentKey {

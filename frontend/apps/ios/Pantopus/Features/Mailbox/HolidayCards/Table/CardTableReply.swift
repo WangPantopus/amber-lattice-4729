@@ -183,8 +183,9 @@ struct CardTableReplySheet: View {
                 cardPage = hingeX
                 deskWidth = max(0, size.width - hingeX)
             } else if WideLayout.splits(width: size.width, dynamicTypeSize: dynamicTypeSize) {
-                let desk = CardTableReplySheet.deskWidth + 2 * Spacing.s4
-                // The card takes what the reply's column leaves, so the two always fit the window.
+                // The card takes what the reply's column leaves, so the two always fit the window; where that is little
+                // (an iPad mini held upright), the reply gives some of its room, down to a phone's width.
+                let desk = min(CardTableReplySheet.deskWidth + 2 * Spacing.s4, size.width - Spacing.s10 - 288)
                 let width = CardTableReplySheet.cardWidth(
                     page: size.width - Spacing.s10 - desk,
                     height: AppWindow.height ?? size.height
