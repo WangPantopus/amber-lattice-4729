@@ -361,7 +361,7 @@ struct MemberWorkingHoursSheet: View {
         ScrollView {
             WideColumns {
                 SchedulingSplitOnly {
-                    Shimmer(height: 340, cornerRadius: Radii.xl).padding(.bottom, Spacing.s3)
+                    Shimmer(height: 305, cornerRadius: Radii.xl).padding(.bottom, Spacing.s3)
                 }
                 .schedulingSection(.trailing, order: 2, spacing: Spacing.s0)
                 Shimmer(width: 150, height: 30, cornerRadius: Radii.pill)

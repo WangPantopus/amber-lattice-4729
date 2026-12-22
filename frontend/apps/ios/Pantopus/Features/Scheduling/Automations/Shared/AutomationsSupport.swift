@@ -176,6 +176,21 @@ enum AutomationsFormat {
         minutes <= 0 ? "At start" : "\(duration(minutes)) before"
     }
 
+    /// How the reminder itself says when the event is, in the server's words (`formatLead` in
+    /// `bookingNotifyService.js`): "in 7 days", "tomorrow", "in about an hour", "in 30 minutes", "now".
+    static func reminderMessageLead(_ minutes: Int) -> String {
+        if minutes <= 0 { return "now" }
+        if minutes >= 1440 {
+            let days = Int((Double(minutes) / 1440).rounded())
+            return days == 1 ? "tomorrow" : "in \(days) days"
+        }
+        if minutes >= 60 {
+            let hours = Int((Double(minutes) / 60).rounded())
+            return hours == 1 ? "in about an hour" : "in \(hours) hours"
+        }
+        return "in \(minutes) minutes"
+    }
+
     /// Compact chip label for the pinned reminders summary ("1 day", "1 hr").
     static func reminderShort(_ minutes: Int) -> String {
         switch minutes {
