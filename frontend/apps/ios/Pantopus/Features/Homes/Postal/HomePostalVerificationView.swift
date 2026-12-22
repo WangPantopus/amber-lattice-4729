@@ -65,18 +65,18 @@ struct HomePostalVerificationView: View {
                 Task { await viewModel.open() }
             }
         }
-        .confirmationDialog("Request a postcard to this address?", isPresented: $confirmsMail, titleVisibility: .visible) {
-            Button("Request postcard") { Task { await viewModel.requestMail() } }
-                .accessibilityIdentifier("homePostalConfirmMail")
-        } message: {
-            Text(addressLabel(viewModel.address.body))
+        .modifier(mailQuestion(.screen))
+        .modifier(discardQuestion(.screen))
+    }
+
+    private func mailQuestion(_ place: DialogPlace) -> PostcardRequestQuestion {
+        PostcardRequestQuestion(isAsked: $confirmsMail, place: place, address: addressLabel(viewModel.address.body)) {
+            Task { await viewModel.requestMail() }
         }
-        .confirmationDialog("Discard this attempt?", isPresented: $confirmsCancellation, titleVisibility: .visible) {
-            Button("Discard", role: .destructive) { Task { await viewModel.recover(.cancel) } }
-                .accessibilityIdentifier("homePostalConfirmCancel")
-        } message: {
-            Text("If it already went through, it stays. Discarding can't recall a postcard that's already been mailed.")
-        }
+    }
+
+    private func discardQuestion(_ place: DialogPlace) -> PostcardDiscardQuestion {
+        PostcardDiscardQuestion(isAsked: $confirmsCancellation, place: place) { Task { await viewModel.recover(.cancel) } }
     }
 
     @ViewBuilder private var columns: some View {
@@ -176,6 +176,7 @@ struct HomePostalVerificationView: View {
                     .disabled(viewModel.isWorking)
                 wayOn("Discard attempt", .secondary, "homePostalCancel") { confirmsCancellation = true }
                     .disabled(viewModel.isWorking)
+                    .dialogsOpenHere { $0.modifier(discardQuestion(.button("discard"))) }
             }
         }
         .padding(Spacing.s4)
@@ -307,6 +308,7 @@ struct HomePostalVerificationView: View {
                 isEnabled: viewModel.canRequestMail
             ) { confirmsMail = true }
                 .accessibilityIdentifier("homePostalRequestMail")
+                .dialogsOpenHere { $0.modifier(mailQuestion(.button("mail"))) }
         }
         .autocorrectionDisabled()
     }
