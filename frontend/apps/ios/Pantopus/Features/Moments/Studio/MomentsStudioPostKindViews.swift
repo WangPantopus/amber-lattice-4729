@@ -53,6 +53,7 @@ struct MomentsStudioKindRow: View {
             .frame(height: 36)
             .background(Capsule().fill(Color.black.opacity(0.42)))
             .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 1))
+            .pointerHighlight(cornerRadius: Radii.pill)
             .contentShape(Capsule())
         }
         .accessibilityLabel("Ask or kind")

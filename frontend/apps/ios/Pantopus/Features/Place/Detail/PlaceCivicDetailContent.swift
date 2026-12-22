@@ -214,6 +214,7 @@ private struct RepRow: View {
                 .frame(width: 30, height: 30)
                 .background(Theme.Color.primary100)
                 .clipShape(Circle())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .accessibilityLabel(label)
     }

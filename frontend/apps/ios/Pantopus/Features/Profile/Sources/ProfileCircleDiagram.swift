@@ -208,6 +208,7 @@ struct ProfileCircleDiagram: View {
         .multilineTextAlignment(.center)
         .frame(width: width, height: Geo.labelHeight, alignment: above ? .bottom : .top)
         .contentShape(Rectangle())
+        .pointerCardHover(cornerRadius: Radii.sm, when: slot.person != nil)
         .onTapGesture { if let person = slot.person { onChoose(person) } }
         .accessibilityHidden(true)
         .position(x: slot.point.x, y: centreY)

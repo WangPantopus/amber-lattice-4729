@@ -249,6 +249,7 @@ public struct ComposeBroadcastView: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(

@@ -2421,6 +2421,7 @@ extension ChatConversationView {
                     .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md, when: selectable)
             .onTapGesture {
                 guard selectable else { return }
                 if isSelected {

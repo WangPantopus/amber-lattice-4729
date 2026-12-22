@@ -120,6 +120,7 @@ public struct PulsePostPurposePickerView: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
             .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)

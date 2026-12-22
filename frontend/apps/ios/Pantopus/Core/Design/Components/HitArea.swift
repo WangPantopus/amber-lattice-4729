@@ -36,4 +36,17 @@ extension View {
     func pointerLift(cornerRadius: CGFloat, when tappable: Bool) -> some View {
         if tappable { pointerLift(cornerRadius: cornerRadius) } else { self }
     }
+
+    /// `pointerCardHover` only where a tap opens something: a picture without a link, or a message that can't be picked,
+    /// stays as it is under the pointer.
+    @ViewBuilder
+    func pointerCardHover(cornerRadius: CGFloat, when tappable: Bool) -> some View {
+        if tappable { pointerCardHover(cornerRadius: cornerRadius) } else { self }
+    }
+
+    /// `pointerRowHover(outset:)` only where a tap opens something: a line without a link stays as it is.
+    @ViewBuilder
+    func pointerRowHover(outset: CGFloat, when tappable: Bool) -> some View {
+        if tappable { pointerRowHover(outset: outset) } else { self }
+    }
 }
