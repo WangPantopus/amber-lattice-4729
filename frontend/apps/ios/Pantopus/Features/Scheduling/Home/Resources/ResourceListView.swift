@@ -47,6 +47,7 @@ struct ResourceListView: View {
                         .background(Theme.Color.homeSolid)
                         .clipShape(Circle())
                         .shadow(color: Theme.Color.home.opacity(0.3), radius: 8, y: 4)
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .padding(Spacing.s4)
@@ -54,6 +55,7 @@ struct ResourceListView: View {
                 .accessibilityIdentifier("scheduling.resourceList.fab")
             }
         }
+        .cardGridScreen()
         .background(Theme.Color.appBg)
         .navigationTitle("Resources")
         .navigationBarTitleDisplayMode(.inline)
@@ -88,16 +90,15 @@ struct ResourceListView: View {
 
     private var loadedFrame: some View {
         ScrollView {
-            // Two across where the window holds two phone-wide columns; one under another elsewhere.
-            WideColumns {
-                ForEach(Array(viewModel.items.enumerated()), id: \.element.id) { index, item in
+            // As many across as fit on a big screen; one under another on phones.
+            SchedulingCardGrid(spacing: 9) {
+                ForEach(viewModel.items) { item in
                     ResourceRow(item: item, dim: isOffline) {
                         viewModel.openDetail(item.id)
                     }
-                    .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: 9)
                 }
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s16)
         }
@@ -127,7 +128,7 @@ struct ResourceListView: View {
                 }
                 .schedulingSection(.trailing, order: 1, spacing: 9)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s16)
         }
@@ -165,8 +166,8 @@ struct ResourceListView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            WideColumns {
-                ForEach(0..<5, id: \.self) { index in
+            SchedulingCardGrid(spacing: 9) {
+                ForEach(0..<5, id: \.self) { _ in
                     HStack(spacing: 11) {
                         Shimmer(width: 40, height: 40, cornerRadius: 11)
                         VStack(alignment: .leading, spacing: 7) {
@@ -184,10 +185,9 @@ struct ResourceListView: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: 9)
                 }
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
         .disabled(true)
@@ -269,6 +269,7 @@ private struct ResourceRow: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .pointerCardHover(cornerRadius: 14)
             .opacity(dim ? 0.55 : 1)
         }
         .buttonStyle(.plain)
@@ -314,6 +315,7 @@ private struct TemplateRow: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add \(template.label)")

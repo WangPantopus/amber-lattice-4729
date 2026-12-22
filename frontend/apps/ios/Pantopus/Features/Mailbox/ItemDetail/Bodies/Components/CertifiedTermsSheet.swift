@@ -46,42 +46,63 @@ public struct CertifiedTermsSheet: View {
                 .pantopusTextStyle(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
 
-            CertifiedTermsSummaryCard(
-                termsURL: nil,
-                onViewTerms: nil
-            )
-
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                Text("Document URL")
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                Text(termsURL.absoluteString)
-                    .pantopusTextStyle(.small)
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(3)
-                    .truncationMode(.middle)
-            }
-            .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Color.appSurfaceSunken)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md))
-
-            PrimaryButton(title: "Open in browser") {
-                await MainActor.run {
-                    // The sender sets the terms address: only a web page opens.
-                    if ExternalLink.isWeb(termsURL) { openURL(termsURL) }
-                    onDismiss()
+            if WideLayout.mayBeBigScreen {
+                // What signing means, with the document and its button beside it where the card holds two columns.
+                MailSheetColumns {
+                    summary
+                        .placeColumn(.leading, order: 0)
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        document
+                        openButton
+                    }
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                 }
+            } else {
+                summary
+                document
+                openButton
             }
 
             Spacer(minLength: Spacing.s0)
         }
         .padding(Spacing.s4)
         .background(Theme.Color.appBg)
-        // On an iPad, a card fitted to what it says instead of a half-empty sheet.
-        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        // On an iPad, a page-wide card as tall as what it says instead of a half-empty sheet.
+        .presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
         .closesOnEscape { onDismiss() }
         .accessibilityIdentifier("certifiedTermsSheet")
+    }
+
+    private var summary: some View {
+        CertifiedTermsSummaryCard(termsURL: nil, onViewTerms: nil)
+    }
+
+    private var document: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("Document URL")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            Text(termsURL.absoluteString)
+                .pantopusTextStyle(.small)
+                .foregroundStyle(Theme.Color.appText)
+                .lineLimit(3)
+                .truncationMode(.middle)
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurfaceSunken)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+    }
+
+    private var openButton: some View {
+        PrimaryButton(title: "Open in browser") {
+            await MainActor.run {
+                // The sender sets the terms address: only a web page opens.
+                if ExternalLink.isWeb(termsURL) { openURL(termsURL) }
+                onDismiss()
+            }
+        }
     }
 }
 

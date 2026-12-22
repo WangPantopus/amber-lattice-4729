@@ -253,6 +253,7 @@ public struct BusinessPaymentsView: View {
                 .background(Theme.Color.errorSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .padding(Spacing.s4)
+                .besideFoldKeepingSize()
                 .accessibilityIdentifier("businessPayments.actionToast")
                 .onTapGesture { viewModel.clearAction() }
                 .task {

@@ -52,21 +52,15 @@ struct PosConnectionsPanel: View {
             }
         }
         .task { await model.load() }
-        .confirmationDialog(
-            "Disconnect \(leaving?.label ?? "")?",
-            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
-            titleVisibility: .visible,
-            presenting: leaving
-        ) { provider in
-            Button("Disconnect, keep the items") { Task { await model.disconnect(provider, keepsItems: true) } }
-            Button("Disconnect and remove the items", role: .destructive) {
-                Task { await model.disconnect(provider, keepsItems: false) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Kept items stay on your page, for you to edit here.")
-        }
+        .modifier(disconnectQuestion(.screen))
         .accessibilityIdentifier("posSync")
+    }
+
+    /// Asked from the panel on a phone, at the connection's own Disconnect on a big screen.
+    private func disconnectQuestion(_ place: DialogPlace) -> PosDisconnectQuestion {
+        PosDisconnectQuestion(target: $leaving, place: place) { provider, keepsItems in
+            Task { await model.disconnect(provider, keepsItems: keepsItems) }
+        }
     }
 
     private func card(_ provider: PosConnectionDTO) -> some View {
@@ -196,8 +190,32 @@ struct PosConnectionsPanel: View {
             Button("Disconnect") { leaving = provider }
                 .foregroundStyle(Theme.Color.error)
                 .accessibilityIdentifier("posSync.disconnect")
+                .dialogsOpenHere { $0.modifier(disconnectQuestion(.button(provider.id))) }
         }
         .scaledFont(14, weight: .semibold)
         .frame(minHeight: 44)
+    }
+}
+
+/// What disconnecting a POS asks first: whether its items stay.
+private struct PosDisconnectQuestion: ViewModifier {
+    /// The one being asked about; nil once answered.
+    @Binding var target: PosConnectionDTO?
+    let place: DialogPlace
+    let onDisconnect: @MainActor (_ provider: PosConnectionDTO, _ keepsItems: Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Disconnect \(target?.label ?? "")?",
+            isPresented: place.isPresented($target),
+            titleVisibility: .visible,
+            presenting: target
+        ) { provider in
+            Button("Disconnect, keep the items") { onDisconnect(provider, true) }
+            Button("Disconnect and remove the items", role: .destructive) { onDisconnect(provider, false) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Kept items stay on your page, for you to edit here.")
+        }
     }
 }

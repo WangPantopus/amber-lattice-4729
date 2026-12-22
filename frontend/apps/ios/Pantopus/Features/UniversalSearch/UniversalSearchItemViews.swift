@@ -3,8 +3,8 @@
 //  Pantopus
 //
 //  "Items nearby" in the main search (Phase C1): a row of cards that scrolls sideways over the other results, and the
-//  whole list under the "Items" tab (on an iPad and the open iPhone Duo, the same cards three or four across). Each
-//  opens its business's page at that item.
+//  whole list under the "Items" tab (on an iPad and the open iPhone Duo, the same cards as many across as the window
+//  holds). Each opens its business's page at that item.
 //
 
 import SwiftUI
@@ -57,7 +57,8 @@ struct UniversalSearchItemStrip: View {
 @MainActor
 private struct UniversalSearchItemCard: View {
     let item: BusinessItemSearchResponse.Item
-    /// In the "Items" tab's grid: as wide as its column, with every line's room kept so a row's cards end together.
+    /// In the "Items" tab's grid: as wide as its column and as tall as its row, with every line's room kept so the
+    /// prices of a row stand side by side.
     var fillsColumn = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -98,7 +99,7 @@ private struct UniversalSearchItemCard: View {
         .multilineTextAlignment(.leading)
         .padding(Spacing.s2)
         .frame(width: fillsColumn ? nil : width, alignment: .leading)
-        .frame(maxWidth: fillsColumn ? .infinity : nil, alignment: .leading)
+        .frame(maxWidth: fillsColumn ? .infinity : nil, maxHeight: fillsColumn ? .infinity : nil, alignment: .topLeading)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .pointerCardHover(cornerRadius: Radii.xl)
@@ -179,33 +180,47 @@ private struct UniversalSearchItemCard: View {
 struct UniversalSearchItemList: View {
     let items: UniversalSearchItems
     let hasMore: Bool
+    /// How many cards stand in a line, for the arrow keys. The cards say it: they aren't always as wide as the page.
+    @Binding var across: Int
     let onOpen: @MainActor (BusinessItemSearchResponse.Item) -> Void
     let onMore: @MainActor () async -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.readableColumnWidth) private var columnWidth
+
+    /// Wide enough for a picture, a name and a price.
+    private static let cardWidth: CGFloat = 190
+
+    /// Cards on a big screen; at the largest text sizes, and on phones, the rows, whose words have the whole width.
+    static func showsCards(_ typeSize: DynamicTypeSize) -> Bool {
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize
+    }
+
+    /// As many cards across as the window holds.
+    static var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 2, minimum: cardWidth, spacing: Spacing.s3, alignment: .top)
+    }
+
+    /// The reading column's width in the page's margins.
+    private var underField: CGFloat {
+        columnWidth - 2 * Spacing.s4
+    }
+
+    /// One line of cards at most, which stays under the search field instead of in the window's corner.
+    private var isShort: Bool {
+        !hasMore && CGFloat(items.shown.count) * (Self.cardWidth + Spacing.s3) <= underField + Spacing.s3
+    }
 
     var body: some View {
-        // At the largest text sizes the rows, whose words have the whole width.
-        if WideLayout.isBigScreen, !typeSize.isAccessibilitySize {
+        if Self.showsCards(typeSize) {
             cards
         } else {
             rows
         }
     }
 
-    private static let cardMinimum: CGFloat = 190
-
-    /// How many items stand in a line of a list this wide, for the arrow keys: cards, or a row each.
-    static func columns(in width: CGFloat, at typeSize: DynamicTypeSize) -> Int {
-        guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize else { return 1 }
-        return WideLayout.gridColumnCount(width: width, phone: 2, minimum: cardMinimum, spacing: Spacing.s3)
-    }
-
     private var cards: some View {
         LazyVStack(spacing: Spacing.s3) {
-            LazyVGrid(
-                columns: WideLayout.gridColumns(phone: 2, minimum: Self.cardMinimum, spacing: Spacing.s3, alignment: .top),
-                spacing: Spacing.s3
-            ) {
+            LazyVGrid(columns: Self.columns, spacing: Spacing.s3) {
                 ForEach(items.shown) { item in
                     Button { onOpen(item) } label: { UniversalSearchItemCard(item: item, fillsColumn: true) }
                         .buttonStyle(.plain)
@@ -213,9 +228,16 @@ struct UniversalSearchItemList: View {
                         .accessibilityIdentifier("universalSearchItem_\(item.id)")
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                across = WideLayout.gridColumnCount(width: $0, phone: 2, minimum: Self.cardWidth, spacing: Spacing.s3)
+            }
             if hasMore { loadingMore }
         }
         .padding(.top, Spacing.s3)
+        .frame(maxWidth: isShort ? underField : .infinity)
+        .frame(maxWidth: .infinity)
+        // Half folded like a book, the cards keep to one side of the Duo's fold.
+        .besideFold()
         .accessibilityIdentifier("universalSearchItemList")
     }
 

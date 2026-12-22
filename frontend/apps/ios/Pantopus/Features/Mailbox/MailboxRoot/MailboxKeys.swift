@@ -84,11 +84,14 @@ private struct MailListKeyButtons<Row: Hashable>: View {
 }
 
 extension MailboxRootViewModel {
-    /// The mail on show, top to bottom, as ↑ ↓ go through it: what was sent, or this tab's pieces and the Vault's
-    /// matches or archived mail.
+    /// The mail ↑ ↓ go through: none while an offer or the Earn wallet is open beside the Mailbox, where ↩ would put a
+    /// piece in its place.
     var mailInOrder: [String] {
-        // An offer or the Earn wallet is open beside the Mailbox: ↩ would put a piece in its place.
-        guard openOffer == nil, !showsEarnWallet else { return [] }
+        openOffer == nil && !showsEarnWallet ? mailOnShow : []
+    }
+
+    /// The mail on show, top to bottom: what was sent, or this tab's pieces and the Vault's matches or archived mail.
+    var mailOnShow: [String] {
         if showsSent {
             guard case .loaded = sent.state else { return [] }
             return (sent.waiting + sent.days.flatMap(\.pieces)).map(\.id)
@@ -135,7 +138,8 @@ private struct MailEscape: ViewModifier {
 }
 
 extension View {
-    /// A piece's row under an iPad's pointer and ↑ ↓: tinted a little around the piece, more while the keys are on it.
+    /// A piece's row under an iPad's pointer and ↑ ↓: tinted a little around the piece, more while the keys are on it. The
+    /// Mailbox stays at the rows in view when it is laid out anew (`MailboxPlaceKeeper`).
     func mailRowEffects(id: String) -> some View {
         modifier(MailRowEffects(id: id))
     }
@@ -154,6 +158,7 @@ private struct MailRowEffects: ViewModifier {
                 .pointerRowHover(cornerRadius: Radii.md)
                 // Drawn past the row's edges, so the row keeps its size and place.
                 .padding(-Self.around)
+                .modifier(MailRowInView(id: id))
         } else {
             content
         }

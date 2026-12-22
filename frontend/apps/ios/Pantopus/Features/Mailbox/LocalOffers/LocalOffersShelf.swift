@@ -24,7 +24,11 @@ struct LocalOffersShelf: View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             header
             if !collapsed {
-                VStack(spacing: Spacing.s2) {
+                // Two across where the Mailbox has a big screen to itself, a phone's width each.
+                LazyVGrid(
+                    columns: WideLayout.gridColumns(phone: 1, minimum: 280, spacing: Spacing.s2, alignment: .top),
+                    spacing: Spacing.s2
+                ) {
                     ForEach(shelf.items) { item in
                         LocalOfferRow(item: item) { onOpen(item) }
                     }
@@ -321,6 +325,7 @@ struct MailLocalOffersSection: View {
 @MainActor
 struct MailLocalOffersNavigation: ViewModifier {
     @Bindable var viewModel: MailboxRootViewModel
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
         content
@@ -349,8 +354,8 @@ struct MailLocalOffersNavigation: ViewModifier {
             }
             // A coupon on a business's Moment: the Home drawer, where the offers are.
             .onReceive(NotificationCenter.default.publisher(for: .mailboxShowOffers)) { _ in
-                viewModel.showOffersIfPending()
+                viewModel.showOffersIfPending(in: sceneID)
             }
-            .onAppear { viewModel.showOffersIfPending() }
+            .onAppear { viewModel.showOffersIfPending(in: sceneID) }
     }
 }

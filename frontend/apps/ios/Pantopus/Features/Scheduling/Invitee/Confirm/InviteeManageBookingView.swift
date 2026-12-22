@@ -109,9 +109,10 @@ struct InviteeManageBookingView: View {
                 }
                 Group { lifecycleSections }.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
             }
-            .padding(.horizontal, 14)
+            .wideColumnsMargins(14)
             .padding(.vertical, Spacing.s3)
         }
+        .wideColumnsScreen()
     }
 
     /// What they can do with the booking at this stage (each its own card in `WideColumns`).
@@ -400,6 +401,7 @@ struct InviteeManageBookingView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.inviteeManageBooking.expiredContactHost")
             }
+            .centeredNoteWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s4)
         }
@@ -425,16 +427,18 @@ struct InviteeManageBookingView: View {
 
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            WideColumns {
                 Shimmer(width: 96, height: 24, cornerRadius: Radii.pill)
-                Shimmer(height: 150, cornerRadius: Radii.xl)
-                Shimmer(width: 70, height: 12)
-                Shimmer(height: 56, cornerRadius: Radii.lg)
-                Shimmer(height: 56, cornerRadius: Radii.lg)
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(height: 150, cornerRadius: Radii.xl).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                Shimmer(width: 70, height: 12).schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                Shimmer(height: 56, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                Shimmer(height: 56, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
             }
-            .padding(.horizontal, 14)
+            .wideColumnsMargins(14)
             .padding(.vertical, Spacing.s3)
         }
+        .wideColumnsScreen()
         .accessibilityLabel("Loading your booking")
     }
 

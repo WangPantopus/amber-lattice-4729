@@ -12,6 +12,8 @@ import SwiftUI
 
 struct GoodsSellSheet: View {
     @State private var model: GoodsSellModel
+    /// What the step shows is this tall: an iPad's card is as tall. The first step's usual height until it is measured.
+    @State private var height: CGFloat = 380
     let onClose: @MainActor () -> Void
     let onOpenItem: @MainActor (String) -> Void
 
@@ -36,6 +38,7 @@ struct GoodsSellSheet: View {
                     }
                 }
                 .padding(Spacing.s4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
@@ -48,8 +51,9 @@ struct GoodsSellSheet: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
-        .presentationSizingPageOnIPad()
+        .quoteCardHeight(height)
+        // Page-wide on an iPad and only as tall as the step. Phones keep their sheet.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("goods.sell")
         .task { await model.loadOptions() }
     }
@@ -81,45 +85,69 @@ struct GoodsSellSheet: View {
             GhostButton(title: "Write it myself") { model.writeItMyself() }
                 .accessibilityIdentifier("goods.sell.write")
         }
+        // One short step: on a wide card it keeps a column's width.
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
     }
 
+    /// On a wide card what it is stands beside its price, its pickup and the button.
     private var detailsStep: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             modePicker
-            DispatchPanel(identifier: "goods.sell.details") {
-                TextField("What is it?", text: $model.title)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("goods.sell.title")
-                TextField("A few words about it (optional)", text: $model.details, axis: .vertical)
-                    .lineLimit(2...5)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("goods.sell.description")
-                if let categories = model.options?.categories, !categories.isEmpty {
-                    // What it is decides who it is matched to.
-                    Picker("Kind of thing", selection: $model.category) {
-                        Text("Pick a kind").tag(String?.none)
-                        ForEach(categories) { Text($0.label).tag(Optional($0.key)) }
-                    }
-                    .accessibilityIdentifier("goods.sell.category")
-                }
-                if let conditions = model.options?.conditions, !conditions.isEmpty {
-                    Picker("Condition", selection: $model.condition) {
-                        Text("Pick one").tag(String?.none)
-                        ForEach(conditions) { Text($0.label).tag(Optional($0.key)) }
-                    }
-                    .accessibilityIdentifier("goods.sell.condition")
-                }
-                if let comps = model.compsText { DispatchNote(text: comps, icon: .trendingUp) }
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
+            WideColumns {
+                itemPanel
+                    .placeColumn(.leading, order: 0)
+                pricePanel
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                pickupPanel
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4)
+                PrimaryButton(title: "Put it up", isLoading: model.isWorking, isEnabled: model.canPublish) { await model.publish() }
+                    .accessibilityIdentifier("goods.sell.publish")
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 3)
+                DispatchNote(
+                    text: "It isn't listed anywhere. People near you who ask for something like it are matched privately; your street "
+                        + "shows only to the person you pick, around pickup.",
+                    icon: .lock
+                )
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 4)
             }
-            pricePanel
-            pickupPanel
-            PrimaryButton(title: "Put it up", isLoading: model.isWorking, isEnabled: model.canPublish) { await model.publish() }
-                .accessibilityIdentifier("goods.sell.publish")
-            DispatchNote(
-                text: "It isn't listed anywhere. People near you who ask for something like it are matched privately; your street shows "
-                    + "only to the person you pick, around pickup.",
-                icon: .lock
-            )
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private var itemPanel: some View {
+        DispatchPanel(identifier: "goods.sell.details") {
+            // In view on a big screen while it is described.
+            if WideLayout.isBigScreen { GoodsSellPhotos(photos: model.photos.photos) }
+            TextField("What is it?", text: $model.title)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("goods.sell.title")
+            TextField("A few words about it (optional)", text: $model.details, axis: .vertical)
+                .lineLimit(2...5)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityIdentifier("goods.sell.description")
+            if let categories = model.options?.categories, !categories.isEmpty {
+                // What it is decides who it is matched to.
+                Picker("Kind of thing", selection: $model.category) {
+                    Text("Pick a kind").tag(String?.none)
+                    ForEach(categories) { Text($0.label).tag(Optional($0.key)) }
+                }
+                .accessibilityIdentifier("goods.sell.category")
+            }
+            if let conditions = model.options?.conditions, !conditions.isEmpty {
+                Picker("Condition", selection: $model.condition) {
+                    Text("Pick one").tag(String?.none)
+                    ForEach(conditions) { Text($0.label).tag(Optional($0.key)) }
+                }
+                .accessibilityIdentifier("goods.sell.condition")
+            }
+            if let comps = model.compsText { DispatchNote(text: comps, icon: .trendingUp) }
         }
     }
 
@@ -196,7 +224,21 @@ struct GoodsSellSheet: View {
         }
     }
 
+    /// It is up; on a big screen with the item as it went up.
     private func done(_ id: String) -> some View {
+        WideColumns {
+            donePanel(id)
+                .placeColumn(.leading, order: 0)
+            if WideLayout.isBigScreen {
+                GoodsSellUpPanel(model: model)
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func donePanel(_ id: String) -> some View {
         DispatchPanel(identifier: "goods.sell.done") {
             HStack(spacing: Spacing.s3) {
                 Icon(.checkCircle, size: 22, strokeWidth: 2.2, color: Theme.Color.success)
@@ -215,5 +257,57 @@ struct GoodsSellSheet: View {
     private static func dayLetter(_ day: Int) -> String {
         let symbols = Calendar.current.veryShortWeekdaySymbols
         return symbols[day % 7]
+    }
+}
+
+/// The photos picked for an item: one large, more of them side by side.
+private struct GoodsSellPhotos: View {
+    let photos: [DispatchPhotoTray.Photo]
+
+    var body: some View {
+        if !photos.isEmpty {
+            HStack(spacing: Spacing.s2) {
+                ForEach(photos) { photo in
+                    Color.clear
+                        .aspectRatio(photos.count == 1 ? 4 / 3 : 1, contentMode: .fit)
+                        .overlay { Image(uiImage: photo.preview).resizable().scaledToFill() }
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                }
+            }
+            .frame(maxWidth: photos.count == 1 ? 320 : 480)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // What fills past a tile isn't there to tap: it would cover what stands over it.
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(photos.count == 1 ? "1 photo" : "\(photos.count) photos")
+        }
+    }
+}
+
+/// The item as it was put up: its photos, what it is and what it goes for.
+private struct GoodsSellUpPanel: View {
+    let model: GoodsSellModel
+
+    var body: some View {
+        DispatchPanel(identifier: "goods.sell.up") {
+            GoodsSellPhotos(photos: model.photos.photos)
+            Text(model.title)
+                .scaledFont(17, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+            switch model.mode {
+            case .sale: price("Price", model.askText)
+            case .rent: price("Per day", model.dayText)
+            case .borrow: QuoteAmountRow(label: "To borrow", text: "up to \(model.maxDays) days")
+            case .free: QuoteAmountRow(label: "Free", text: "$0")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func price(_ label: String, _ typed: String) -> some View {
+        if let cents = BusinessMoneyFormat.cents(fromDollars: typed) {
+            QuoteAmountRow(label: label, text: BusinessMoneyFormat.money(cents), isTotal: true)
+        }
     }
 }

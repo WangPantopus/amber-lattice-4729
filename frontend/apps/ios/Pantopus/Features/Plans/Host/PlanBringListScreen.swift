@@ -6,7 +6,8 @@
 //  Pushed from the host form's "Bring list" row and from the plan's bring
 //  card. The items with who is bringing each; an X that removes one; "Add
 //  something"; tap a name to change it, add a short note, or bring it
-//  yourself; "Guests can add their own"; "Done".
+//  yourself; "Guests can add their own"; "Done". On a big screen the list is
+//  on one side and "Add something" stays beside it.
 //
 
 import SwiftUI
@@ -20,37 +21,18 @@ struct PlanBringListScreen: View {
     @State private var editing: PlanBringEditor.Item?
     @State private var confirmRemove: PlanBringEditor.Item?
     @FocusState private var addFocused: Bool
+    /// The row just added, to bring into view on a big screen.
+    @State private var added: PlanBringEditor.Item.ID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Bring list", leading: .back, onLeading: onBack)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Text("List what's needed. Guests pick what they'll bring, in the app or in a browser.")
-                        .planFont(.small)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !editor.items.isEmpty { items }
-                    addField
-                    PlanSwitchRow(
-                        title: "Guests can add their own",
-                        subtitle: "\u{201C}I'll bring something else\u{201D}",
-                        isOn: $editor.guestsCanAdd
-                    )
-                    .accessibilityIdentifier("planBringGuestsCanAdd")
-                    if let error = editor.error {
-                        Text(error)
-                            .planFont(.small)
-                            .foregroundStyle(Theme.Color.error)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("planBringError")
-                    }
+            PlanNavBar(title: "Bring list", plan: editor.planTitle, leading: .back, onLeading: onBack)
+            ScrollViewReader { proxy in
+                list.onChange(of: added) { _, added in
+                    if let added { show(added, with: proxy) }
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
-                .padding(.bottom, Spacing.s6)
             }
-            .scrollDismissesKeyboard(.interactively)
             footer
         }
         .background(Theme.Color.appBg)
@@ -70,6 +52,59 @@ struct PlanBringListScreen: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planBringList")
+    }
+
+    private var list: some View {
+        ScrollView {
+            PlanPageSections {
+                Group {
+                    Text("List what's needed. Guests pick what they'll bring, in the app or in a browser.")
+                        .planFont(.small)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !editor.items.isEmpty { items }
+                }
+                .planPageSection(.leading, order: 0)
+                Group {
+                    addField
+                    PlanSwitchRow(
+                        title: "Guests can add their own",
+                        subtitle: "\u{201C}I'll bring something else\u{201D}",
+                        isOn: $editor.guestsCanAdd
+                    )
+                    .accessibilityIdentifier("planBringGuestsCanAdd")
+                    if let error = editor.error {
+                        Text(error)
+                            .planFont(.small)
+                            .foregroundStyle(Theme.Color.error)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("planBringError")
+                    }
+                }
+                // Beside a longer list the field stays where it is, so one thing after another can be added.
+                .planPageSection(.trailing, order: 1, staysInView: true)
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s2)
+            .padding(.bottom, Spacing.s6)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func add() {
+        let count = editor.items.count
+        editor.add()
+        if editor.items.count > count { added = editor.items.last?.id }
+    }
+
+    /// On a phone the new row is right over the field. Beside the field it can be under the visible part: bring it up,
+    /// once it is laid out. Already in view, nothing moves.
+    private func show(_ item: PlanBringEditor.Item.ID, with proxy: ScrollViewProxy) {
+        guard WideLayout.isBigScreen else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { proxy.scrollTo(item) }
+        }
     }
 
     private var items: some View {
@@ -104,6 +139,7 @@ struct PlanBringListScreen: View {
                     .accessibilityLabel("Remove \(item.label)")
                     .accessibilityIdentifier("planBringRemove")
                 }
+                .id(item.id)
             }
         }
     }
@@ -116,7 +152,7 @@ struct PlanBringListScreen: View {
                     .planFont(.body)
                     .submitLabel(.done)
                     .focused($addFocused)
-                    .onSubmit { editor.add() }
+                    .onSubmit { add() }
                     .onChange(of: editor.newLabel) { _, new in
                         if new.count > PlanBringEditor.labelLimit { editor.newLabel = String(new.prefix(PlanBringEditor.labelLimit)) }
                     }
@@ -127,7 +163,7 @@ struct PlanBringListScreen: View {
                     .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
                     .accessibilityLabel("Add something")
                     .accessibilityIdentifier("planBringNew")
-                Button { editor.add() } label: {
+                Button { add() } label: {
                     Icon(.plus, size: 20, color: Theme.Color.appTextInverse)
                         .frame(width: 48, height: 48)
                         .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.primarySolid))
@@ -155,10 +191,12 @@ struct PlanBringListScreen: View {
             .planButton(.primary)
             .disabled(editor.isSaving)
             .accessibilityIdentifier("planBringDone")
+            .padBottomActionWidth()
             Text("\(editor.items.count == 1 ? "1 thing" : "\(editor.items.count) things") · up to \(PlanBringEditor.maxItems)")
                 .planFont(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
@@ -253,6 +291,7 @@ struct PlanBringListRoute: View {
 
     var body: some View {
         PlanBringListScreen(editor: editor, onDone: onClose, onBack: onClose)
-            .task { await editor.reload() }
+            .tellsPlanPages(unsaved: editor.hasChanges)
+            .task { await editor.reloadUnlessChanged() }
     }
 }

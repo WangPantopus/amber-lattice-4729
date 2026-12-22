@@ -16,6 +16,7 @@ struct ReinventedPostWindowViewer: View, Equatable {
     /// The place under the name, tapped: the map behind flies to the Moment's pin; the window stays.
     let onShowPlace: @MainActor (MomentRingDTO) -> Void
     let onClose: @MainActor () -> Void
+    @Environment(\.appSceneID) private var sceneID
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.session === rhs.session && lhs.scheme == rhs.scheme
@@ -34,6 +35,10 @@ struct ReinventedPostWindowViewer: View, Equatable {
         )
         // Another Moment opened in the window is a viewer of its own, started from its beginning.
         .id(session.id)
+        // + over the window: the Moment under the Studio waits, and plays on when it closes.
+        .onChange(of: ReinventedStudioPresenter.shared.isOver(sceneID), initial: true) { _, isOver in
+            session.isUnderStudio = isOver
+        }
     }
 }
 

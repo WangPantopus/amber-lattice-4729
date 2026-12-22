@@ -91,6 +91,7 @@ struct ConnectedCalendarsView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Connected calendars")
             .navigationBarTitleDisplayMode(.inline)
@@ -118,7 +119,31 @@ struct ConnectedCalendarsView: View {
         }
     }
 
+    @ViewBuilder
     private var loaded: some View {
+        if viewModel.isComingSoon, WideLayout.isBigScreen {
+            comingSoonPage
+        } else {
+            calendarsPage
+        }
+    }
+
+    /// On a big screen the one card there is stands in the middle of the page at a card's width, as the app's other
+    /// one-message pages do.
+    private var comingSoonPage: some View {
+        let card = VStack(spacing: Spacing.s5) {
+            pillarOverline
+            comingSoonHero
+        }
+        .frame(maxWidth: 480)
+        .padding(.horizontal, Spacing.s4)
+        return ViewThatFits(in: .vertical) {
+            card.centeredClearOfFold()
+            ScrollView { card.padding(.vertical, Spacing.s4).frame(maxWidth: .infinity) }
+        }
+    }
+
+    private var calendarsPage: some View {
         ScrollView {
             // Where the screen holds two phone-wide columns: the providers to connect on the left, the calendars
             // already connected on the right; elsewhere one column in this order.
@@ -140,6 +165,7 @@ struct ConnectedCalendarsView: View {
                     providerRows.schedulingSection(.leading, order: 3, spacing: Spacing.s5, alignment: .center)
                 }
             }
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
     }
@@ -153,7 +179,6 @@ struct ConnectedCalendarsView: View {
             .tracking(1.0)
             .foregroundStyle(Theme.Color.personal)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s4)
     }
 
     // MARK: Coming-soon hero
@@ -191,7 +216,6 @@ struct ConnectedCalendarsView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
         .accessibilityIdentifier("scheduling.connectedCalendars.comingSoon")
     }
 
@@ -207,7 +231,6 @@ struct ConnectedCalendarsView: View {
                 }
             }
         }
-        .padding(.horizontal, Spacing.s4)
     }
 
     private func connectCard(_ provider: CalendarProvider) -> some View {
@@ -311,7 +334,6 @@ struct ConnectedCalendarsView: View {
                     }
                 }
             }
-            .padding(.horizontal, Spacing.s4)
         }
     }
 
@@ -573,17 +595,20 @@ struct ConnectedCalendarsView: View {
             .pantopusTextStyle(.caption)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s5)
+            .padding(.horizontal, Spacing.s1)
     }
 
+    /// In the page's columns: the providers on the left, the connected calendars on the right.
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s5) {
-                Shimmer(height: 180, cornerRadius: Radii.xl).padding(.horizontal, Spacing.s4)
-                ForEach(0..<3, id: \.self) { _ in
-                    Shimmer(height: 62, cornerRadius: Radii.xl).padding(.horizontal, Spacing.s4)
+            WideColumns {
+                Shimmer(height: 180, cornerRadius: Radii.xl).schedulingSection(.trailing, order: 0)
+                ForEach(0..<3, id: \.self) { index in
+                    Shimmer(height: 62, cornerRadius: Radii.xl)
+                        .schedulingSection(.leading, order: 1 + index, spacing: Spacing.s5)
                 }
             }
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
     }

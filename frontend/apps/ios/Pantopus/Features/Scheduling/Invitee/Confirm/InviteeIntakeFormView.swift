@@ -92,14 +92,15 @@ struct InviteeIntakeFormView: View {
                 questionsSection.schedulingSection(.trailing, order: 3, spacing: Spacing.s3, alignment: .center)
                 addGuestsSection.schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
             }
-            .padding(.horizontal, 13)
+            .wideColumnsMargins(13)
             .padding(.vertical, Spacing.s3)
         }
         .safeAreaInset(edge: .bottom) { footer }
+        .wideColumnsScreen()
     }
 
     private var footer: some View {
-        ConfirmFooter {
+        ConfirmFooter(underTrailingColumn: true) {
             ConfirmPrimaryButton(
                 label: "Review booking",
                 icon: nil,
@@ -473,14 +474,18 @@ struct InviteeIntakeFormView: View {
 
     private var loadingScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 120, cornerRadius: Radii.xl)
-                Shimmer(width: 200, height: 12)
-                ForEach(0..<3, id: \.self) { _ in Shimmer(height: 44, cornerRadius: Radii.md) }
+            WideColumns {
+                Shimmer(height: 120, cornerRadius: Radii.xl).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(width: 200, height: 12).schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                ForEach(2..<5, id: \.self) { order in
+                    Shimmer(height: 44, cornerRadius: Radii.md)
+                        .schedulingSection(.trailing, order: order, spacing: Spacing.s3)
+                }
             }
-            .padding(.horizontal, 13)
+            .wideColumnsMargins(13)
             .padding(.vertical, Spacing.s3)
         }
+        .wideColumnsScreen()
         .accessibilityLabel("Loading booking form")
     }
 

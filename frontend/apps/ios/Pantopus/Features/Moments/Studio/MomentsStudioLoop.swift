@@ -248,6 +248,7 @@ struct MomentsStudioLoopSheet: View {
                 .frame(minHeight: 44)
                 .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

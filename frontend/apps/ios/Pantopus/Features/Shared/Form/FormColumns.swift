@@ -248,11 +248,14 @@ struct FormColumnsStack<Content: View>: View {
                             .layoutValue(key: FormColumnGroupKey.self, value: subview.containerValues.isFormColumnGroup)
                     }
                 }
-                // Where the reading column can't hold two columns (the open Duo's), a form with two field groups side
-                // by side to show asks it for the screen's width from the width that holds two.
+                // On the open Duo, whose column has the fold in it, and in a column that can't hold two, a form with two
+                // field groups side by side to show asks for the screen's width from the width that holds two.
                 .readableColumnWidens(
-                    from: allowed && Self.hasGroupRun(subviews) && columnWidth < 2 * minimumColumn
-                        ? 2 * minimumColumn : .infinity
+                    from: Self.hasGroupRun(subviews) ? WideLayout.columnsWidenFrom(
+                        2 * minimumColumn,
+                        columnWidth: columnWidth,
+                        dynamicTypeSize: dynamicTypeSize
+                    ) : .infinity
                 )
             }
             .readsPlaceHinge($hinge)

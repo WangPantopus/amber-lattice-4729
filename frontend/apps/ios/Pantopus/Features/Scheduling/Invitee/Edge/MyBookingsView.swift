@@ -15,6 +15,8 @@ struct MyBookingsView: View {
     @State private var viewModel: MyBookingsViewModel
     /// A bill opened from its row: over the list, in whichever tab the list is.
     @State private var bill: InvoiceSheetItem?
+    /// The row the arrow keys are on.
+    @State private var keyedRow: String?
     /// Drawn as the Bookings segment of "Orders, bookings & rewards" (`ActivityHubView`): the title is the hub's.
     private let embedded: Bool
 
@@ -93,6 +95,34 @@ struct MyBookingsView: View {
     // MARK: - Loaded
 
     private var loaded: some View {
+        ScrollViewReader { proxy in
+            rows.arrowKeysMove(selection: $keyedRow, through: rowsInOrder.map(\.id), scrollingWith: proxy) { id in
+                if let row = rowsInOrder.first(where: { $0.id == id }) { open(row.booking) }
+            }
+        }
+    }
+
+    private struct BookingRow: Identifiable {
+        let booking: BookingDTO
+        let isToPay: Bool
+
+        var id: String {
+            isToPay ? "pay.\(booking.id)" : booking.id
+        }
+    }
+
+    /// The rows top to bottom: what is left to pay, then the segment's groups.
+    private var rowsInOrder: [BookingRow] {
+        let toPay = viewModel.toPay.map { BookingRow(booking: $0, isToPay: true) }
+        return toPay + currentGroups.flatMap(\.bookings).map { BookingRow(booking: $0, isToPay: false) }
+    }
+
+    private func open(_ booking: BookingDTO) {
+        guard viewModel.opened?.id != booking.id else { return }
+        Task { await viewModel.rowTapped(booking) }
+    }
+
+    private var rows: some View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 if !viewModel.toPay.isEmpty {
@@ -173,10 +203,7 @@ extension MyBookingsView {
 
         return VStack(spacing: 0) {
             // Main row content
-            Button {
-                guard !isOpened else { return }
-                Task { await viewModel.rowTapped(booking) }
-            } label: {
+            Button { open(booking) } label: {
                 HStack(spacing: 11) {
                     EdgePillarAvatar(name: booking.withName ?? booking.inviteeName, ownerType: booking.ownerType, size: 42)
                     VStack(alignment: .leading, spacing: 2) {
@@ -248,15 +275,18 @@ extension MyBookingsView {
             if isToPay, let money = booking.money { payFooter(money, of: booking) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .arrowKeyHighlight(keyedRow == BookingRow(booking: booking, isToPay: isToPay).id)
         .background(isOpened ? Theme.Color.primary50 : Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .pointerCardHover(cornerRadius: Radii.xl)
         .edgeShadow(.sm)
         .opacity(isPast ? 0.66 : 1)
         .accessibilityElement(children: .contain)
+        .id(BookingRow(booking: booking, isToPay: isToPay).id)
     }
 
     @ViewBuilder

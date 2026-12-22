@@ -38,6 +38,7 @@ extension OrderBookShopView {
                     .compactMap { $0 }.joined(separator: " \u{00B7} "),
                 pill: pill(item)
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("orderBookShop.item")
@@ -53,6 +54,7 @@ extension OrderBookShopView {
                     .compactMap { $0 }.joined(separator: " \u{00B7} "),
                 pill: Pill(label: label, background: Theme.Color.primary50, foreground: Theme.Color.primaryInk)
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("orderBookShop.business")
@@ -68,6 +70,7 @@ extension OrderBookShopView {
                 subtitle: [listing.category, whereText, open].compactMap { $0 }.joined(separator: " \u{00B7} "),
                 pill: Pill(label: "On map", background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("orderBookShop.listing")

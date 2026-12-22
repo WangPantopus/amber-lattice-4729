@@ -178,6 +178,7 @@ struct MomentsStudioSuggestChip: View {
                                 .foregroundStyle(.white)
                         }
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Pantopus AI suggests this. Nothing is added until you finish it.")
@@ -186,6 +187,7 @@ struct MomentsStudioSuggestChip: View {
                         Icon(.x, size: 14, strokeWidth: 2.4, color: .white)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Drop the suggestion")

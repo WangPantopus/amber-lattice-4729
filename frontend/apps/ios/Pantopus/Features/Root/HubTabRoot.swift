@@ -1560,7 +1560,7 @@ public struct HubTabRoot: View {
     /// Mailbox is never pushed; in the Place stack, over a pushed Mailbox.
     /// A card's page, over the Mailbox showing Sent, which may not be open yet.
     private func openSentCard(_ id: String) {
-        MailboxRootViewModel.pendingShowSent = true
+        MailboxRootViewModel.pendingShowSent = MailboxAsk(sceneID: rootTabs.sceneID)
         NotificationCenter.default.post(name: .mailboxShowSent, object: nil)
         openMailboxScreen(.mailSentCard(id: id))
     }

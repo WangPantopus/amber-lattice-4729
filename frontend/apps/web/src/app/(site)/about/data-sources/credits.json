@@ -1,5 +1,5 @@
 {
-  "updated": "November 15, 2026",
+  "updated": "December 22, 2026",
   "groups": [
     {
       "title": "National sources",
@@ -52,6 +52,14 @@
           "license": "CC BY 4.0",
           "license_url": "https://creativecommons.org/licenses/by/4.0/",
           "dataset": "Parcels, property improvements, values and sales"
+        },
+        {
+          "id": "ca-nevada",
+          "publisher": "Nevada County, California",
+          "url": "https://www.arcgis.com/home/item.html?id=8f06e50a475c417bb4b39a47c4811cae",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "dataset": "Parcel Information and Parcel Situs Address"
         },
         {
           "id": "nc-carteret",
@@ -239,6 +247,14 @@
           "license": "Commercial use allowed with attribution; the dataset itself may not be resold",
           "license_url": "https://www.arcgis.com/home/item.html?id=55234e04218f47c9868900e439fcbd5a",
           "dataset": "Colorado Public Parcels. State of Colorado Public addresses were accessed on November 7, 2026 from https://gis.colorado.gov/public/rest/services/Address_and_Parcel"
+        },
+        {
+          "id": "in-gateway",
+          "publisher": "Indiana Geographic Information Office, the Indiana Department of Local Government Finance, and Indiana's counties",
+          "url": "https://gisdata.in.gov/server/rest/services/Hosted/Parcel_Boundaries_of_Indiana_Current/FeatureServer",
+          "license": "Indiana GIS Data Harvest Program terms: as is, credit requested",
+          "license_url": "https://gisdata.in.gov/server/rest/services/Hosted/Parcel_Boundaries_of_Indiana_Current/FeatureServer/0",
+          "dataset": "Parcel Boundaries of Indiana 2026: Parcel Boundaries Maintained by County Agencies in Indiana, with the state's real property and sales disclosure files"
         },
         {
           "id": "wi-parcels",

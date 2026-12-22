@@ -24,15 +24,16 @@ struct FeedBesidePost<Page: View>: View {
     /// The feed itself, given where its posts open and what its Back does.
     @ViewBuilder let page: (_ onOpenPost: @escaping @MainActor (String) -> Void, _ onBack: (@MainActor () -> Void)?) -> Page
 
-    @Environment(\.dismiss) private var dismiss
     @State private var openedPostId: String?
     @State private var isBeside = false
     /// Map was picked with a post open: the map lies over the post, which List shows again, a reply being written with it.
     @State private var mapCoversPost = false
+    /// The open post's card before what is on its way from it: a tap that couldn't be sent leaves it as it was.
+    @State private var beforeSending: PulseCardActions.Own?
 
     var body: some View {
-        ListBesideDetail(opened: $openedPostId) { beside in
-            page(beside ? open : onOpenPost, onBack == nil ? nil : leave)
+        ListBesideDetail(opened: $openedPostId, hasRows: mapPicked || feedMayHaveRows) { beside in
+            page(beside ? open : onOpenPost, onBack)
                 // The page itself now, not two columns again.
                 .environment(\.openBeside, nil)
                 .environment(\.pulseMapBeside, beside)
@@ -61,6 +62,16 @@ struct FeedBesidePost<Page: View>: View {
         .onChange(of: openCard) { before, now in cardChanged(from: before, to: now) }
     }
 
+    /// Not once the feed says that it is empty, couldn't be read or needs an area: there is no post to pick then.
+    private var feedMayHaveRows: Bool {
+        guard !feed.needsArea else { return false }
+        return switch feed.state {
+        case .loading: true
+        case let .loaded(cards): !cards.isEmpty
+        case .empty, .error: false
+        }
+    }
+
     /// The open post's card in the list.
     private var openCard: OpenCard {
         OpenCard(postId: openedPostId, actions: openedPostId.map { feed.cardActions(on: $0) } ?? PulseCardActions())
@@ -69,10 +80,14 @@ struct FeedBesidePost<Page: View>: View {
     /// The person can use the card while its post is open: a post deleted, closed, hidden or muted there closes, and one
     /// reacted to, saved, reposted or solved there reads itself again, so its buttons match the card's.
     private func cardChanged(from before: OpenCard, to now: OpenCard) {
-        guard let postId = now.postId, postId == before.postId else { return }
+        guard let postId = now.postId, postId == before.postId else {
+            beforeSending = nil
+            return
+        }
+        if now.actions.isSending, !before.actions.isSending { beforeSending = before.actions.own }
         if now.actions.isTakenOff {
             if !before.actions.isTakenOff { openedPostId = nil }
-        } else if (before.actions.isSending && !now.actions.isSending)
+        } else if (before.actions.isSending && !now.actions.isSending && now.actions.own != beforeSending)
             || before.actions.isSolved != now.actions.isSolved
             || before.actions.isKeptOpen != now.actions.isKeptOpen {
             NotificationCenter.default.post(
@@ -95,17 +110,6 @@ struct FeedBesidePost<Page: View>: View {
     private func open(_ postId: String) {
         mapCoversPost = false
         openedPostId = postId
-    }
-
-    /// The feed's own Back. The tab root has the open post on its stack after the feed (`OpenBeside`), so `onBack` would
-    /// only close the post; this leaves the feed, as the navigation bar's Back does for a list that has the bar.
-    @MainActor
-    private func leave() {
-        if openedPostId == nil {
-            onBack?()
-        } else {
-            dismiss()
-        }
     }
 }
 
