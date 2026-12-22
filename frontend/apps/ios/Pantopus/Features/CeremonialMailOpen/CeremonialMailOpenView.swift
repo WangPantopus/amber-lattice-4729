@@ -26,7 +26,7 @@
 //  .open with no intermediate transitions.
 //
 
-// swiftlint:disable file_length type_body_length
+// swiftlint:disable file_length
 
 import SwiftUI
 
@@ -266,17 +266,8 @@ private struct PorchFrame: View {
 
     var body: some View {
         ZStack {
-            // Porch background — radial sweep top + bottom + vignette
-            ZStack {
-                LinearGradient(
-                    colors: [letter.stationery.porchTopColor, letter.stationery.porchBottomColor],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                Color.black.opacity(0.18)
-                    .blendMode(.multiply)
-            }
-            .ignoresSafeArea()
+            CeremonialPorchBackground(stationery: letter.stationery)
+                .ignoresSafeArea()
 
             VStack(spacing: Spacing.s0) {
                 topChrome
@@ -351,7 +342,7 @@ private struct PorchFrame: View {
                 )
                 .frame(width: 320, height: 220)
                 .blur(radius: 12)
-            envelope
+            CeremonialEnvelope(letter: letter, phase: phase)
                 .scaleEffect(envelopeScale)
                 .offset(y: envelopeLift)
                 .shadow(color: Color.black.opacity(0.42), radius: 22, y: 16)
@@ -366,73 +357,6 @@ private struct PorchFrame: View {
         .accessibilityHint(phase == .sealed
             ? "Double-tap to open the letter."
             : "Opening in progress.")
-    }
-
-    private var envelope: some View {
-        ZStack(alignment: .bottom) {
-            RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [letter.stationery.paperColor, letter.stationery.paperEdgeColor],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: 240, height: 158)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.md)
-                        .stroke(Color.black.opacity(0.22), lineWidth: 1)
-                )
-            // Flap triangle (closed: pointing down)
-            Triangle()
-                .fill(letter.stationery.paperEdgeColor)
-                .frame(width: 240, height: phase == .sealed ? 80 : 30)
-                .offset(y: phase == .sealed ? -78 : -8)
-                .opacity(phase == .sealed ? 1 : 0)
-                .animation(.easeOut(duration: 0.45), value: phase)
-            // Wax seal medallion (centered on the closed flap fold)
-            sealMedallion
-                .offset(y: phase == .sealed ? -55 : -82)
-                .scaleEffect(phase == .sealed ? 1 : 0.7)
-                .opacity(phase == .sealed ? 1 : 0.85)
-                .animation(.easeOut(duration: 0.45), value: phase)
-            // Letter paper peeking up
-            if phase == .breaking {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(Color(red: 250 / 255, green: 239 / 255, blue: 215 / 255))
-                    .frame(width: 196, height: 96)
-                    .offset(y: -42)
-                    .overlay(
-                        VStack(spacing: Spacing.s2) {
-                            ForEach(0..<4, id: \.self) { _ in
-                                Rectangle()
-                                    .fill(Color(red: 60 / 255, green: 40 / 255, blue: 20 / 255).opacity(0.25))
-                                    .frame(height: 1)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.horizontal, Spacing.s4)
-                            }
-                        }
-                        .frame(width: 196, height: 96)
-                        .offset(y: -42)
-                    )
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .frame(width: 240, height: 158)
-        .rotationEffect(.degrees(-3))
-    }
-
-    private var sealMedallion: some View {
-        ZStack {
-            Circle()
-                .fill(letter.seal.color)
-                .frame(width: 38, height: 38)
-                .overlay(Circle().stroke(Color.black.opacity(0.28), lineWidth: 0.6))
-            Text(String(letter.sender.displayName.prefix(1)))
-                .font(.system(size: 18, weight: .medium, design: .serif))
-                .italic()
-                .foregroundColor(Color.white.opacity(0.94))
-        }
     }
 
     private var senderStamp: some View {
@@ -547,17 +471,6 @@ private struct PorchFrame: View {
     }
 }
 
-private struct Triangle: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        p.closeSubpath()
-        return p
-    }
-}
-
 // MARK: - Frame 3: reading
 
 private struct ReadingFrame: View {
@@ -575,24 +488,14 @@ private struct ReadingFrame: View {
 
     var body: some View {
         ZStack {
-            letter.stationery.paperColor
-                .overlay(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.5), Color.clear],
-                        startPoint: .top,
-                        endPoint: .center
-                    )
-                )
+            CeremonialPaperBackground(stationery: letter.stationery)
                 .ignoresSafeArea()
             VStack(spacing: Spacing.s0) {
                 readingTopBar
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s0) {
                         senderRow
-                        ornament
-                        salutation
-                        bodyParagraphs
-                        signature
+                        CeremonialLetterWords(letter: letter)
                         if letter.voicePostscriptUri != nil {
                             voicePostscript
                                 .padding(.top, 18)
@@ -736,46 +639,6 @@ private struct ReadingFrame: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "d"
         return formatter.string(from: date)
-    }
-
-    private var ornament: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(letter.seal.color.opacity(0.4)).frame(height: 1)
-            Circle().fill(letter.seal.color).frame(width: 4, height: 4)
-            Rectangle().fill(letter.seal.color.opacity(0.4)).frame(height: 1)
-        }
-        .padding(.vertical, 18)
-    }
-
-    private var salutation: some View {
-        Text("Dearest reader,")
-            .font(.system(size: 19, weight: .medium, design: .serif))
-            .italic()
-            .padding(.bottom, 14)
-    }
-
-    private var bodyParagraphs: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            ForEach(Array(letter.bodyParagraphs.enumerated()), id: \.offset) { _, paragraph in
-                Text(paragraph)
-                    .font(.system(size: 15, design: .serif))
-                    .lineSpacing(5)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .accessibilityIdentifier("ceremonialMailPaperBody")
-    }
-
-    private var signature: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("With warmth,")
-                .font(.system(size: 15, design: .serif))
-                .italic()
-            Text(letter.sender.displayName.split(separator: " ").first.map(String.init) ?? letter.sender.displayName)
-                .font(.custom("Snell Roundhand", size: 28))
-                .foregroundStyle(letter.seal.color)
-        }
-        .padding(.top, Spacing.s2)
     }
 
     private var voicePostscript: some View {
