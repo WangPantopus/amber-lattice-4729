@@ -114,7 +114,7 @@ struct AccessCodePage<Reader: AccessCodeReader>: View {
                     viewModel.copyValue(for: codeId)
                     copies += 1
                 }
-                    .accessibilityIdentifier("accessCodePage_copy")
+                .accessibilityIdentifier("accessCodePage_copy")
             }
         }
         .homeFormPreviewCard()
