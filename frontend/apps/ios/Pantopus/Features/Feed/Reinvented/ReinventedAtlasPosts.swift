@@ -220,7 +220,7 @@ struct ReinventedAtlasShelfPill: View {
                 .frame(height: 28)
                 // The side that is on is filled, so it shows in dark mode too.
                 .background(Capsule().fill(lit ? Theme.Color.primarySolid : Color.clear))
-                .pointerHighlight(cornerRadius: Radii.pill)
+                .pointerControl(filled: lit, cornerRadius: Radii.pill)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }

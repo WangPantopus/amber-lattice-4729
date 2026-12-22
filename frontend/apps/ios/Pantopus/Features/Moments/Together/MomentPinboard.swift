@@ -357,8 +357,8 @@ struct MomentPinboardView: View {
     }
 
     private func pieces(_ pieces: [PinboardDTO.Piece]) -> some View {
-        // Two across on every iPhone; as many as fit at 180 pt in the page-sized sheet on an iPad and on the open Duo.
-        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 180, spacing: Spacing.s2), spacing: Spacing.s2) {
+        // Two across on every iPhone; as many as fit at 164 pt in the page-sized sheet on an iPad and on the open Duo.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 164, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(pieces) { piece in
                 Button { open(piece) } label: { tile(piece).pointerCardHover(cornerRadius: Radii.md) }
                     .buttonStyle(.plain)
@@ -371,9 +371,7 @@ struct MomentPinboardView: View {
 
     private func tile(_ piece: PinboardDTO.Piece) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .frame(height: 180)
+            TogetherTile(standing: WideLayout.isBigScreen) { Color.clear }
                 .overlay {
                     AsyncImage(url: piece.picture) { image in
                         image.resizable().scaledToFill()

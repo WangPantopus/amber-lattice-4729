@@ -35,6 +35,12 @@ extension View {
         modifier(PointerEffect(effect: .lift, cornerRadius: cornerRadius))
     }
 
+    /// One of a pair or a row of choices (List | Map, a timer): it lifts while it is the chosen, filled one, and takes the
+    /// highlight otherwise. Only the effect changes when it is picked, never the view.
+    func pointerControl(filled: Bool, cornerRadius: CGFloat = Radii.lg) -> some View {
+        modifier(PointerEffect(effect: filled ? .lift : .highlight, cornerRadius: cornerRadius))
+    }
+
     /// A list row tints while the pointer is over it (the whole row, edge to edge of the row's frame), the way rows
     /// do in iPad apps; the pointer stays a dot. The tint is laid over the row, so a row with its own background shows
     /// it too. Put it after the row's padding, frame and background.

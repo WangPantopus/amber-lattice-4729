@@ -208,7 +208,7 @@ struct MomentsFrontBackScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white, lineWidth: 3))
                 .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 2)
-                .pointerHighlight(cornerRadius: 14)
+                .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(frontBig ? "Back camera, small. Tap to swap" : "Front camera, small. Tap to swap")
@@ -238,7 +238,7 @@ struct MomentsFrontBackScreen: View {
                 Circle().fill(.white).frame(width: 66, height: 66)
             }
             .opacity(taking ? 0.5 : 1)
-            .pointerHighlight(cornerRadius: Radii.md)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(taking || !(ready == true || MomentsFrontBackStandIn.isOn))

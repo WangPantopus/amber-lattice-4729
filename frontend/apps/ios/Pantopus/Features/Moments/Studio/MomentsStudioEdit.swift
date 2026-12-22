@@ -375,7 +375,7 @@ struct MomentsStudioEdit: View {
                 .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.12)))
                 .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0 : 0.3), lineWidth: 1))
                 .contentShape(Capsule())
-                .pointerHighlight(cornerRadius: Radii.pill)
+                .pointerControl(filled: on, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -436,7 +436,7 @@ struct MomentsStudioEdit: View {
             .frame(minHeight: 52)
             .background(Capsule().fill(Theme.Color.primary600.opacity(model.changed ? 1 : 0.45)))
             .contentShape(Capsule())
-            .pointerHighlight(cornerRadius: Radii.pill)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!model.changed || model.isSaving)
