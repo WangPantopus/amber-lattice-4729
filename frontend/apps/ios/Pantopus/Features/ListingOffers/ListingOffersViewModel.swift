@@ -555,6 +555,11 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         }
     }
 
+    /// The buyer whose profile an offer's row opens; nil for an offer read without its buyer.
+    func buyerId(ofOffer id: String) -> String? {
+        offers.first { $0.id == id }?.buyer?.id
+    }
+
     private func callbacks(for dto: ListingOfferDTO) -> RowCallbacks {
         RowCallbacks(
             onTap: { [weak self] in
