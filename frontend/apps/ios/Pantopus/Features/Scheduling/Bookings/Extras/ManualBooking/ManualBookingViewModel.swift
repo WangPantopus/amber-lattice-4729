@@ -331,13 +331,20 @@ final class ManualBookingViewModel: WizardModel {
     }
 
     func bookAnyway() async {
+        // A second tap while the question goes away books nothing more.
+        guard !isCreating, step != .created else { return }
         showDoubleBook = false
         await create()
     }
 
+    /// Books another time. Only the first one tapped: the others can still be tapped while the sheet slides away, and each
+    /// would be a booking of its own.
     func selectAlternative(_ alternative: SchedulingSlotAlternative) {
-        selectedSlotStart = alternative.start
+        guard showSlotTaken, !isCreating else { return }
         showSlotTaken = false
+        selectedSlotStart = alternative.start
+        // On from the tap: `create()` starts a moment later, and takes it off again.
+        isCreating = true
         Task { await create() }
     }
 
@@ -347,10 +354,10 @@ final class ManualBookingViewModel: WizardModel {
     }
 
     private func create() async {
-        guard let eventTypeId = selectedEventTypeId, let start = selectedSlotStart else { return }
         isCreating = true
-        createError = nil
         defer { isCreating = false }
+        guard let eventTypeId = selectedEventTypeId, let start = selectedSlotStart else { return }
+        createError = nil
         let trimmedName = inviteeName.trimmingCharacters(in: .whitespacesAndNewlines)
         let request = CreateBookingRequest(
             eventTypeId: eventTypeId,

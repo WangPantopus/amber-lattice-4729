@@ -180,7 +180,7 @@ struct PerEventTypePerformanceView: View {
 
     private var emptyBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            VStack(spacing: Spacing.s4) {
                 headerCard
                 VStack(spacing: Spacing.s4) {
                     ZStack {
@@ -207,9 +207,11 @@ struct PerEventTypePerformanceView: View {
                             .clipShape(Capsule())
                     })
                 }
-                .frame(maxWidth: .infinity)
                 .padding(.top, Spacing.s8)
             }
+            // On a big screen a card over the note, not one across the window; half folded, both beside the Duo's fold.
+            .frame(maxWidth: WideLayout.isBigScreen ? 560 : .infinity)
+            .centeredClearOfFold(minHeight: 0)
             .padding(.horizontal, Spacing.s3)
             .padding(.top, Spacing.s3)
         }
