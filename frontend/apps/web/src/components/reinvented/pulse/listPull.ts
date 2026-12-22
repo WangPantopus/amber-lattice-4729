@@ -48,7 +48,7 @@ function inStrip(target: EventTarget | null, list: HTMLElement): boolean {
  * an open list scrolls without waiting for this. `off` lets everything go.
  */
 export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean): void; off(): void } {
-  let touch: { id: number; x: number; y: number; strip: boolean; on: boolean; base: number; top: number; trail: { y: number; t: number }[] } | null = null;
+  let touch: { id: number; x: number; y: number; strip: boolean; on: boolean; base: number; top: number; at: number; trail: { y: number; t: number }[] } | null = null;
   let glide = 0;
   // Until when a click is the end of a drag, not a tap; and whether this touch only stopped a glide.
   let swallow = 0;
@@ -58,21 +58,25 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
     glide = 0;
   };
 
-  /** The list or the sheet, `up` pixels from where the pull began; answers how far it could not go. */
-  const go = (base: number, top: number, up: number): number => {
-    if (up < 0) {
-      sheet.place(base);
-      list.scrollTop = Math.max(0, top + up);
-      return Math.min(0, top + up);
-    }
-    sheet.place(Math.max(0, base - up));
-    const want = top + Math.max(0, up - base);
-    list.scrollTop = want;
-    return Math.max(0, want - list.scrollTop - 1);
+  /**
+   * The list or the sheet, `up` pixels from where the pull began; answers how far it could not go. The page can scroll the
+   * list itself meanwhile (a new area's rows came, and the one in view was kept in its place): the pull goes on from there.
+   */
+  const go = (pull: { base: number; top: number; at: number }, up: number): number => {
+    const { base } = pull;
+    pull.top += list.scrollTop - pull.at;
+    const { top } = pull;
+    sheet.place(Math.max(0, base - Math.max(0, up)));
+    const want = up < 0 ? top + up : top + Math.max(0, up - base);
+    list.scrollTop = Math.max(0, want);
+    pull.at = list.scrollTop;
+    return up < 0 ? Math.min(0, want) : Math.max(0, want - pull.at - 1);
   };
 
   const onStart = (e: TouchEvent) => {
     stopped = !!glide;
+    // The click that ends a drag has come by now: the next one is a tap.
+    swallow = 0;
     still();
     const base = sheet.from();
     // A second finger: a pinch, never a pull.
@@ -80,7 +84,28 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
     touch = null;
     if (base == null || e.touches.length !== 1 || dragsItself(e.target, list)) return;
     const t = e.touches[0];
-    touch = { id: t.identifier, x: t.clientX, y: t.clientY, strip: inStrip(e.target, list), on: false, base, top: list.scrollTop, trail: [] };
+    touch = { id: t.identifier, x: t.clientX, y: t.clientY, strip: inStrip(e.target, list), on: false, base, top: list.scrollTop, at: list.scrollTop, trail: [] };
+    follow(e.target);
+  };
+  // A touch stays with what it began on, in the page or not: when its row leaves the list (read again meanwhile), nothing
+  // of it reaches the list any more, and the sheet would hang where it was. Heard there, once it is out of the list.
+  let unfollow = () => {};
+  const follow = (on: EventTarget | null) => {
+    unfollow();
+    if (!(on instanceof Element)) return;
+    const gone = (then: (e: TouchEvent) => void) => (e: Event) => {
+      if (!list.contains(on)) then(e as TouchEvent);
+    };
+    const [moved, ended, cancelled] = [gone((e) => onMove(e)), gone((e) => onEnd(e)), gone(() => onCancel())];
+    on.addEventListener('touchmove', moved, { passive: false });
+    on.addEventListener('touchend', ended);
+    on.addEventListener('touchcancel', cancelled);
+    unfollow = () => {
+      unfollow = () => {};
+      on.removeEventListener('touchmove', moved);
+      on.removeEventListener('touchend', ended);
+      on.removeEventListener('touchcancel', cancelled);
+    };
   };
   const onMove = (e: TouchEvent) => {
     const g = touch;
@@ -94,6 +119,7 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
       // begins a little askew is still a drag up.)
       if (!e.cancelable || up < 0 || (side >= up && (g.strip || side > SLOP_PX))) {
         touch = null;
+        unfollow();
         return;
       }
       e.preventDefault();
@@ -101,19 +127,20 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
       g.on = true;
       // From where the finger is now, so nothing jumps by the slop.
       g.y = t.clientY;
-      g.top = list.scrollTop;
+      g.top = g.at = list.scrollTop;
       g.trail = [{ y: t.clientY, t: e.timeStamp }];
       return;
     }
     e.preventDefault();
     // The end of the list is as far as it goes: a finger that turns back is followed at once.
-    g.y -= go(g.base, g.top, g.y - t.clientY);
+    g.y -= go(g, g.y - t.clientY);
     g.trail.push({ y: t.clientY, t: e.timeStamp });
     if (g.trail.length > 6) g.trail.shift();
   };
   const end = (cancelled: boolean, at = 0) => {
     const g = touch;
     touch = null;
+    unfollow();
     if (!g?.on) return;
     // The click that can follow a drag is not a tap on the card it began on.
     swallow = Date.now() + 400;
@@ -148,7 +175,7 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
   };
   const onCancel = () => end(true);
 
-  let wheel: { base: number; top: number; up: number; timer: number } | null = null;
+  let wheel: { base: number; top: number; at: number; up: number; timer: number } | null = null;
   const wheelStops = () => {
     const w = wheel;
     wheel = null;
@@ -165,12 +192,12 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
     if (!wheel) {
       const base = sheet.from();
       if (base == null || by <= 0 || touch?.on || dragsItself(e.target, list)) return;
-      wheel = { base, top: list.scrollTop, up: 0, timer: 0 };
+      wheel = { base, top: list.scrollTop, at: list.scrollTop, up: 0, timer: 0 };
     }
     e.preventDefault();
     const w = wheel;
     w.up += by;
-    w.up -= go(w.base, w.top, w.up);
+    w.up -= go(w, w.up);
     window.clearTimeout(w.timer);
     if (w.up <= 0) return wheelStops();
     w.timer = window.setTimeout(wheelStops, WHEEL_STOP_MS);
@@ -197,6 +224,7 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
     arm,
     off: () => {
       still();
+      unfollow();
       arm(false);
       if (wheel) window.clearTimeout(wheel.timer);
       list.removeEventListener('touchstart', onStart);
