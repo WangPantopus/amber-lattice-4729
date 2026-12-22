@@ -117,6 +117,12 @@ struct MomentsDuoScreen: Equatable {
     /// A bottom inset taller than this is the keyboard, not a bar (the iPad's floating tab bar takes about 83 pt).
     private static let keyboardOver: CGFloat = 150
 
+    /// The camera's picture held sideways: the Moment's tall shape, as big as the card beside the map, in the middle of
+    /// the left half (board O7: x 50, 12 pt from the top and the bottom).
+    var leftCard: CGRect {
+        CGRect(x: ((leftHalf.width - card.width) / 2).rounded(), y: card.minY, width: card.width, height: card.height)
+    }
+
     /// The left half: the screen up to the fold.
     var leftHalf: CGRect {
         CGRect(x: 0, y: 0, width: fold?.minX ?? size.width / 2, height: size.height)
