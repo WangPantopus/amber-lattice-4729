@@ -36,7 +36,18 @@ extension TodayWidgetSnapshot {
                     highF: $0.highF,
                     lowF: $0.lowF,
                     windMph: $0.windMph,
-                    windDirection: $0.windDirection
+                    windDirection: $0.windDirection,
+                    // From the hour that holds now.
+                    hours: SkyScrub.hours($0.hourly, after: now.addingTimeInterval(-3600)).map {
+                        Hour(
+                            start: $0.date,
+                            tempF: $0.hour.tempF,
+                            condition: $0.hour.conditionCode.rawValue,
+                            label: SkyScrub.label($0.hour.conditionCode),
+                            precipChance: $0.hour.precipChance,
+                            windMph: $0.hour.windMph
+                        )
+                    }
                 )
             },
             sun: sun.map { Sun(sunrise: $0.sunrise, sunset: $0.sunset) },

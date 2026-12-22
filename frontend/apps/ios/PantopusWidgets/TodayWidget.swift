@@ -73,9 +73,9 @@ struct TodayProvider: TimelineProvider {
 
     /// The gallery's sample for a size: small, medium and the Lock Screen keep `sample` as it is; the large and
     /// extra-large sizes, whose room is the list of dates, get made-up dates from tomorrow on, of the kinds an address
-    /// has, and sun times, so their previews show what they are for. The sun times are the ones the sky assumes for
-    /// `sample`, which has none (`SkyMoment.at`), so every size's preview has the same sky (these two with the bins at
-    /// the curb from 4 pm, as on any evening before a pickup).
+    /// has, the hours ahead, and sun times, so their previews show what they are for. The sun times are the ones the sky
+    /// assumes for `sample`, which has none (`SkyMoment.at`), so every size's preview has the same sky (these two with the
+    /// bins at the curb from 4 pm, as on any evening before a pickup).
     static func sample(for family: WidgetFamily, now: Date = Date()) -> TodayWidgetSnapshot {
         guard family.isBig else { return sample }
         let calendar = TodayWidgetDates.calendar
@@ -92,10 +92,19 @@ struct TodayProvider: TimelineProvider {
             .init(kind: "property_tax", title: "Property tax due", date: day(11), scope: "state"),
             .init(kind: "bulk_pickup", title: "Bulk collection", date: day(13), scope: "home")
         ]
+        // Warmest at 3 in the afternoon, coolest at 3 at night, between the sample's high and low.
+        let hour = calendar.dateInterval(of: .hour, for: now)?.start ?? now
+        let hours = (0..<TodayWidgetSnapshotContract.maxHours).map { offset in
+            let start = hour.addingTimeInterval(Double(offset) * 3600)
+            let warmth = cos(Double(calendar.component(.hour, from: start) - 15) / 12 * .pi)
+            return TodayWidgetSnapshot.Hour(
+                start: start, tempF: 61.5 + 9.5 * warmth, condition: "partly_cloudy", label: "Partly cloudy", precipChance: 0
+            )
+        }
         return TodayWidgetSnapshot(
             generatedAt: now,
             placeLabel: sample.placeLabel,
-            weather: sample.weather,
+            weather: .init(tempF: 64, condition: "partly_cloudy", label: "Mostly Clear", highF: 71, lowF: 52, hours: hours),
             sun: .init(sunrise: "\(day(0))T06:30", sunset: "\(day(0))T18:30"),
             air: sample.air,
             dates: dates
@@ -208,6 +217,12 @@ struct TodayWidgetView: View {
     let entry: TodayEntry
     @Environment(\.widgetFamily) private var family
 
+    /// On an iPad, whose big sizes list the hours ahead, every size's reading goes on with the day (`asOf`), so two of them
+    /// side by side never disagree. A phone's stay with the reading the Today tab had.
+    private var snapshot: TodayWidgetSnapshot? {
+        PantopusWidgetSizes.isPad ? entry.snapshot?.asOf(entry.date) : entry.snapshot
+    }
+
     var body: some View {
         content
             .widgetURL(URL(string: "pantopus://today?src=widget"))
@@ -224,7 +239,7 @@ struct TodayWidgetView: View {
                 .containerBackground(.clear, for: .widget)
         case .systemLarge, .systemExtraLarge:
             // The big sizes (iPad): more of the day beside or under the sky.
-            if let snapshot = entry.snapshot {
+            if let snapshot {
                 let wide = family == .systemExtraLarge
                 TodayWidgetBig(snapshot: snapshot, date: entry.date, wide: wide)
                     .containerBackground(for: .widget) { TodayWidgetBigBackground(snapshot: snapshot, date: entry.date, wide: wide) }
@@ -241,16 +256,16 @@ struct TodayWidgetView: View {
             }
         default:
             card
-                .containerBackground(for: .widget) { TodayWidgetSky(snapshot: entry.snapshot, date: entry.date) }
+                .containerBackground(for: .widget) { TodayWidgetSky(snapshot: snapshot, date: entry.date) }
         }
     }
 
     private var line: TodayWidgetLine? {
-        entry.snapshot.map { TodayWidgetLine.pick($0, at: entry.date) }
+        snapshot.map { TodayWidgetLine.pick($0, at: entry.date) }
     }
 
     private var temperature: String? {
-        entry.snapshot?.weather.map { "\(Int($0.tempF.rounded()))°" }
+        snapshot?.weather.map { "\(Int($0.tempF.rounded()))°" }
     }
 
     private var inlineText: String {
@@ -265,7 +280,7 @@ struct TodayWidgetView: View {
                 Text(line.headline).font(.headline).widgetAccentable().lineLimit(2).minimumScaleFactor(0.85)
                 if let caption = line.caption {
                     Text(caption).font(.caption).lineLimit(1)
-                } else if let temperature, let weather = entry.snapshot?.weather {
+                } else if let temperature, let weather = snapshot?.weather {
                     Text("\(temperature) \(weather.label)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             } else {
@@ -292,13 +307,13 @@ struct TodayWidgetView: View {
                         .lineLimit(small ? 2 : 1)
                 }
                 Spacer(minLength: 4)
-                if let temperature, let weather = entry.snapshot?.weather {
+                if let temperature, let weather = snapshot?.weather {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(temperature).font(.system(size: small ? 28 : 34, weight: .light))
                         if !small { Text(weather.label).font(.system(size: 13, weight: .semibold)).lineLimit(1) }
                     }
                 }
-                if !small, let place = entry.snapshot?.placeLabel {
+                if !small, let place = snapshot?.placeLabel {
                     Text(place).font(.system(size: 11, weight: .medium)).opacity(0.8).lineLimit(1)
                 }
             } else {

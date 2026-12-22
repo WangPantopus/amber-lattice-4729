@@ -5,9 +5,11 @@
 //  "Today at your address" in the large and extra-large sizes (iPad home
 //  screens only, `PantopusWidgetSizes`): the same sky and one useful line as
 //  the medium widget, with the room used for more of the day: the high and
-//  low, sunrise and sunset, the air, and the next dates at the address as a
-//  list. Large stacks the sky over the list; extra-large puts them side by
-//  side. Same snapshot, same tap (`pantopus://today?src=widget`).
+//  low, sunrise and sunset, the air, the hours ahead, and the next dates at
+//  the address as a list. Large stacks the sky over the list and has the
+//  hours only where all the dates still fit under them; extra-large puts
+//  sky and list side by side. Same snapshot, same tap
+//  (`pantopus://today?src=widget`).
 //
 
 import SwiftUI
@@ -24,6 +26,7 @@ struct TodayWidgetBig: View {
 
     /// The most dates either size lists; how many show is what fits the widget's height on this iPad.
     private static let maxRows = 10
+    private static let margin: CGFloat = 16
 
     /// Extra-large has the room for slightly larger type beside the sky.
     private var type: CGFloat {
@@ -35,13 +38,13 @@ struct TodayWidgetBig: View {
         if wide {
             HStack(spacing: 0) {
                 reading(line).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                details.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                GeometryReader { details(width: $0.size.width) }
             }
         } else {
             GeometryReader { proxy in
                 VStack(spacing: 0) {
                     reading(line).frame(height: TodayWidgetBigBackground.skyHeight(in: proxy.size.height))
-                    details.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    details(width: proxy.size.width)
                 }
             }
         }
@@ -97,18 +100,40 @@ struct TodayWidgetBig: View {
 
     // MARK: Beside or under the sky
 
-    private var details: some View {
+    /// `width`: how wide this side is.
+    private func details(width: CGFloat) -> some View {
+        let room = width - 2 * Self.margin
+        let hours = TodayWidgetHours.ahead(snapshot, at: date, width: room)
+        let dates = dates(TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows))
+        // Extra-large has the room for the hours; large only while no date has to make way for them.
+        return ViewThatFits(in: .vertical) {
+            if !hours.isEmpty { details(hours: hours, dates: dates, least: wide ? 0 : dates.wholeHeight(width: room)) }
+            details(hours: [], dates: dates, least: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// `least`: the height the dates must have.
+    private func details(
+        hours: [TodayWidgetSnapshot.Hour],
+        dates: WidgetFittingRows<TodayWidgetDates.Row, some View>,
+        least: CGFloat
+    ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // Its full height first: squeezed by the dates below, the values would shrink.
             facts.fixedSize(horizontal: false, vertical: true)
+            if !hours.isEmpty {
+                TodayWidgetHours(hours: hours, sun: snapshot.sun, type: type)
+                    .padding(.top, 12)
+                    .padding(.bottom, 2)
+            }
             Text("Coming up")
                 .font(.system(size: 12 * type, weight: .bold))
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
                 .padding(.top, 10)
                 .padding(.bottom, 3)
-            let rows = TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows)
-            if rows.isEmpty {
+            if dates.items.isEmpty {
                 // Never "nothing on the calendar": a calendar that couldn't be read, or an address with no Home yet, has no
                 // dates here either.
                 Text("Pickup days and other dates for \(snapshot.placeLabel) show here.")
@@ -118,20 +143,24 @@ struct TodayWidgetBig: View {
                     .padding(.top, 3)
                 Spacer(minLength: 0)
             } else {
-                // As many dates as fit under the facts, each title in full where it can be.
-                WidgetFittingRows(
-                    items: rows,
-                    gaps: 6...16,
-                    height: { row, width in TodayWidgetDateRow(row: row, type: type).height(width: width) },
-                    row: { row, gap, isWhole in
-                        TodayWidgetDateRow(row: row, type: type, isWhole: isWhole).padding(.vertical, gap / 2)
-                    }
-                )
+                dates.frame(minHeight: least)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Self.margin)
         .padding(.top, 10)
         .padding(.bottom, 8)
+    }
+
+    /// As many dates as fit under the facts, each title in full where it can be.
+    private func dates(_ rows: [TodayWidgetDates.Row]) -> WidgetFittingRows<TodayWidgetDates.Row, some View> {
+        WidgetFittingRows(
+            items: rows,
+            gaps: 6...16,
+            height: { row, width in TodayWidgetDateRow(row: row, type: type).height(width: width) },
+            row: { row, gap, isWhole in
+                TodayWidgetDateRow(row: row, type: type, isWhole: isWhole).padding(.vertical, gap / 2)
+            }
+        )
     }
 
     /// High and low, sunrise and sunset, the air: whichever the snapshot has. In one row when all three fit at full

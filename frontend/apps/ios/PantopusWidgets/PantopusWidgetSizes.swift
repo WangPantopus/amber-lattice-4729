@@ -17,9 +17,11 @@ import WidgetKit
 /// iPad widgets"), so an iPhone's widget gallery, the iPhone Duo's included, offers exactly the sizes it always did.
 enum PantopusWidgetSizes {
     @MainActor static var home: [WidgetFamily] {
+        isPad ? [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge] : [.systemSmall, .systemMedium]
+    }
+
+    @MainActor static var isPad: Bool {
         UIDevice.current.userInterfaceIdiom == .pad
-            ? [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
-            : [.systemSmall, .systemMedium]
     }
 }
 
@@ -76,6 +78,12 @@ struct WidgetFittingRows<Item: Identifiable, Row: View>: View {
         }
     }
 
+    /// The least height that shows all of them, in columns that together are this wide.
+    func wholeHeight(width: CGFloat) -> CGFloat {
+        let lines = lines(width)
+        return lines.reduce(0) { $0 + $1.height } + (CGFloat(lines.count) - 0.5) * gaps.lowerBound
+    }
+
     /// One row across every column, as tall as its tallest item.
     private struct Line: Identifiable {
         let id: Int
@@ -84,22 +92,25 @@ struct WidgetFittingRows<Item: Identifiable, Row: View>: View {
         var isWhole = true
     }
 
+    private func lines(_ width: CGFloat) -> [Line] {
+        let column = (width - CGFloat(columns - 1) * columnSpacing) / CGFloat(columns)
+        return stride(from: 0, to: items.count, by: columns).enumerated().map { index, start in
+            let across = items[start..<min(start + columns, items.count)]
+            return Line(id: index, items: across, height: across.map { height($0, column) }.max() ?? 0)
+        }
+    }
+
     /// The lines that fit at the tightest gap. The last one's half gap below it needn't.
     private func fitting(_ size: CGSize) -> [Line] {
-        let width = (size.width - CGFloat(columns - 1) * columnSpacing) / CGFloat(columns)
-        var lines: [Line] = []
         var used = gaps.lowerBound / 2
-        for start in stride(from: 0, to: items.count, by: columns) {
-            let across = items[start..<min(start + columns, items.count)]
-            let tallest = across.map { height($0, width) }.max() ?? 0
-            guard used + tallest <= size.height else { break }
-            lines.append(Line(id: lines.count, items: across, height: tallest))
-            used += tallest + gaps.lowerBound
+        let fitting = lines(size.width).prefix { line in
+            defer { used += line.height + gaps.lowerBound }
+            return used + line.height <= size.height
         }
-        if lines.isEmpty, !items.isEmpty {
-            lines = [Line(id: 0, items: items.prefix(columns), height: size.height - gaps.lowerBound / 2, isWhole: false)]
+        if fitting.isEmpty, !items.isEmpty {
+            return [Line(id: 0, items: items.prefix(columns), height: size.height - gaps.lowerBound / 2, isWhole: false)]
         }
-        return lines
+        return Array(fitting)
     }
 
     private func gap(for lines: [Line], height: CGFloat) -> CGFloat {
