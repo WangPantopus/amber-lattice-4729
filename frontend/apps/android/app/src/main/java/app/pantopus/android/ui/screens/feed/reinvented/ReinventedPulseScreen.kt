@@ -965,16 +965,20 @@ private fun BoxScope.ReinventedOverMap(
     val settled = sheet.settledValue
     // The map keeps its middle in the part neither the top line nor the sheet covers once it rests (never re-laid while it
     // moves), so a pin or a place the map glides to ends in the clear part (decided at 22:55 for the three apps).
-    val covered =
-        with(density) { full - reinventedSheetTop(settled, header.toPx(), full.toPx(), REINVENTED_SHEET_PEEK.toPx(), half).toDp() }
+    val coveredAt = { rest: ReinventedHeight ->
+        with(density) { full - reinventedSheetTop(rest, header.toPx(), full.toPx(), REINVENTED_SHEET_PEEK.toPx(), half).toDp() }
+    }
+    val covered = coveredAt(settled)
     // The map as tall as the window under the box's top, whatever today's tab bar does: it is never resized while a list
     // scrolls, so what it shows (and the list that follows it) stays put; its bottom padding counts the extra height.
     val (below, placedBelow) = rememberReinventedBelow()
     Box(Modifier.matchParentSize().then(placedBelow))
     val mapHeight = below?.let { with(density) { it.toDp() } }?.coerceAtLeast(full) ?: full
     Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(mapHeight)) {
-        // The top line's share stops at half of what the sheet leaves (at List the sheet covers the map: never a padding as tall).
-        parts.map(PaddingValues(top = minOf(header, (full - covered) / 2), bottom = covered + (mapHeight - full)))
+        // Under the open list the map keeps half's middle: opened there (the size kept), it already stands where lowering the
+        // list shows it. The top line's share stops at half of what the sheet leaves.
+        val under = if (settled == ReinventedHeight.List) coveredAt(ReinventedHeight.Middle) else covered
+        parts.map(PaddingValues(top = minOf(header, (full - under) / 2), bottom = under + (mapHeight - full)))
     }
     // What the map shows uncovered, between the top line and the sheet once it rests: the list follows it there.
     LaunchedEffect(settled, headerPx, covered, full, width) {
