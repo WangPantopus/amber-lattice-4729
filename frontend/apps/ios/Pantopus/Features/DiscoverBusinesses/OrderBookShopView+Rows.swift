@@ -215,8 +215,12 @@ extension OrderBookShopView {
     }
 
     private func listingRow(_ listing: BusinessMapSearchListing) -> some View {
-        let dist = listing.distanceM.map { BusinessMapWords.distance(meters: $0) }
-        let whereText = listing.servesArea ? (listing.city.map { "Serves \($0)" } ?? "Serves this area") : (dist ?? listing.city)
+        var whereText: String? = listing.city
+        if listing.servesArea {
+            whereText = listing.city.map { "Serves \($0)" } ?? "Serves this area"
+        } else if let away = listing.distanceM {
+            whereText = BusinessMapWords.distance(meters: away)
+        }
         let open = listing.openNow == true ? "Open now" : nil
         return Button { actions.openMap?(.place(listing)) } label: {
             row(
