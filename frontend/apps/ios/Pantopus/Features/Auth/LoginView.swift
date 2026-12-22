@@ -53,6 +53,7 @@ struct LoginView: View {
                     Spacer(minLength: Spacing.s10)
                     BrandLockup()
                         .padding(.bottom, Spacing.s10)
+                        .hiddenBesideAuthBrand()
 
                     VStack(spacing: Spacing.s2) {
                         Text(headerOverline, style: .overline)
@@ -259,6 +260,7 @@ struct LoginView: View {
                         .padding(.bottom, Spacing.s4)
                 }
                 .frame(maxWidth: .infinity)
+                .fillsRoomBesideAuthBrand()
                 .coordinateSpace(.named(Self.column))
             }
             .readsActiveFold($fold)
@@ -347,6 +349,8 @@ struct LoginView: View {
             .onChange(of: deepLink.pending) { _, _ in consumeAuthDeepLinkIfNeeded() }
             .onChange(of: path) { _, newPath in if newPath.isEmpty { signUpIsFirst = false } }
         }
+        // On an iPad and the open Duo, Log in and every screen it pushes sit beside the brand.
+        .besideAuthBrand()
     }
 
     /// After a confirmed email, back to the login screen: sign-in starts from that address.
