@@ -27,6 +27,18 @@ extension View {
         })
     }
 
+    /// The same for a grid that says itself how many lie `across` (one that keeps its cards clear of the Duo's fold).
+    func listKeys<Row: Identifiable>(
+        _ rows: [Row],
+        across: Int,
+        opened: String? = nil,
+        marked: String? = nil,
+        isOn: Bool = true,
+        open: @escaping @MainActor (Row) -> Void
+    ) -> some View where Row.ID == String {
+        listKeys(rows, columns: { _ in across }, opened: opened, marked: marked, isOn: isOn, open: open)
+    }
+
     /// For a list of several kinds, or of sections in columns: `lines` gives the ids line by line, as they lie in a list
     /// this wide.
     func listKeys(

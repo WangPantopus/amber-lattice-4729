@@ -7,6 +7,10 @@
 //  the feed: Best matches → Urgent rail → New today → High paying rail →
 //  Quick jobs → category cluster chips → "See all N tasks" footer.
 //
+//  On an iPad and the open iPhone Duo every section is a grid, three or four
+//  cards across a 13" iPad and one each side of the Duo's fold, the two rails
+//  too: nothing scrolls sideways out of sight.
+//
 
 import SwiftUI
 
@@ -18,7 +22,6 @@ struct GigsBrowseSectionsView: View {
     let onSeeAllQuickJobs: @MainActor () -> Void
     let onSelectCategory: @MainActor (GigsCategory) -> Void
     let onRefresh: @MainActor () async -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ScrollView {
@@ -67,7 +70,7 @@ struct GigsBrowseSectionsView: View {
                 }
                 Spacer(minLength: 110)
             }
-            .padding(.horizontal, Spacing.s3)
+            .padding(.horizontal, GigsFeedMargin.cards)
             .padding(.top, Spacing.s1)
         }
         .refreshable { await onRefresh() }
@@ -107,18 +110,26 @@ struct GigsBrowseSectionsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             sectionHeader(title, onSeeAll: onSeeAll)
-            ForEach(rows) { row in
-                Button {
-                    onOpenGig(row.id)
-                } label: {
-                    GigRow(content: row)
-                        .pointerCardHover(cornerRadius: Radii.xl)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("gigsRow_\(row.id)")
+            if WideLayout.mayBeBigScreen {
+                GigsSectionGrid { gigRows(rows, fillsHeight: true) }
+            } else {
+                gigRows(rows, fillsHeight: false)
             }
         }
         .accessibilityIdentifier(identifier)
+    }
+
+    private func gigRows(_ rows: [GigCardContent], fillsHeight: Bool) -> some View {
+        ForEach(rows) { row in
+            Button {
+                onOpenGig(row.id)
+            } label: {
+                GigRow(content: row, fillsHeight: fillsHeight)
+                    .pointerCardHover(cornerRadius: Radii.xl)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("gigsRow_\(row.id)")
+        }
     }
 
     private func railSection(
@@ -129,13 +140,21 @@ struct GigsBrowseSectionsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             sectionHeader(title, onSeeAll: onSeeAll)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.s2) {
+            if WideLayout.isBigScreen {
+                GigsSectionGrid {
                     ForEach(cards) { card in
-                        GigRailCard(content: card) { onOpenGig(card.id) }
+                        GigRailCard(content: card, fillsColumn: true) { onOpenGig(card.id) }
                     }
                 }
-                .padding(.horizontal, Spacing.s1)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.s2) {
+                        ForEach(cards) { card in
+                            GigRailCard(content: card) { onOpenGig(card.id) }
+                        }
+                    }
+                    .padding(.horizontal, Spacing.s1)
+                }
             }
         }
         .accessibilityIdentifier(identifier)
@@ -151,18 +170,11 @@ struct GigsBrowseSectionsView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .padding(.horizontal, Spacing.s1)
             // As many across as fit on a big screen; the phone's two at the accessibility text sizes.
-            LazyVGrid(
-                columns: dynamicTypeSize.isAccessibilitySize
-                    ? Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 2)
-                    : WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2),
-                spacing: Spacing.s2
-            ) {
+            FoldClearGrid(phone: 2, minimum: 150, spacing: Spacing.s2, alignment: .center) {
                 ForEach(content.clusters) { cluster in
                     GigClusterChip(content: cluster) { onSelectCategory(cluster.category) }
                 }
             }
-            // Half folded like a book, the chips keep to the larger side of the fold instead of one on the crease.
-            .besideFold()
         }
         .accessibilityIdentifier("gigsBrowse.clusters")
     }
@@ -178,10 +190,21 @@ struct GigsBrowseSectionsView: View {
                 .frame(height: 48)
                 .background(Theme.Color.primary50)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .pointerLift()
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
+        .padBottomActionWidth()
+        .besideFold()
         .accessibilityIdentifier("gigsBrowse.seeAllFooter")
+    }
+}
+
+/// A section's cards on a big screen: the same columns in every section, so they stand under each other down the page.
+private struct GigsSectionGrid<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        FoldClearGrid(phone: 1, minimum: 280, spacing: Spacing.s2, content: content)
     }
 }
 
@@ -189,6 +212,8 @@ struct GigsBrowseSectionsView: View {
 /// title, price + distance. Mirrors the Tasks-map rail card geometry.
 struct GigRailCard: View {
     let content: GigRailCardContent
+    /// As wide as its column and as tall as its row in a big screen's grid, instead of a rail's 240 pt.
+    var fillsColumn = false
     let onTap: @MainActor () -> Void
 
     var body: some View {
@@ -239,13 +264,15 @@ struct GigRailCard: View {
                 }
             }
             .padding(Spacing.s3)
-            .frame(width: 240, alignment: .leading)
+            .frame(width: fillsColumn ? nil : 240, alignment: .leading)
+            .frame(maxWidth: fillsColumn ? .infinity : nil, maxHeight: fillsColumn ? .infinity : nil, alignment: .leading)
             .background(Theme.Color.appSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .pointerCardHover(cornerRadius: 14)
             .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
             .pointerCardHover(cornerRadius: 14)
         }
@@ -296,7 +323,7 @@ struct GigClusterChip: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .pointerCardHover()
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(content.category.label), \(content.count) tasks")
@@ -314,7 +341,8 @@ struct GigsBrowseSkeleton: View {
                 railSkeleton
                 skeletonSection(rows: 2)
             }
-            .padding(Spacing.s3)
+            .padding(.horizontal, GigsFeedMargin.cards)
+            .padding(.vertical, Spacing.s3)
         }
         .accessibilityIdentifier("gigsBrowseLoading")
     }
@@ -322,8 +350,17 @@ struct GigsBrowseSkeleton: View {
     private func skeletonSection(rows: Int) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Shimmer(width: 120, height: 12, cornerRadius: Radii.xs)
-            ForEach(0..<rows, id: \.self) { _ in
-                FeedSkeletonCard()
+            if WideLayout.mayBeBigScreen {
+                // The loaded sections' columns, filled once across a 13" iPad.
+                GigsSectionGrid {
+                    ForEach(0..<(WideLayout.isBigScreen ? 4 : rows), id: \.self) { _ in
+                        FeedSkeletonCard()
+                    }
+                }
+            } else {
+                ForEach(0..<rows, id: \.self) { _ in
+                    FeedSkeletonCard()
+                }
             }
         }
     }
@@ -331,9 +368,17 @@ struct GigsBrowseSkeleton: View {
     private var railSkeleton: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Shimmer(width: 120, height: 12, cornerRadius: Radii.xs)
-            HStack(spacing: Spacing.s2) {
-                Shimmer(width: 240, height: 76, cornerRadius: 14)
-                Shimmer(width: 240, height: 76, cornerRadius: 14)
+            if WideLayout.isBigScreen {
+                GigsSectionGrid {
+                    ForEach(0..<4, id: \.self) { _ in
+                        Shimmer(height: 76, cornerRadius: 14)
+                    }
+                }
+            } else {
+                HStack(spacing: Spacing.s2) {
+                    Shimmer(width: 240, height: 76, cornerRadius: 14)
+                    Shimmer(width: 240, height: 76, cornerRadius: 14)
+                }
             }
         }
     }
