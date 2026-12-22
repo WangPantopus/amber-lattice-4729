@@ -17,6 +17,8 @@ import Observation
 final class BusinessMapListModel {
     /// What is typed in the search box.
     var text = ""
+    /// The name the box says of a suggestion picked, while its card is up.
+    var pickedName: String?
     /// The search the list and the map show (nil: everything the map holds).
     private(set) var searched: String?
     /// The area the list holds, as it was read.
@@ -30,8 +32,12 @@ final class BusinessMapListModel {
     private(set) var failed = false
     /// True when the last search widened outside the panned box via FTS5 around center.
     private(set) var expandedSearch = false
+    /// Where the closest of a widened search's matches is.
+    private(set) var expandedNear: BusinessMapNear?
     /// Incremented each time a search response lands with `expandedSearch == true`, so the map can fly to results once.
     private(set) var expandedNonce = 0
+    /// Where the map's own flight to a widened search's closest match came to rest: the person's moves count from here.
+    private var widenedBox: ReinventedMapBox?
     /// "Items nearby" (Wave D): a search finds what people sell, not who they are.
     private(set) var findsItems = false
     private(set) var items: [BusinessItemSearchResponse.Item] = []
@@ -44,7 +50,7 @@ final class BusinessMapListModel {
     /// A search made before the map had an area to search: it goes out with the map's first one.
     @ObservationIgnored private var waitsForArea = false
     /// Where the map is on its way to: the waiting search goes out once it rests there, not on the way.
-    @ObservationIgnored private var arrival: CLLocationCoordinate2D?
+    @ObservationIgnored private var arrival: ReinventedMapBox?
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var filters = BusinessMapEndpoints.Filters()
     @ObservationIgnored private var readTask: Task<Void, Never>?
@@ -114,12 +120,19 @@ final class BusinessMapListModel {
     }
 
     /// What is typed, looked for where the map is going, once it is there.
-    func search(onArrivalAt point: CLLocationCoordinate2D) {
+    func search(onArrivalAt area: ReinventedMapBox) {
         searched = text
         forget()
         loading = true
         waitsForArea = true
-        arrival = point
+        arrival = area
+    }
+
+    /// The flight there is over by now. One the map never made (a finger held it, its first frame came late) isn't
+    /// waited for: looked for where the map stands, once that is a town.
+    func stopWaiting(at box: ReinventedMapBox?) {
+        guard waitsForArea, arrival != nil, let box, box.showsATown else { return }
+        read(box: box, page: 1)
     }
 
     /// What is typed, looked for now if the map is on a town, else on the first one it comes to.
@@ -134,15 +147,35 @@ final class BusinessMapListModel {
             if text != words || searched != nil { waitsForTown = nil } else if box.showsATown { search(in: box) }
         }
         guard waitsForArea else { return }
-        // Not on the country the map opens with, which holds the place too, nor on the way there.
-        if let arrival, !(box.showsATown && (byHand || box.holds(arrival))) { return }
+        // Not on what the map opens with, the country or the streets it was left on last time, nor on the way there.
+        if let arrival, !(box.showsATown && (byHand || box.shows(arrival))) { return }
         read(box: box, page: 1)
     }
 
     /// The map moved away from the area searched: "Search this area" shows.
     func movedAway(from shown: ReinventedMapBox?) -> Bool {
-        guard searched != nil, let shown, let box else { return false }
-        return !box.isAbout(shown)
+        guard searched != nil, let shown, let from = widenedBox ?? box else { return false }
+        return !from.isAbout(shown)
+    }
+
+    /// The map came to rest at a widened search's closest match, where it flew by itself.
+    func widened(to box: ReinventedMapBox) {
+        guard searched != nil, expandedSearch else { return }
+        widenedBox = box
+    }
+
+    /// Said over a widened search's rows: nothing where the person looked matched, and these are the closest that do.
+    var closestLine: String? {
+        guard isSearching, !findsItems, expandedSearch else { return nil }
+        return BusinessMapWords.closestNear(expandedNear)
+    }
+
+    /// The name of a picked suggestion was only its card's: with that card gone the box is empty again, unless something
+    /// else was typed or searched since.
+    func forgetPicked() {
+        guard let name = pickedName else { return }
+        pickedName = nil
+        if searched == nil, text == name { text = "" }
     }
 
     /// ✕ in the box: back to everything the map holds.
@@ -180,6 +213,8 @@ final class BusinessMapListModel {
         itemsTotal = 0
         hasMore = false
         expandedSearch = false
+        expandedNear = nil
+        widenedBox = nil
     }
 
     private func read(box: ReinventedMapBox, page: Int) {
@@ -194,24 +229,33 @@ final class BusinessMapListModel {
             readItems(query, box: box, page: page)
             return
         }
-        readTask = Task { [weak self, api] in
-            let endpoint = BusinessMapEndpoints.search(
-                q: query, south: box.south, west: box.west, north: box.north, east: box.east, filters: filters, page: page
-            )
-            do {
-                let answer: BusinessMapSearchResponse = try await api.request(endpoint)
-                guard !Task.isCancelled, let self else { return }
-                land(answer, box: box, page: page)
-            } catch {
-                guard !Task.isCancelled, let self else { return }
-                loading = false
-                failed = true
-                // A failed next page keeps what the list has. A failed first page leaves nothing: the rows before it were
-                // for another area, search or chips. Either says so, with Try again.
-                if page == 1 {
-                    forget()
-                    self.box = box
-                }
+        let endpoint = BusinessMapEndpoints.search(
+            q: query, south: box.south, west: box.west, north: box.north, east: box.east, filters: filters, page: page
+        )
+        readTask = Task { [weak self] in await self?.ask(endpoint, box: box, page: page) }
+    }
+
+    /// `asks`: a first page that came before all the shops there were read is asked for again, quietly, three times at
+    /// most, as the map's (`BusinessMapModel`).
+    private func ask(_ endpoint: Endpoint, box: ReinventedMapBox, page: Int, asks: Int = 1) async {
+        do {
+            let answer: BusinessMapSearchResponse = try await api.request(endpoint)
+            guard !Task.isCancelled else { return }
+            land(answer, box: box, page: page, again: asks > 1)
+            guard page == 1, answer.listingsPending, asks < 3 else { return }
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled else { return }
+            await ask(endpoint, box: box, page: page, asks: asks + 1)
+        } catch {
+            // Asked again, the list keeps what came.
+            guard !Task.isCancelled, asks == 1 else { return }
+            loading = false
+            failed = true
+            // A failed next page keeps what the list has. A failed first page leaves nothing: the rows before it were
+            // for another area, search or chips. Either says so, with Try again.
+            if page == 1 {
+                forget()
+                self.box = box
             }
         }
     }
@@ -259,17 +303,22 @@ final class BusinessMapListModel {
         }
     }
 
-    private func land(_ answer: BusinessMapSearchResponse, box: ReinventedMapBox, page: Int) {
+    /// `again`: the same first page, asked for once more. When the answer before it was widened too, the map has flown to the
+    /// closest match already.
+    private func land(_ answer: BusinessMapSearchResponse, box: ReinventedMapBox, page: Int, again: Bool) {
         loading = false
         failed = false
         self.box = box
         self.page = page
         let found = answer.listings
         if page == 1 {
+            let flown = again && expandedSearch
             results = answer.results
             listings = found
             expandedSearch = answer.expandedSearch
-            if answer.expandedSearch { expandedNonce += 1 }
+            expandedNear = answer.expandedSearch ? answer.expandedNear : nil
+            if !again || !answer.expandedSearch { widenedBox = nil }
+            if answer.expandedSearch, !flown { expandedNonce += 1 }
         } else {
             let known = Set(results.map(\.id))
             results += answer.results.filter { !known.contains($0.id) }
@@ -304,5 +353,18 @@ private extension ReinventedMapBox {
         let up = (north - south) / 2 * 69
         let across = (east - west) / 2 * 69 * cos((south + north) / 2 * .pi / 180)
         return (up * up + across * across).squareRoot()
+    }
+}
+
+extension ReinventedMapBox {
+    /// The map came to rest on `asked`. MapKit widens what it is asked for to the screen's shape: the same middle, one side
+    /// as long as asked, the other longer.
+    func shows(_ asked: ReinventedMapBox) -> Bool {
+        let height = asked.north - asked.south, width = asked.east - asked.west
+        guard height > 0, width > 0 else { return false }
+        let zoom = min((north - south) / height, (east - west) / width)
+        return (0.8...1.3).contains(zoom)
+            && abs(north + south - asked.north - asked.south) < (north - south) / 10
+            && abs(east + west - asked.east - asked.west) < (east - west) / 10
     }
 }

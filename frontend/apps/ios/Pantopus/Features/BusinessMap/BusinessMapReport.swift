@@ -11,7 +11,7 @@
 import SwiftUI
 
 struct BusinessMapReportDialog: ViewModifier {
-    let listingId: String
+    let listing: BusinessMapListingRef
     let name: String
     @Binding var isPresented: Bool
     @State private var askingNote = false
@@ -48,7 +48,12 @@ struct BusinessMapReportDialog: ViewModifier {
 
     private func send(_ kind: String, note: String?) {
         let words = note?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let endpoint = BusinessMapEndpoints.report(id: listingId, kind: kind, note: words?.isEmpty == false ? words : nil)
+        let endpoint = BusinessMapEndpoints.report(
+            id: listing.id,
+            kind: kind,
+            note: words?.isEmpty == false ? words : nil,
+            at: listing.point
+        )
         Task { @MainActor in
             do {
                 _ = try await APIClient.shared.request(endpoint, as: EmptyResponse.self)

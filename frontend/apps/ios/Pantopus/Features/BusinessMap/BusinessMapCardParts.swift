@@ -9,11 +9,15 @@
 import MapKit
 import SwiftUI
 
-/// What the business map opens on when the door that opened it asked for something ("Order, book & shop").
+/// What the business map opens on when the door that opened it asked for something ("Order, book & shop", the search
+/// across everything, a link).
 public enum BusinessMapOpening: Hashable, Sendable {
     /// One place: its card in the sheet, the map at its pin (around where the list looked, for one that only serves an
     /// area).
     case place(BusinessMapSearchListing, around: UserCoordinate?)
+    /// One place by its id, from a link to it (`/app/discover?view=map&place=`), which says no name and maybe not where
+    /// it is: its card reads both, and the map goes there then.
+    case link(id: String, lat: Double?, lng: Double?)
     /// Around where the list looked (`around`), else the person's home, else the phone, looking for `words` when there
     /// are some, with these chips on.
     case nearby(

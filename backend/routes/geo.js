@@ -24,6 +24,9 @@ const venues = require('../services/geo/venues');
 const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
 const { geocodeLimiter } = require('../middleware/rateLimiter');
+const { namesAgree } = require('../utils/businessTieRule');
+const { HIDDEN_ADDRESS_TYPES } = require('../utils/businessConstants');
+const supabaseAdmin = require('../config/supabaseAdmin');
 const router = express.Router();
 
 /** Label for geo provider in log events. */
@@ -317,6 +320,39 @@ router.get('/reverse', verifyToken, geocodeLimiter, async (req, res) => {
   }
 });
 
+/** Of these businesses, the ones that keep their address to themselves; all of them when that can't be read. */
+async function keepingTheirAddress(businessIds) {
+  if (!businessIds.length) return new Set();
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('business_user_id, location_type, show_exact_location')
+    .in('business_user_id', businessIds).eq('is_active', true);
+  if (error) logger.warn('geo_failure', { endpoint: '/geo/places', source: 'private addresses', error: error.message });
+  return new Set(error ? businessIds
+    : (data || []).filter((l) => HIDDEN_ADDRESS_TYPES.has(l.location_type) && l.show_exact_location !== true).map((l) => l.business_user_id));
+}
+
+/**
+ * The venues without the shops the business map hides (closed, no business), knows by another name or elsewhere by now,
+ * or whose business serves an area or keeps its address to itself. All of them when that can't be read.
+ */
+async function stillThere(places) {
+  const { osmListingIdFromRef } = require('../services/businessMap/osmFallback');
+  const ex = await require('../services/businessMap/exclusions').current().catch(() => null);
+  if (!ex || !places.length) return places;
+  const around = (ex.taken || []).filter((was) => places.some((place) => metersApart(was, place.center) < SAME_PLACE_M));
+  const venuesHere = places.map((place) => ({ id: osmListingIdFromRef(place.place_id), name: place.name, ...place.center }));
+  const claimedBy = [...around, ...venuesHere].map(({ id }) => ex.claimed.get(id)).filter(Boolean);
+  const theirOwn = await keepingTheirAddress([...new Set(claimedBy)]);
+  // One listed twice is still there: its other listing says so.
+  const isGone = (was) => {
+    const now = ex.overrides.get(was.id);
+    return (ex.suppressed.has(was.id) && !ex.twice?.has(was.id)) || theirOwn.has(ex.claimed.get(was.id)) || now?.serves_area === true
+      || Boolean(now?.name && !namesAgree(now.name, was.name)) || (now?.lat != null && metersApart(was, now) > SAME_PLACE_M);
+  };
+  const gone = around.filter(isGone);
+  return places.filter((place, i) => !isGone(venuesHere[i])
+    && !gone.some((was) => metersApart(was, place.center) < SAME_PLACE_M && namesAgree(was.name, place.name)));
+}
+
 // ── GET /geo/places/nearby?lat=..&lng=.. ─────────────────────
 // The place-tag picker's NEARBY list: named venues around the point (OpenStreetMap, services/geo/venues.js)
 // and the town or city it's in (Mapbox) as the fallback row. `loading: true` while a new area's venues are
@@ -381,7 +417,7 @@ router.get('/places/nearby', verifyToken, geocodeLimiter, async (req, res) => {
 
     const nearby = found.status === 'fulfilled' ? found.value : { places: [], loading: false, attribution: null };
     const responseBody = {
-      places: nearby.places,
+      places: await stillThere(nearby.places),
       locality: town.status === 'fulfilled' ? town.value ?? null : null,
       loading: nearby.loading,
       attribution: nearby.attribution,
@@ -412,11 +448,15 @@ router.get('/places/nearby', verifyToken, geocodeLimiter, async (req, res) => {
 });
 
 // ── GET /geo/places/search?q=..&lat=..&lng=.. ────────────────
-// Place-tag picker search: the first venues near the point whose name matches (services/geo/venues.js), then
+// Place-tag picker search: the first venues near the point whose name matches (services/geo/venues.js) and the
+// businesses there that hold the words (on Pantopus, and the listings: businessMap/suggest.js, placesToTag), then
 // Mapbox's towns, addresses and any points of interest it still has, then the rest of the venues. lat/lng are
 // optional proximity hints; without them only Mapbox answers.
 
 const SAME_PLACE_M = 150;
+const SIDE_BY_SIDE_M = 60;
+// A business farther than this (about 31 miles) isn't where somebody is.
+const TAG_WITHIN_M = 50_000;
 // How many venues a search lists ahead of Mapbox's towns and addresses (all a search listed until November 17, 2026).
 const VENUES_BEFORE_MAPBOX = 8;
 
@@ -474,49 +514,11 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
       return res.json(cached);
     }
 
-    const catalogPromise = hasProximity
-      ? (async () => {
-        const businessCatalog = require('../services/businessCatalog');
-        if (!businessCatalog.status().available) return [];
-        const businessGroups = require('../services/businessCatalog/groups');
-        const businessExclusions = require('../services/businessMap/exclusions');
-        const [places, ex] = await Promise.all([
-          businessCatalog.search({ q, lat, lng, limit: 8, placeOnly: true }),
-          businessExclusions.current().catch(() => null),
-        ]);
-        const out = [];
-        for (const p of places || []) {
-          if (!p || !p.on_map || p.home_like || p.open_status === 'closed') continue;
-          if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
-          if (ex && businessExclusions.hides(ex, p.pantopus_id)) continue;
-          const ov = ex?.overrides?.get(p.pantopus_id);
-          const eff = ov ? businessExclusions.applyOverrideToPlace(p, ov) : p;
-          if (eff.home_like || !Number.isFinite(eff.lat) || !Number.isFinite(eff.lng)) continue;
-          const group = businessGroups.groupOf([eff.category, ...(eff.categories || [])]);
-          if (!group) continue;
-          const dist = Math.round(metersApart({ lat, lng }, { lat: eff.lat, lng: eff.lng }));
-          if (dist > 50_000) continue; // Keep place-tag suggestions within ~31 mi of anchor
-          const addr = [eff.street, eff.city, eff.state].filter(Boolean).join(', ') || null;
-          out.push({
-            place_id: `cat:${eff.pantopus_id}`,
-            name: eff.name,
-            category: eff.category || 'Business',
-            icon: group === 'coffee' ? 'cafe' : (group === 'food_drink' ? 'restaurant' : 'shop'),
-            address: eff.street || eff.city || null,
-            full_address: addr,
-            center: { lat: eff.lat, lng: eff.lng },
-            kind: 'poi',
-            distance_m: dist,
-          });
-        }
-        return out;
-      })()
-      : Promise.resolve([]);
-
-    const [named, mapbox, catalogHits] = await Promise.allSettled([
+    const { placesToTag } = require('../services/businessMap/suggest');
+    const [named, mapbox, businesses] = await Promise.allSettled([
       hasProximity ? venues.searchVenues({ q, latitude: lat, longitude: lng }) : { places: [], attribution: null },
       geoProvider.searchPlaces(q, hasProximity ? { lat, lng, limit: 8 } : { limit: 8 }),
-      catalogPromise,
+      hasProximity ? placesToTag({ q, center: { lat, lng }, withinM: TAG_WITHIN_M }) : { places: [], complete: true },
     ]);
     if (named.status === 'rejected') {
       logger.warn('geo_failure', { endpoint: '/geo/places/search', source: 'venues', error: named.reason?.message });
@@ -524,17 +526,20 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
     if (mapbox.status === 'rejected') {
       logger.warn('geo_failure', { endpoint: '/geo/places/search', source: 'mapbox', error: mapbox.reason?.message });
     }
-    if (catalogHits.status === 'rejected') {
-      logger.warn('geo_failure', { endpoint: '/geo/places/search', source: 'catalog', error: catalogHits.reason?.message });
+    if (businesses.status === 'rejected') {
+      logger.warn('geo_failure', { endpoint: '/geo/places/search', source: 'businesses', error: businesses.reason?.message });
     }
     // Mapbox failing is an error unless the venues search ran and answered.
     if (mapbox.status === 'rejected' && (!hasProximity || named.status === 'rejected')) throw mapbox.reason;
 
-    const baseVenues = named.status === 'fulfilled' ? named.value.places : [];
-    const extraCatalog = (catalogHits.status === 'fulfilled' ? catalogHits.value : []).filter((c) => !baseVenues.some(
-      (v) => v.name.toLowerCase() === String(c.name).toLowerCase() && metersApart(v.center, c.center) < SAME_PLACE_M,
-    ));
-    const venueRows = [...baseVenues, ...extraCatalog]
+    const baseVenues = named.status === 'fulfilled' ? await stillThere(named.value.places) : [];
+    // One shop under two spellings ("Starbucks", "Starbucks Coffee Company") is one row, when they stand side by side.
+    const more = (businesses.status === 'fulfilled' ? businesses.value.places : []).filter((b) => !baseVenues.some((v) => {
+      const apart = metersApart(v.center, b.center);
+      return (apart < SAME_PLACE_M && v.name.toLowerCase() === String(b.name).toLowerCase())
+        || (apart < SIDE_BY_SIDE_M && namesAgree(v.name, b.name));
+    }));
+    const venueRows = [...baseVenues, ...more]
       .sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity));
     // A Mapbox point of interest the venues already list (same name, a few doors away) is shown once, and a
     // street address reads as one ("Address · Portland, Oregon 97205", a house icon), never like a venue.
@@ -547,8 +552,9 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
     const responseBody = {
       places: [...venueRows.slice(0, VENUES_BEFORE_MAPBOX), ...mapboxRows, ...venueRows.slice(VENUES_BEFORE_MAPBOX)],
     };
-    if (venueRows.length > 0) responseBody.attribution = named.value.attribution;
-    geoCache.set(cacheKey, responseBody, 60_000); // 60s TTL
+    if (venueRows.length > 0) responseBody.attribution = named.value?.attribution ?? null;
+    // Businesses that came too late are there for the next ask.
+    if (businesses.status === 'fulfilled' && businesses.value.complete) geoCache.set(cacheKey, responseBody, 60_000); // 60s TTL
 
     logResponse(startTime, {
       endpoint: '/geo/places/search',

@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businessdiscovery.BusinessDiscoveryRepository
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
+import app.pantopus.android.data.universalsearch.SearchItemsRepository
 import app.pantopus.android.ui.screens.shared.list_of_rows.ChipStripConfig
 import app.pantopus.android.ui.screens.shared.list_of_rows.GradientPair
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
@@ -123,6 +124,7 @@ class DiscoverBusinessesViewModel
     constructor(
         private val repo: BusinessDiscoveryRepository,
         private val feature: BusinessMapFeature? = null,
+        private val places: SearchItemsRepository? = null,
     ) : ViewModel() {
         private val pageSize: Int = 50
 
@@ -130,6 +132,7 @@ class DiscoverBusinessesViewModel
         private var listings: List<BusinessSearchListing> = emptyList()
         private var loadedOnce: Boolean = false
         private var searchDebounceJob: Job? = null
+        private var reloadJob: Job? = null
 
         private val _state = MutableStateFlow<ListOfRowsUiState>(ListOfRowsUiState.Loading)
         val state: StateFlow<ListOfRowsUiState> = _state.asStateFlow()
@@ -236,6 +239,8 @@ class DiscoverBusinessesViewModel
 
         private fun reload() {
             if (!loadedOnce) _state.value = ListOfRowsUiState.Loading
+            // Only the newest is shown: an older search may answer after it.
+            reloadJob?.cancel()
             viewModelScope.launch {
                 val q = _searchText.value.takeIf { it.isNotEmpty() }
                 val filters = _filters.value
@@ -251,6 +256,7 @@ class DiscoverBusinessesViewModel
                         openNow = if (filters.openNow) true else null,
                         ratingMin = filters.ratingFloor,
                         listings = includeListings,
+                        near = places?.pointWithoutHome(),
                     )
                 when (result) {
                     is NetworkResult.Success -> {
@@ -272,7 +278,7 @@ class DiscoverBusinessesViewModel
                         }
                     }
                 }
-            }
+            }.also { reloadJob = it }
         }
 
         internal fun applyState() {

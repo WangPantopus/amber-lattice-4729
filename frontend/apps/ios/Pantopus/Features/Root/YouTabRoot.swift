@@ -144,6 +144,8 @@ public enum YouRoute: Hashable {
     /// Discover businesses — where My businesses' "Claim an existing page"
     /// looks for the page to claim, as in the Hub.
     case discoverBusinesses
+    /// The business map on one listing, its card up: found by a search in this stack.
+    case businessMapAt(BusinessMapOpening)
     /// Public business profile reached from My businesses.
     case businessProfile(businessId: String)
     /// P4.2 — A13.10 Edit Business Page (owner-only). Pushed from the
@@ -705,7 +707,7 @@ public struct YouTabRoot: View {
              .creatorAudienceMembers, .broadcastDetail, .creatorInbox,
              .creatorInboxConversation, .fanInbox, .cancelClaim, .editGig,
              .transferOwnership, .mailRoutingQueue, .mailDay, .propertyDetails, .propertyCorrection,
-             .christmasCards, .mailSentCard:
+             .christmasCards, .mailSentCard, .businessMapAt:
             true
         // Forms and wizards with their own Close.
         case .logMaintenance, .editMaintenance, .startPoll, .editAccessCode, .addCalendarEvent,
@@ -743,9 +745,20 @@ public struct YouTabRoot: View {
         case let .person(userId): .publicProfile(userId: userId)
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
-        case .businessListing: .discoverBusinesses
+        case let .businessListing(listing, around): .businessMapAt(.place(listing, around: around))
         case let .home(homeId): .homeDashboard(homeId: homeId)
         }
+    }
+
+    /// The business map, on a listing or where it was left: its cards open their screens on this stack.
+    private func businessMap(opening: BusinessMapOpening? = nil) -> some View {
+        let actions = BusinessMapActions(
+            openBusiness: { businessId in path.append(.businessProfile(businessId: businessId)) },
+            openChat: { destination in path.append(.chatConversation(destination)) },
+            claim: { _ in path.append(.createBusiness) }
+        )
+        return BusinessMapView(actions: actions, opening: opening) { pop() }
+            .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
     }
 
     /// A one-to-one chat with a support train's organizer.
@@ -2446,12 +2459,7 @@ public struct YouTabRoot: View {
             )
         case .discoverBusinesses:
             if BusinessMapFlags.shared.isOn {
-                BusinessMapView(actions: BusinessMapActions(
-                    openBusiness: { businessId in path.append(.businessProfile(businessId: businessId)) },
-                    openChat: { destination in path.append(.chatConversation(destination)) },
-                    claim: { _ in path.append(.createBusiness) }
-                ))
-                .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
+                businessMap()
             } else {
                 DiscoverBusinessesView(
                     viewModel: DiscoverBusinessesViewModel { target in
@@ -2747,6 +2755,8 @@ public struct YouTabRoot: View {
                     Task { @MainActor in path.append(.pulsePost(postId: postId)) }
                 }
             )
+        case let .businessMapAt(opening):
+            businessMap(opening: opening)
         case let .businessProfile(businessId):
             BusinessProfileView(
                 businessId: businessId,

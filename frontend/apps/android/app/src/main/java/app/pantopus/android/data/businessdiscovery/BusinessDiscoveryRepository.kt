@@ -167,19 +167,25 @@ class BusinessDiscoveryRepository
                 )
             }
 
-        /** One listing's card (CONTRACT 6). */
-        suspend fun listing(id: String): NetworkResult<BusinessListingResponse> = safeApiCall { api.listing(id) }
+        /** One listing's card (CONTRACT 6); [at] is where it stands, when known. */
+        suspend fun listing(
+            id: String,
+            at: ReinventedPoint? = null,
+        ): NetworkResult<BusinessListingResponse> = safeApiCall { api.listing(id, at?.latitude, at?.longitude) }
 
         /** A report on a listing (CONTRACT 8): `closed`, `wrong_place`, `not_a_business`, `duplicate`, `remove_my_listing`, `other`. */
         suspend fun report(
             id: String,
             kind: String,
             note: String?,
+            at: ReinventedPoint? = null,
         ): NetworkResult<Unit> =
             safeApiCall {
                 api.reportListing(
                     id,
                     BusinessListingReportRequest(kind, note?.trim()?.takeIf { it.isNotEmpty() }),
+                    lat = at?.latitude,
+                    lng = at?.longitude,
                 )
             }
 

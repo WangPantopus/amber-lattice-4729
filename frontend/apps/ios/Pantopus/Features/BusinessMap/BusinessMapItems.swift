@@ -145,7 +145,8 @@ enum BusinessMapItem: Identifiable, Equatable {
     var spokenName: String {
         switch self {
         case let .business(marker): "\(marker.name), on Pantopus\(marker.verified ? ", verified" : "")"
-        case let .listing(listing): "\(listing.name), listing"
+        // One opened from a link has no name until its card is read.
+        case let .listing(listing): "\(listing.name.isEmpty ? "A business" : listing.name), listing"
         }
     }
 }
@@ -268,6 +269,19 @@ enum BusinessMapWords {
     static func kindLabel(_ raw: String) -> String {
         let words = raw.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
         return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// "No matches right here — showing closest near Camas": over a widened search's rows, on the map and in "Order,
+    /// book & shop".
+    static func closestNear(_ near: BusinessMapNear?) -> String {
+        let city = near?.city?.trimmingCharacters(in: .whitespaces) ?? ""
+        return "No matches right here \u{2014} showing \(city.isEmpty ? "the closest" : "closest near \(city)")"
+    }
+
+    /// Where a listing is, in a row of a search: how far, or the town it serves.
+    static func place(of listing: BusinessMapSearchListing) -> String? {
+        if listing.servesArea { return listing.city.map { "Serves \($0)" } ?? "Serves this area" }
+        return listing.distanceM.map { distance(meters: $0) } ?? listing.city
     }
 
     /// "0.4 mi" (a tenth of a mile under ten miles), from metres.

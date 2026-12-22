@@ -24,29 +24,38 @@ final class BusinessMapListingCardModel {
         case failed
     }
 
-    let id: String
+    let listing: BusinessMapListingRef
     private(set) var state: State = .loading
     private(set) var attribution: String?
     private let api: APIClient
 
-    init(id: String, api: APIClient = .shared) {
-        self.id = id
+    init(listing: BusinessMapListingRef, api: APIClient = .shared) {
+        self.listing = listing
         self.api = api
     }
 
-    func load() async {
-        if case .loaded = state { return }
+    /// The listing as read, once it is.
+    var detail: BusinessListingDetail? {
+        if case let .loaded(detail) = state { detail } else { nil }
+    }
+
+    /// Reads the card, once. The listing, when it is this call that read it.
+    @discardableResult
+    func load() async -> BusinessListingDetail? {
+        if case .loaded = state { return nil }
         state = .loading
         do {
-            let answer: BusinessListingResponse = try await api.request(BusinessMapEndpoints.listing(id: id))
+            let answer: BusinessListingResponse = try await api.request(BusinessMapEndpoints.listing(id: listing.id, at: listing.point))
             attribution = answer.attribution
             state = .loaded(answer.listing)
+            return answer.listing
         } catch APIError.notFound {
             state = .gone
             await BusinessMapFlags.shared.recheck()
         } catch {
             state = .failed
         }
+        return nil
     }
 }
 
@@ -57,47 +66,62 @@ struct BusinessMapListingCard: View {
     @State private var model: BusinessMapListingCardModel
     @State private var inviting = false
     @State private var reporting = false
+    /// How often it was asked for by hand, after a read that failed.
+    @State private var tries = 0
     @Environment(\.openURL) private var openURL
 
     init(listing: BusinessMapListingRef, map: BusinessMapModel, actions: BusinessMapActions) {
         self.listing = listing
         self.map = map
         self.actions = actions
-        _model = State(initialValue: BusinessMapListingCardModel(id: listing.id))
+        _model = State(initialValue: BusinessMapListingCardModel(listing: listing))
+    }
+
+    /// Its card's name once read, else the name of what opened it: empty for a link, which knows only the id.
+    private var name: String {
+        model.detail?.name ?? listing.name
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            heading
+            if !name.isEmpty { heading }
             switch model.state {
             case .loading:
-                BusinessMapButtonRow(buttons: buttons(nil))
+                if !name.isEmpty { BusinessMapButtonRow(buttons: buttons(nil)) }
                 BusinessMapCardSkeleton()
             case let .loaded(detail):
                 loaded(detail)
             case .gone:
                 BusinessMapSmallLine(text: "This listing isn\u{2019}t on the map any more.")
             case .failed:
-                BusinessMapButtonRow(buttons: buttons(nil))
+                if !name.isEmpty { BusinessMapButtonRow(buttons: buttons(nil)) }
                 retry
             }
         }
-        .task(id: listing.id) { await model.load() }
+        // Try again reads here too, so a card closed meanwhile no longer moves the map.
+        .task(id: tries) { await read() }
         .sheet(isPresented: $inviting) { inviteSheet }
-        .modifier(BusinessMapReportDialog(listingId: listing.id, name: listing.name, isPresented: $reporting))
+        .modifier(BusinessMapReportDialog(listing: listing, name: name, isPresented: $reporting))
         .accessibilityIdentifier("businessMap.listingCard")
+    }
+
+    /// Reads the card; the map goes to a listing that was opened by its id alone.
+    private func read() async {
+        guard let detail = await model.load(), !Task.isCancelled else { return }
+        map.opened(detail, from: listing)
     }
 
     /// From the pin's own facts, at once; the card's read fills the rest.
     private var heading: some View {
-        let detail: BusinessListingDetail? = if case let .loaded(detail) = model.state { detail } else { nil }
-        let point = detail?.servesArea == true ? nil : listing.coordinate
+        let detail = model.detail
+        // Once it is read, only its own place counts: a link's may be wrong, and one that serves an area has none.
+        let point: CLLocationCoordinate2D? = if let detail { detail.servesArea ? nil : Self.point(detail) } else { listing.coordinate }
         let kind = (detail?.category ?? listing.category).map(BusinessMapWords.kindLabel) ?? BusinessMapGroup(key: listing.group).label
         let meta = [kind, map.distanceLine(to: point)].compactMap { $0 }.joined(separator: " \u{00B7} ")
         let openLine = detail?.openLine
         let open = detail?.openNow ?? listing.openNow
         return VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text(detail?.name ?? listing.name)
+            Text(name)
                 .pulseFont(sized: 22, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -130,7 +154,6 @@ struct BusinessMapListingCard: View {
 
     private func buttons(_ detail: BusinessListingDetail?) -> [BusinessMapCardButton] {
         var row: [BusinessMapCardButton] = []
-        let name = detail?.name ?? listing.name
         if let phone = detail?.phoneE164, let url = BusinessMapOpen.call(phone) {
             row.append(.init(id: "call", title: "Call", icon: .phone, spoken: "Call \(name)") { openURL(url) })
         }
@@ -231,7 +254,7 @@ struct BusinessMapListingCard: View {
     }
 
     private var retry: some View {
-        Button { Task { await model.load() } } label: {
+        Button { tries += 1 } label: {
             Text("Couldn\u{2019}t load this listing \u{00B7} Try again")
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)
@@ -247,7 +270,7 @@ struct BusinessMapListingCard: View {
     }
 
     @ViewBuilder private var inviteSheet: some View {
-        if let text = BusinessMapOpen.inviteText(name: listing.name) {
+        if let text = BusinessMapOpen.inviteText(name: name) {
             SystemShareSheet(items: [text])
                 .presentationDetents([.medium, .large])
         }

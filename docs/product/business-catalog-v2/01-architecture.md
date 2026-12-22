@@ -65,7 +65,7 @@ When multiple records describe the same business, Pantopus applies a single dete
 | **6** | **Website `schema.org` JSON-LD Verified Correction (Step 7a WDC / Step 7b)** | Build or async override | Applied only when the existing listing is stale (frozen Microsoft, >12 months older, or `unverified_street`) AND the extracted address passes NAD + 5 km / same-city guard. |
 | **7** | **Verified Commercial Permit / Inspection (Step 5)** | Monthly build | Promoted to map pin only if all 5 gates of the Commercial Storefront Firewall pass and no place listing tied to it. |
 | **8** | **Frozen / Unverified Place Listing (e.g., Overture Microsoft `version <= 2025-10-20` or `unverified_street`)** | Monthly build | Kept visible (never silently dropped unless closed), but loses ties to any fresher/verified source and ranks lower in `scoreOf()`. |
-| **9** | **Read-Time OSM Storefront Fallback (`osmFallback.js`)** | Read-time (`zoom >= 13`) | Rendered only for commercial storefronts with no matching catalog or Pantopus pin within 120 m (`namesAgree`) or normalized street match. |
+| **9** | **Read-Time OSM Storefront Fallback (`osmFallback.js`)** | Read-time (the map at `zoom >= 13`; the list, search and suggestions around the point) | Answered only for commercial storefronts the catalog doesn't have, whatever became of its listing (`osmTwins.js`: closed, hidden, claimed and home-like ones count as had), and with no matching Pantopus pin. |
 
 ### Honest `source_date` Rule
 Previously, `build.cjs` used `max(r.source_date)` across all tied members of a group, which could show a recent date beside an address drawn from a years-old row. Going forward:

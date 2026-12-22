@@ -20,7 +20,7 @@ const KILL_GRACE_MS = 1000;
 /**
  * @param {string} script  the worker's own file
  * @param {{ name: string, size?: number, mostWaiting: number, onEvent?: (event: object) => void }} opts
- * @returns {{ ask: (message: object, until: number, opts?: { sync?: { version: string, message: object } }) => Promise<any|null>, stats: () => { size: number, active: number, waiting: number } }}
+ * @returns {{ ask: (message: object, until: number, opts?: { sync?: { version: string, message: object } }) => Promise<any|null>, warm: () => void, stats: () => { size: number, active: number, waiting: number } }}
  */
 function poolFor(script, { name, size = 1, mostWaiting, onEvent = null }) {
   const poolSize = Math.max(1, Math.floor(Number(size) || 1));
@@ -158,6 +158,10 @@ function poolFor(script, { name, size = 1, mostWaiting, onEvent = null }) {
         emit({ type: 'enqueue', queueDepth: queue.length });
         dispatch();
       });
+    },
+    /** Starts the workers that aren't running yet, so the first question doesn't wait for one to load its code. */
+    warm() {
+      for (const slot of slots) slot.worker = slot.worker || start(slot);
     },
     stats() {
       return {

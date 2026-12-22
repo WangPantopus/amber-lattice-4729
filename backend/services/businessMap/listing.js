@@ -47,12 +47,13 @@ const OSM_WAIT_MS = 600;
 /**
  * A live catalog row or read-time OSM storefront fallback the business map may show (CONTRACT.md §4), or null:
  * a place listing of a live business or a storefront pinned from a public permit, not an individual, not closed, not a
- * kind that is never on the map, not hidden by an accepted report or by a home at its address.
+ * kind that is never on the map, not hidden by an accepted report or by a home at its address. `near`: the point the app
+ * has a storefront at, for finding it again after a restart.
  */
-async function showableRow(id) {
+async function showableRow(id, near = null) {
   const osmParsed = osmFallback.parseOsmListingId(id);
   if (osmParsed) {
-    const osm = await osmFallback.getOsmListing(osmParsed.canonicalId);
+    const osm = await osmFallback.getOsmListing(osmParsed.canonicalId, near);
     if (!osm) return null;
     const ex = await exclusions.current();
     if (ex.suppressed.has(osm.id)) return null;
@@ -143,12 +144,12 @@ function materializeCard(entry) {
   return { card, etag: etagOf(card) };
 }
 
-/** @returns {Promise<{ card: { listing, attribution }, etag: string } | null>} null: answer 404 */
-async function listingCardWithMeta(id) {
+/** @returns {Promise<{ card: { listing, attribution }, etag: string } | null>} null: answer 404. `near`: showableRow's */
+async function listingCardWithMeta(id, near = null) {
   const started = performance.now();
   const span = tracing.startChildSpan('business_map.card');
   try {
-    const found = await showableRow(id);
+    const found = await showableRow(id, near);
     if (!found) {
       metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
       tracing.endSpan(span, false);

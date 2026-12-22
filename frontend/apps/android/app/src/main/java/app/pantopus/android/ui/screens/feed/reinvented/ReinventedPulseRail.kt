@@ -160,14 +160,11 @@ internal fun ReinventedRail(
     }
 }
 
-/** Listen stops, and the lit pins come back, when Pulse leaves the screen (as the Ask bar did when it left). */
+/** Listen stops when Pulse leaves the screen. An answer stays: back from one of its sources, it is still there. */
 @Composable
 internal fun ReinventedAskLifetime(ask: LivingAskViewModel) {
     DisposableEffect(ask) {
-        onDispose {
-            ask.clear()
-            ask.stopListening()
-        }
+        onDispose { ask.stopListening() }
     }
 }
 

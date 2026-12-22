@@ -143,7 +143,8 @@ public enum UniversalSearchDestination: Sendable, Hashable {
     case person(userId: String)
     case beacon(handle: String)
     case business(businessId: String)
-    case businessListing(BusinessMapSearchListing)
+    /// A place on the business map, and where the search looked (nil: around home), for one that only serves an area.
+    case businessListing(BusinessMapSearchListing, around: UserCoordinate?)
     case home(homeId: String)
 }
 

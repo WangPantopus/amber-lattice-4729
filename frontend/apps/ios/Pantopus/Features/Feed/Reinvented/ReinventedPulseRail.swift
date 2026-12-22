@@ -354,7 +354,7 @@ struct ReinventedLensField: View {
         let words = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !placesOnly else { return }
         suggest.recordRecent(words)
-        ask.ask(words, items: map.items)
+        ask.ask(words, on: map)
         onClose()
     }
 

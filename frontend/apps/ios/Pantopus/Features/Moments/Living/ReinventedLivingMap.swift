@@ -142,7 +142,7 @@ final class ReinventedLivingMap {
 
     /// The map's answer came (a 200): what it says about floating (`on`), the sun over the box's middle, and the beams.
     func answered(floats on: Bool, region: MKCoordinateRegion, time: String) {
-        if time != self.time { ReinventedMapAsk.shared.clear() }
+        if time != self.time { ReinventedMapAsk.shared.whenChanged(to: time) }
         self.region = region
         self.time = time
         if floats != on { floats = on }

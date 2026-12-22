@@ -16,13 +16,26 @@ sealed interface BusinessMapOpening {
         val openNow: Boolean = false,
     ) : BusinessMapOpening
 
-    /** One place's card. One that serves an area has no [point] (its address is never shown): the map stays where it opens. */
+    /**
+     * One place's card. One that serves an area has no [point] (its address is never shown): the map opens [around] where
+     * the page that asks looked, else around the home.
+     */
     data class Place(
         val id: String,
         val name: String,
         val group: String? = null,
         val category: String? = null,
         val city: String? = null,
+        val point: ReinventedPoint? = null,
+        val around: ReinventedPoint? = null,
+    ) : BusinessMapOpening
+
+    /**
+     * One place by its id, from a link to it (`/app/discover?view=map&place=`), which says no name and maybe not where it
+     * is: its card reads both, and the map goes there then.
+     */
+    data class Link(
+        val id: String,
         val point: ReinventedPoint? = null,
     ) : BusinessMapOpening
 
@@ -44,6 +57,12 @@ sealed interface BusinessMapOpening {
                         CATEGORY_KEY to category,
                         CITY_KEY to city,
                         POINT_KEY to point?.written(),
+                        AROUND_KEY to around?.written(),
+                    )
+                is Link ->
+                    listOf(
+                        LINK_KEY to id,
+                        POINT_KEY to point?.written(),
                     )
             }
         return parts
@@ -55,6 +74,7 @@ sealed interface BusinessMapOpening {
         private const val AROUND_KEY = "around"
         private const val WORDS_KEY = "words"
         private const val OPEN_NOW_KEY = "openNow"
+        private const val LINK_KEY = "link"
         private const val PLACE_KEY = "place"
         private const val NAME_KEY = "placeName"
         private const val GROUP_KEY = "placeGroup"
@@ -67,11 +87,12 @@ sealed interface BusinessMapOpening {
 
         /** The map route's optional arguments. */
         val ARGUMENTS =
-            listOf(AROUND_KEY, WORDS_KEY, OPEN_NOW_KEY, PLACE_KEY, NAME_KEY, GROUP_KEY, CATEGORY_KEY, CITY_KEY, POINT_KEY)
+            listOf(AROUND_KEY, WORDS_KEY, OPEN_NOW_KEY, LINK_KEY, PLACE_KEY, NAME_KEY, GROUP_KEY, CATEGORY_KEY, CITY_KEY, POINT_KEY)
 
         internal fun from(args: SavedStateHandle): BusinessMapOpening? {
             fun arg(key: String): String? = args.get<String>(key)?.takeIf { it.isNotBlank() }
             val place = arg(PLACE_KEY)
+            val link = arg(LINK_KEY)
             val around = arg(AROUND_KEY)
             return when {
                 place != null ->
@@ -82,7 +103,9 @@ sealed interface BusinessMapOpening {
                         category = arg(CATEGORY_KEY),
                         city = arg(CITY_KEY),
                         point = arg(POINT_KEY)?.asPoint(),
+                        around = around?.asPoint(),
                     )
+                link != null -> Link(id = link, point = arg(POINT_KEY)?.asPoint())
                 around != null ->
                     Nearby(words = arg(WORDS_KEY).orEmpty(), around = around.asPoint(), openNow = arg(OPEN_NOW_KEY).toBoolean())
                 else -> null

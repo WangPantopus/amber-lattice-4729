@@ -67,6 +67,21 @@ class BusinessMapFeature
             }
         }
 
+        /**
+         * The answer a listing's link acts on: on when the kept one says so, else the server's now. This phone may not know
+         * it yet (their first sign-in here), or know one from before the map was switched on for them.
+         */
+        suspend fun linkAnswer(): Boolean {
+            val id = signedInId() ?: return false
+            if (_on.value && userId == id) return true
+            val answer = (safeApiCall { api.flag(FLAG) } as? NetworkResult.Success)?.data?.enabled ?: return prefs.getBoolean(id, false)
+            prefs.edit().putBoolean(id, answer).apply()
+            if (userId == id) _on.value = answer
+            return answer
+        }
+
+        private fun signedInId(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
+
         /** The app came to the foreground: read the switch again. */
         fun foregrounded() {
             if (userId != null) refresh()
@@ -108,6 +123,14 @@ class BusinessMapFeature
         }
 
         companion object {
+            /** Sign-out: nothing the last account searched on the business map stays on the phone. */
+            fun forgetRecents(context: Context) {
+                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val editor = prefs.edit()
+                prefs.all.keys.filter { it.startsWith(RECENTS_PREFIX) }.forEach { editor.remove(it) }
+                editor.apply()
+            }
+
             /** The server switch's name (`FeatureFlag.name`). */
             const val FLAG = "business_map"
             private const val PREFS = "pantopus.businessMap.flag"

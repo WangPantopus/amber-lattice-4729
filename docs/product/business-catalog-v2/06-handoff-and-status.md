@@ -61,6 +61,7 @@ Related background docs already in the repository:
 | **Steps 4 & 5, repair** | `#6872` | `ce9fafa3b8` | The catalog build gets the address registry's settings, on `master` only. It had asked for them without naming the environment they are in |
 | **Step 4, repair** | `#6873` | `dba6e63206` | The address registry's monthly run writes the catalog's copy of a state after the state's own release, in a process of its own, so trouble with it can't stop the registry's own refresh |
 | **Steps 6a & 6c on the phones** | `#6845` | not merged yet; one check waits for a Mac at GitHub | "Check your website" on iPhone and Android, and address suggestions in "Suggest a missing business" |
+| **Every search** | `#6613` | see PR | Every business in every search: Pantopus businesses found by name, kind, what they sell and description with no distance cut before the words (`find_businesses_by_text`, `pg_trgm` for mistyped names), and the listings (file rows as corrected, added businesses, OpenStreetMap storefronts) in `/suggest`, `/search`, `/discover?include_listings=1`, Pulse and the place picker, from one set of word rules (`searchWords.js`). `expanded_search` with its town, "Search this area" and the same catalog fallback in Order, book & shop and Discover on Web, iOS and Android |
 
 ---
 

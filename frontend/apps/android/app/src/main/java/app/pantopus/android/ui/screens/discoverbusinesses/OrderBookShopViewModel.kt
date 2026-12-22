@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryS
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchResponse
+import app.pantopus.android.data.api.models.businessdiscovery.closestWords
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businessdiscovery.BusinessDiscoveryRepository
@@ -64,6 +65,9 @@ data class OrderBookShopState(
     val places: List<BusinessSearchListing> = emptyList(),
     /** None fitted within the distance: these are from farther away, maybe another state. */
     val placesFarther: Boolean = false,
+    /** Then, the line that says so ("showing closest near Camas"), and the businesses on Pantopus among the closest. */
+    val closest: String? = null,
+    val closestBusinesses: List<BusinessDiscoveryItem> = emptyList(),
     val readingPlaces: Boolean = false,
     /** They couldn't be read, and none from before are on screen. */
     val placesFailed: Boolean = false,
@@ -78,7 +82,16 @@ data class OrderBookShopState(
     /** Something on the page is picked that "Clear filters" would undo. */
     val filtered: Boolean get() = chip != DiscoverBusinessesChip.ALL || filters.activeCount > 0
 
-    val shownBusinesses: List<BusinessDiscoveryItem> get() = businesses.filter { it.fits(intent) }
+    /** Those near; with none, the closest there are. */
+    val shownBusinesses: List<BusinessDiscoveryItem>
+        get() = businesses.ifEmpty { closestBusinesses }.filter { it.fits(intent) }
+
+    /** Said once over the rows when nothing near fits the words: what shows is the closest that does. */
+    val closestLine: String?
+        get() =
+            closest.takeIf {
+                items.isEmpty() && businesses.isEmpty() && (closestBusinesses.isNotEmpty() || places.isNotEmpty())
+            }
 
     /** The item search takes no category, rating or hours: the items follow the businesses those leave. */
     val shownItems: List<ItemSearchHitDto>
@@ -191,6 +204,21 @@ private fun OrderBookShopState.placesAsk(): PlacesAsk? {
     return PlacesAsk(typed.ifEmpty { chipWord }, groups, miles, filters.openNow)
 }
 
+/** The page with what [ask] found of the nearest places; null for none. */
+private fun OrderBookShopState.withPlaces(
+    ask: PlacesAsk?,
+    found: BusinessDiscoverySearchResponse?,
+): OrderBookShopState {
+    val farther = found?.expandedSearch == true
+    return copy(
+        places = found?.listings.orEmpty(),
+        placesFarther = farther,
+        closest = closestWords(farther, found?.expandedNear),
+        // Their categories aren't what a chip's or a filter's say, so with one picked only the places are shown.
+        closestBusinesses = found?.results?.takeIf { farther && ask?.groups.isNullOrEmpty() }.orEmpty(),
+    )
+}
+
 /**
  * "Order, book & shop" (nav simplification spec 2.1b): what fits the words, the intent and the filters near the person.
  * The businesses on Pantopus with what they sell are one read (`GET /api/businesses/search`, `/items/search`); the
@@ -227,6 +255,9 @@ class OrderBookShopViewModel
         /** The search the rows on screen answer; reading the same one again and failing keeps them. */
         private var answered: ShopAsk? = null
         private var placesAnswered: PlacesAsk? = null
+
+        /** Some of the shops there were still being read when they were asked for. */
+        private var placesPending = false
         private var page = 1
         private var itemsPage = 1
 
@@ -428,37 +459,51 @@ class OrderBookShopViewModel
         private fun readPlaces(again: Boolean = false) {
             placesJob?.cancel()
             val ask = _state.value.placesAsk()?.takeIf { map.on.value }
-            if (ask != null && ask == placesAnswered && !again) {
+            val complete = ask == placesAnswered && !placesPending
+            if (ask != null && complete && !again) {
                 // Back to the search these places answer, maybe before the one after it was read.
                 _state.update { it.copy(readingPlaces = false) }
                 return
             }
             if (ask == null) {
                 placesAnswered = null
-                _state.update { it.copy(places = emptyList(), placesFarther = false, placesFailed = false, readingPlaces = false) }
+                placesPending = false
+                _state.update { it.withPlaces(null, null).copy(placesFailed = false, readingPlaces = false) }
                 return
             }
             _state.update { it.copy(readingPlaces = true) }
             placesJob =
                 viewModelScope.launch {
+                    var asks = 1
                     var found = places(ask)
                     // The catalog's first read of an area can run out of time and answer with none; the next one has them.
-                    if (found?.listings?.isEmpty() == true) {
+                    if (found?.listings?.isEmpty() == true && !found.expandedSearch) {
                         delay(PLACES_WARM_MS)
                         found = places(ask) ?: found
+                        asks += 1
                     }
-                    // Places are extra: a read that failed leaves them out, or as they were for the same search.
-                    val kept = _state.value.places.takeIf { placesAnswered == ask }
-                    placesAnswered = ask.takeIf { found != null || kept != null }
-                    _state.update {
-                        it.copy(
-                            places = found?.listings ?: kept.orEmpty(),
-                            placesFarther = found?.expandedSearch ?: (kept != null && it.placesFarther),
-                            placesFailed = found == null && kept.isNullOrEmpty(),
-                            readingPlaces = false,
-                        )
+                    showPlaces(ask, found)
+                    // Some of the shops there were still being read: asked for again, quietly, as the map's list is.
+                    while (placesPending && asks < MOST_PLACES_ASKS) {
+                        delay(PLACES_PENDING_MS)
+                        places(ask)?.let { more -> showPlaces(ask, more) }
+                        asks += 1
                     }
                 }
+        }
+
+        /** Places are extra: a read that failed ([found] is null) leaves them out, or as they were for the same search. */
+        private fun showPlaces(
+            ask: PlacesAsk,
+            found: BusinessDiscoverySearchResponse?,
+        ) {
+            val kept = found == null && placesAnswered == ask
+            placesAnswered = ask.takeIf { found != null || kept }
+            placesPending = found?.listingsPending == true
+            _state.update {
+                val now = if (kept) it else it.withPlaces(ask, found)
+                now.copy(placesFailed = found == null && now.places.isEmpty(), readingPlaces = false)
+            }
         }
 
         private suspend fun places(ask: PlacesAsk): BusinessDiscoverySearchResponse? {
@@ -530,6 +575,10 @@ class OrderBookShopViewModel
             /** How many of the nearest places the page shows before "See all on the map". */
             const val PLACES_SHOWN = 20
             const val PLACES_WARM_MS = 600L
+
+            /** How long the server gets to read the rest of a place's shops, and how often it is asked for them then. */
+            const val PLACES_PENDING_MS = 1_500L
+            const val MOST_PLACES_ASKS = 3
 
             /** The server searches items from two letters on. */
             const val MIN_ITEM_LETTERS = 2

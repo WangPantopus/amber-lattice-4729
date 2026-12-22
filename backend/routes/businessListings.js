@@ -4,7 +4,8 @@
  * The business map's catalog listings (docs/product/business-discovery-map/CONTRACT.md §6, §8). Mounted on
  * /api/businesses before routes/businesses.js (static: /listings/*).
  *
- *   GET  /listings/:id           business_map  one listing's card
+ *   GET  /listings/:id           business_map  one listing's card; `lat` and `lng`, when the app has the listing's point,
+ *                                              find an OpenStreetMap storefront again after a restart
  *   POST /listings/:id/reports   business_map  { kind, note }: closed, wrong place, not a business, a duplicate, or
  *                                              (its owner) remove my listing. 201, or 200 when this person's open report
  *                                              of that kind is already there.
@@ -41,6 +42,12 @@ const REPORT_KINDS = ['closed', 'wrong_place', 'not_a_business', 'duplicate', 'r
 const REPORT_COLUMNS = 'id, pantopus_id, kind, status, created_at';
 
 const notFound = (res) => res.status(404).json({ error: 'Not found' });
+
+/** The point the app has the listing at (`lat`, `lng`), or null. */
+function pointOf(query) {
+  const [lat, lng] = [parseFloat(query.lat), parseFloat(query.lng)];
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
 
 const QUEUES = {
   report: 'BusinessListingReport',
@@ -84,7 +91,7 @@ router.get('/owner-prompt', verifyToken, ownerPromptLimiter, async (req, res) =>
 
 router.get('/listings/:id', verifyToken, mapOn, cardLimiter, async (req, res) => {
   try {
-    const result = await listingCardWithMeta(req.params.id);
+    const result = await listingCardWithMeta(req.params.id, pointOf(req.query));
     if (!result) return notFound(res);
     res.set('ETag', result.etag);
     res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=300');
@@ -104,7 +111,7 @@ router.post('/listings/:id/reports', verifyToken, mapOn, reportLimiter, async (r
       return res.status(400).json({ error: 'Choose what is wrong with this listing.', code: 'invalid_kind' });
     }
     const note = body.note == null ? null : String(body.note).trim().slice(0, 1000) || null;
-    const found = await showableRow(req.params.id);
+    const found = await showableRow(req.params.id, pointOf(req.query));
     if (!found) return notFound(res);
     const pantopusId = found.row.pantopus_id;
     const mine = () => supabaseAdmin.from('BusinessListingReport').select(REPORT_COLUMNS)

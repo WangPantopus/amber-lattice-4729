@@ -55,6 +55,7 @@
 /* The places the lens found (a town, a place), over the words' own action. */
 .am-places {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 4px 0;
   list-style: none;
@@ -85,7 +86,7 @@
 }
 .am-place-go svg {
   flex: none;
-  color: var(--rp-brand, #0b6b9a);
+  color: rgb(var(--hue-sky-text-600));
 }
 .am-place-go span {
   overflow: hidden;
@@ -104,7 +105,7 @@
   border: 1px solid var(--rp-line, rgb(var(--app-border)));
   border-radius: 999px;
   background: none;
-  color: var(--rp-brand, #0b6b9a);
+  color: rgb(var(--hue-sky-text-600));
   font: inherit;
   font-size: 12px;
   font-weight: 700;
@@ -141,7 +142,7 @@
   cursor: pointer;
 }
 .am-starter-chip svg {
-  color: var(--rp-brand, #0b6b9a);
+  color: rgb(var(--hue-sky-text-600));
 }
 .am-starter-chip:hover,
 .am-starter-chip:focus-visible {
@@ -151,6 +152,12 @@
 .am-suggest-scroll {
   max-height: 360px;
   overflow-y: auto;
+}
+/* Room for all five groups and Ask the map without scrolling, where the window has it. */
+@media (min-height: 900px) {
+  .am-suggest-scroll {
+    max-height: min(56vh, 600px);
+  }
 }
 .am-group-label {
   padding: 6px 10px 2px;
@@ -191,6 +198,7 @@
 }
 .am-answer-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
   overflow: hidden;
@@ -213,7 +221,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--rp-brand, #0b6b9a) 14%, transparent);
-  color: var(--rp-brand, #0b6b9a);
+  color: rgb(var(--hue-sky-text-600));
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -268,7 +276,7 @@
 }
 .am-citation-chip svg {
   flex: none;
-  color: var(--rp-brand, #0b6b9a);
+  color: rgb(var(--hue-sky-text-600));
 }
 .am-citation-title {
   overflow: hidden;
@@ -288,10 +296,10 @@
   justify-self: start;
   min-height: 32px;
   padding: 0 12px;
-  border: 1px solid var(--rp-brand, #0b6b9a);
+  border: 1px solid rgb(var(--hue-sky-text-600));
   border-radius: 999px;
   background: transparent;
-  color: var(--rp-brand, #0b6b9a);
+  color: rgb(var(--hue-sky-text-600));
   font: inherit;
   font-size: 12.5px;
   font-weight: 700;

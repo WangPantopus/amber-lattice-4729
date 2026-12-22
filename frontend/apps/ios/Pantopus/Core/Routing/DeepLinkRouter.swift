@@ -116,6 +116,9 @@ final class DeepLinkRouter {
         /// Public business profile reached from a share / push.
         /// `pantopus://businesses/:id`.
         case businessProfile(businessId: String)
+        /// `/app/discover?view=map&place=<id>&at=<lat>,<lng>` — a listing's card on the business map
+        /// (business-discovery-map CONTRACT §6), by the web's own address for it (`lib/doorway.ts`). Where it is may be missing.
+        case businessListing(id: String, lat: Double?, lng: Double?)
         /// C4 — `pantopus://b/:username/:slug` (and
         /// `pantopus://business/:username?pageSlug=…`): the public profile
         /// with one named custom page opened. RN redirects the short link to
@@ -889,6 +892,11 @@ final class DeepLinkRouter {
             return .beacons
         case "discover-hub", "discover_hub", "discoverhub":
             return .discoverHub
+        case "discover":
+            // Only a listing's card opens here; the page's other forms stay the web's.
+            guard segments.count == 1, let id = idValue("place", in: comps), !id.isEmpty else { return .unknown(url) }
+            let point = mapPoint(in: comps)
+            return .businessListing(id: id, lat: point?.lat, lng: point?.lng)
         case "place":
             return placeDestination(url: url, segments: segments, idQuery: idQuery, comps: comps)
         case "mailbox":
@@ -1060,6 +1068,14 @@ final class DeepLinkRouter {
 
     private func queryValue(_ name: String, in components: URLComponents?) -> String? {
         components?.queryItems?.first { $0.name == name }?.value
+    }
+
+    /// `?at=<lat>,<lng>`, when both are there and on the globe.
+    private func mapPoint(in components: URLComponents?) -> (lat: Double, lng: Double)? {
+        let parts = (queryValue("at", in: components) ?? "").split(separator: ",").map { Double($0) }
+        guard parts.count == 2, let lat = parts[0], (-90...90).contains(lat),
+              let lng = parts[1], (-180...180).contains(lng) else { return nil }
+        return (lat, lng)
     }
 
     /// The owner a host booking link names: no `ot` is the personal pillar;

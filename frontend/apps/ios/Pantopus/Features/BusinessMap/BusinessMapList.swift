@@ -11,74 +11,6 @@
 import MapKit
 import SwiftUI
 
-/// The listing a card is for: from a pin (with its point) or from a list row (a home-based one has none).
-struct BusinessMapListingRef: Equatable {
-    let id: String
-    let name: String
-    let category: String?
-    let group: String?
-    let coordinate: CLLocationCoordinate2D?
-    let openNow: Bool?
-
-    init(_ listing: BusinessMapListing) {
-        id = listing.id
-        name = listing.name
-        category = listing.category
-        group = listing.group
-        coordinate = CLLocationCoordinate2D(latitude: listing.lat, longitude: listing.lng)
-        openNow = listing.openNow
-    }
-
-    init(_ found: BusinessMapSearchListing) {
-        id = found.id
-        name = found.name
-        category = found.category
-        group = found.group
-        coordinate = found.servesArea ? nil : zip(found.lat, found.lng).map { CLLocationCoordinate2D(latitude: $0, longitude: $1) }
-        openNow = found.openNow
-    }
-
-    init(suggestion: BusinessSuggestion, listingId: String) {
-        id = listingId
-        name = suggestion.title
-        category = suggestion.category
-        group = suggestion.group
-        coordinate = suggestion.servesArea
-            ? nil
-            : zip(suggestion.lat, suggestion.lng).map { CLLocationCoordinate2D(latitude: $0, longitude: $1) }
-        openNow = suggestion.openNow
-    }
-
-    static func == (one: Self, other: Self) -> Bool {
-        one.id == other.id
-    }
-}
-
-private func zip<A, B>(_ one: A?, _ other: B?) -> (A, B)? {
-    guard let one, let other else { return nil }
-    return (one, other)
-}
-
-/// Whose card the sheet shows.
-enum BusinessMapCardTarget: Equatable, Identifiable {
-    case business(BusinessMapMarker)
-    case listing(BusinessMapListingRef)
-
-    init(_ item: BusinessMapItem) {
-        switch item {
-        case let .business(marker): self = .business(marker)
-        case let .listing(listing): self = .listing(BusinessMapListingRef(listing))
-        }
-    }
-
-    var id: String {
-        switch self {
-        case let .business(marker): "business-\(marker.businessUserId)"
-        case let .listing(ref): "listing-\(ref.id)"
-        }
-    }
-}
-
 struct BusinessMapListContent: View {
     let map: BusinessMapModel
     let list: BusinessMapListModel
@@ -211,6 +143,11 @@ struct BusinessMapListContent: View {
             empty.padding(.top, Spacing.s6)
             suggestRow
         } else {
+            if let line = list.closestLine {
+                BusinessMapClosestLine(text: line)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.vertical, Spacing.s2)
+            }
             if list.isSearching {
                 ForEach(list.results) { result in
                     if let marker = map.markers.first(where: { $0.businessUserId == result.businessUserId }) {
@@ -315,6 +252,29 @@ struct BusinessMapListContent: View {
                 subcopy: "Move the map or zoom out to see more."
             )
         }
+    }
+}
+
+/// Over a widened search's rows, on the map and in "Order, book & shop": nothing where the person looked matched, so
+/// these are the closest that do.
+struct BusinessMapClosestLine: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+            Icon(.mapPin, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+            Text(text)
+                .pulseFont(sized: 14, weight: .semibold)
+                .foregroundStyle(Theme.Color.primaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Spacing.s0)
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.primary50))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("businessMap.closest")
     }
 }
 

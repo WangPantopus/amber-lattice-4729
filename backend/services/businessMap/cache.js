@@ -182,15 +182,15 @@ function cardKey(release, id) {
 }
 
 function cellsKey(release, exVersion, precision, prefixes, groups) {
-  return `cells:v1:${release || 'none'}:${exVersion || 0}:${precision}:${prefixes.join(',')}:${groupsKey(groups)}`;
+  return `cells:v2:${release || 'none'}:${exVersion || 0}:${precision}:${prefixes.join(',')}:${groupsKey(groups)}`;
 }
 
 function pinsCellKey(release, exVersion, cell5, groups) {
-  return `pins:v1:${release || 'none'}:${exVersion || 0}:${cell5}:${groupsKey(groups)}`;
+  return `pins:v2:${release || 'none'}:${exVersion || 0}:${cell5}:${groupsKey(groups)}`;
 }
 
 function searchCellsKey(release, exVersion, stems, cells5, groups) {
-  return `search:v1:${release || 'none'}:${exVersion || 0}:${stems.join('+')}:${cells5.join(',')}:${groupsKey(groups)}`;
+  return `search:v2:${release || 'none'}:${exVersion || 0}:${stems.join('+')}:${cells5.join(',')}:${groupsKey(groups)}`;
 }
 
 /** Evict one listing card (across releases) or all cards when id is omitted. */

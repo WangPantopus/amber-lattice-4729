@@ -43,6 +43,7 @@ Because `catalog.sqlite` and `registries.sqlite` open with `{ readOnly: true }` 
   - **FTS5 pool (`wordSearch.js`):** `size = 2`, `mostWaiting = 24`.
   - Dispatch to the first idle worker; if all busy, enqueue up to `mostWaiting` (fast-fail expired jobs before dispatch).
   - Keep per-worker stuck-job termination (`KILL_GRACE_MS = 1000`): terminating one stuck worker never stalls or interrupts the remaining workers in the pool.
+  - The map/search workers start with the server, and the exclusions and OpenStreetMap's list of areas are read then (`reads.warm()`), so the first searches after a restart don't wait for a worker to load its code.
 - **Fast-lane bypass:** `cells` mode (`countsInView`) and `listings/:id` check L1 cache on the main thread **before** entering the worker pool, so zoomed-out map pans never queue behind a heavy `open_now` search.
 
 ### 3.2 Versioned `ex` Snapshot Push (Zero Per-Request Cloning)
@@ -133,7 +134,7 @@ In `watcher.js#installRelease()` **before** `catalog.swap(nextPrimary, nextReg)`
 | Failure Mode | Automatic Behavior | User-Visible Impact |
 | --- | --- | --- |
 | Worker pool saturated or query exceeds deadline | Per-request timeout (1.5–2.5 s); stuck worker terminated & respawned; `businessDiscovery.js` still returns Pantopus `markers` / `results` | Listings omitted or served from stale L1; Pantopus businesses always render; never 500 |
-| OSM `venues` slow / missing | Hard **100 ms** timeout + 2-min circuit breaker cooldown | Catalog pins & cards render normally without OSM fallback/hours |
+| OSM `venues` slow / missing | Hard **100 ms** timeout; the map and the search then say `listings_pending` and the apps ask again. 2-min circuit breaker cooldown after three failures of the index itself (an error, or over 2 s), never for a slow comparison | Catalog pins & cards render normally without OSM fallback/hours |
 | Postgres / `exclusions.load()` fails | Retain last-known `ex` snapshot in memory (`exclusions.js` already preserves this); fail closed only on cold boot with zero known state | Zero disruption during transient DB blips |
 | Monthly catalog build fails checks (`checks.cjs`) | Written to `quarantine/<YYYY-MM>/`; `search/current.json` untouched; workflow exits non-zero as alert | Last good catalog stays live |
 | Bad catalog noticed after publish | Repoint `search/current.json` to prior release (retained 24 h on host disk); `watcher.js` swaps back automatically | Full rollback in minutes with zero code deploy |

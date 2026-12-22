@@ -3,12 +3,13 @@
 // Runs one map/search/cell5 read at a time for reads.js, in its own thread and on its own read-only handle.
 // Accepts two message shapes:
 //   - { type: 'sync_ex', version, ex }  (updates cached snapshot & builds geohash-5 override index; sends no reply)
-//   - { kind: 'map'|'search'|'cell5', file, params, ex? }  (answers { result } or { error })
+//   - { kind: 'map'|'search'|'near'|'cell5'|'search_cells'|'osm_twins', file, params, ex? }  (answers { result } or { error })
 const { parentPort } = require('node:worker_threads');
 const catalog = require('../businessCatalog');
 const exclusions = require('./exclusions');
 const { listingsForMap, pinnableRowsInCell } = require('./map');
-const { listingsForSearch, searchRowsInCells } = require('./search');
+const { listingsForSearch, listingsNear, searchRowsInCells } = require('./search');
+const { twinsIn } = require('./osmTwins');
 
 let open = null;
 let cachedEx = null;
@@ -37,6 +38,10 @@ parentPort.on('message', async (msg) => {
       result = await pinnableRowsInCell({ ...params, ex: activeEx });
     } else if (kind === 'search_cells') {
       result = await searchRowsInCells({ ...params, ex: activeEx });
+    } else if (kind === 'osm_twins') {
+      result = twinsIn(catalog.mapHandle().handle, params.cell, params.stores);
+    } else if (kind === 'near') {
+      result = await listingsNear({ ...params, ex: activeEx });
     } else if (kind === 'map') {
       result = await listingsForMap({ ...params, ex: activeEx });
     } else {
