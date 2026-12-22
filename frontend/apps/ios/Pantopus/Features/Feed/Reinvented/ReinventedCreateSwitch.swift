@@ -442,13 +442,14 @@ extension ReinventedPulseModel {
     /// A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close
     /// circle, one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved,
     /// the answer is the line that says where it went; on its own list already, the list reads again so the post shows,
-    /// and there is no line.
-    func showPosted(_ created: PulsePostCreated) async -> String? {
+    /// and there is no line. `moves` is false in an app window it wasn't posted from: that one keeps its list.
+    func showPosted(_ created: PulsePostCreated, moves: Bool) async -> String? {
         let home = created.toConnections ? "close" : "around"
         guard reach != home else {
             await refresh()
             return nil
         }
+        guard moves else { return nil }
         Task { await pick(reach: home, miles: miles) }
         return created.toConnections
             ? "Posted to your connections. It's here in Close circle."
@@ -463,6 +464,7 @@ struct ReinventedPostedNote: ViewModifier {
     let pulse: ReinventedPulseModel
     let map: ReinventedMapModel
     @State private var note: String?
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
         content
@@ -480,7 +482,8 @@ struct ReinventedPostedNote: ViewModifier {
                     }
                     return
                 }
-                Task { note = await pulse.showPosted(created) }
+                let moves = AppScenes.shared.takesLinks(in: sceneID)
+                Task { note = await pulse.showPosted(created, moves: moves) }
             }
             .overlay(alignment: .bottom) {
                 if let note {
