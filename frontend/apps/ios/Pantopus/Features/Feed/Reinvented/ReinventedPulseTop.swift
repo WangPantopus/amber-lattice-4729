@@ -35,11 +35,19 @@ struct ReinventedPulseTopLine: View {
         HStack(spacing: 2) {
             NavigationMenuButton(accessibilityIdentifier: "reinventedPulse.menu", floating: false)
                 .background(Circle().fill(.regularMaterial).frame(width: 36, height: 36))
-            scopePill
-            // The place searched, beside the scope pill; the line has room for one name, so the scope pill keeps its icon.
             if let searched {
-                ReinventedPlacePill(place: searched, onClear: onClearPlace)
-                Spacer(minLength: 0)
+                // The place searched beside the scope pill, which keeps its icon, where both fit with the whole name (an
+                // iPad). On a phone one pill is both: nothing on the line leaves the screen (lead, L49).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 2) {
+                        scopePill
+                        ReinventedPlacePill(place: searched, onClear: onClearPlace)
+                    }
+                    ReinventedPlacePill(place: searched, onClear: onClearPlace) { showsDial = true }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                scopePill
             }
             viewSwitch
             lensButton
@@ -54,6 +62,11 @@ struct ReinventedPulseTopLine: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { compactSwitch = $0 < 420 }
         .contentShape(Rectangle())
         .gesture(pullDown)
+        .sheet(isPresented: $showsDial) {
+            ReinventedReachDial(reach: model.reach, miles: model.miles, circle: model.circle) { reach, miles, circle in
+                Task { await model.pick(reach: reach, miles: miles, circle: circle) }
+            }
+        }
     }
 
     /// A pull down from the top line (the map's top) drops the Filters sheet (PHASE-6 A3, the gesture the founder asked for).
@@ -90,11 +103,6 @@ struct ReinventedPulseTopLine: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Showing \(scopeTitle). Change what Pulse shows")
         .accessibilityIdentifier("reinventedPulse.scope")
-        .sheet(isPresented: $showsDial) {
-            ReinventedReachDial(reach: model.reach, miles: model.miles, circle: model.circle) { reach, miles, circle in
-                Task { await model.pick(reach: reach, miles: miles, circle: circle) }
-            }
-        }
     }
 
     private var scopeIcon: PantopusIcon {
