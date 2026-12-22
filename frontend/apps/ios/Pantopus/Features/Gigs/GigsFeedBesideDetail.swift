@@ -47,8 +47,6 @@ struct GigsFeedBesideDetail<ListContent: View>: View {
     let viewModel: GigsFeedViewModel
     let onOpenGig: @MainActor (String) -> Void
     let onOpenSupportTrain: @MainActor (String) -> Void
-    /// The "Post a task" button, in the list's own corner: never over the open task's buttons.
-    let onCompose: @MainActor () -> Void
     /// The open item; asks first while a question typed in it wasn't sent.
     @Binding var beside: BesideForm<OpenedFeedItem>
     /// It stands beside the list, not over it (a window that was narrowed, a Duo that was folded).
@@ -97,12 +95,6 @@ struct GigsFeedBesideDetail<ListContent: View>: View {
         list(GigsFeedRowOpener(openedRowID: openBeside == nil ? nil : opened?.rowID) { item in
             open(item, beside: openBeside)
         })
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottomTrailing) {
-            FeedComposeFAB(accessibilityLabel: "Post a task", action: onCompose)
-                .padding(.trailing, Spacing.s4)
-                .padding(.bottom, Spacing.s10)
-        }
     }
 
     private var note: some View {

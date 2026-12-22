@@ -101,7 +101,7 @@ struct RebookShowAll: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .lineLimit(1)
                     .fixedSize()
-                    .frame(minHeight: 32)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                     .pointerHighlightsWords()
             }

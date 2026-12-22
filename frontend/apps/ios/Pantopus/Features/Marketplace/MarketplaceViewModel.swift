@@ -179,8 +179,9 @@ public final class MarketplaceViewModel {
             let knownIds = Set(loadedItems.map(\.id))
             let fresh = response.listings.filter { !knownIds.contains($0.id) }
             loadedItems.append(contentsOf: fresh)
-            pagesTaken += 1
-            hasMore = (response.pagination?.hasMore ?? false) && !response.listings.isEmpty
+            // A page with nothing new ends the list: the next one would start at the same place.
+            if !fresh.isEmpty { pagesTaken += 1 }
+            hasMore = (response.pagination?.hasMore ?? false) && !fresh.isEmpty
             state = .loaded(loadedItems.map { Self.project($0, activeCategory: activeCategory) })
         } catch {
             // Non-blocking: keep the grid, allow a later retrigger.
