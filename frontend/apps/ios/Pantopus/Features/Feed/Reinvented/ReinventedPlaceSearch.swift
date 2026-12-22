@@ -379,7 +379,9 @@ extension ReinventedPulseView {
         // half (Pulse can open with the list open, 2026-12-21).
         if let part = open ?? half { searched.lastOpen = part }
         searched.halfOpen = half
-        let toTop = moved && map.start.fresh && !map.position.positionedByUser
+        // After a flight of the app's own the list starts at its top (`fly`), and so does one opened while it is in the air.
+        let flying = map.moving || Date() < map.landsBy
+        let toTop = (moved || flying) && map.start.fresh && !map.position.positionedByUser
         if moved { map.start.fresh = false }
         guard !inAtlas, model.reach == "around", let region = map.shownRegion else {
             model.follow(nil)
