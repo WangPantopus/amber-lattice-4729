@@ -5,15 +5,9 @@
 
 const { oneLayer, homeRecord } = require('../lib/one-layer.cjs');
 const { word } = require('../lib/values.cjs');
+const { illinois, illinoisWords } = require('../lib/state-classes.cjs');
 
 const [FIPS, COUNTY] = ['17161', 'Rock Island County'];
-
-// Illinois's classes: 0011 a home on farmland, 0021 farmland, 0030 a vacant lot, 0040 a lot with a home, 0050 vacant commercial land, 0060 and up business.
-function kindOf(code, built) {
-  if ((code === '0040' || code === '0011') && built) return ['property', 'house'];
-  if (/^00[23]\d$/.test(code)) return built ? ['property', 'house'] : ['parcel', null];
-  return code === '0050' ? ['parcel', null] : ['other', null];
-}
 
 module.exports = oneLayer({
   fips: FIPS, state: 'IL', name: COUNTY, publisher: COUNTY, dataset: 'parcels', source: 'il-rock-island',
@@ -23,9 +17,8 @@ module.exports = oneLayer({
   key: (row) => word(row.parcel_number) || row.PIN,
   record: (row, { today, pieces }) => {
     const code = String(row.class || '').trim();
-    const kind = kindOf(code, Number(row.YRBuilt) > 1700);
     return homeRecord({
-      fips: FIPS, county: COUNTY, number: word(row.parcel_number) || row.PIN, line: row.site_address, city: row.Site_City, zip: row.Site_Zip, kind: () => kind, words: kind[1] ? 'Residential' : kind[0] === 'parcel' ? 'Vacant land' : null, code,
+      fips: FIPS, county: COUNTY, number: word(row.parcel_number) || row.PIN, line: row.site_address, city: row.Site_City, zip: row.Site_Zip, kind: () => illinois(code), words: illinoisWords(code), code,
       year: row.YRBuilt, sqft: row.TOTSQFT, zoning: row.Zoning, assessed: row.EAV, land: row.non_farm_land, building: row.non_farm_building, acres: row.gross_acres, drawnAcres: pieces === 1 ? row.GIS_acres_num : null, sale: { price: row.net_sale_price, date: row.date_last_sale },
     }, today);
   },

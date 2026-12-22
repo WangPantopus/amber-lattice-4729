@@ -89,6 +89,7 @@ import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
@@ -160,11 +161,10 @@ fun ReinventedPulseScreen(
     ReadsFiltered(filtersModel, viewModel, mapModel, followModel)
     val state by viewModel.state.collectAsStateWithLifecycle()
     ReadsInOrder(viewModel, mapModel, followModel, state)
-    var height by rememberReinventedHeight(filtersModel)
-    CountsOpening(height)
-    BackHandler(enabled = height != ReinventedHeight.Middle) { height = ReinventedHeight.Middle }
-    val places = rememberReinventedPlaces(scrollToTop) { height = ReinventedHeight.Middle }
     var atlas by rememberSaveable { mutableStateOf(false) }
+    var height by rememberReinventedHeight(filtersModel, mapModel, state, atlas || state.reach != ReinventedPulseViewModel.AROUND)
+    BackHandler(enabled = height != ReinventedHeight.Middle) { height = ReinventedHeight.Middle }
+    val places = rememberReinventedPlaces(scrollToTop, height == ReinventedHeight.List, atlas) { height = ReinventedHeight.Middle }
     // The person's own new post or Moment: its list comes up, from its top, and a lowered sheet rises to show it.
     val ownNew =
         rememberOwnNewShown(viewModel, followModel) {
@@ -178,7 +178,7 @@ fun ReinventedPulseScreen(
     val atlasHook = rememberAtlasHook(atlas, atlasState, atlasModel) { atlas = it }
     // A place searched (2026-11-29), or the map left away from the person's own place (2026-12-04): the full list keeps
     // listing that part of the map.
-    val keepsArea = rememberSearchedPlace(followModel, state.reach) != null || rememberAwayFromOwnPlace(mapModel, followModel)
+    val keepsArea = rememberSearchedPlace(followModel, state.reach) != null || rememberAwayFromOwnPlace(state.here, mapModel, followModel)
     // + asks first (the founder, 2026-11-29): a Moment, which disappears, or a Post, which stays. Shared by + and the empty state.
     var choosing by rememberSaveable { mutableStateOf(false) }
     val onAdd = { choosing = true }
@@ -218,6 +218,7 @@ fun ReinventedPulseScreen(
             filtersModel = filtersModel,
             followModel = followModel,
             onPinPicked = { places.pin.value = it },
+            opening = places.opening,
             actions = windowActions,
             onPickReach = viewModel::pickReach,
             onPickCircle = viewModel::pickCircle,
@@ -277,6 +278,38 @@ private fun CountsOpening(height: ReinventedHeight) {
     LaunchedEffect(Unit) {
         if (!opened && height == ReinventedHeight.List) counts.listOpened(swipe = null)
         opened = true
+    }
+}
+
+/**
+ * Pulse that opened with its list open, at the size kept, and has nothing near to list (no place of the person's is known,
+ * or it is a quiet one) comes down to small, where the map shows what there is (2026-12-22). With the first answer only,
+ * once the phone's place is no longer on its way, and never after a hand has moved the sheet; the size stays kept. With
+ * something near, or the person gone [elsewhere] (Close circle, Explore, My Atlas), it stays, and the map looks no wider.
+ */
+@Composable
+private fun OpensSmallWithNothingNear(
+    state: ReinventedPulseState,
+    mapModel: ReinventedMapViewModel,
+    filters: ReinventedFiltersViewModel,
+    elsewhere: Boolean,
+    height: MutableState<ReinventedHeight>,
+) {
+    var opening by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(state.answer, elsewhere) {
+        if (!opening || (state.answer == 0 && !elsewhere)) return@LaunchedEffect
+        if (!elsewhere && state.needsPlace) {
+            // Found meanwhile, everything within reach is read again around it, and this waits for that answer.
+            val map = mapModel.state.first { it.placeless || it.center != null }
+            if (map.center != null) return@LaunchedEffect
+        }
+        opening = false
+        if (height.value != ReinventedHeight.List) return@LaunchedEffect
+        if (elsewhere || !state.nothingNear) {
+            mapModel.firstLook.moved()
+        } else if (!filters.movedByHand) {
+            height.value = ReinventedHeight.Middle
+        }
     }
 }
 
@@ -353,15 +386,24 @@ private fun ReinventedAtlasPane(
 
 /** The size Pulse opens at: the one this person last left the list at by hand (small the first time). A wide window's panel has none. */
 @Composable
-private fun rememberReinventedHeight(filters: ReinventedFiltersViewModel): MutableState<ReinventedHeight> {
+private fun rememberReinventedHeight(
+    filters: ReinventedFiltersViewModel,
+    mapModel: ReinventedMapViewModel,
+    state: ReinventedPulseState,
+    elsewhere: Boolean,
+): MutableState<ReinventedHeight> {
     val wide = reinventedPanel(LocalConfiguration.current.screenWidthDp.dp)
-    return rememberSaveable { mutableStateOf(if (wide) ReinventedHeight.Middle else filters.keptHeight) }
+    val height = rememberSaveable { mutableStateOf(if (wide) ReinventedHeight.Middle else filters.keptHeight) }
+    CountsOpening(height.value)
+    OpensSmallWithNothingNear(state, mapModel, filters, elsewhere, height)
+    return height
 }
 
 /**
  * The reads in their order: the list's first page when the tab first opens (it stays while the person visits other
  * tabs), and only once it has arrived the map's marks and Alive right now. Also the timing line today's Pulse writes
- * ("pulse"), so the two open times can be laid side by side.
+ * ("pulse"), so the two open times can be laid side by side. A list read with no place of the person's known, or somewhere
+ * else, is read again once the map has found them, or Pulse is back at the front (location allowed in Settings, a home set).
  */
 @Composable
 private fun ReadsInOrder(
@@ -378,6 +420,12 @@ private fun ReadsInOrder(
         state.load == ReinventedPulseState.Load.Loaded || state.load == ReinventedPulseState.Load.NeedsPlace,
     )
     LaunchedEffect(Unit) { if (state.items.isEmpty()) viewModel.refresh() }
+    LaunchedEffect(viewModel, mapModel) {
+        combine(viewModel.state, mapModel.state) { list, map -> map.phone to (list.needsPlace && map.center != null) }
+            .distinctUntilChanged()
+            .collect { (phone, found) -> if (!viewModel.readAround(phone) && found) viewModel.refresh() }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (viewModel.state.value.needsPlace) viewModel.refresh() }
     LaunchedEffect(firstPage) {
         if (firstPage) {
             mapModel.allow()
@@ -595,6 +643,7 @@ private fun ReinventedPulseLayout(
     filtersModel: ReinventedFiltersViewModel,
     followModel: ReinventedFollowViewModel,
     onPinPicked: (ReinventedMapItem) -> Unit,
+    opening: ReinventedOpening,
     actions: ReinventedPulseActions,
     onPickReach: (String, Int) -> Unit,
     onPickCircle: (String, String) -> Unit,
@@ -695,6 +744,7 @@ private fun ReinventedPulseLayout(
                 snapshotFlow { wideNow || mapRest == heightNow }.first { it }
                 withFrameNanos { }
             }
+            if (flown.elsewhere) followModel.takesOff()
             val at = LatLng(to.latitude, to.longitude)
             val move = if (flown.zoomIn) CameraUpdateFactory.newLatLngZoom(at, OPEN_ZOOM) else CameraUpdateFactory.newLatLng(at)
             // Taken once it lands or a hand stops it ([ReinventedMapViewModel.landed]); left unfinished (Pulse left the
@@ -715,14 +765,21 @@ private fun ReinventedPulseLayout(
         // PHASE-6 B: Around me's list is what the map shows now: at peek and half on a phone, in the open panel when wide.
         val followable = !atlas.on && state.reach == ReinventedPulseViewModel.AROUND
         val searched by followModel.searched.collectAsStateWithLifecycle()
-        // At full, only while a place is searched (2026-11-29) or, on a phone, the map was left away from the person's own
-        // place (2026-12-04): the list keeps the area it last read.
+        // At full, only while a place is searched (2026-11-29) or, on a phone, for as long as the open list draws what the map
+        // shows ([ReinventedOpening]; the map left away from the person's own place, 2026-12-04): it keeps the area it last read.
         val covered = height == (if (wide) ReinventedHeight.Map else ReinventedHeight.List)
-        val away = rememberAwayFromOwnPlace(mapModel, followModel)
-        val followOn = followable && (!covered || searched != null || (!wide && away))
+        val followOn = followable && (!covered || searched != null || (!wide && opening.follows))
         LaunchedEffect(followOn) { followModel.follow(followOn) }
-        ReinventedMapGoesToPerson(mapModel, camera, elsewhere = atlas.on || searched != null)
-        val follow = rememberFollowArea(camera, followModel, followOn)
+        ReinventedMapGoesToPerson(mapModel, camera, elsewhere = atlas.on || searched != null, onHand = followModel::handMoves)
+        val follow =
+            rememberFollowArea(
+                camera,
+                followModel,
+                followOn,
+                needed = state.answer > 0 && state.nothingNear,
+                wholeAround = (pulseMap.center ?: state.here).takeIf { followable && !wide && opening.drawn == ReinventedDrawn.Whole },
+            )
+        LaunchedEffect(camera.isMoving) { if (camera.isMoving) followModel.mapMoves(true) }
         val open = { item: ReinventedMapItem, pins: List<ReinventedMapItem> ->
             mapModel.firstLook.moved()
             if (!atlas.on && pins.needsSpotSheet()) {
@@ -775,7 +832,8 @@ private fun ReinventedPulseLayout(
                         onMoved = { box ->
                             atlas.onMoved(box)
                             if (!atlas.on) mapModel.moved(box)
-                            follow.read()
+                            follow.rested()
+                            followModel.mapMoves(false)
                         },
                         onOpen = open,
                     )
@@ -807,7 +865,8 @@ private fun ReinventedPulseLayout(
         ReinventedFiltersHost(tools, mapState.time, mapModel, wide)
         val followState by followModel.state.collectAsStateWithLifecycle()
         // The wider first look (2026-11-29): an empty opening view looks wider, once a visit; asking the map is a move too.
-        ReinventedFirstLookHooks(mapModel.firstLook, camera, followOn && searched == null, followState, pulseMap) { follow.openPart }
+        val looking = followOn && !covered && searched == null
+        ReinventedFirstLookHooks(mapModel.firstLook, camera, looking, followState, pulseMap, followModel::takesOff) { follow.openPart }
         val asked by tools.ask.state.collectAsStateWithLifecycle()
         LaunchedEffect(asked.q) { if (asked.q != null) mapModel.firstLook.moved() }
         LaunchedEffect(asked.answer?.headline) {
@@ -949,7 +1008,7 @@ private fun BoxScope.ReinventedOverMap(
     line: String,
     parts: ReinventedLayoutParts,
     sheetEnd: @Composable RowScope.(ReinventedHeight) -> Unit,
-    onUncovered: (left: Float, top: Float, right: Float, bottom: Float) -> Unit,
+    onUncovered: (left: Float, top: Float, right: Float, bottom: Float, covered: Boolean) -> Unit,
     onMapRest: (ReinventedHeight) -> Unit,
     lineDim: Boolean,
     onHand: (rest: ReinventedHeight, byList: Boolean) -> Unit,
@@ -981,22 +1040,23 @@ private fun BoxScope.ReinventedOverMap(
     val coveredAt = { rest: ReinventedHeight ->
         with(density) { full - reinventedSheetTop(rest, header.toPx(), full.toPx(), REINVENTED_SHEET_PEEK.toPx(), half).toDp() }
     }
-    val covered = coveredAt(settled)
+    // Under the open list the map keeps half's middle: opened there (the size kept), it already stands where lowering the
+    // list shows it.
+    val open = settled == ReinventedHeight.List
+    val covered = coveredAt(if (open) ReinventedHeight.Middle else settled)
     // The map as tall as the window under the box's top, whatever today's tab bar does: it is never resized while a list
     // scrolls, so what it shows (and the list that follows it) stays put; its bottom padding counts the extra height.
     val (below, placedBelow) = rememberReinventedBelow()
     Box(Modifier.matchParentSize().then(placedBelow))
     val mapHeight = below?.let { with(density) { it.toDp() } }?.coerceAtLeast(full) ?: full
     Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).height(mapHeight)) {
-        // Under the open list the map keeps half's middle: opened there (the size kept), it already stands where lowering the
-        // list shows it. The top line's share stops at half of what the sheet leaves.
-        val under = if (settled == ReinventedHeight.List) coveredAt(ReinventedHeight.Middle) else covered
-        parts.map(PaddingValues(top = minOf(header, (full - under) / 2), bottom = under + (mapHeight - full)))
+        // The top line's share stops at half of what the sheet leaves.
+        parts.map(PaddingValues(top = minOf(header, (full - covered) / 2), bottom = covered + (mapHeight - full)))
     }
     // What the map shows uncovered, between the top line and the sheet once it rests: the list follows it there.
     LaunchedEffect(settled, headerPx, covered, full, width) {
         onMapRest(settled)
-        with(density) { onUncovered(0f, headerPx.toFloat(), width.toPx(), (full - covered).toPx()) }
+        with(density) { onUncovered(0f, headerPx.toFloat(), width.toPx(), (full - covered).toPx(), open) }
     }
     ReinventedSheet(
         sheet = sheet,

@@ -8,6 +8,7 @@ const path = require('node:path');
 const { getJson, layerRows, cached } = require('../lib/services.cjs');
 const { homeRecord } = require('../lib/one-layer.cjs');
 const { isoDate } = require('../lib/addresses.cjs');
+const { illinois, illinoisWords } = require('../lib/state-classes.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { log } = require('../lib/log.cjs');
 
@@ -33,13 +34,12 @@ async function elginHomes(work) {
   return homes;
 }
 
-// Illinois's classes: 0011 a home on farmland, 0021 farmland, 0030 and 0032 a vacant lot, 0040 a lot with a home, 0050 vacant commercial land.
+/** A condominium's own layer says what it is, and Elgin says what kind of home stands on a lot with one. */
 function kindOf(code, unit, condo, type) {
-  if (/^00(40|41|43|11)$/.test(code)) {
-    if (condo) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
-    return ['property', type || null];
-  }
-  return /^00[235]\d$/.test(code) ? ['parcel', null] : ['other', null];
+  const [kind, home] = illinois(code);
+  if (kind !== 'property') return [kind, home];
+  if (condo) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
+  return ['property', type || null];
 }
 
 async function* build({ work, today }) {
@@ -58,7 +58,7 @@ async function* build({ work, today }) {
     const built = home.type ? home : {};
     const made = homeRecord({
       fips: FIPS, county: COUNTY, number: pin, line: row.SiteAddress, city: row.SiteCity, zip: row.SiteZip, kind: (unit) => kindOf(code, unit, condo, built.type), code,
-      words: condo ? 'Condominium' : { 11: 'Home on farmland', 21: 'Farmland', 30: 'Vacant land', 32: 'Vacant land', 40: 'Residential', 50: 'Vacant commercial land', 60: 'Commercial', 80: 'Industrial' }[Number(code)],
+      words: condo ? 'Condominium' : illinoisWords(code),
       year: built.year, sqft: built.sqft, stories: built.stories, acres: row.RecordedAcreage, shared: condo,
     }, day);
     if (made) records.push(made);
