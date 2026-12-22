@@ -179,7 +179,8 @@ struct SchedulingInvoiceDetailView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Theme.Color.appText)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .lineLimit(2)
+                        // The amounts beside it are wider on a big screen, so there a long name takes the lines it needs.
+                        .lineLimit(WideLayout.isBigScreen ? nil : 2)
                     Text(item.quantity.map(String.init) ?? "—")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
