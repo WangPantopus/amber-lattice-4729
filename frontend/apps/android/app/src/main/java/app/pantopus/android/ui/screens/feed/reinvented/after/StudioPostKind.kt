@@ -113,6 +113,23 @@ internal fun MomentsComposeUiState.studioPostKind(draft: StudioPostDraft): Studi
 /** What the post says: the text card's words, or what was written for the picture. */
 internal fun MomentsComposeUiState.studioPostWords(draft: StudioPostDraft): String = if (media == null) text else draft.words ?: caption
 
+/**
+ * The place a post from the Studio names: the venue or the name the person picked, else the one of the spot it is pinned
+ * at (an album photo's own, never where the phone is now). Only the town while they are at home, show the area or write
+ * under a made-up name, and in place of a street's name: someone who never set a Home may be standing in it. An automatic
+ * name with a number in it could be an address and never goes. Null: it names no place.
+ */
+internal fun MomentsComposeUiState.studioPlaceName(): String? {
+    if (noLocationOn) return null
+    val townOnly = place?.atHome == true || showArea || madeUp
+    val picked = pickedVenue?.name ?: pickedPlace?.label?.takeIf { !townOnly }
+    if (picked != null) return picked.trim().ifEmpty { null }
+    val first = placeChoices.firstOrNull()?.key
+    val namesAPlace = first != null && first != STREET_KEY
+    val automatic = if (namesAPlace && !townOnly) place?.placeLabel else place?.areaLabel
+    return automatic?.trim()?.takeIf { it.isNotEmpty() && it != UNNAMED_PLACE && it.none(Char::isDigit) }
+}
+
 /** The pill's first line for a post (CONTRACT 6d), or null for a Moment (the pill's own words stay). */
 fun MomentsComposeUiState.studioPostPill(now: LocalDateTime = LocalDateTime.now()): String? {
     val draft = StudioPostState.draft.value
@@ -168,3 +185,7 @@ internal fun eventStartDefault(now: LocalDateTime = LocalDateTime.now()): LocalD
 internal fun LocalDate.atSameTime(of: LocalDateTime): LocalDateTime = atTime(of.toLocalTime())
 
 private val PHONE_DIGITS = 7..15
+
+/** A street's name among the preview's names, and what the server answers where nobody knows one (`momentPlace.js`). */
+private const val STREET_KEY = "street"
+private const val UNNAMED_PLACE = "Nearby"
