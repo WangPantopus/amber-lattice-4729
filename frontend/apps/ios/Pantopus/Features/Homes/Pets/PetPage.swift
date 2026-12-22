@@ -113,13 +113,15 @@ struct PetCare: View {
         }
     }
 
-    /// The number to call. The field is free text, so the first number in it, without an extension or a second one.
+    /// The number to call. The field is free text, so the first number in it, without an extension or a second one. None for
+    /// a number with letters in it ("1-800-PET-MEDS"): without them it would call somebody else.
     private var vetCall: URL? {
         guard let text = pet.vetPhone else { return nil }
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.phoneNumber.rawValue)
         let found = detector?.firstMatch(in: text, options: [], range: NSRange(text.startIndex..., in: text))?.phoneNumber
         // A short local number isn't recognized as one; it is all the field holds.
-        guard let number = found ?? (text.contains(where: \.isLetter) ? nil : text) else { return nil }
+        let number = found ?? text
+        guard !number.contains(where: \.isLetter) else { return nil }
         return number.split { ";,".contains($0) }.first.flatMap { BusinessMapOpen.call(String($0)) }
     }
 

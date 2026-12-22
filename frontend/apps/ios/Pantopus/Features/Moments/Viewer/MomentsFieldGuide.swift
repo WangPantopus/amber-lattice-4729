@@ -22,10 +22,10 @@ struct MomentsFieldGuide: View {
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// Two across where the sheet holds two phone-wide columns (the page sheet from My Atlas on an iPad); one across
+    /// Two across where the sheet has two halves (the page sheet from My Atlas on an iPad, the open Duo's); one across
     /// everywhere else, as on a phone.
     private var across: Int {
-        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize) ? 2 : 1
+        WideLayout.sheetSplits(width: width, dynamicTypeSize: dynamicTypeSize) ? 2 : 1
     }
 
     var body: some View {

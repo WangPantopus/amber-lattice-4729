@@ -85,8 +85,6 @@ struct ActivityHubView: View {
     @State private var isShown = false
     /// Something changed elsewhere in the hub since Receipts was read.
     @State private var receiptsAreOld = false
-    /// How wide Receipts' list stands: on a big screen it keeps a column, with room beside it for what opens from it.
-    @State private var receiptsWidth: CGFloat?
     /// The height the welcome has.
     @State private var welcomeHeight: CGFloat = 0
     @Environment(AuthManager.self) private var auth
@@ -139,12 +137,10 @@ struct ActivityHubView: View {
 
     private var hub: some View {
         VStack(spacing: Spacing.s0) {
+            // From the window's edge, where each segment's list starts, whichever shows: the tabs don't move from under
+            // the finger. Off the half-folded Duo's crease, as Business Mode's strip.
             TabStrip(tabs: tabs, selected: selection)
                 .besideFold()
-                // Over the reading column whichever segment shows, so the tabs don't move from under the finger when one
-                // takes the window's width.
-                .readableWidth()
-                .frame(maxWidth: .infinity)
                 .background(Theme.Color.appSurface)
                 .accessibilityIdentifier("activityHub.segments")
             Divider().background(Theme.Color.appBorderSubtle).topBarSpansWindow()
@@ -251,14 +247,12 @@ struct ActivityHubView: View {
         case .bookings:
             MyBookingsView(viewModel: bookings, embedded: true, onOpenPackages: actions.openPackages)
         case .receipts:
-            CustomerHubView(viewModel: receipts, listWidth: $receiptsWidth)
-                // Its own note is centered in the list, under the filters.
+            // On a big screen the two ways to start stand right under the note; on a phone at the foot of the page.
+            CustomerHubView(viewModel: receipts, startsUnderNote: receipts.isQuiet && WideLayout.isBigScreen)
                 .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
-                    if receipts.isQuiet {
+                    if receipts.isQuiet, !WideLayout.isBigScreen {
                         ActivityHubStartButtons()
                             .padding(.vertical, Spacing.s4)
-                            .frame(width: receiptsWidth)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
         case .rewards:

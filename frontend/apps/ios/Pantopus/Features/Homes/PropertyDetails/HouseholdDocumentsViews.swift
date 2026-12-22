@@ -110,6 +110,7 @@ struct DocumentFactsSheet: View {
     @State private var typing: Set<String> = []
     @State private var saving = false
     @State private var failed = false
+    @State private var asksToDiscard = false
 
     private var kept: [DocumentFactsSaveRequest.Fact] {
         answer.facts.compactMap { fact in
@@ -139,12 +140,16 @@ struct DocumentFactsSheet: View {
                     facts
                 }
             }
+            .readableColumnBesideFoldWhereAlone()
+            .readableColumn()
             .background(Theme.Color.appBg.ignoresSafeArea())
             .navigationTitle(answer.message == nil ? "Check what we found" : answer.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(answer.message == nil ? "Cancel" : "Close") { dismiss() }
+                    Button(answer.message == nil ? "Cancel" : "Close") { cancel() }
+                        // "Discard" would close a page whose save goes through.
+                        .disabled(saving && asksFirst)
                         .accessibilityIdentifier("documentFacts_cancel")
                 }
                 if answer.message == nil {
@@ -156,8 +161,24 @@ struct DocumentFactsSheet: View {
                 }
             }
         }
-        // Not over something chosen.
-        .closesOnEscape(enabled: choices.isEmpty && !saving) { dismiss() }
+        // Not over something chosen, unless it asks.
+        .closesOnEscape(enabled: !saving && (choices.isEmpty || asksFirst), perform: cancel)
+        .interactiveDismissDisabled(asksFirst)
+        .alert("Discard changes?", isPresented: $asksToDiscard) {
+            Button("Discard", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("You'll lose any unsaved edits.")
+        }
+    }
+
+    /// A long report's answers are some work: on a big screen Cancel, Esc and a swipe don't throw them away unasked.
+    private var asksFirst: Bool {
+        WideLayout.isBigScreen && !choices.isEmpty
+    }
+
+    private func cancel() {
+        if asksFirst { asksToDiscard = true } else { dismiss() }
     }
 
     private var facts: some View {

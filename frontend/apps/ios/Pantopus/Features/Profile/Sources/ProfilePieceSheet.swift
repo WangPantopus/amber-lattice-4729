@@ -35,8 +35,13 @@ struct ProfilePieceSheet: View {
         WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
+    /// The page's margin beside the two sides, as on every page of two columns.
+    private var margin: CGFloat {
+        WideLayout.margin(in: width)
+    }
+
     private var sideWidth: CGFloat {
-        max(0, (width - 2 * WideLayout.margin - WideLayout.gap) / 2)
+        max(0, (width - 2 * margin - WideLayout.gap) / 2)
     }
 
     /// The gallery and the words beside it, or one over the other, `spacing` apart.
@@ -104,7 +109,7 @@ struct ProfilePieceSheet: View {
             }
             .padding(.horizontal, sideBySide ? Spacing.s0 : Spacing.s4)
         }
-        .padding(.horizontal, sideBySide ? WideLayout.margin : Spacing.s0)
+        .padding(.horizontal, sideBySide ? margin : Spacing.s0)
         .padding(.top, sideBySide ? Spacing.s4 : Spacing.s0)
         .accessibilityHidden(true)
     }
@@ -157,7 +162,7 @@ struct ProfilePieceSheet: View {
             .padding(.horizontal, sideBySide ? Spacing.s0 : Spacing.s4)
             .padding(.bottom, Spacing.s6)
         }
-        .padding(.horizontal, sideBySide ? WideLayout.margin : Spacing.s0)
+        .padding(.horizontal, sideBySide ? margin : Spacing.s0)
         .padding(.top, sideBySide ? Spacing.s4 : Spacing.s0)
     }
 

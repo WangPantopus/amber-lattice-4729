@@ -130,6 +130,8 @@ struct ReinventedMomentPostingHost: ViewModifier {
             .overlay(alignment: .top) {
                 if let note = uploads.liveNote ?? uploads.plainNote ?? uploads.notice {
                     ReinventedMomentLivePill(text: note, confirms: uploads.liveNote != nil)
+                        // Half folded like a book, it stands on one side of the Duo's crease; elsewhere as before.
+                        .besideFoldKeepingSize()
                         .padding(.top, topOffset + Spacing.s2)
                         .transition(.move(edge: .top).combined(with: .opacity))
                         .task(id: note) {

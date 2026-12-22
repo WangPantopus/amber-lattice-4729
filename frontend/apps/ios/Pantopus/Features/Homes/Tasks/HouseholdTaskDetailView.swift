@@ -57,10 +57,8 @@ struct HouseholdTaskDetailView: View {
         )
         .navigationTitleUnlessBesideList("Task")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $attachmentPresentation) { presentation in
+        .homeSheet(item: $attachmentPresentation) { presentation in
             HomeTaskMediaView(model: presentation.model)
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
-                .presentationSizingPageOnIPad()
         }
         .sheet(item: $recurrencePresentation, onDismiss: { resumeCurrentScreen() }, content: { presentation in
             HomeTaskRecurrenceView(model: presentation.model)

@@ -379,7 +379,9 @@ struct PlanPastPeopleScreen: View {
                 .planButton(.primary)
                 .disabled(model.chosenCount == 0 || model.isSending)
                 .accessibilityIdentifier("planPastSend")
-                .sendsOnCommandReturn(enabled: model.chosenCount > 0 && !model.isSending) { Task { await model.send(onSent: onSent) } }
+                .sendsOnCommandReturn(enabled: model.chosenCount > 0, isSending: model.isSending) {
+                    Task { await model.send(onSent: onSent) }
+                }
             }
         }
         .padBottomActionWidth()

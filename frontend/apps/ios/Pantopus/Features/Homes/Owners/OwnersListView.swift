@@ -4,7 +4,8 @@
 //
 //  P15 / T6.3g — Thin wrapper around `ListOfRowsView`. The data source
 //  carries rows + chrome; the view dispatches model `pendingEvent`s to
-//  the Invite Owner sheet and the remove-owner confirm alert.
+//  the Invite Owner sheet (a page on the open Duo) and the remove-owner
+//  confirm alert.
 //
 
 import SwiftUI
@@ -15,6 +16,8 @@ public struct OwnersListView: View {
     @Environment(\.openBeside) private var openBeside
     @State private var viewModel: OwnersListViewModel
     @State private var invitingOwner = false
+    /// The invitation as a page, its fields beside what it says (`HomeSheetWay.fillsWindow`).
+    @State private var invitesOnPage = false
     @State private var removeConfirm: RemoveTarget?
     /// The row whose profile is open beside the list, or over it once the window was narrowed.
     @State private var openedOwner: String?
@@ -72,18 +75,11 @@ public struct OwnersListView: View {
                 handle(event)
             }
             .sheet(isPresented: $invitingOwner) {
-                NavigationStack {
-                    InviteOwnerFormView(
-                        homeId: homeId,
-                        currentUserEmail: currentUserEmail
-                    ) {
-                        invitingOwner = false
-                        viewModel.handleInviteCompleted()
-                    }
-                }
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
-                .presentationSizingPageOnIPad()
+                NavigationStack { inviteForm }
+                    // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                    .presentationSizingPageOnIPad()
             }
+            .homeFormPage(isPresented: $invitesOnPage) { inviteForm }
             .alert(
                 "Remove owner?",
                 isPresented: Binding(
@@ -182,11 +178,22 @@ public struct OwnersListView: View {
         }
     }
 
+    private var inviteForm: some View {
+        InviteOwnerFormView(
+            homeId: homeId,
+            currentUserEmail: currentUserEmail
+        ) {
+            invitingOwner = false
+            invitesOnPage = false
+            viewModel.handleInviteCompleted()
+        }
+    }
+
     private func handle(_ event: OwnersListEvent?) {
         guard let event else { return }
         switch event {
         case .openInvite:
-            invitingOwner = true
+            if HomeSheetWay.fillsWindow { invitesOnPage = true } else { invitingOwner = true }
         case let .confirmRemove(ownerId, displayName):
             removeConfirm = RemoveTarget(ownerId: ownerId, displayName: displayName)
         case .openClaimReview:

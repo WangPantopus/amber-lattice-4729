@@ -339,7 +339,7 @@ private extension StoryTalkSection {
                 .keepsKeyboardOnTap()
                 .accessibilityLabel("Send reply")
                 .accessibilityIdentifier("storySendReply")
-                .sendsOnCommandReturn("Reply", enabled: canSend) { Task { await talk.sendComment() } }
+                .sendsOnCommandReturn("Reply", enabled: canSend, isSending: talk.isSendingComment) { Task { await talk.sendComment() } }
             }
         }
     }

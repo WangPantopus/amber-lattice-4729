@@ -61,6 +61,8 @@ struct RewardsView: View {
             )
         } else {
             rewards(beside: false)
+                // The note, the gift card's field and the buttons keep to one side of the half-folded Duo's crease.
+                .readableColumnBesideFold()
         }
     }
 

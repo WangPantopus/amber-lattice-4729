@@ -10,9 +10,88 @@
 //  (200–420 ms), with a success haptic as it lands. Under Reduce Motion
 //  the change is a 150 ms crossfade.
 //
+//  Beside the big map (the Plans tab on a wide screen) it is lower, all of
+//  it drawn smaller, so more of the plan is in sight (`PlanHeaderSize`).
+//
 
 import MapKit
 import SwiftUI
+
+/// How high a plan's own map is, and what is where in it.
+struct PlanHeaderSize: Equatable {
+    /// From the screen's top, the status bar with it.
+    var height = PlanHeaderMap.height
+    /// Where the exact place (or the area, before it) sits: below the middle, clear of the status bar and the buttons
+    /// over the map.
+    var focusY: CGFloat = 150
+    /// The height its streets and its area are drawn for.
+    var scale = PlanHeaderMap.height
+    var isLow = false
+
+    /// Beside the big map. As low as the buttons in its corners, the pin between them with its name, and the chip under
+    /// both need. It stays so while one of the plan's pages stands in the big map's place: nothing in the plan moves then.
+    static func low(under topInset: CGFloat) -> PlanHeaderSize {
+        PlanHeaderSize(height: topInset + 132, focusY: topInset + 48, scale: 132, isLow: true)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var planHeaderSize = PlanHeaderSize()
+}
+
+extension View {
+    /// On a plan's screen: its map is low beside the big map, else as the boards have it.
+    func planHeaderFits() -> some View {
+        modifier(PlanHeaderFits())
+    }
+}
+
+private struct PlanHeaderFits: ViewModifier {
+    @Environment(\.plansListBesideMap) private var isBesideMap
+    /// A plan in one of those pages has no big map beside it.
+    @Environment(\.planPageRoom) private var pageRoom
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var topInset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        // At the accessibility sizes the chip is too tall for the low one.
+        let isLow = isBesideMap && pageRoom == nil && !typeSize.isAccessibilitySize
+        content
+            .environment(\.planHeaderSize, isLow ? .low(under: topInset) : PlanHeaderSize())
+            .onGeometryChange(for: CGFloat.self) { isLow ? $0.safeAreaInsets.top : 0 } action: { topInset = $0 }
+    }
+}
+
+/// The top of a plan: its map, and the chip over it.
+struct PlanHeader: View {
+    let card: PlanCardDTO
+    let viewModel: PlanScreenViewModel
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            PlanHeaderMap(
+                card: card,
+                // A cancelled or ended plan shows its area again: no one should head there.
+                place: viewModel.mode == .closed ? nil : viewModel.plan?.place,
+                isHosting: viewModel.mode == .hosting,
+                revealToken: viewModel.revealToken
+            )
+            // J1/J2 promise the place; J5/J6 carry no chip (the boards).
+            PlanHeaderChip(card: card, place: viewModel.plan?.place, mode: viewModel.mode)
+                .padding(.leading, Spacing.s4)
+                .padding(.bottom, 34)
+        }
+    }
+}
+
+/// In the map's place while the plan is read.
+struct PlanHeaderShimmer: View {
+    @Environment(\.planHeaderSize) private var size
+
+    var body: some View {
+        Shimmer(width: nil, height: size.height, cornerRadius: 0)
+    }
+}
 
 struct PlanHeaderMap: View {
     let card: PlanCardDTO
@@ -22,6 +101,7 @@ struct PlanHeaderMap: View {
     /// Changes when the reveal should play.
     let revealToken: Int
 
+    @Environment(\.planHeaderSize) private var size
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var camera: MapCameraPosition = .automatic
     @State private var areaOffset: CGSize = .zero
@@ -38,7 +118,13 @@ struct PlanHeaderMap: View {
         // An online plan has no place to map: the kind's tile with the video glyph (board Online). So does any plan
         // with no point at all, so nothing is ever drawn at 0, 0.
         if card.isOnline || (place?.coordinate == nil && card.area.coordinate == nil) {
-            PlanOnlineHero(kind: card.kind)
+            // The low one's glyph stands between the buttons, as the pin does.
+            PlanOnlineHero(
+                kind: card.kind,
+                height: size.height,
+                square: size.isLow ? 52 : 84,
+                top: size.isLow ? size.focusY - 36 : nil
+            )
         } else {
             map
         }
@@ -61,7 +147,7 @@ struct PlanHeaderMap: View {
                         PlanPinView(look: PlanPinLook(
                             kind: card.kind,
                             tag: pinTag(place),
-                            isSelected: true,
+                            isSelected: !size.isLow,
                             // A place shown before you're in (a business's, a private plan's for the person invited) has no "in" badge.
                             badge: isHosting ? .hosting : (placeIsOpen && card.viewer?.isIn != true ? nil : .going),
                             isBusiness: card.isBusiness
@@ -84,9 +170,10 @@ struct PlanHeaderMap: View {
                 }
             }
         }
-        .frame(height: Self.height)
+        .frame(height: size.height)
         .sensoryFeedback(.success, trigger: landed)
         .onAppear { frame() }
+        .onChange(of: size) { frame() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
     }
@@ -116,7 +203,7 @@ struct PlanHeaderMap: View {
     /// Area diameter in points at the header's zoom (about 70% of its height
     /// for the 500 m area; the 1 km neighborhood spills past it).
     private var areaDiameter: CGFloat {
-        isNeighborhood ? Self.height * 1.27 : Self.height * 0.72
+        isNeighborhood ? size.scale * 1.27 : size.scale * 0.72
     }
 
     private var areaView: some View {
@@ -139,7 +226,8 @@ struct PlanHeaderMap: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(card.kind.color)
                         .shadow(color: Theme.Color.appSurface, radius: 2)
-                        .offset(y: -12)
+                        // The low one's middle is between the buttons: under them.
+                        .offset(y: size.isLow ? 12 : -12)
                 }
             }
             .allowsHitTesting(false)
@@ -159,17 +247,13 @@ struct PlanHeaderMap: View {
 
     // MARK: - Camera and the reveal
 
-    /// Where the exact place (or the area, before it) sits in the header: below
-    /// the middle, clear of the status bar and the buttons over the map.
-    private static let focusY: CGFloat = 150
-
     private func frame() {
         let target = place?.coordinate ?? areaCoordinate
         // The area's diameter in meters over the share of the header it fills.
-        let meters = isNeighborhood ? 1000.0 / 1.27 : 500.0 / 0.72
+        let meters = (isNeighborhood ? 1000.0 / 1.27 : 500.0 / 0.72) * Double(size.height / size.scale)
         // The region fills the header's height, so the camera's center sits
         // north of the target by the gap between the middle and `focusY`.
-        let north = Double(Self.focusY - Self.height / 2) * meters / Double(Self.height) / 111_000
+        let north = Double(size.focusY - size.height / 2) * meters / Double(size.height) / 111_000
         let center = CLLocationCoordinate2D(latitude: target.latitude + north, longitude: target.longitude)
         camera = .region(MKCoordinateRegion(center: center, latitudinalMeters: meters, longitudinalMeters: meters))
     }
@@ -197,6 +281,9 @@ struct PlanHeaderMap: View {
             areaOffset = delta
             areaScale = 0.3
             areaOpacity = 0
+            // The low map has little room around its middle: the place comes there while the area closes into it, so
+            // the pin lands in sight.
+            if size.isLow { frame() }
         }
         withAnimation(.spring(response: 0.22, dampingFraction: 0.55).delay(0.2)) {
             pinScale = 1

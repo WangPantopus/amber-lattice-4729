@@ -14,15 +14,12 @@ import MapKit
 import Observation
 import SwiftUI
 
-/// The guess sheet open over the viewer (one at a time).
+/// The author's answers to "Keep this?".
 @Observable
 @MainActor
 final class MomentGuessPrompt {
     static let shared = MomentGuessPrompt()
 
-    var open: MomentDTO?
-    /// The viewer it was opened over (`MomentTogetherSheets`).
-    var viewer: ObjectIdentifier?
     /// Moments whose "Keep this?" was answered in this run.
     var keepAnswered: Set<String> = []
 }
@@ -37,8 +34,7 @@ extension MomentsViewerModel {
     /// The viewer holds still while a guess waits or its sheet is open (as the web's viewer does), while its author
     /// hasn't answered "Keep this?", and while phase 2's layers hold it (`playHolds`).
     var guessCovers: Bool {
-        let prompt = MomentGuessPrompt.shared
-        return prompt.open != nil && prompt.viewer == ObjectIdentifier(self) || guessWaits || keepWaits || playHolds || repliesOpen
+        guessWaits || keepWaits || playHolds || somethingOpen
     }
 
     /// "Keep this?" waits for its author's answer (CONTRACT 6d).
@@ -74,7 +70,6 @@ extension MomentsViewerModel {
 /// on and the Moment is a guess-the-spot one.
 struct MomentsViewerPills: View {
     let model: MomentsViewerModel
-    @State private var prompt = MomentGuessPrompt.shared
 
     var body: some View {
         if let meta = model.metaPills {
@@ -88,30 +83,32 @@ struct MomentsViewerPills: View {
                 .padding(.top, Spacing.s2)
         }
         if PulseReinventedFlags.shared.isOn, let moment = model.moment, let guess = moment.guess {
-            MomentGuessPill(guess: guess, mine: model.isMine) { openGuess(moment) }
+            MomentGuessPill(guess: guess, mine: model.isMine) { model.over = .guess(moment) }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 58)
                 .padding(.top, 2)
-                .sheet(item: model.own($prompt.open) { prompt.viewer }) { opened in
-                    let here = model.own($prompt.open) { prompt.viewer }
-                    MomentGuessSheet(moment: opened) { result in
-                        here.wrappedValue = nil
-                        model.guessed(result, momentId: opened.id)
-                    } onClose: {
-                        here.wrappedValue = nil
-                    }
-                    .presentationSizingPageOnIPad()
-                }
         }
         // "Pulse, reinvented" phase 2: the Moment's voice or place sound (`MomentSoundLayer`).
         MomentSoundStrip(model: model)
         // A step deck's steps and "Save the steps" (`MomentDeckStrip`).
         MomentDeckStrip(model: model)
     }
+}
 
-    private func openGuess(_ moment: MomentDTO) {
-        prompt.viewer = ObjectIdentifier(model)
-        prompt.open = moment
+/// On a table (board T1), on the flat half above the reply box: the chips and the guess. There were none, so a Moment that
+/// waits for a guess stood still with nothing to tap, and what was open closed as the Duo was put down.
+struct MomentsTableChips: View {
+    let model: MomentsViewerModel
+
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            if PulseReinventedFlags.shared.isOn, let moment = model.moment, let guess = moment.guess {
+                MomentGuessPill(guess: guess, mine: model.isMine) { model.over = .guess(moment) }
+            }
+            MomentRepliesChip(model: model, onTable: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, Spacing.s5)
     }
 }
 
@@ -187,14 +184,14 @@ struct MomentGuessSheet: View {
         moment.kind == .video ? moment.poster : moment.media
     }
 
-    /// The sheet holds two phone-wide halves edge to edge (`WideColumns`' two columns, less their margins).
+    /// The sheet holds a picture and a map beside each other: an iPad's page sheet and the open Duo's do.
     private var showsMoment: Bool {
-        pictureURL != nil && WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: dynamicTypeSize)
+        pictureURL != nil && WideLayout.sheetSplits(width: width, dynamicTypeSize: dynamicTypeSize)
     }
 
     var body: some View {
         NavigationStack {
-            // Where the sheet is wide enough (a page sheet on an iPad), the Moment stays in view on the left half while the
+            // Where the sheet is wide enough (an iPad's page sheet, the open Duo's), the Moment stays in view on the left half while the
             // map takes the guess on the right; elsewhere the map alone, as before.
             HStack(spacing: 0) {
                 if showsMoment {

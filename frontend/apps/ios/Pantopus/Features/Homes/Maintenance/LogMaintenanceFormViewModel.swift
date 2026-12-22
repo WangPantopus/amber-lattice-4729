@@ -519,7 +519,10 @@ final class LogMaintenanceFormViewModel {
             task: title.trimmingCharacters(in: .whitespaces),
             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
             category: category.rawValue,
-            performerContact: performedBy == .contractor ? contact : nil,
+            // An edit that leaves it alone doesn't send it, so it stays as it was saved.
+            performerContact: performerContact == initial.performerContact && performedBy == initial.performedBy
+                ? saved?.performerContact
+                : (performedBy == .contractor ? contact : nil),
             vendor: vendorEncoding(currentSnapshot()),
             cost: Self.parseCost(costText),
             recurrence: recurrence.rawValue,

@@ -16,7 +16,7 @@ extension ListingComposeWizardViewModel {
             progressFraction: progressFraction(for: step),
             leading: leadingControl(for: step),
             primaryCTALabel: primaryCTALabel(for: step),
-            primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting && !isLoadingExisting && !isAnalyzing && !isAddingDropped,
+            primaryCTAEnabled: primaryEnabled(for: step) && !isSubmitting && !isLoadingExisting && !isAnalyzing && !isAddingPhotos,
             secondaryCTA: secondaryCTA(for: step),
             isSubmitting: isSubmitting,
             dirty: dirtyForCloseConfirm,
@@ -24,9 +24,9 @@ extension ListingComposeWizardViewModel {
         )
     }
 
-    /// Photos dropped on the wizard aren't in the listing yet: going on would leave them out.
-    private var isAddingDropped: Bool {
-        isReceivingDrop || dropsPreparing > 0
+    /// Photos dropped on the wizard or chosen from the library aren't in the listing yet: going on would leave them out.
+    private var isAddingPhotos: Bool {
+        isReceivingDrop || dropsPreparing > 0 || picksLoading > 0
     }
 
     var currentStep: ListingComposeStep {
@@ -210,5 +210,6 @@ extension ListingComposeWizardViewModel {
         return !form.photos.isEmpty
             || !form.title.isEmpty
             || !form.bodyText.isEmpty
+            || isAddingPhotos
     }
 }
