@@ -1,3 +1,5 @@
+@file:Suppress("MatchingDeclarationName")
+
 package app.pantopus.android.ui.screens.root
 
 import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto

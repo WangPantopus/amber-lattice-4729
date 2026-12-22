@@ -163,7 +163,7 @@ data class BusinessMapCustomerRoutes(
 )
 
 @Composable
-@Suppress("LongMethod", "CyclomaticComplexMethod") // The card's actions, the camera, the sheet, and what floats over the map.
+@Suppress("LongMethod", "CyclomaticComplexMethod", "LongParameterList") // The card's actions, the camera, the sheet, what floats over it.
 fun BusinessMapScreen(
     onOpenMenu: () -> Unit,
     /** Back to the screen the map was opened from, in the side menu button's place; null when nothing is under the map. */

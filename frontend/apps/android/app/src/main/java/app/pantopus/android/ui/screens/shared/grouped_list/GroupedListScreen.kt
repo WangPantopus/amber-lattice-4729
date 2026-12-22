@@ -263,6 +263,7 @@ internal fun LoadingFrame(top: Dp = 0.dp) {
 }
 
 @Composable
+@Suppress("LongParameterList") // What the page draws, and where it opens.
 internal fun LoadedFrame(
     groups: List<GroupedListGroup>,
     callbacks: GroupedListCallbacks,

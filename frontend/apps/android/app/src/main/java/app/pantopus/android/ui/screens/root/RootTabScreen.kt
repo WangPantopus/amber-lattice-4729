@@ -733,6 +733,7 @@ private object ChildRoutes {
     /** The map opened on some words or on one place's card; without an [opening], where the person is. */
     fun businessMap(opening: BusinessMapOpening?): String =
         BUSINESS_MAP + opening?.query()?.takeIf { it.isNotEmpty() }?.let { "?$it" }.orEmpty()
+
     const val CLAIM_OWNERSHIP = "homes/{$CLAIM_OWNERSHIP_HOME_ID_KEY}/claim"
 
     /** Residency-verification variant of the evidence wizard. */
@@ -11541,8 +11542,7 @@ private class BizLinkHolder {
 private const val BIZ_LINK_WAIT_MS = 4_000L
 
 /** A chat: the one personal link that opens over Business Mode and leaves it be (lead ruling L18, 2026-12-21). */
-private fun DeepLinkRouter.Destination.opensOverBusiness(): Boolean =
-    this is DeepLinkRouter.Destination.Conversation && id.isNotBlank()
+private fun DeepLinkRouter.Destination.opensOverBusiness(): Boolean = this is DeepLinkRouter.Destination.Conversation && id.isNotBlank()
 
 /**
  * True for a personal link: everything but a chat ([opensOverBusiness]), a business's own screens (they open in Business

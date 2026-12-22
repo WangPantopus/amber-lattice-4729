@@ -1,4 +1,4 @@
-@file:Suppress("MagicNumber", "LongMethod", "LongParameterList", "TooManyFunctions")
+@file:Suppress("MagicNumber", "LongMethod", "LongParameterList", "TooManyFunctions", "MatchingDeclarationName")
 
 package app.pantopus.android.ui.screens.discoverbusinesses
 
