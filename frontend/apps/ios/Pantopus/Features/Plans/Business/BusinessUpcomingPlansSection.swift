@@ -78,7 +78,7 @@ struct BusinessUpcomingPlansSection: View {
                         Text(card.title)
                             .planFont(.rowTitle)
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
+                            .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         Text(Self.line(card))
                             .planFont(.footnote)
                             .foregroundStyle(Theme.Color.appTextSecondary)
