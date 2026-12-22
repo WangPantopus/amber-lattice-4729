@@ -4,8 +4,8 @@
 // while `pulse_reinvented` is on for the person (PulsePick); today's Pulse is untouched beside it. The map is the screen.
 // Three things sit on it: one top line (the scope pill, Map | Atlas, the search lens), a rail of small round buttons at the
 // right edge (Filters, When, Listen, My place), and the list as a sheet at the bottom with three rests (peek, half, full),
-// moved only by its header (PulseSheet). At 700 px wide or more the sheet is a floating panel at the left of the map. One
-// request draws the first screen (GET /api/reinvented/list, coord/CONTRACT.md §6a).
+// moved by its header, and opened by a swipe up in the small list (PulseSheet). At 700 px wide or more the sheet is a
+// floating panel at the left of the map. One request draws the first screen (GET /api/reinvented/list, coord/CONTRACT.md §6a).
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
@@ -117,6 +117,8 @@ interface Back {
   /** The part of the map the list read last while the map was in view, and whether the person left it away from their own place. */
   keptBox?: Box | null;
   away?: boolean;
+  /** The place the person's browser shared: without it, someone with no home came Back to "No place yet" on the open list. */
+  point?: Point | null;
   /** A When the wider first look widened for this visit only (never kept): Back finds it, not the kept When. */
   visitTime?: MapTime | null;
 }
@@ -140,6 +142,33 @@ function readBack(account: string | null): Back | null {
     return null;
   }
 }
+
+// The size the person last chose for the list by hand, small or open, kept on this device for them (Pulse step 1, A2). A size
+// the app chose (a pin, a search, Back, a post) is never kept, nor is the list lowered out of the way.
+const SIZE_KEY = 'pantopus.pulse.size.';
+function keptSize(account: string | null): Rest | null {
+  if (!account) return null;
+  try {
+    const kept = window.localStorage.getItem(SIZE_KEY + account);
+    return kept === 'full' || kept === 'half' ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The first row in view, and how far it stands below the list's top edge. */
+function firstRow(list: HTMLElement | null): { key: string; top: number } | null {
+  if (!list) return null;
+  const edge = list.getBoundingClientRect().top;
+  for (const row of list.querySelectorAll<HTMLElement>('[data-row]')) {
+    const box = row.getBoundingClientRect();
+    if (box.bottom > edge + 1) return { key: row.dataset.row!, top: box.top - edge };
+  }
+  return null;
+}
+
+/** How many more pages are read to find a row: a pin's, or the one to keep in view as the list opens. */
+const SEEK_PAGES = 3;
 
 const REACH_NAMES: Record<Reach, string> = { close: 'Close circle', around: 'Around me', explore: 'The world' };
 
@@ -200,7 +229,25 @@ export default function ReinventedPulse() {
       /* storage blocked: nothing was kept */
     }
   }, []);
-  const [rest, setRest] = useState<Rest>(back?.rest ?? 'half');
+  const [rest, setRest] = useState<Rest>(() => back?.rest ?? keptSize(account) ?? 'half');
+  // The page can start before it knows whose it is: the sheet waits out of sight until then, so nobody sees it change size.
+  const [sized, setSized] = useState(!!account || !!back);
+  useLayoutEffect(() => {
+    if (sized || (!account && !me.isError)) return;
+    setRest(keptSize(account) ?? 'half');
+    setSized(true);
+  }, [sized, account, me.isError]);
+  const onHand = useCallback(
+    (to: Rest) => {
+      if (!account || to === 'peek') return;
+      try {
+        window.localStorage.setItem(SIZE_KEY + account, to);
+      } catch {
+        /* storage blocked: small next time */
+      }
+    },
+    [account],
+  );
   // The map shows the view it was left at until the person changes the scope (then it fits the list as always).
   const [restoreView, setRestoreView] = useState<MapView | null>(back?.view ?? null);
   const mapView = useRef<(() => MapView | null) | null>(null);
@@ -218,7 +265,7 @@ export default function ReinventedPulse() {
     return () => narrow.removeEventListener('change', read);
   }, []);
   const { unreadMessages } = useBadges();
-  const [point, setPoint] = useState<Point | null>(null);
+  const [point, setPoint] = useState<Point | null>(back?.point ?? null);
   const [locating, setLocating] = useState<'idle' | 'busy' | 'refused'>('idle');
   const [viewing, setViewing] = useState<{ id: string; ids: string[] } | null>(null);
   // Back from a post the first look's widened When comes back with the map (saveBack), and the kept When doesn't replace it.
@@ -548,8 +595,8 @@ export default function ReinventedPulse() {
         reach,
         reach === 'around' && !listBox ? miles : null,
         filterKey,
-        listBox ? null : point?.latitude ?? null,
-        listBox ? null : point?.longitude ?? null,
+        point?.latitude ?? null,
+        point?.longitude ?? null,
         circleId,
         listBox ? `${listBox.south},${listBox.west},${listBox.north},${listBox.east}` : null,
         reach === 'around' && noPlace,
@@ -578,6 +625,30 @@ export default function ReinventedPulse() {
     gcTime: 30 * 60_000,
     retry: retryOnce,
   });
+  // The small list opens in place (Pulse step 1, A5). What the map shows and everything within reach are two lists, so the
+  // small one stays drawn, as it is, until the row in view is found in the whole one; then they change places once, that row
+  // where it was, with no finger down and the list at rest (`swapNow` below). `opening`: the small list's key meanwhile.
+  const [opening, setOpening] = useState<typeof key | null>(null);
+  const smallKey = useRef<typeof key | null>(null);
+  if (following && mapOpen && list.data && !list.isPlaceholderData) smallKey.current = key;
+  const wasOpen = useRef({ mapOpen, following });
+  if (wasOpen.current.mapOpen !== mapOpen || wasOpen.current.following !== following) {
+    const small = wasOpen.current.mapOpen && wasOpen.current.following && !mapOpen && !following ? smallKey.current : null;
+    wasOpen.current = { mapOpen, following };
+    if (small && small[2] === account && small[3] === reach && small[5] === filterKey && small[10] === key[10]) setOpening(small);
+  }
+  // Another list was asked for, or it is small again: nothing is left to open.
+  if (opening && (mapOpen || following || view !== 'pulse' || opening[2] !== account || opening[3] !== reach || opening[5] !== filterKey)) setOpening(null);
+  // The small list as the cache holds it, so a heart or a reply on it still shows. Never read from here.
+  const small = useInfiniteQuery({
+    queryKey: opening ?? (['reinvented', 'list', 'none'] as const),
+    queryFn: () => Promise.reject(new Error('The small list is only shown here.')),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: ListPage) => last.next_cursor ?? undefined,
+    enabled: false,
+  });
+  const openingData = opening ? small.data : undefined;
+
   // PHASE-6 H: the list is never blank because a read failed or was slow. The last rows shown stay; after 2 seconds without
   // an answer, or on a failure (offline included), they stop being dimmed and the sheet's header says "Couldn't refresh ·
   // Try again".
@@ -610,9 +681,9 @@ export default function ReinventedPulse() {
     return () => window.clearTimeout(t);
   }, [waiting, key]);
   const failed = list.isError && !isSwitchedOff(list.error);
-  const shownData = list.data ?? (failed || waiting ? lastGood.current : undefined);
+  const shownData = openingData ?? list.data ?? (failed || waiting ? lastGood.current : undefined);
   const trouble = !!shownData && (failed || slow) && reach !== 'explore';
-  const stale = !!shownData && (list.isPlaceholderData || (waiting && !list.data)) && !trouble;
+  const stale = !!shownData && !openingData && (list.isPlaceholderData || (waiting && !list.data)) && !trouble;
   // Explore (CONTRACT §6f): its own read, a page at a time, pausing with "Keep exploring?" instead of running on.
   const explore = useInfiniteQuery({
     queryKey: ['reinvented', 'explore', account, point?.latitude ?? null, point?.longitude ?? null],
@@ -648,6 +719,13 @@ export default function ReinventedPulse() {
       exploreAll.map((i): ListItem => (i.type === 'moment' ? { type: 'moment', id: i.id, band: null, moment: i.moment } : { type: 'post', id: i.id, band: null, post: i.post })),
     [exploreAll],
   );
+  // A later page can be refused because what it follows on from changed (the reader's place, or the order after a release):
+  // the list is read again from its first page.
+  const cursorGone = list.isFetchNextPageError && (list.error as { code?: string } | null)?.code === 'INVALID_CURSOR';
+  const { refetch: rereadList } = list;
+  useEffect(() => {
+    if (cursorGone) void rereadList();
+  }, [cursorGone, rereadList]);
   // The switch went off between two reads: read it again, and PulsePick puts today's Pulse back.
   useEffect(() => {
     if (list.error && isSwitchedOff(list.error)) void reread();
@@ -756,6 +834,11 @@ export default function ReinventedPulse() {
   // 09:36: 2 of 4). The person's own scroll, wheel, tap or key on the list ends that at once, and from then on nothing moves
   // the list for the rest of the window, not even the map's area settling (`held`; LEAD-8's look, 10:08: a wheel 0.55 s after
   // Back was thrown to the top).
+  /** The map moved: the next area's list keeps the row that is in view as it comes (`inView`, read as it is about to). */
+  const movedMap = useRef(false);
+  const inView = useRef<{ key: string; top: number } | null>(null);
+  /** The row a tapped pin stands for, being looked for in the pages not read yet. */
+  const seek = useRef<{ pin: Pin; area: string; pages: number; until: number } | null>(null);
   const pendingRow = useRef<{ key: string; top: number; until: number; held?: boolean; pages?: number } | null>(
     back?.row ? { key: back.row, top: back.rowTop, until: Date.now() + 4000 } : null,
   );
@@ -763,6 +846,7 @@ export default function ReinventedPulse() {
     const el = scroller.current;
     if (!el) return undefined;
     const mine = () => {
+      seek.current = null;
       const keep = pendingRow.current;
       if (keep?.until && !keep.held) pendingRow.current = { ...keep, held: true };
     };
@@ -788,14 +872,25 @@ export default function ReinventedPulse() {
     return () => watch.disconnect();
   }, [sentinel, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, items.length]);
 
-  // A new reach, other filters or (while the list follows the map) a new area start the list from its top.
+  // A new reach, circle or filters start the list from its top. When the map moved, the first row in view stays where it is on
+  // the screen while the new area's list still holds it; else the list starts at its top (Pulse step 1, A4: every move sent
+  // it there). Opening the small list keeps its row its own way (`swapNow`).
   const areaKey = listBox ? `${listBox.south},${listBox.west},${listBox.north},${listBox.east}` : '';
+  const listScope = `${reach}|${circleId ?? ''}|${filterKey}|${noPlace}`;
+  const scope = areaKey ? listScope : `${listScope}|whole`;
+  const keeping = () => !!pendingRow.current && (!pendingRow.current.until || Date.now() < pendingRow.current.until);
+  // Read as the area changes, while the old area's rows are still drawn.
+  const wasArea = useRef({ scope, areaKey });
+  if (wasArea.current.scope !== scope || wasArea.current.areaKey !== areaKey) {
+    movedMap.current = wasArea.current.scope === scope && !keeping();
+    wasArea.current = { scope, areaKey };
+    if (movedMap.current) inView.current = firstRow(scroller.current);
+  }
   useEffect(() => {
-    const keep = pendingRow.current;
-    if (keep && (!keep.until || Date.now() < keep.until)) return;
+    if (keeping()) return;
     pendingRow.current = null;
-    scroller.current?.scrollTo({ top: 0 });
-  }, [reach, filterKey, areaKey, noPlace]);
+    if (!opening) scroller.current?.scrollTo({ top: 0 });
+  }, [scope]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Posts: today's card, its answers patched into this list's pages ──
   // A post's window opened on a post these pages and Explore don't hold (a map mark in Close circle, My Atlas's Posts,
@@ -855,9 +950,9 @@ export default function ReinventedPulse() {
   const dropItem = useCallback(
     (id: string) => {
       const inList = <T extends { pages: ListPage[] }>(old: T): T => {
-        // The first page's count of what the map's part holds goes down with it (not for one listed under a band of its
-        // own, "Without a place" or from elsewhere, which that count never held): the header went on counting the row.
-        const counted = old.pages.some((pg) => pg.items.some((it) => it.id === id && !it.band));
+        // The first page's count of what the map's part holds goes down with it (not for one "Without a place" or from
+        // elsewhere, which that count never held): the header went on counting the row.
+        const counted = old.pages.some((pg) => pg.items.some((it) => it.id === id && it.band !== 'no_place' && it.band !== ELSEWHERE_BAND));
         return {
           ...old,
           pages: old.pages.map((pg, at) => ({
@@ -961,27 +1056,18 @@ export default function ReinventedPulse() {
       if (view !== 'pulse' || (reach !== 'around' && reach !== 'close')) return;
       try {
         const list = scroller.current;
-        let row: string | null = null,
-          rowTop = 0;
-        if (list) {
-          const box = list.getBoundingClientRect();
-          const el =
-            (hint ? list.querySelector<HTMLElement>(`[data-row="${CSS.escape(hint)}"]`) : null) ||
-            [...list.querySelectorAll<HTMLElement>('[data-row]')].find((r) => r.getBoundingClientRect().bottom > box.top + 1) ||
-            null;
-          if (el) {
-            row = el.dataset.row ?? null;
-            rowTop = el.getBoundingClientRect().top - box.top;
-          }
-        }
+        const hinted = hint && list ? list.querySelector<HTMLElement>(`[data-row="${CSS.escape(hint)}"]`) : null;
+        const kept0 = hinted ? { key: hint!, top: hinted.getBoundingClientRect().top - list!.getBoundingClientRect().top } : firstRow(list);
+        const row = kept0?.key ?? null,
+          rowTop = kept0?.top ?? 0;
         const visitTime = persistTime ? null : time;
-        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, visitTime };
+        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, point, visitTime };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [account, view, reach, rest, circle, miles, searched, keptBox, away, persistTime, time],
+    [account, view, reach, rest, circle, miles, searched, keptBox, away, point, persistTime, time],
   );
   // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
   const [postWin, setPostWin] = useState<string | null>(null);
@@ -1152,9 +1238,9 @@ export default function ReinventedPulse() {
   // A step deck (§7g) is one row, its first step in the list, and the viewer goes through all its steps from there.
   // A Retake (CONTRACT 8e) is one row too: its first frame in the list opens the whole Retake. A person's fading Moments
   // side by side fold into one stacked tile so busy days stay clean (tileLooks.stackFadingBursts).
-  const { items: shown, bursts: burstIds } = useMemo(() => {
+  const rowsOf = useCallback((from: ListItem[]) => {
     const seen = new Set<string>();
-    const deduped = items.filter((it) => {
+    const deduped = from.filter((it) => {
       if (it.type !== 'moment') return true;
       const deck = deckOf(it.moment);
       const retake = retakeOf(it.moment);
@@ -1179,9 +1265,33 @@ export default function ReinventedPulse() {
       isSpecial: (it) =>
         it.type === 'moment' && !!(deckOf(it.moment) || retakeOf(it.moment) || convergenceOf(it.moment) || pinboardOf(it.moment)),
     });
-  }, [items, reach]);
+  }, [reach]);
+  const { items: shown, bursts: burstIds } = useMemo(() => rowsOf(items), [rowsOf, items]);
+  // Read before these rows take the drawn ones' place (it is a commit from here): which row is in view, and where.
+  const drawn = useRef(shown);
+  if (drawn.current !== shown) {
+    drawn.current = shown;
+    if (movedMap.current) inView.current = firstRow(scroller.current);
+  }
+  /** Scrolls the list so this row stands `top` below its top edge; false when the list doesn't hold it. */
+  const putRow = (row: string, top: number): boolean => {
+    const box = scroller.current,
+      el = box?.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"]`);
+    if (!box || !el) return false;
+    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - top;
+    return true;
+  };
   // Put the kept row back where it was once the list for the map's area is there (not the reach's first read, not the old
   // area's rows still shown); a row no longer in the list leaves the list where it is.
+  useLayoutEffect(() => {
+    // The map moved, and its new area's list is here.
+    if (movedMap.current && scroller.current && following && !stale && list.data && !list.isPlaceholderData) {
+      movedMap.current = false;
+      const was = inView.current;
+      inView.current = null;
+      if (!was || !putRow(was.key, was.top)) scroller.current.scrollTop = 0;
+    }
+  }, [shown, following, stale, areaKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const keep = pendingRow.current,
       box = scroller.current;
@@ -1202,6 +1312,61 @@ export default function ReinventedPulse() {
     // Coming Back it stays for the window (the list may be read again for the settled area); a flown row is put back once.
     if (!early) pendingRow.current = null;
   }, [shown, following, stale, waiting, areaKey, hasNextPage, isFetchingNextPage]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── The small list opens in place (A5) ──
+  const swapTo = useRef<{ key: string; top: number } | 'top' | null>(null);
+  const touching = useRef(false);
+  const lastMove = useRef(0);
+  const wholeRows = useMemo(() => (opening && list.data && !list.isPlaceholderData ? rowsOf(list.data.pages.flatMap((p) => p.items)) : null), [opening, list.data, list.isPlaceholderData, rowsOf]);
+  const swapNow = useRef<() => void>(() => {});
+  swapNow.current = () => {
+    const box = scroller.current;
+    if (!opening || !wholeRows || !box) return;
+    const at = firstRow(box);
+    // The same row in the whole list, or the tile a person's Moments are stacked under there.
+    const [type, id] = [at?.key.slice(0, at.key.indexOf(':')), at?.key.slice(at.key.indexOf(':') + 1)];
+    const there = at && wholeRows.items.find((it) => it.type === type && (it.id === id || (type === 'moment' && wholeRows.bursts.get(it.id)?.includes(id!))));
+    if (at && !there && hasNextPage && !isFetchNextPageError && openedPages.current < SEEK_PAGES) {
+      if (!isFetchingNextPage) {
+        openedPages.current += 1;
+        void fetchNextPage();
+      }
+      return;
+    }
+    const ranOut = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+    if (!ranOut && (touching.current || Date.now() - lastMove.current < 120)) return;
+    swapTo.current = there && at ? { key: `${there.type}:${there.id}`, top: at.top } : 'top';
+    setOpening(null);
+  };
+  const openedPages = useRef(0);
+  useEffect(() => {
+    openedPages.current = 0;
+    const box = scroller.current;
+    if (!opening || !box) return undefined;
+    const down = () => (touching.current = true);
+    const up = (e: TouchEvent) => (touching.current = e.touches.length > 0);
+    const moves = () => (lastMove.current = Date.now());
+    lastMove.current = Date.now();
+    box.addEventListener('touchstart', down, { passive: true });
+    window.addEventListener('touchend', up);
+    window.addEventListener('touchcancel', up);
+    box.addEventListener('scroll', moves, { passive: true });
+    const look = window.setInterval(() => swapNow.current(), 60);
+    return () => {
+      touching.current = false;
+      window.clearInterval(look);
+      box.removeEventListener('touchstart', down);
+      window.removeEventListener('touchend', up);
+      window.removeEventListener('touchcancel', up);
+      box.removeEventListener('scroll', moves);
+    };
+  }, [opening]);
+  useLayoutEffect(() => {
+    const to = swapTo.current;
+    swapTo.current = null;
+    if (!to || opening) return;
+    if (to === 'top' || !putRow(to.key, to.top)) scroller.current?.scrollTo({ top: 0 });
+  }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const momentIds = useMemo(
     () =>
@@ -1383,92 +1548,104 @@ export default function ReinventedPulse() {
     },
     [pins],
   );
-  // A pin tapped on the map: while the list follows the map, the list scrolls to its row (a second tap opens it); otherwise,
-  // or when it has no row here, it opens.
+  // The list's row for a pin: a post's own, one of a ring's Moments, a kept Moment.
+  const rowFor = useRef<(pin: Pin) => ListItem | undefined>(() => undefined);
+  rowFor.current = (pin) =>
+    shown.find((it) =>
+      pin.type === 'mark'
+        ? it.type === 'post' && it.post.id === pin.mark.post.id
+        : pin.type === 'ring'
+          ? it.type === 'moment' && pin.ring.moments.some((m) => m.id === it.id || burstIds.get(it.id)?.includes(m.id))
+          : pin.type === 'kept' && it.id === pin.moment.id,
+    );
+  // Only the list scrolls to the row: scrollIntoView also scrolled the board itself (LEAD-7's look, 05:26).
+  const showRow = useCallback((key: string) => {
+    requestAnimationFrame(() => {
+      const list = scroller.current,
+        el = list?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`);
+      if (!list || !el) return;
+      const r = el.getBoundingClientRect(),
+        box = list.getBoundingClientRect();
+      const off = r.top < box.top || r.bottom > box.bottom;
+      if (off) list.scrollTo({ top: list.scrollTop + r.top - box.top - 8, behavior: 'smooth' });
+      // If the map glides the pin into the clear, the list is read for the new area: the row stays where it lands.
+      pendingRow.current = { key, top: off ? 8 : r.top - box.top, until: Date.now() + 3000 };
+    });
+  }, []);
+  // A pin tapped on the map: while the list follows the map, the list scrolls to its row (a second tap opens it). The row can
+  // be further down than the pages read so far (the list is in the whole list's order): up to three more are read for it, and
+  // not found, the list stays where it is with the pin lit. A plan's ticket has no row: it opens, as every pin does while the
+  // list doesn't follow the map.
+  const [seeking, setSeeking] = useState(0);
   const onPick = useCallback(
     (key: string, group?: string[]) => {
       const pin = pins.find((p) => p.key === key);
       if (!pin) return;
       const members = group?.flatMap((k) => pins.filter((p) => p.key === k));
-      const row = following
-        ? shown.find((it) =>
-            pin.type === 'mark'
-              ? it.type === 'post' && it.post.id === pin.mark.post.id
-              : pin.type === 'ring'
-                ? it.type === 'moment' &&
-                  pin.ring.moments.some((m) => m.id === it.id || burstIds.get(it.id)?.includes(m.id))
-                : pin.type === 'kept'
-                  ? it.id === pin.moment.id
-                  : false,
-          )
-        : undefined;
-      if (!row || selected === key) return openPin(pin, members);
+      seek.current = null;
+      const listed = following && (pin.type === 'mark' || pin.type === 'ring' || pin.type === 'kept');
+      if (!listed || selected === key) return openPin(pin, members);
+      const row = rowFor.current(pin);
       setSelected(key);
-      setSelectedRow(rowKey(row));
+      setSelectedRow(row ? rowKey(row) : null);
       if (!wide && rest === 'peek') setRest('half');
       if (wide && folded) setFolded(false);
       // The pin stays where the second click can reach it: once the sheet or the panel has settled, the map glides it to the
       // open part's middle if it lies under the top line, the rail, the sheet or the list window, or within 44 px of an edge
       // (the last walk: at 375 it ended under "Filters", at 768 with 11 px showing). In the clear, the map does not move.
       setFly({ ...pin.point, serial: Date.now(), keepZoom: true, ifCovered: true });
-      // Only the list scrolls to the row: scrollIntoView also scrolled the board itself (LEAD-7's look, 05:26).
-      requestAnimationFrame(() => {
-        const list = scroller.current,
-          el = list?.querySelector<HTMLElement>(`[data-row="${CSS.escape(rowKey(row))}"]`);
-        if (!list || !el) return;
-        const r = el.getBoundingClientRect(),
-          box = list.getBoundingClientRect();
-        const off = r.top < box.top || r.bottom > box.bottom;
-        if (off) list.scrollTo({ top: list.scrollTop + r.top - box.top - 8, behavior: 'smooth' });
-        // If the map glides the pin into the clear, the list is read for the new area: the row stays where it lands.
-        pendingRow.current = { key: rowKey(row), top: off ? 8 : r.top - box.top, until: Date.now() + 3000 };
-      });
+      if (row) showRow(rowKey(row));
+      else {
+        seek.current = { pin, area: areaKey, pages: 0, until: Date.now() + 15_000 };
+        setSeeking((n) => n + 1);
+      }
     },
-    [pins, openPin, following, shown, burstIds, selected, wide, rest, folded],
+    [pins, openPin, showRow, following, selected, wide, rest, folded, areaKey],
   );
-  // A row tapped while the list follows the map flies the map to it and lights its pin; a second tap opens it. In the list
-  // window (from 1,024 px) one click opens it, its pin lit where it already is: the row is listed because its pin is in the
-  // open part of the map (founder, 2026-12-01: a click on a Moment or a post there opened nothing; the first click only
-  // glided the map, and the list read for the new area put another row under the second). The row's own controls
-  // (reactions, replies, "show on the map") stay theirs.
+  useEffect(() => {
+    const s = seek.current;
+    if (!s || !following || stale || list.isPlaceholderData || isFetchingNextPage) return;
+    if (Date.now() > s.until) {
+      seek.current = null;
+      return;
+    }
+    if (s.area !== areaKey) seek.current = { ...s, area: areaKey, pages: 0 };
+    const row = rowFor.current(s.pin);
+    if (row) {
+      seek.current = null;
+      setSelectedRow(rowKey(row));
+      showRow(rowKey(row));
+    } else if (hasNextPage && !isFetchNextPageError && seek.current!.pages < SEEK_PAGES) {
+      seek.current!.pages += 1;
+      void fetchNextPage();
+      // Not in this area's list. A pin under the sheet or at an edge glides into the open part, and that area's list holds it:
+      // looked for there too, for a moment.
+    } else seek.current!.until = Math.min(s.until, Date.now() + 3000);
+  }, [seeking, areaKey, shown, following, stale, list.isPlaceholderData, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, showRow]);
+  // One tap opens a row, at every size and width, whichever list it is in (Pulse step 1, A3; it was so in the list window
+  // since 2026-12-01, while elsewhere the first tap only flew the map). Its pin lights up where it is: the map doesn't move.
+  // The row's own controls (reactions, replies, "On the map", the author) stay theirs.
   const onRowTap = (e: ReactMouseEvent<HTMLElement>, it: ListItem) => {
-    if (!following) return;
-    if ((e.target as HTMLElement).closest('button, a, input, textarea, select, label, [role="menu"], [role="menuitem"]')) return;
-    const p = itemPoint(it);
-    if (floating || selectedRow === rowKey(it) || !p) {
-      if (floating) {
-        setSelectedRow(rowKey(it));
-        setSelected(pinKeyOf(it));
-      }
-      // The second tap (or the first, on a post with no place to fly to; any click in the list window) opens it. A Moment's
-      // own picture opens it (a kept video plays in place there); its words open it here.
-      if (it.type === 'moment') {
-        if ((e.target as HTMLElement).closest('.rp-moment-window')) return;
-        e.preventDefault();
-        e.stopPropagation();
-        // The picture takes the focus, so the window gives it back to this row when it closes.
-        e.currentTarget.querySelector<HTMLElement>('.rp-moment-window')?.focus({ preventScroll: true });
-        openMoment(it.id);
-        return;
-      }
-      // A post opens here (PHASE-6 G: it could not be opened by tapping twice).
+    if ((e.target as HTMLElement).closest('button, a, input, textarea, select, label, video[controls], [role="menu"], [role="menuitem"], [role="slider"]')) return;
+    setSelectedRow(rowKey(it));
+    setSelected(pinKeyOf(it));
+    // A Moment's own picture opens it (a kept video plays in place there); its words open it here.
+    if (it.type === 'moment') {
+      if ((e.target as HTMLElement).closest('.rp-moment-window')) return;
       e.preventDefault();
       e.stopPropagation();
-      // The click lands on the card's body, which takes no focus: the row's own first control takes it, so the post's
-      // window gives the focus back to this row when it closes (the last walk: it went to the list's "No place").
-      const own = e.currentTarget.querySelector<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])');
-      if (own && !own.contains(document.activeElement)) own.focus({ preventScroll: true });
-      openPost(it.post.id);
+      // The picture takes the focus, so the window gives it back to this row when it closes.
+      e.currentTarget.querySelector<HTMLElement>('.rp-moment-window')?.focus({ preventScroll: true });
+      openMoment(it.id);
       return;
     }
     e.preventDefault();
     e.stopPropagation();
-    // The row stays under the finger while the map flies and the list is read for the new area.
-    const list = scroller.current;
-    if (list) pendingRow.current = { key: rowKey(it), top: e.currentTarget.getBoundingClientRect().top - list.getBoundingClientRect().top, until: 0 };
-    setSelectedRow(rowKey(it));
-    setSelected(pinKeyOf(it));
-    setFly({ ...p, serial: Date.now(), keepZoom: true });
+    // The click lands on the card's body, which takes no focus: the row's own first control takes it, so the post's
+    // window gives the focus back to this row when it closes (the last walk: it went to the list's "No place").
+    const own = e.currentTarget.querySelector<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])');
+    if (own && !own.contains(document.activeElement)) own.focus({ preventScroll: true });
+    openPost(it.post.id);
   };
 
   // Map | Atlas (the List button is gone: the list is the sheet).
@@ -1768,10 +1945,11 @@ export default function ReinventedPulse() {
   const whenWord = time === 'live' ? 'Now' : MAP_TIME_WORDS[time];
   // The plans' tickets on the part of the map the list follows: the list holds posts and Moments, so its count and its
   // empty words name them, never "nothing here" beside a ticket on the map.
+  const mapPart = openingData ? keptBox : following ? listBox : null;
   const plansHere =
-    following && listBox && map.data
+    mapPart && map.data
       ? map.data.tickets.filter(
-          (t) => t.latitude >= listBox.south && t.latitude <= listBox.north && t.longitude >= listBox.west && t.longitude <= listBox.east,
+          (t) => t.latitude >= mapPart.south && t.latitude <= mapPart.north && t.longitude >= mapPart.west && t.longitude <= mapPart.east,
         ).length
       : 0;
   // The sheet's one line: how many are listed here, and when.
@@ -1795,8 +1973,8 @@ export default function ReinventedPulse() {
               ? 'No place yet'
               : (
                   // The count is dimmed while a read is out, so an old number never reads as new (PHASE-6 H).
-                  <span className="rp-count" data-dim={waiting || failed || undefined}>
-                    {following && typeof first?.count === 'number'
+                  <span className="rp-count" data-dim={(!openingData && (waiting || failed)) || undefined}>
+                    {(following || openingData) && typeof first?.count === 'number'
                       ? `${first.count + plansHere ? `${first.count + plansHere}${first.count_more ? '+' : ''}` : 'Nothing'} here · ${whenWord}`
                       : `${shown.length ? `${shown.length}${hasNextPage ? '+' : ''}` : 'Nothing'} here · ${whenWord}`}
                   </span>
@@ -2152,6 +2330,9 @@ export default function ReinventedPulse() {
       <PulseSheet
         rest={rest}
         onRest={setRest}
+        listOpens
+        onHand={onHand}
+        hold={!sized}
         wide={wide}
         folded={folded}
         onFold={setFolded}
