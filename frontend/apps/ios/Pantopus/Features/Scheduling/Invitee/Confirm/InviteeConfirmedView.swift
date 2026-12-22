@@ -61,13 +61,24 @@ struct InviteeConfirmedView: View {
 
     private var loadedScroll: some View {
         ScrollView {
-            VStack(spacing: Spacing.s4) {
-                hero
-                if let money = viewModel.money { BookingMoneyCard(money: money) }
-                if viewModel.stage == .requested { timelineCard }
+            // Where the screen holds two phone-wide columns: the news and what's next on the left, the money, booking
+            // and receipt on the right; elsewhere one column in this order.
+            WideColumns {
+                hero.schedulingSection(.leading, order: 0, alignment: .center)
+                if let money = viewModel.money {
+                    BookingMoneyCard(money: money).schedulingSection(.trailing, order: 1, alignment: .center)
+                }
+                if viewModel.stage == .requested {
+                    timelineCard.schedulingSection(.trailing, order: 2, alignment: .center)
+                }
                 BookingSummaryCard(summary: viewModel.summary, hostPrefix: true, showPillar: false)
-                if viewModel.showsReceipt { receiptCapsule }
-                if viewModel.stage != .off { manageNote }
+                    .schedulingSection(.trailing, order: 3, alignment: .center)
+                if viewModel.showsReceipt {
+                    receiptCapsule.schedulingSection(.trailing, order: 4, alignment: .center)
+                }
+                if viewModel.stage != .off {
+                    manageNote.schedulingSection(.leading, order: 5, alignment: .center)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s2)

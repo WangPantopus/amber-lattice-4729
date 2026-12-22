@@ -297,7 +297,7 @@ function PersonMoneyDialog({ mode, people, otherUserId, otherName, onClose, onDo
           </button>
         </div>
         {mode === 'request' && (
-          <p className="text-xs text-app-text-muted">{name} gets the request in this chat and under Orders &amp; payments, and pays it by card.</p>
+          <p className="text-xs text-app-text-muted">{name} gets the request in this chat and in Orders, bookings &amp; rewards, and pays it by card.</p>
         )}
       </form>
     );

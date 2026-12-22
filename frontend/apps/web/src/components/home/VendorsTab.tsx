@@ -7,6 +7,7 @@ import type { HomeBusinessLink } from '@pantopus/api';
 import type { HomeVendor, BusinessUser } from '@pantopus/types';
 import { Building2, Star } from 'lucide-react';
 import { toast } from '@/components/ui/toast-store';
+import { categoryLabel } from '@/components/discover/constants';
 import { confirmStore } from '@/components/ui/confirm-store';
 import ErrorState from '@/components/ui/ErrorState';
 import { failureMessage } from './share/shareFailure';
@@ -198,7 +199,7 @@ export default function VendorsTab({ homeId }: { homeId: string }) {
                       <div className="text-sm font-medium text-app">{biz.name}</div>
                       <div className="text-[10px] text-app-muted">
                         @{biz.username}
-	                        {(biz.profile?.categories?.length || 0) > 0 && ` · ${biz.profile?.categories?.[0]}`}
+	                        {(biz.profile?.categories?.length || 0) > 0 && ` · ${categoryLabel(String(biz.profile?.categories?.[0]))}`}
                       </div>
                     </div>
                   </div>

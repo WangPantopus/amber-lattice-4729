@@ -90,7 +90,6 @@ public struct BusinessInsightsView: View {
         .modifier(InsightsWidensScreen(isOn: !embedded))
         .accessibilityIdentifier("insights.screen")
         .task { await viewModel.load() }
-        .sheet(item: $sharing) { SystemShareSheet(items: [$0.text]) }
     }
 
     // MARK: - The window
@@ -277,6 +276,7 @@ public struct BusinessInsightsView: View {
                 BizInsightsCardButton(title: "Share your page link", icon: .share, identifier: "insights.empty.share") {
                     sharing = BizInsightsShareText(text: shareText)
                 }
+                .systemShareSheet(item: $sharing) { [$0.text] }
             }
             if let onShareMoment {
                 BizInsightsCardButton(

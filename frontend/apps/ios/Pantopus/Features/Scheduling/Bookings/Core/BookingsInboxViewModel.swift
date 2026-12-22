@@ -115,6 +115,15 @@ final class BookingsInboxViewModel {
         phase == .ready && bookings.isEmpty
     }
 
+    /// False once the list has none, or couldn't be read: nothing beside it then asks to pick one.
+    var mayHaveRows: Bool {
+        switch phase {
+        case .loading: true
+        case .ready: !bookings.isEmpty
+        case .error: false
+        }
+    }
+
     func eventName(for booking: BookingDTO) -> String? {
         booking.serviceName ?? booking.eventTypeId.flatMap { eventNames[$0] }
     }
@@ -147,19 +156,19 @@ final class BookingsInboxViewModel {
     func selectTab(_ tab: BookingStatusFilter) async {
         guard tab != selectedTab else { return }
         selectedTab = tab
-        await fetch()
+        await fetchOthers()
     }
 
     func toggleSearch() {
         searchVisible.toggle()
         if !searchVisible, !searchText.isEmpty {
             searchText = ""
-            Task { await fetch() }
+            Task { await fetchOthers() }
         }
     }
 
     func submitSearch() async {
-        await fetch()
+        await fetchOthers()
     }
 
     // MARK: - Filter sheet (E9)
@@ -197,7 +206,14 @@ final class BookingsInboxViewModel {
         case "cancelled": selectedTab = .cancelled
         default: break // no status facet → keep current tab
         }
+        await fetchOthers()
+    }
+
+    /// Another tab, search or filter lists other bookings: the one open beside the list closes once they are read,
+    /// unless it is one of them. One approved or cancelled while it is open stays.
+    private func fetchOthers() async {
         await fetch()
+        if let shown = opened, phase == .ready, !bookings.contains(where: { $0.id == shown.id }) { opened = nil }
     }
 
     private func fetch(quietly: Bool = false) async {
@@ -260,6 +276,7 @@ final class BookingsInboxViewModel {
         if pendingCount > 0 { pendingCount -= 1 }
         do {
             _ = try await actions.approve(id: booking.id)
+            rowChanged(booking)
         } catch {
             await loadSummary()
             actionError = approveErrorMessage(error, verb: "approve")
@@ -280,8 +297,35 @@ final class BookingsInboxViewModel {
         activeSheet = .cancel(booking)
     }
 
+    /// The booking open beside the list on a big screen (`ListBesideDetail`).
+    struct OpenedBooking: Hashable {
+        let id: String
+        /// Goes up when something done from its row changed it, so the open booking is read again.
+        var changes = 0
+    }
+
+    /// Nil while none is open beside the list.
+    var opened: OpenedBooking?
+    /// Set by the screen while a booking opens beside the list (a big screen) instead of being pushed.
+    @ObservationIgnored var opensBeside = false
+
+    /// A row's tap and "View details".
     func openDetail(_ booking: BookingDTO) {
-        push(.bookingDetail(owner: owner, bookingId: booking.id))
+        guard opensBeside else {
+            push(.bookingDetail(owner: owner, bookingId: booking.id))
+            return
+        }
+        if opened?.id != booking.id { opened = OpenedBooking(id: booking.id) }
+    }
+
+    /// Something done from the open booking's own row changed it: the open booking is read again.
+    func rowChanged(_ booking: BookingDTO) {
+        if opened?.id == booking.id { opened?.changes += 1 }
+    }
+
+    /// Pushes `route` onto the tab's stack: what the booking open beside the list opens goes over both.
+    func open(_ route: SchedulingRoute) {
+        push(route)
     }
 
     /// FAB / empty-state CTA — jump to the booking-page screen (C1, I4) where the

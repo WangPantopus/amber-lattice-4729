@@ -32,7 +32,7 @@ struct ChallengeComposerSheet: View {
             content.toolbar(.hidden, for: .navigationBar)
         }
         // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
-        .frame(idealHeight: 600)
+        .cardIdealHeight(600)
     }
 
     private var content: some View {
@@ -344,7 +344,7 @@ struct ReviewClaimNoteCaptureSheet: View {
             content.toolbar(.hidden, for: .navigationBar)
         }
         // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
-        .frame(idealHeight: 420)
+        .cardIdealHeight(420)
     }
 
     private var content: some View {
