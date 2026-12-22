@@ -41,21 +41,24 @@ struct PantopusApp: App {
                 .task {
                     // Once for the app, not once per window.
                     guard AppLaunchOnce.claim() else { return }
-                    #if DEBUG
-                    if !ProcessInfo.processInfo.isUITestSeededAuthSession {
+                    // In a task of its own: this window's ends with the window, and the others need the session too.
+                    Task {
+                        #if DEBUG
+                        if !ProcessInfo.processInfo.isUITestSeededAuthSession {
+                            await authManager.restoreSession()
+                        }
+                        #else
                         await authManager.restoreSession()
+                        #endif
+                        PilotEvents.shared.authChanged()
+                        if scenePhase == .active { PilotEvents.shared.enterForeground() }
+                        #if DEBUG
+                        if UITestArrivalFixture.enabled,
+                           let link = ProcessInfo.processInfo.environment["UI_TESTS_ENTRY_LINK"] {
+                            DeepLinkRouter.shared.handle(path: link)
+                        }
+                        #endif
                     }
-                    #else
-                    await authManager.restoreSession()
-                    #endif
-                    PilotEvents.shared.authChanged()
-                    if scenePhase == .active { PilotEvents.shared.enterForeground() }
-                    #if DEBUG
-                    if UITestArrivalFixture.enabled,
-                       let link = ProcessInfo.processInfo.environment["UI_TESTS_ENTRY_LINK"] {
-                        DeepLinkRouter.shared.handle(path: link)
-                    }
-                    #endif
                 }
                 // Universal links (`https://pantopus.com/…`) and custom-scheme
                 // URLs (`pantopus://…`). Both funnel into the same router the
@@ -169,6 +172,20 @@ private enum AppLaunchOnce {
     }
 }
 
+/// What follows a sign-in happens once for each session, however many windows hear of it: the first to ask does it.
+@MainActor
+private enum SignInOnce {
+    private static var claimed: Int?
+
+    /// `session` is its number (`AuthManager.requestSessionGeneration`), so one that ended while no window was up leaves
+    /// nothing taken for the next.
+    static func claim(_ session: Int) -> Bool {
+        guard claimed != session else { return false }
+        claimed = session
+        return true
+    }
+}
+
 #if DEBUG
 private extension ProcessInfo {
     /// True when the process was launched by a UI test that wants a
@@ -222,8 +239,10 @@ struct RootView: View {
                     ContinueAsView(hint: hint, sessionEndReason: auth.sessionEndReason)
                         .readableColumn()
                         .id(hint.userId)
-                case .signedIn:
+                case let .signedIn(user):
+                    // One person's tabs are never the next one's: a window that is away may not draw the moment between.
                     RootTabsWhenOrdered()
+                        .id(user.id)
                 }
             }
             // While covered the subtree takes no touches and drops out of the
@@ -273,6 +292,8 @@ struct RootView: View {
                 InstallLinkPaste.retire()
                 // Signing in or up (not a session restored at launch) may also open a plan invitation.
                 let freshSignIn = if case .signedOut = previous { true } else { false }
+                // Once for the app: with a window more, the second one would open an invitation over the first one's link.
+                guard SignInOnce.claim(auth.requestSessionGeneration) else { return }
                 Task { @MainActor in
                     replayDeferredDeepLinkIfNeeded(freshSignIn: freshSignIn)
                 }

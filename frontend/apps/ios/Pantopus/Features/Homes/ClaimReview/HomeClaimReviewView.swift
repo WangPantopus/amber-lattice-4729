@@ -230,6 +230,8 @@ public struct HomeClaimReviewView: View {
             Button(action: goBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerClickArea()
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -253,6 +255,8 @@ public struct HomeClaimReviewView: View {
                 Menu { reviewActions } label: {
                     Icon(.moreHorizontal, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .pointerClickArea()
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("Review actions")
                 .accessibilityIdentifier("homeClaimReview.actions")

@@ -362,6 +362,7 @@ private struct ProfileMonthLine: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .contentShape(Rectangle())
+        .pointerRowHover(outset: Spacing.s2, when: line.link != nil)
         .onTapGesture { if let link = line.link { onOpenLink(link) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([source.spoken, source.lane.map { "\($0.title) line" }].compactMap(\.self).joined(separator: ". "))

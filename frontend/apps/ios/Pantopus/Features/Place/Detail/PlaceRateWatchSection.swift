@@ -211,6 +211,7 @@ struct RateWatchCard: View {
                 } label: {
                     Text("Remove watch")
                         .font(.system(size: 13.5, weight: .semibold))
+                        .pointerHighlight(outset: Spacing.s2)
                 }
             }
         }

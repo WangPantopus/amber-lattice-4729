@@ -145,6 +145,7 @@ struct BusinessInboxMentionCard: View {
                         .padding(.top, Spacing.s1)
                 }
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isOpen ? .isSelected : [])

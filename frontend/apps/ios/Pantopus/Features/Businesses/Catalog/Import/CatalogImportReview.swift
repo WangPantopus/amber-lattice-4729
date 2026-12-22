@@ -17,6 +17,7 @@ struct CatalogImportReview: View {
     @State private var editing: String?
     /// The item open beside the list, on a wide sheet.
     @State private var opened: String?
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         ListBesideDetail(opened: $opened, hasRows: !model.lines.isEmpty) { beside in
@@ -31,6 +32,8 @@ struct CatalogImportReview: View {
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
             // A price is typed over, not into: a tap left of its digits would put the cursor in front of them.
             guard let field = note.object as? UITextField, field.keyboardType == .decimalPad else { return }
+            // Another window of the app hears of every box too; an amount typed there is none of this list's.
+            if let sceneID, let window = field.window?.windowScene, window.session.persistentIdentifier != sceneID { return }
             Task { @MainActor in field.selectAll(nil) }
         }
         .disabled(model.phase == .publishing)

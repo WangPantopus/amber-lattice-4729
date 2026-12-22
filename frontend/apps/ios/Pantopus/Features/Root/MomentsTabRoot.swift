@@ -159,7 +159,7 @@ public struct MomentsTabRoot: View {
             composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: PulseReinventedFlags.shared.isOn)
         }
         // "Open in Moments" on a Moment the assistant wrote: the composer, with it filled in.
-        .onChange(of: navigator.pendingDraft, initial: true) { _, draft in
+        .onChange(of: waiting(navigator.pendingDraft), initial: true) { _, draft in
             guard let draft else { return }
             navigator.pendingDraft = nil
             guard flags.moments, composing == nil else { return }

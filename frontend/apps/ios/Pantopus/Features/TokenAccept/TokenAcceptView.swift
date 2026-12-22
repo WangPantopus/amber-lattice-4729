@@ -16,6 +16,8 @@ public struct TokenAcceptView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: TokenAcceptViewModel
     @State private var visible = false
+    /// The offer's width, which says whether it has two columns.
+    @State private var width: CGFloat = 0
 
     public init(viewModel: TokenAcceptViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -90,10 +92,9 @@ public struct TokenAcceptView: View {
             switch viewModel.state {
             case .loading:
                 loadingFrame
-            case let .ready(offer):
-                offerBody(offer, submitting: false)
-            case let .accepting(offer):
-                offerBody(offer, submitting: true)
+            case let .ready(offer), let .accepting(offer):
+                // One case, so the page stays where it is scrolled to while the answer is sent.
+                offerBody(offer, submitting: isSubmitting)
             case let .accepted(offer, message):
                 acceptedFrame(offer: offer, message: message)
             case .declined:
@@ -139,17 +140,32 @@ public struct TokenAcceptView: View {
                             .padding(.top, Spacing.s4)
                             .placeColumn(.leading, order: 4)
                     }
+                    // Two columns end well above a tall window's foot: the answer stands under what is offered.
+                    if hasTwoColumns {
+                        stickyCTAs(offer: offer, submitting: submitting)
+                            .padding(.top, Spacing.s5)
+                            .placeColumn(.trailing, order: 5)
+                    }
                 }
                 .wideColumnsMargins()
                 .padding(.vertical, Spacing.s4)
                 // The stack's last spacing and its closing spacer.
                 .padding(.bottom, Spacing.s4 + Spacing.s8)
             }
-            stickyCTAs(offer: offer, submitting: submitting)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            if !hasTwoColumns { stickyCTAs(offer: offer, submitting: submitting) }
         }
         // On an iPad window that holds two columns the invitation takes the window's whole width.
         .wideColumnsScreen()
         .accessibilityIdentifier("tokenAcceptOffer")
+    }
+
+    private var isSubmitting: Bool {
+        if case .accepting = viewModel.state { true } else { false }
+    }
+
+    private var hasTwoColumns: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
     }
 
     private func headerCard(_ offer: TokenAcceptOffer) -> some View {
@@ -286,9 +302,10 @@ public struct TokenAcceptView: View {
         .accessibilityIdentifier("tokenAcceptExpiry")
     }
 
+    /// The two answers: a bar at the foot of one column, the last part of the right one of two.
     private func stickyCTAs(offer: TokenAcceptOffer, submitting: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            if !hasTwoColumns { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
             HStack(spacing: Spacing.s3) {
                 Button {
                     Task { await viewModel.decline() }
@@ -329,8 +346,8 @@ public struct TokenAcceptView: View {
             // Buttons, not a banner, across a wide iPad window; half folded like a book, on one side of the Duo's fold.
             .padBottomActionWidth()
             .besideFold()
-            .padding(Spacing.s4)
-            .background(Theme.Color.appSurface)
+            .padding(hasTwoColumns ? Spacing.s0 : Spacing.s4)
+            .background(hasTwoColumns ? Color.clear : Theme.Color.appSurface)
         }
     }
 

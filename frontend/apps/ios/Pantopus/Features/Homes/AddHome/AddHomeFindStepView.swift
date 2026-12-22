@@ -65,6 +65,7 @@ struct AddressStep: View {
                         Text(suggestion.secondaryText ?? suggestion.label).pantopusTextStyle(.small)
                     }
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .pointerRowHover(outset: Spacing.s2)
                 }
                 .accessibilityIdentifier("addHome_searchResult_\(suggestion.suggestionId)")
             }
@@ -176,6 +177,7 @@ private struct AddHomeSearchField: View {
                         .frame(width: 24, height: 24)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(Circle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -276,6 +278,7 @@ private struct NearbyHomeRow: View {
                 RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                     .stroke(isSelected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isSelected ? 2 : 1)
             )
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .disabled(home.isClaimed)
@@ -370,6 +373,8 @@ private struct AutocompleteRow: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s3)
             .frame(minHeight: 56)
+            .pointerClickArea()
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(candidate.line1), \(candidate.secondaryLine)")
@@ -457,6 +462,7 @@ private struct ManualFallbackRow: View {
             .padding(.vertical, Spacing.s3)
             .frame(minHeight: 56)
             .background(Theme.Color.primary50)
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add address manually")

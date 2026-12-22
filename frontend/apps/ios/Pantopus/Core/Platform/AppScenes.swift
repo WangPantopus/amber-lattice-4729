@@ -131,9 +131,10 @@ final class AppScenes {
         return scene.keyWindow ?? scene.windows.first { !$0.isHidden }
     }
 
-    /// The person is using `scene` now.
+    /// The person is using `scene` now. Only one of the app's own windows: the focus can also be on a screen the iPad is
+    /// mirrored to, or on the system's keyboard.
     func use(_ scene: UIWindowScene?) {
-        guard let scene, scene !== inUse else { return }
+        guard let scene, scene !== inUse, scene.session.role == .windowApplication else { return }
         inUse = scene
         lookAgain()
     }
@@ -218,6 +219,12 @@ final class AppScenes {
         let router = DeepLinkRouter.shared
         // A link that is there already (the push that started the app) goes first: the router holds one.
         await wait { router.pending != nil }
+        // The person signed out meanwhile: the router would keep the link for whoever signs in next.
+        guard case .signedIn = AuthManager.shared.state else {
+            openings = []
+            return
+        }
+        guard !openings.isEmpty else { return }
         let next = openings.removeFirst()
         // Closed meanwhile: its link goes with it.
         guard Self.scene(withID: next.sceneID) != nil else { return }
@@ -234,6 +241,14 @@ final class AppScenes {
             return router.pending == link || (link.isPlan && (self.handingOver > 0 || PlansNavigator.shared.pending != nil))
         }
         opening = nil
+    }
+
+    /// The person signed out: what the windows were still to open goes, so the router doesn't keep it for the next one.
+    func dropOpenings() {
+        openings = []
+        guard let link = opening?.link else { return }
+        if DeepLinkRouter.shared.pending == link { _ = DeepLinkRouter.shared.consume() }
+        if link.isPlan { PlansNavigator.shared.pending = nil }
     }
 
     /// While `isBusy`, 10 seconds at most.

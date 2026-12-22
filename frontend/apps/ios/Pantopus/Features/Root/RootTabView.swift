@@ -776,7 +776,7 @@ extension RootTabView {
         // Paying a business or booking with one opens over whatever is on screen.
         case .payLink, .counterPay, .bookPage, .bookService, .bookOnce, .manageBooking, .claimReceipt:
             _ = router.consume()
-            CheckoutLinks.present(pending)
+            CheckoutLinks.present(pending, in: model.sceneID)
         case .resetPassword, .verifyEmail, .unknown:
             _ = router.consume()
         }
@@ -787,9 +787,10 @@ extension RootTabView {
     /// than dropping the plan someone was sent.
     private func openPlans(_ route: PlansRoute?) {
         _ = router.consume()
-        AppScenes.shared.handsOver {
-            await plansFlags.ready(account: signedInUserID)
-            guard plansFlags.plans else { return }
+        AppScenes.shared.handsOver { [account = signedInUserID] in
+            await plansFlags.ready(account: account)
+            // Signed out meanwhile: the plan isn't the next person's.
+            guard plansFlags.plans, signedInUserID == account else { return }
             if let route {
                 PlansNavigator.shared.pending = route
             } else {
@@ -920,7 +921,7 @@ private extension RootTabView {
     /// other screen, a checkout that is open steps aside first: its window is above the tabs.
     func isInThisBuild(_ pending: DeepLinkRouter.Destination) -> Bool {
         guard !pending.isAvailableAtLaunch else {
-            if !CheckoutLinks.isCheckout(pending) { CheckoutWindow.shared.stepAside() }
+            if !CheckoutLinks.isCheckout(pending) { CheckoutWindow.shared.stepAside(in: model.sceneID) }
             return true
         }
         _ = router.consume()

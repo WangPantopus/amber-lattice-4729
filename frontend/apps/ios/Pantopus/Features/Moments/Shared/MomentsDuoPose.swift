@@ -141,13 +141,15 @@ struct MomentsDuoScreen: Equatable {
         }
     }
 
-    /// The open Duo held sideways, from the window itself, for a screen outside Moments (a Moment's quote in
-    /// Messages, board O11): the fold runs from top to bottom.
+    /// The open Duo held sideways, from the window itself, for a Moment tapped outside Moments (its quote in Messages,
+    /// board O11; a profile circle's ring), which then plays beside the map: the fold runs from top to bottom. False while a
+    /// sheet or another screen is over the tabs, such as a profile over a Moment: the map would play it out of sight behind
+    /// that, so it plays full screen over it, as on a phone.
     @MainActor
     static var windowIsWide: Bool {
         #if compiler(>=6.4)
         if #available(iOS 27.1, *) {
-            guard let window = AppScenes.currentWindow,
+            guard let window = AppScenes.currentWindow, window.rootViewController?.presentedViewController == nil,
                   let fold = window.reservedRegions(kind: .division, options: .includeInactive).first
             else { return false }
             return fold.frame.height > fold.frame.width

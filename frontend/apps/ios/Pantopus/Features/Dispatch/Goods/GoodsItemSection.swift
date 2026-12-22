@@ -21,6 +21,9 @@ struct GoodsItemSection: View {
     @State private var window: DispatchWindowDTO?
     @State private var days = 1
     @State private var question = ""
+    /// The amount and the question as they were last sent. They stay in their boxes after that, with nothing left to send.
+    @State private var sentOffer = ""
+    @State private var sentQuestion = ""
     @State private var noteFor: GoodsOfferDTO?
     @State private var note = ""
     @State private var photos = DispatchPhotoTray()
@@ -171,10 +174,14 @@ struct GoodsItemSection: View {
             } else if can?.offer == true {
                 offerForm
             }
-            if can?.offer == true || goods?.myOffer == nil {
+            if canAsk {
                 HStack {
                     TextField("Ask about it", text: $question).textFieldStyle(.roundedBorder).accessibilityIdentifier("goods.question")
-                    GhostButton(title: "Ask", isLoading: actions.working == "ask") { await actions.ask(question) }.frame(width: 80)
+                    GhostButton(title: "Ask", isLoading: actions.working == "ask") {
+                        let words = question
+                        if await actions.ask(words) { sentQuestion = words }
+                    }
+                    .frame(width: 80)
                 }
                 if let answer = actions.answer { DispatchNote(text: answer, icon: .sparkles, tint: Theme.Color.magic) }
             }
@@ -185,6 +192,7 @@ struct GoodsItemSection: View {
                 .accessibilityIdentifier("goods.pickupRun")
             }
         }
+        .hasUnsavedChanges(hasMoreToSend)
     }
 
     private var offerForm: some View {
@@ -219,11 +227,13 @@ struct GoodsItemSection: View {
             PrimaryButton(title: "Send offer", isLoading: actions.working == "offer", isEnabled: window != nil) {
                 guard let window else { return }
                 let renting = dispatch.routeMode == "item_rent" || dispatch.routeMode == "item_borrow"
-                await actions.offer(
-                    amountCents: BusinessMoneyFormat.cents(fromDollars: offerText),
+                let amount = offerText
+                let isSent = await actions.offer(
+                    amountCents: BusinessMoneyFormat.cents(fromDollars: amount),
                     window: window,
                     days: renting ? days : nil
                 )
+                if isSent { sentOffer = amount }
             }
             .accessibilityIdentifier("goods.offer.send")
             DispatchNote(
@@ -293,11 +303,7 @@ struct GoodsItemSection: View {
                 .accessibilityIdentifier("goods.attention")
         }
         .takesDroppedPhotos(into: photos, enabled: takesPhotos && actions.working == nil)
-    }
-
-    /// A rental's photos, as it is picked up and as it comes back.
-    private var takesPhotos: Bool {
-        dispatch.routeMode == "item_rent" && (can?.pickedUp == true || can?.returned == true)
+        .hasUnsavedChanges(takesPhotos && !photos.photos.isEmpty)
     }
 
     /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
@@ -331,6 +337,22 @@ struct GoodsItemSection: View {
 }
 
 extension GoodsItemSection {
+    private var canAsk: Bool {
+        can?.offer == true || goods?.myOffer == nil
+    }
+
+    /// Typed and not sent yet: the list this is open beside asks before another row takes its place.
+    private var hasMoreToSend: Bool {
+        let asks = canAsk && !question.isEmpty && question != sentQuestion
+        let offers = goods?.myOffer == nil && can?.offer == true && !offerText.isEmpty && offerText != sentOffer
+        return asks || offers
+    }
+
+    /// A rental's photos, as it is picked up and as it comes back.
+    private var takesPhotos: Bool {
+        dispatch.routeMode == "item_rent" && (can?.pickedUp == true || can?.returned == true)
+    }
+
     /// There is more than the item to show: offers, a next step or the record of how it went. The owner's own item that
     /// nobody has asked for yet is a page of its own.
     static func hasSteps(_ dispatch: DispatchDTO) -> Bool {

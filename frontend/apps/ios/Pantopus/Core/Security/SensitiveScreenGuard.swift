@@ -197,6 +197,7 @@ public struct SensitiveScreenGuard<Content: View>: View {
                         .frame(height: 44)
                         .background(Theme.Color.primarySolid)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("sensitiveScreenGuardRetry")

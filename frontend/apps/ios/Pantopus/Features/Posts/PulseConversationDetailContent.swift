@@ -229,6 +229,8 @@ struct PulseConversationDetailContent: View {
                         Spacer(minLength: 0)
                         Button { viewModel.cancelReply() } label: {
                             Icon(.x, size: 16, color: Theme.Color.appTextSecondary).frame(width: 44, height: 44)
+                                .pointerClickArea()
+                                .pointerHighlight(cornerRadius: Radii.md)
                         }
                         .accessibilityLabel("Cancel reply")
                     }

@@ -179,6 +179,7 @@ struct HomeRecordLookAround: View {
         }
         // Apple's snapshot carries its own Maps mark.
         .contentShape(Rectangle())
+        .pointerCardHover(cornerRadius: 0)
         .onTapGesture { opensViewer = true }
         .lookAroundViewer(isPresented: $opensViewer, initialScene: scene, pointsOfInterest: .excludingAll)
         .accessibilityElement(children: .ignore)

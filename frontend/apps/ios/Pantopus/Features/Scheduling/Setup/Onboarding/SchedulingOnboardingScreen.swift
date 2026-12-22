@@ -581,6 +581,7 @@ private struct OnboardingServicePicker: View {
                 active ? model.accent : Theme.Color.appBorder,
                 lineWidth: 1.5
             ))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .accessibilityIdentifier("onboardingService_\(s.0)")
     }
@@ -757,6 +758,8 @@ private struct OnboardingConfirmMode: View {
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             .overlay(active ? RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(model.accent, lineWidth: 1.5) : nil)
             .pantopusShadow(active ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+            .pointerClickArea()
+            .pointerHighlight(cornerRadius: 9)
         }
         .accessibilityIdentifier("onboardingConfirm_\(opt.0)")
     }

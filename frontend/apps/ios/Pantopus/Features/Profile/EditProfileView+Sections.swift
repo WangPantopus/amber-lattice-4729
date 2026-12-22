@@ -258,12 +258,17 @@ extension EditProfileView {
     var accountPhotoSection: some View {
         FormFieldGroup("Account photo") {
             avatarSection
-            Text("Your account uses it. Others see the profile photo above.")
-                .pantopusTextStyle(.caption)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .multilineTextAlignment(.center)
+            // On a big screen the profile photo may stand in the column beside it.
+            Text(
+                WideLayout.isBigScreen
+                    ? "Your account uses it. Others see your profile photo."
+                    : "Your account uses it. Others see the profile photo above."
+            )
+            .pantopusTextStyle(.caption)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .multilineTextAlignment(.center)
         }
     }
 

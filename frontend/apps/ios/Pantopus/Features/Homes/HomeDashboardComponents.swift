@@ -41,6 +41,7 @@ struct HomeSecurityStatusBanner: View {
                         .padding(.vertical, Spacing.s2)
                         .background(tint.opacity(0.12))
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm))
+                        .pointerHighlight(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: 44)
@@ -101,6 +102,7 @@ struct ClaimOwnershipBanner: View {
                         .padding(.vertical, Spacing.s2)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: 44)
@@ -113,6 +115,8 @@ struct ClaimOwnershipBanner: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .padding(.horizontal, Spacing.s4)
                         .padding(.vertical, Spacing.s2)
+                        .pointerClickArea()
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: 44)
@@ -267,6 +271,8 @@ private struct OnboardingStepRow: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 44)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .background(Theme.Color.primary50)
@@ -344,6 +350,8 @@ struct HomeOverviewSection: View {
                     }
                     .frame(minHeight: 44)
                     .frame(maxWidth: .infinity)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeDashboard_issuesRow")
@@ -510,6 +518,7 @@ private struct EmergencyInfoRow: View {
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                 }
                 .frame(minHeight: 44)
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("homeDashboard_emergencyInfoRow")

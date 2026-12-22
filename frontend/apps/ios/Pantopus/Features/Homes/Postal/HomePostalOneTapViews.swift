@@ -75,7 +75,17 @@ extension HomePostalVerificationView {
         }
     }
 
-    /// "Mail my postcard" and its note, under the page.
+    var hasTwoColumns: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    /// Under two columns the button stands in the right one instead (`columns`).
+    var showsOneTapBar: Bool {
+        !hasTwoColumns && viewModel.offersOneTapMail && viewModel.pending == nil && !viewModel.isWorking
+            && !viewModel.asksAboutScannedCard
+    }
+
+    /// "Mail my postcard" and its note: a bar under one column, the last part of the right one of two.
     var oneTapDock: some View {
         VStack(spacing: Spacing.s2) {
             PrimaryButton(title: "Mail my postcard", isEnabled: viewModel.offersOneTapMail) {
@@ -89,12 +99,12 @@ extension HomePostalVerificationView {
         // A button, not a banner, across a wide iPad window; half folded like a book, on one side of the Duo's fold.
         .padBottomActionWidth()
         .besideFold()
-        .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s3)
-        .padding(.bottom, Spacing.s4)
-        .background(Theme.Color.appSurface)
+        .padding(.horizontal, hasTwoColumns ? Spacing.s0 : Spacing.s4)
+        .padding(.top, hasTwoColumns ? Spacing.s0 : Spacing.s3)
+        .padding(.bottom, hasTwoColumns ? Spacing.s0 : Spacing.s4)
+        .background(hasTwoColumns ? Color.clear : Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            if !hasTwoColumns { Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1) }
         }
     }
 

@@ -388,9 +388,11 @@ struct EventTypeSaveBar: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.appTextInverse)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .pointerClickArea()
                 }
                 .background(isEnabled ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
                 .disabled(!isEnabled)
             }
         }

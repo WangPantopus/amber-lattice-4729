@@ -248,6 +248,7 @@ struct MessageTemplateEditorView: View {
                             Text("Preview").font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(model.canPreview ? Theme.Color.primaryInk : Theme.Color.appTextMuted)
                         }
+                        .pointerHighlight(outset: Spacing.s2)
                     }
                     .disabled(!model.canPreview)
                     .accessibilityIdentifier("templateEditor.preview")

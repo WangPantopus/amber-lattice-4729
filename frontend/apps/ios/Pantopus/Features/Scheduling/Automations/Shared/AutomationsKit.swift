@@ -687,6 +687,8 @@ struct AutoErrorView: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .accessibilityIdentifier("automationsRetry")
             Spacer()

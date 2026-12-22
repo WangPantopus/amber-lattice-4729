@@ -190,6 +190,7 @@ struct SchedulingNotificationPrefsScreen: View {
             .background(disabled ? Theme.Color.appSurfaceSunken : (active ? accent : Theme.Color.appSurface))
             .clipShape(Capsule())
             .overlay(Capsule().stroke(active ? accent : Theme.Color.appBorderStrong, lineWidth: 1))
+            .pointerControl(filled: active, cornerRadius: Radii.pill)
         }
         .disabled(disabled)
         .accessibilityIdentifier("reminderChip_\(minutes)")
@@ -267,6 +268,7 @@ struct SchedulingNotificationPrefsScreen: View {
                     .background(Theme.Color.appSurface)
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(Theme.Color.errorLight, lineWidth: 1))
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
         }
         .padding(.horizontal, Spacing.s3)
@@ -518,6 +520,7 @@ struct NotifCategoryCard<Content: View>: View {
                 }
                 .frame(width: 22)
                 .contentShape(Rectangle())
+                .pointerHighlight(outset: Spacing.s1)
                 .onTapGesture { onSmsTap?() }
                 .accessibilityIdentifier("notifSmsHeader")
             }
@@ -603,6 +606,8 @@ private struct NotifErrorView: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             Spacer()
         }

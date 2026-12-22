@@ -91,6 +91,7 @@ extension AddHouseholdTaskFormView {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(category.label) category")

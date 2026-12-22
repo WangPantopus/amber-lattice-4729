@@ -86,6 +86,7 @@ struct HouseholdCountyPageLink: View {
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.primary600)
                     .multilineTextAlignment(.leading)
+                    .pointerHighlight(outset: Spacing.s1)
             }
             .buttonStyle(.plain)
             .accessibilityRemoveTraits(.isButton)

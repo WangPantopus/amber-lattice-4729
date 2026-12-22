@@ -71,6 +71,8 @@ struct TeamBookingAvailabilityView: View {
         return AnyView(
             Button { model.openAssignmentPicker() } label: {
                 Icon(.slidersHorizontal, size: 19, color: Theme.Color.appText).frame(width: 36, height: 36)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .accessibilityLabel("Assignment")
         )
@@ -276,6 +278,8 @@ struct TeamBookingAvailabilityView: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             Spacer()
         }

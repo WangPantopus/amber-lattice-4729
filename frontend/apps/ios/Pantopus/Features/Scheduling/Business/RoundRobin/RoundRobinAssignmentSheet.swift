@@ -277,6 +277,8 @@ struct RoundRobinAssignmentSheet: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, Spacing.s2)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             Spacer()
         }

@@ -99,6 +99,23 @@ final class InboxConversationModels {
         return model
     }
 
+    /// Whether something still being written, or paid, is open on these routes (as `holdsUnsent` in the Pulse tab).
+    func holdsUnsent(in routes: [InboxRoute]) -> Bool {
+        routes.contains { route in
+            switch route {
+            case .composeGig, .composeListing, .composePost, .composePostDraft, .startSupportTrain, .editPost, .invoice: true
+            case .post: Self.isWritten(posts[route]?.composerText) || posts[route]?.selectedReplyAttachment != nil
+            case let .conversation(chat):
+                Self.isWritten(models[chat]?.composerText) || models[chat]?.queuedAttachments.isEmpty == false
+            case .compose, .search, .publicProfile, .businessProfile: false
+            }
+        }
+    }
+
+    private static func isWritten(_ text: String?) -> Bool {
+        text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
     func retain(routes: [InboxRoute], userId: String) {
         let destinations = Set(routes.compactMap { route -> InboxConversationDestination? in
             guard case let .conversation(destination) = route else { return nil }

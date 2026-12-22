@@ -80,6 +80,7 @@ struct PulsePageHeader: View {
         } label: {
             Icon(.moreHorizontal, size: 20, color: Theme.Color.appText)
                 .frame(width: 36, height: 36)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .hitArea(horizontal: 4, vertical: 4)
         }
         .accessibilityLabel("More")

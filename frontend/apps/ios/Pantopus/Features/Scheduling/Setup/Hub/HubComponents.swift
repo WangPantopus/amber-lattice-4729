@@ -363,6 +363,7 @@ struct HubPausedBanner: View {
                     .padding(.vertical, Spacing.s2)
                     .background(Theme.Color.warmAmber)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .accessibilityIdentifier("schedulingHubResume")
         }

@@ -68,13 +68,19 @@ struct FindATimeSetupView: View {
                 onClose: { dismiss() },
                 onCommit: { Task { await viewModel.next() } },
                 content: {
-                    if viewModel.isComputing {
-                        computingBody
-                    } else {
+                    if !viewModel.isComputing {
                         formBody
+                    } else if !WideLayout.isBigScreen {
+                        computingBody
                     }
                 }
             )
+            // On a big screen it stands in the middle of the page, clear of the Duo's fold.
+            .overlay {
+                if WideLayout.isBigScreen, viewModel.isComputing {
+                    computingBody.centeredClearOfFold()
+                }
+            }
         }
     }
 

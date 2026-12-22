@@ -182,6 +182,7 @@ private struct StorySourceCard: View {
             Icon(.moreHorizontal, size: 16, color: ink.textMuted)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .accessibilityLabel("More about \(source.outletName)")
         .accessibilityHint("Report a source that isn't local, is low quality or has a broken link.")

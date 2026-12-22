@@ -121,6 +121,7 @@ public struct BusinessPageBlocksView: View {
                         previewIcon
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                 }
