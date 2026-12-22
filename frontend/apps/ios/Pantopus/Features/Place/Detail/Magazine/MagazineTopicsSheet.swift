@@ -17,14 +17,6 @@ struct MagazineTopicsSheet: View {
     /// How tall the note and the topics are, for the card on an iPad.
     @State private var contentHeight: CGFloat = 0
 
-    private var isReading: Bool {
-        guard model.mutableTopics.isEmpty else { return false }
-        switch model.preferencesState {
-        case .idle, .loading: return true
-        case .loaded, .failed: return false
-        }
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -83,7 +75,7 @@ struct MagazineTopicsSheet: View {
         }
         .task { await model.loadPreferences() }
         .dismissesOnEscape()
-        .modifier(MagazineTopicsCardHeight(contentHeight: contentHeight, isReading: isReading))
+        .modifier(MagazineTopicsCardHeight(contentHeight: contentHeight))
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("aroundYouTopicsSheet")
     }
@@ -132,16 +124,12 @@ struct MagazineTopicsSheet: View {
 /// Phones keep their detents.
 private struct MagazineTopicsCardHeight: ViewModifier {
     let contentHeight: CGFloat
-    /// The topics aren't in yet: the card keeps about their room, so it doesn't open small and then grow.
-    let isReading: Bool
     @Environment(\.sheetIsFittedCard) private var isFittedCard
 
     /// The navigation bar over the topics, and a little room under them.
     private static let barRoom: CGFloat = 72
-    /// A town's usual topics under their note.
-    private static let topicsRoom: CGFloat = 480
 
     func body(content: Content) -> some View {
-        content.frame(idealHeight: isFittedCard ? max(320, (isReading ? Self.topicsRoom : contentHeight) + Self.barRoom) : nil)
+        content.frame(idealHeight: isFittedCard ? max(320, contentHeight + Self.barRoom) : nil)
     }
 }

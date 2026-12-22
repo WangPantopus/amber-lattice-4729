@@ -119,6 +119,7 @@ public struct PlansTabRoot: View {
             }
         }
         .accessibilityIdentifier("plansTabRoot")
+        .offersKeys(create: hostKey)
         .onChange(of: plansPath) { _, path in
             // Back to the list beside the map: no plan is selected there.
             if listBesideMap, path.isEmpty, map.selectedId != nil { map.clearSelection() }
@@ -159,6 +160,12 @@ public struct PlansTabRoot: View {
         .onAppear { consumePlansHandOff() }
     }
 
+    /// ⌘N does what "Host" does, on the list and on the map, the list slid away beside it too; not on an open plan.
+    private var hostKey: AppCommandAction? {
+        guard plansPath.isEmpty || (listBesideMap && listStowed) else { return nil }
+        return AppCommandAction(title: "Host a Plan") { plansActions.host(nil) }
+    }
+
     /// The stack's first screen: the list beside the map, or the map with the list in its sheet.
     private func plansRoot(beside: Bool) -> some View {
         Group {
@@ -169,8 +176,6 @@ public struct PlansTabRoot: View {
             }
         }
         .guidanceScreen(.plans)
-        // ⌘N does what "Host" does here.
-        .offersKeys(create: AppCommandAction(title: "Host a Plan") { plansActions.host(nil) })
         .onAppear(perform: rootShown)
     }
 

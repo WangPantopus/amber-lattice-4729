@@ -22,9 +22,14 @@ struct PlanPhotosCard: View {
     @State private var linksEnd = Date.distantPast
     @State private var picked: [PhotosPickerItem] = []
     @State private var adding: (done: Int, of: Int)?
+    /// The pictures still to add, after the one going up now.
+    @State private var waiting: [Picture] = []
     @State private var open: PlanPhotoDTO?
     @State private var line: String?
     @State private var isReading = false
+
+    /// Reads one picture's bytes when its turn comes.
+    private typealias Picture = @MainActor () async throws -> Data?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 4)
 
@@ -142,22 +147,29 @@ struct PlanPhotosCard: View {
     }
 
     /// Each picture (picked or dropped) as its own call, in order; the first refusal stops the rest and shows its
-    /// sentence.
-    private func add(_ pictures: [@MainActor () async throws -> Data?]) {
-        guard !pictures.isEmpty, adding == nil else { return }
+    /// sentence. Some that come while others go up (picked while dropped ones were loading) go after them.
+    private func add(_ pictures: [Picture]) {
+        guard !pictures.isEmpty else { return }
+        waiting += pictures
+        if let adding {
+            self.adding = (adding.done, adding.of + pictures.count)
+            return
+        }
+        adding = (0, pictures.count)
+        line = nil
         Task {
-            line = nil
-            for (index, picture) in pictures.enumerated() {
-                adding = (index, pictures.count)
+            while !waiting.isEmpty {
+                let picture = waiting.removeFirst()
                 do {
-                    guard let data = try await picture(),
-                          let jpeg = PlanPhotoPrep.jpeg(from: data) else { continue }
-                    let answer = try await MultipartUploader.shared.uploadPlanPhoto(planId: planId, jpeg: jpeg)
-                    show(answer)
+                    if let data = try await picture(), let jpeg = PlanPhotoPrep.jpeg(from: data) {
+                        let answer = try await MultipartUploader.shared.uploadPlanPhoto(planId: planId, jpeg: jpeg)
+                        show(answer)
+                    }
                 } catch {
                     line = PlanErrors.sentence(for: error)
-                    break
+                    waiting = []
                 }
+                adding?.done += 1
             }
             adding = nil
             picked = []
