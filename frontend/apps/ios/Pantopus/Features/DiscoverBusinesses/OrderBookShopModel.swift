@@ -190,15 +190,17 @@ final class OrderBookShopModel {
                 return
             }
         }
-        loading = false
         show(found, items: matched, withPlaces: withPlaces, for: text)
-        // The first look at an area can come back before its places are found: they are asked for once more.
-        guard withPlaces, listings.isEmpty, case .answer = found else { return }
-        try? await Task.sleep(for: .milliseconds(600))
-        guard read == reads, !Task.isCancelled else { return }
-        let again: BusinessMapSearchResponse? = try? await client.request(endpoint)
-        guard read == reads, !Task.isCancelled, let again else { return }
-        listings = again.listings
+        // The first look at an area can come back before its places are found: they are asked for once more, and until
+        // then the page is still loading, not without businesses.
+        if withPlaces, listings.isEmpty, case .answer = found {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard read == reads, !Task.isCancelled else { return }
+            let again: BusinessMapSearchResponse? = try? await client.request(endpoint)
+            guard read == reads, !Task.isCancelled else { return }
+            if let again { listings = again.listings }
+        }
+        loading = false
     }
 
     /// What was read for `text`, on the page.
