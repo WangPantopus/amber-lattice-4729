@@ -237,7 +237,7 @@ struct PlansListSheet: View {
                     // ↑ ↓ go through the plans, ↩ opens the one they are on.
                     .arrowKeysMove(
                         selection: $highlighted,
-                        through: (yours + days.flatMap(\.cards)).map(\.id),
+                        through: keyOrder(yours + days.flatMap(\.cards)),
                         scrollingWith: proxy
                     ) { id in
                         actions.openPlan((yours + days.flatMap(\.cards)).first { $0.id == id }, id, .view)
@@ -249,6 +249,13 @@ struct PlansListSheet: View {
                         withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(day.title, anchor: .top) }
                     }
             }
+        }
+    }
+
+    /// The plans as they lie on the page: each, then its place's later ones while those are unfolded.
+    private func keyOrder(_ cards: [PlanCardDTO]) -> [String] {
+        cards.flatMap { card in
+            [card.id] + (openFolds.contains(card.id) ? viewModel.laterPlans(of: card)?.items.map(\.id) ?? [] : [])
         }
     }
 

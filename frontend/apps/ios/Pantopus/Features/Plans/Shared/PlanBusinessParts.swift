@@ -241,6 +241,8 @@ struct PlanFoldView: View {
     let moreTimes: PlanMoreTimesDTO
     let window: PlansWindow
     let isOpen: Bool
+    /// The plan an iPad's arrow keys are on.
+    var highlighted: String?
     let onToggle: () -> Void
     let onOpen: (PlanMoreTimeDTO) -> Void
 
@@ -249,6 +251,8 @@ struct PlanFoldView: View {
             if isOpen {
                 ForEach(moreTimes.items) { item in
                     line(item)
+                        .arrowKeyHighlight(highlighted == item.id)
+                        .id(item.id)
                 }
             }
             Button(action: onToggle) {

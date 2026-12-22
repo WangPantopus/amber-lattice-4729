@@ -348,6 +348,7 @@ struct PlanBringItemFields: View {
             .planButton(.primary)
             .disabled(item.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier("planBringItemSave")
+            .sendsOnCommandReturn("Save", enabled: !item.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, perform: onSave)
         }
     }
 }
