@@ -215,6 +215,7 @@ struct MomentGuessSheet: View {
         }
         .onAppear(perform: startCamera)
         .interactiveDismissDisabled(sending)
+        .closesOnEscape(answer == nil ? "Cancel" : "Done", enabled: !sending, perform: finish)
     }
 
     /// The Moment being guessed, fitted on black.

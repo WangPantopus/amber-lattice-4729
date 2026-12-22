@@ -165,6 +165,7 @@ public struct BeaconProfileView: View {
                 }
             case .pending:
                 BeaconHeaderPrimaryButton(title: "Requested", icon: .check, isProminent: false) {}
+                    .hoverEffectDisabled()
             case .active:
                 BeaconHeaderPrimaryButton(title: "Following", icon: .check, isProminent: false) {
                     Task {

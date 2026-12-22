@@ -413,6 +413,8 @@ struct MomentPlayWriteSheet: View {
         .environment(\.colorScheme, .dark)
         .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         .onAppear { typing = true }
+        // The words stay with the item, as after a swipe down.
+        .mailClosesOnEscape(dropsWords: sending, perform: onDone)
     }
 
     private func submit() {

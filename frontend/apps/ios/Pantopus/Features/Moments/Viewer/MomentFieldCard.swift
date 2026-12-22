@@ -173,6 +173,7 @@ struct MomentFieldCardView: View {
         .environment(\.colorScheme, .dark)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .onAppear { typing = true }
+        .mailClosesOnEscape("Cancel") { fixing = false }
     }
 
     private var correctionForm: some View {

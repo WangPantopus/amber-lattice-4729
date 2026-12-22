@@ -341,6 +341,7 @@ private struct ReinventedPlaceFinder: View {
             }
             .readableColumn()
         }
+        .mailClosesOnEscape("Cancel") { dismiss() }
     }
 }
 

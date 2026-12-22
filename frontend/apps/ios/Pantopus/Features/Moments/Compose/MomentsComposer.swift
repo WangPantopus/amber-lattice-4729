@@ -336,6 +336,7 @@ struct MomentsComposeGate: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, model.gate == .needsLocation { Task { await model.recheckLocation() } }
         }
+        .closesOnEscape(perform: onClose)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.gate")
     }

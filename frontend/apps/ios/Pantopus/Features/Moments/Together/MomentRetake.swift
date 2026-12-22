@@ -197,6 +197,7 @@ struct MomentRetakeView: View {
         }
         .background(Theme.Color.appBg)
         .task(id: id) { await read() }
+        .dismissesOnEscape()
         .accessibilityIdentifier("together.retake")
     }
 
