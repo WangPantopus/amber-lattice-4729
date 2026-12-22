@@ -26,6 +26,11 @@ public extension WizardStepNaming {
     }
 }
 
+extension EnvironmentValues {
+    /// In a wizard's step: its preview (`livePreview(_:)`) is shown beside it now, so the step needn't draw the same.
+    @Entry var livePreviewIsShown = false
+}
+
 /// The widths of a wizard's wide layout in an area this wide: zero for a part that doesn't fit.
 struct WizardWideLayout {
     /// The narrowest area that shows anything beside the step: the step at a phone's width and a preview beside it.

@@ -430,6 +430,7 @@ public struct BodyReactionsBody: View {
                     Button(action: { onCancelReply() }) {
                         Icon(.x, size: 12, color: Theme.Color.appTextSecondary)
                             .frame(width: 28, height: 28)
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Cancel reply")
@@ -481,6 +482,7 @@ public struct BodyReactionsBody: View {
                             .font(.system(size: PantopusTextStyle.small.size, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
                             .frame(minHeight: 44)
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("View \(hiddenReplyCount) more replies")
@@ -544,6 +546,7 @@ private extension BodyReactionsBody {
                         .font(.system(size: PantopusTextStyle.small.size, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("pulsePostDetail-commentsRetry")
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -748,6 +751,7 @@ private struct ReactionPill: View {
                 .stroke(border, lineWidth: 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
+        .pointerLift(cornerRadius: Radii.pill)
     }
 
     private var foreground: Color {
