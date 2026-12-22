@@ -6,6 +6,10 @@
 //  category chips, gradient-placeholder listing cards, and a
 //  business-violet FAB.
 //
+//  On an iPad and the open iPhone Duo the listings take the window's width,
+//  as many across as fit and on each side of the Duo's fold, with the search
+//  and the chips in one row over them.
+//
 
 import SwiftUI
 
@@ -13,6 +17,9 @@ public struct MarketplaceView: View {
     @State private var viewModel: MarketplaceViewModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var searchFocused: Bool
+    /// The room the search and the chips are offered, and the Duo's fold where it runs down them.
+    @State private var barsWidth: CGFloat = 0
+    @State private var hinge: PlaceHinge?
     private let onOpenListing: @MainActor (String) -> Void
     private let onCompose: @MainActor () -> Void
     private let onBack: (@MainActor () -> Void)?
@@ -41,12 +48,7 @@ public struct MarketplaceView: View {
         ZStack(alignment: .bottomTrailing) {
             VStack(spacing: Spacing.s0) {
                 topBar
-                if isInitialLoading {
-                    MarketplaceChromeSkeleton()
-                } else {
-                    searchBar
-                    categoryChipRow
-                }
+                bars
                 content
             }
             .background(Theme.Color.appBg)
@@ -54,6 +56,10 @@ public struct MarketplaceView: View {
                 .padding(.trailing, Spacing.s4)
                 .padding(.bottom, Spacing.s10)
         }
+        // The listings take the window's width, not the reading column's.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .onAppear {
@@ -92,6 +98,28 @@ public struct MarketplaceView: View {
 
     // MARK: - Search
 
+    /// The search and the chips stand beside each other.
+    private var barsInRow: Bool {
+        FoldClearRowRoom.fits(width: barsWidth, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    private var bars: some View {
+        Group {
+            if isInitialLoading {
+                MarketplaceChromeSkeleton(inRow: barsInRow, hinge: hinge)
+            } else {
+                FoldClearRow(inRow: barsInRow, hinge: hinge, widestLeading: FoldClearRowRoom.widestSearch) {
+                    searchBar
+                } trailing: {
+                    categoryChipRow
+                }
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barsWidth = $0 }
+        .readsPlaceHinge($hinge)
+    }
+
     private var searchBar: some View {
         HStack(spacing: 10) {
             Icon(.search, size: 17, color: Theme.Color.appTextSecondary)
@@ -120,7 +148,8 @@ public struct MarketplaceView: View {
         .background(Theme.Color.appSurfaceSunken)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s2)
+        // Level with the chips beside it.
+        .padding(.top, barsInRow ? Spacing.s0 : Spacing.s2)
         .accessibilityIdentifier("marketplaceSearchBar")
     }
 
@@ -186,9 +215,9 @@ public struct MarketplaceView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            LazyVGrid(columns: gridColumns, spacing: 10) {
-                ForEach(0..<6, id: \.self) { _ in
-                    ListingSkeletonCard()
+            FoldClearGrid(phone: 2, minimum: Self.narrowestCard, spacing: 10, alignment: .center) {
+                ForEach(0..<(WideLayout.isBigScreen ? 12 : 6), id: \.self) { _ in
+                    ListingSkeletonCard(photoHeight: photoHeight)
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -232,7 +261,7 @@ public struct MarketplaceView: View {
             Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("marketplaceEmpty")
     }
 
@@ -244,12 +273,13 @@ public struct MarketplaceView: View {
 
     private func populatedFrame(_ rows: [MarketplaceCardContent]) -> some View {
         ScrollView {
-            LazyVGrid(columns: gridColumns, spacing: 10) {
+            FoldClearGrid(phone: 2, minimum: Self.narrowestCard, spacing: 10, alignment: .center) {
                 ForEach(rows) { row in
                     Button {
                         onOpenListing(row.id)
                     } label: {
-                        ListingCard(content: row)
+                        ListingCard(content: row, photoHeight: photoHeight)
+                            .pointerCardHover(cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("marketplaceCard_\(row.id)")
@@ -258,8 +288,16 @@ public struct MarketplaceView: View {
                     }
                 }
                 if viewModel.isLoadingMore {
-                    ListingSkeletonCard()
-                    ListingSkeletonCard()
+                    ListingSkeletonCard(photoHeight: photoHeight)
+                    ListingSkeletonCard(photoHeight: photoHeight)
+                }
+                // A big screen may show the last cards the whole time: after a refresh they don't appear again.
+                if WideLayout.isBigScreen, let last = rows.last {
+                    Color.clear
+                        .frame(height: 1)
+                        .id("more-\(viewModel.pagesTaken)")
+                        .onAppear { Task { await viewModel.loadMoreIfNeeded(currentId: last.id) } }
+                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -270,12 +308,13 @@ public struct MarketplaceView: View {
         .accessibilityIdentifier("marketplaceGrid")
     }
 
-    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns), and the phone's two again at
-    /// the accessibility text sizes, where the cards' words need the width.
-    private var gridColumns: [GridItem] {
-        dynamicTypeSize.isAccessibilitySize
-            ? [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
-            : WideLayout.gridColumns(phone: 2, minimum: 160, spacing: 10)
+    /// The narrowest a card gets on a big screen, a little wider than on a phone. A phone, a side of the Duo's fold and the
+    /// accessibility text sizes keep two across.
+    private static let narrowestCard: CGFloat = 190
+
+    /// A phone's photo is 104 pt tall; a big screen's wider cards keep about its shape.
+    private var photoHeight: CGFloat {
+        WideLayout.isBigScreen ? 132 : 104
     }
 
     private func errorFrame(message: String) -> some View {
@@ -305,7 +344,7 @@ public struct MarketplaceView: View {
             Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("marketplaceError")
     }
 }
@@ -315,11 +354,15 @@ public struct MarketplaceView: View {
 /// Cold-load stand-ins for the search bar + chip row — the design's
 /// loading frame shimmers all three bands, not just the grid.
 private struct MarketplaceChromeSkeleton: View {
+    let inRow: Bool
+    let hinge: PlaceHinge?
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
+        FoldClearRow(inRow: inRow, hinge: hinge, widestLeading: FoldClearRowRoom.widestSearch) {
             Shimmer(height: 44, cornerRadius: Radii.lg)
                 .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
+                .padding(.top, inRow ? Spacing.s0 : Spacing.s2)
+        } trailing: {
             HStack(spacing: Spacing.s2) {
                 ForEach(Array([50, 64, 76, 60, 84].enumerated()), id: \.offset) { _, width in
                     Shimmer(width: CGFloat(width), height: 28, cornerRadius: Radii.pill)
@@ -386,9 +429,11 @@ private struct MarketplaceRadiusHint: View {
 // MARK: - Skeleton card
 
 private struct ListingSkeletonCard: View {
+    let photoHeight: CGFloat
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Shimmer(height: 104, cornerRadius: 0)
+            Shimmer(height: photoHeight, cornerRadius: 0)
             VStack(alignment: .leading, spacing: 5) {
                 Shimmer(height: 9, cornerRadius: Radii.xs)
                     .frame(maxWidth: .infinity)

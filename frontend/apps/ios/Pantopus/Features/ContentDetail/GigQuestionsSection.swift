@@ -31,6 +31,8 @@ struct GigQuestionsSection: View {
         .padding(.horizontal, Spacing.s5)
         .padding(.top, 22)
         .accessibilityIdentifier("gigQuestionsSection")
+        // Beside the Tasks list, another row asks before it throws away a question or an answer that wasn't sent.
+        .hasUnsavedChanges(viewModel.holdsUnsentWords)
         .confirmationDialog(
             "Delete question",
             isPresented: Binding(
