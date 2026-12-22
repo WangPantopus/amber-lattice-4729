@@ -303,9 +303,10 @@ final class ReinventedPulseModel {
         )
     }
 
-    /// One page of everything within reach, for `openWhole`: nothing on the screen changes with it. Nil: it didn't come.
-    func wholePage(after cursor: String?, from point: CLLocationCoordinate2D?) async -> ReinventedListResponse? {
-        guard let data = await fetch(endpoint(box: nil, cursor: cursor, from: point)),
+    /// One page of the list for a part of the map, or of everything within reach: nothing on the screen changes with it.
+    /// Nil: it didn't come.
+    func pageAside(of box: ReinventedMapBox?, after cursor: String?, from point: CLLocationCoordinate2D?) async -> ReinventedListResponse? {
+        guard let data = await fetch(endpoint(box: box, cursor: cursor, from: point)),
               let page = await Self.page(from: data) else { return nil }
         return Task.isCancelled ? nil : page
     }
@@ -431,7 +432,7 @@ extension ReinventedPulseModel {
         self.noPlace = noPlace
         // Opened from the row at the list's end: the new list keeps its "Without a place" band (the server's `no_place`) in
         // view when its first page holds it. Sent to its top like any other new list, what the tap opened was out of sight.
-        if noPlace { place.sought = (["band-no_place"], 0) }
+        if noPlace { place.sought = .init(rows: ["band-no_place"], pages: 0) }
         await refresh()
     }
 

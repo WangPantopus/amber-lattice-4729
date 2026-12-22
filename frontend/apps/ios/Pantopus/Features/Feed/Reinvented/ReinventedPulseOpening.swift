@@ -18,7 +18,7 @@ extension ReinventedPulseModel {
         let (revision, point) = (cards.actionRevision, DeviceLocationProvider.shared.lastKnown())
         var pages: [ReinventedListResponse] = []
         while true {
-            guard let page = await wholePage(after: pages.last?.nextCursor, from: point) else {
+            guard let page = await pageAside(of: nil, after: pages.last?.nextCursor, from: point) else {
                 // It didn't come: the map's rows stay, and the header offers to try again.
                 if !Task.isCancelled { endRead(failed: true) }
                 return
@@ -39,10 +39,24 @@ extension ReinventedPulseModel {
 
     /// The row first on the screen is in these pages (or there is no row to keep).
     private func holdFirstOnScreen(_ pages: [ReinventedListResponse]) -> Bool {
-        guard let first = place.onScreen.first else { return true }
-        return pages.contains { page in
-            page.items.contains { item in first.rows.contains { $0 == "post-\(item.id)" || $0 == "moment-\(item.id)" } }
-        }
+        hold(pages, Array(place.onScreen.prefix(1)))
+    }
+
+    /// One of these lines' rows is in these pages (or there are none).
+    private func hold(_ pages: [ReinventedListResponse], _ spots: [ReinventedListPlace.Spot]) -> Bool {
+        spots.isEmpty || pages.contains { page in page.items.contains { Self.shows($0, on: spots) } }
+    }
+
+    /// Whether these lines can still come after these pages: the list goes by distance band, the nearest first.
+    private func mayFollow(_ pages: [ReinventedListResponse], _ spots: [ReinventedListPlace.Spot]) -> Bool {
+        let order = pages.first?.bands.map(\.band) ?? []
+        guard let band = items.first(where: { Self.shows($0, on: spots) })?.band, let here = order.firstIndex(of: band),
+              let end = pages.last?.items.last?.band, let last = order.firstIndex(of: end) else { return true }
+        return here >= last
+    }
+
+    private static func shows(_ item: ReinventedListItemDTO, on spots: [ReinventedListPlace.Spot]) -> Bool {
+        spots.contains { $0.rows.contains("post-\(item.id)") || $0.rows.contains("moment-\(item.id)") }
     }
 }
 
@@ -54,21 +68,35 @@ extension ReinventedPulseModel {
         box.map { String(format: "%.4f,%.4f,%.4f,%.4f", $0.south, $0.west, $0.north, $0.east) } ?? "reach"
     }
 
-    /// A first page is here. For another part of the map, the rows change once no finger is on them, and the row first on
-    /// the screen stays where it is when the new list holds it; any other new list starts at its top.
+    /// A first page is here. Of another part of the map: the row first on the screen stays where it is when the new list
+    /// holds it, up to three pages on. Of the same list, read again further down it: so does any row on the screen. The rows
+    /// change once no finger is on them. Any other new list starts at its top.
     func arrive(_ page: ReinventedListResponse, revision: Int) async {
         let same = place.shown?.list == listKey
+        let again = same && place.shown?.box == box
         let toTop = place.startsAtTop
         place.startsAtTop = false
-        if same, place.shown?.box == box, !toTop { return show(page, appending: false, revision: revision) }
-        let moved = same && !toTop && place.shown?.box != nil && box != nil
-        if moved {
-            place.arriving += 1
+        if again, !toTop, place.isAtTop { return show(page, appending: false, revision: revision) }
+        guard !toTop, again || same && place.shown?.box != nil && box != nil else { return land([page], keeping: [], revision: revision) }
+        place.arriving += 1
+        defer { place.arriving -= 1 }
+        var pages = [page]
+        while true {
+            let spots = again ? place.onScreen : Array(place.onScreen.prefix(1))
+            // (At its top, a row that is not on the first page is not in the new list at all: the newest comes first.)
+            if pages.count < 4, !place.isAtTop, !hold(pages, spots), mayFollow(pages, spots), let cursor = pages.last?.nextCursor,
+               let next = await pageAside(of: box, after: cursor, from: place.point) {
+                pages.append(next)
+                continue
+            }
             await place.rest()
-            place.arriving -= 1
+            guard !Task.isCancelled else { return }
+            // Scrolled on meanwhile: another row is the one to keep.
+            if spots.first?.rows != place.onScreen.first?.rows { continue }
+            let held = hold(pages, spots)
+            if again, !held { return show(page, appending: false, revision: revision) }
+            return land(held ? pages : [page], keeping: spots, revision: revision)
         }
-        guard !Task.isCancelled else { return }
-        land([page], keeping: moved ? Array(place.onScreen.prefix(1)) : [], revision: revision)
     }
 
     /// A page holds whole posts: it is read off the main thread.
@@ -112,21 +140,33 @@ extension ReinventedPulseModel {
 // MARK: - Going to a row
 
 extension ReinventedPulseModel {
-    /// A pin was tapped with the sheet lowered: the list that comes as it rises goes to the pin's row.
-    func goTo(rows: [String]) {
-        place.sought = (rows, 3)
+    /// A pin was tapped with the sheet lowered: the list that comes as it rises goes to the pin's row. `flies`: the map
+    /// flies to show the pin too, and the list it stops at is the one that counts.
+    func goTo(rows: [String], flies: Bool) {
+        place.sought = .init(rows: rows, pages: 3, until: flies ? Date().addingTimeInterval(4) : .distantPast)
     }
 
     /// Goes to the row that waited for this list, if one did.
     func seek() {
-        guard let sought = place.sought else { return }
-        place.sought = nil
-        find(sought.rows, pages: sought.pages)
+        guard let sought = place.sought, sought.lookedIn != keepKey else { return }
+        if sought.until > Date() {
+            place.sought?.lookedIn = keepKey
+        } else {
+            place.sought = nil
+            // The flight is long over, and the list went to the row then.
+            if sought.found { return }
+        }
+        look(for: sought.rows, pages: sought.pages)
     }
 
-    /// Goes to the first of these rows that the list holds, reading up to `pages` more pages to find one: by distance, a
+    /// Goes to the first of these rows that the list holds, reading up to three more pages to find one: by distance, a
     /// pin's row is no longer the first. Not there: the list stays where it is.
-    func find(_ rows: [String], pages: Int = 3) {
+    func find(_ rows: [String]) {
+        place.sought = nil
+        look(for: rows, pages: 3)
+    }
+
+    private func look(for rows: [String], pages: Int) {
         place.seeking?.cancel()
         place.seeking = Task { [weak self] in
             var left = pages
@@ -137,6 +177,7 @@ extension ReinventedPulseModel {
                     continue
                 }
                 if let row = rows.lazy.compactMap(shownRow).first {
+                    place.sought?.found = true
                     // Found at once, or the list left alone while it was looked for: never taken from under a finger, nor
                     // away from where the person scrolled to meanwhile.
                     if left == pages ? !place.isHeld : place.isStill { scrollTarget = row }

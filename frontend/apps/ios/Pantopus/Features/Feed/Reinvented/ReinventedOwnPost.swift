@@ -130,6 +130,13 @@ extension ReinventedPulseModel {
         landings += 1
     }
 
+    /// An evening card or the strip of Moments can stand above the rows, and the new one would be half hidden at the list's
+    /// top: then the list goes to the row itself.
+    func bringIntoView(_ id: String) {
+        guard let row = ["post-\(id)", "moment-\(id)"].lazy.compactMap(shownRow).first, !place.showsWhole(row) else { return }
+        scrollTarget = row
+    }
+
     /// A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close
     /// circle, one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved,
     /// the answer is the line that says where it went; on its own list already, the list reads again so the post shows,
@@ -216,6 +223,9 @@ struct ReinventedPostedNote: ViewModifier {
         }
         guard !Task.isCancelled else { return }
         pulse.goToTop()
+        try? await Task.sleep(for: .milliseconds(80))
+        guard !Task.isCancelled else { return }
+        pulse.bringIntoView(waiting.id)
         if let line = waiting.line { note = line }
         own.shown(waiting)
     }
