@@ -60,6 +60,7 @@ import app.pantopus.android.data.api.models.reinvented.shownConvergence
 import app.pantopus.android.data.api.models.reinvented.shownPinboard
 import app.pantopus.android.data.api.models.reinvented.shownRetake
 import app.pantopus.android.data.living.LivingAskCitationDto
+import app.pantopus.android.data.moments.MomentPosting
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.ui.screens.feed.living.LivingAtlasSearch
@@ -85,6 +86,7 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
@@ -206,7 +208,7 @@ fun ReinventedPulseScreen(
         )
     }
     ReinventedCreateHost(choosing, windowActions) { choosing = false }
-    WithHomePrompt(viewModel, windowActions) {
+    WithHomePrompt(viewModel, mapModel, windowActions) {
         ReinventedPulseLayout(
             height = height,
             onHeight = { height = it },
@@ -243,15 +245,23 @@ fun ReinventedPulseScreen(
 @Composable
 private fun WithHomePrompt(
     viewModel: ReinventedPulseViewModel,
+    mapModel: ReinventedMapViewModel,
     actions: ReinventedPulseActions,
     content: @Composable () -> Unit,
 ) {
     var touched by remember { mutableStateOf(false) }
     val window = LocalWindowInfo.current
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val waits =
+        remember(viewModel, mapModel) {
+            combine(mapModel.postings, viewModel.own.new) { posts, new ->
+                new?.waits == true || posts.any { it.stage != MomentPosting.Stage.FAILED }
+            }
+        }
     Box(Modifier.fillMaxSize().tellsTouches { touched = it }) { content() }
     ReinventedHomePromptHost(
-        rowSince = { viewModel.own.new.value?.shownAt },
+        waits = waits,
+        rowSince = { viewModel.own.shownAt },
         clear = { window.isWindowFocused && !typing && !touched && !actions.covered() && ReinventedWindow.content.value == null },
         onSetHome = actions.onSetHome,
     )

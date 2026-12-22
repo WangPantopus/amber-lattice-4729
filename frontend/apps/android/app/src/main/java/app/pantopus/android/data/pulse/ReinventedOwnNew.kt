@@ -21,8 +21,8 @@ data class ReinventedOwnNew(
     val line: String,
     /** Pulse has said its line. */
     val said: Boolean = false,
-    /** When its row first stood in Pulse's list, in milliseconds since the phone started; null until it did. */
-    val shownAt: Long? = null,
+    /** Its row hasn't stood in Pulse's list yet, and may still come. */
+    val waits: Boolean = true,
 )
 
 /**
@@ -38,6 +38,11 @@ class ReinventedOwnNewStore
         private val _new = MutableStateFlow<ReinventedOwnNew?>(null)
         val new: StateFlow<ReinventedOwnNew?> = _new.asStateFlow()
 
+        /** When the row of a new one last came up in Pulse's list, in milliseconds since the phone started; null before one did. */
+        @Volatile
+        var shownAt: Long? = null
+            private set
+
         /** The id a read of [circle]'s list (else Around me's) asks for first; null when the newest isn't that list's. */
         fun first(circle: Boolean): String? = _new.value?.takeIf { it.inCircle == circle }?.id
 
@@ -48,14 +53,23 @@ class ReinventedOwnNewStore
         /** Pulse said the line of [id]. */
         fun said(id: String) = _new.update { if (it?.id == id) it.copy(said = true) else it }
 
-        /** The row of [id] stands in Pulse's list since [at]. */
+        /** The row of [id] stands in Pulse's list since [at]; null: it never came. */
         fun shown(
             id: String,
-            at: Long,
-        ) = _new.update { if (it?.id == id) it.copy(shownAt = at) else it }
+            at: Long?,
+        ) {
+            if (at != null) shownAt = at
+            _new.update { if (it?.id == id) it.copy(waits = false) else it }
+        }
 
-        /** The person asked for the list as it is (a pull, a reach, the filters), or signed out. */
+        /** The person asked for the list as it is (a pull, a reach, the filters). */
         fun forget() {
             _new.value = null
+        }
+
+        /** Signed out: nothing of that account stays. */
+        fun clearAccount() {
+            forget()
+            shownAt = null
         }
     }

@@ -69,7 +69,7 @@ class AccountDeviceData
         suspend fun clear() {
             // First, so a reply still in flight can't write the last account's data back (generation number).
             ReinventedHomePromptOffers.clearAccount()
-            ownNew.forget()
+            ownNew.clearAccount()
             momentSignals.clearAccount()
             postcards.clearAccount()
             chatOutbox.clear()

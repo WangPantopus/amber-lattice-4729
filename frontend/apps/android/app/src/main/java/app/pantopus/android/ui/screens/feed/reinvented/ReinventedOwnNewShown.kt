@@ -49,18 +49,22 @@ internal fun rememberOwnNewShown(
     val show by rememberUpdatedState(onShow)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(new?.id) {
-        val own = new?.takeIf { !it.said } ?: return@LaunchedEffect
+        val own = new?.takeIf { it.waits } ?: return@LaunchedEffect
         lifecycle.withResumed { }
-        viewModel.own.said(own.id)
-        shown.line = own.line
-        show()
+        if (!own.said) {
+            viewModel.own.said(own.id)
+            shown.line = own.line
+            show()
+        }
         val row = if (own.isMoment) momentRowKey(own.id) else postRowKey(own.id)
         // Its list may still be on its way; a row that never comes (an older server) isn't said to have shown.
-        withTimeoutOrNull(ROW_COMES_MS) {
-            combine(viewModel.state, followModel.state) { whole, small -> (whole.items + small.list.items).any { it.rowKey == row } }
-                .first { it }
-        } ?: return@LaunchedEffect
-        viewModel.own.shown(own.id, SystemClock.elapsedRealtime())
+        val came =
+            withTimeoutOrNull(ROW_COMES_MS) {
+                combine(viewModel.state, followModel.state) { whole, small -> (whole.items + small.list.items).any { it.rowKey == row } }
+                    .first { it }
+            } == true
+        viewModel.own.shown(own.id, SystemClock.elapsedRealtime().takeIf { came })
+        if (!came) return@LaunchedEffect
         try {
             shown.row = row
             delay(STANDS_OUT_MS)
