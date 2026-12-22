@@ -19,6 +19,8 @@ public struct BusinessPageBlocksView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var viewModel: BusinessPageBlocksViewModel
     @State private var showsDiscardConfirm = false
+    /// The screen's width, for the side-by-side layout on a wide window.
+    @State private var width: CGFloat = 0
     private let pageTitle: String
     private let onBack: @MainActor () -> Void
 
@@ -58,6 +60,9 @@ public struct BusinessPageBlocksView: View {
             }
         }
         .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // On a window that holds two columns the editor takes the window's whole width: the blocks beside the page.
+        .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         // Back asks before unsaved edits are dropped; the edge swipe would leave without asking.
         .swipeBackDisabled(viewModel.hasChanges || viewModel.isSaving || viewModel.isPublishing)
@@ -72,16 +77,19 @@ public struct BusinessPageBlocksView: View {
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("businessPageBlocks.back")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { viewModel.isPreviewing.toggle() } label: {
-                    Icon(
-                        viewModel.isPreviewing ? .pencil : .eye,
-                        size: 20,
-                        color: viewModel.isPreviewing ? Theme.Color.business : Theme.Color.appText
-                    )
+            // Beside the blocks on a wide window the page is always in view, so there is nothing to switch.
+            if !isWide {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { viewModel.isPreviewing.toggle() } label: {
+                        Icon(
+                            viewModel.isPreviewing ? .pencil : .eye,
+                            size: 20,
+                            color: viewModel.isPreviewing ? Theme.Color.business : Theme.Color.appText
+                        )
+                    }
+                    .accessibilityLabel(viewModel.isPreviewing ? "Exit preview" : "Preview")
+                    .accessibilityIdentifier("businessPageBlocks.previewToggle")
                 }
-                .accessibilityLabel(viewModel.isPreviewing ? "Exit preview" : "Preview")
-                .accessibilityIdentifier("businessPageBlocks.previewToggle")
             }
         }
         .task { await viewModel.load() }
@@ -138,12 +146,27 @@ public struct BusinessPageBlocksView: View {
             ) { await viewModel.refresh() }
                 .accessibilityIdentifier("businessPageBlocks.error")
         case .loaded:
-            if viewModel.isPreviewing {
-                previewBody
-            } else {
-                editorBody
+            // A wide window: the blocks on the left, the page as visitors will see it on the right, following every
+            // edit. Elsewhere one or the other, as on a phone. Each keeps its place, so turning or resizing the window
+            // keeps where the list was scrolled to.
+            HStack(spacing: Spacing.s0) {
+                if isWide || !viewModel.isPreviewing {
+                    editorBody
+                        .frame(width: isWide ? max(380, (width * 0.42).rounded()) : nil)
+                }
+                if isWide {
+                    Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
+                }
+                if isWide || viewModel.isPreviewing {
+                    previewBody(showsExit: !isWide)
+                }
             }
         }
+    }
+
+    /// A window that holds two columns (the shared rule).
+    private var isWide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
     }
 
     private var loadingSkeleton: some View {
@@ -159,7 +182,9 @@ public struct BusinessPageBlocksView: View {
 
     // MARK: - Preview mode
 
-    private var previewBody: some View {
+    /// The page as visitors will see it. On a phone it replaces the blocks until Exit preview; beside them on a wide
+    /// window it has no Exit.
+    private func previewBody(showsExit: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
             HStack(spacing: Spacing.s2) {
                 Icon(.eye, size: 16, color: Theme.Color.warning)
@@ -177,12 +202,14 @@ public struct BusinessPageBlocksView: View {
                     .padding(Spacing.s4)
             }
 
-            VStack(spacing: Spacing.s0) {
-                PrimaryButton(title: "Exit preview") { viewModel.isPreviewing = false }
-                    .accessibilityIdentifier("businessPageBlocks.exitPreview")
+            if showsExit {
+                VStack(spacing: Spacing.s0) {
+                    PrimaryButton(title: "Exit preview") { viewModel.isPreviewing = false }
+                        .accessibilityIdentifier("businessPageBlocks.exitPreview")
+                }
+                .padding(Spacing.s4)
+                .background(Theme.Color.appSurface)
             }
-            .padding(Spacing.s4)
-            .background(Theme.Color.appSurface)
         }
         .accessibilityIdentifier("businessPageBlocks.previewMode")
     }

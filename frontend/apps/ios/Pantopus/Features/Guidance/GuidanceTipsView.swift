@@ -23,12 +23,21 @@ struct GuidanceTipsView: View {
         .background(Theme.Color.appBg)
     }
 
+    /// The tips this build has a card for, in their order.
+    private var tips: [GuidanceCardID] {
+        GuidanceCenter.shared.tipCards.filter { GuidanceCatalog.centre($0) != nil }
+    }
+
     private var list: some View {
-        VStack(spacing: Spacing.s2) {
-            ForEach(GuidanceCenter.shared.tipCards, id: \.self) { id in
+        // Where the page holds two columns, the tips run down both, each in turn; one column (phones, narrow
+        // windows) is the list as before.
+        WideColumns {
+            ForEach(Array(tips.enumerated()), id: \.element) { index, id in
                 if let card = GuidanceCatalog.centre(id) {
                     GuidanceTipRow(title: card.title) { GuidanceCenter.shared.replay(id) }
                         .accessibilityIdentifier("guidance.tips.\(id.rawValue)")
+                        .padding(.top, index == 0 ? 0 : Spacing.s2)
+                        .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index, trimsTop: Spacing.s2)
                 }
             }
         }

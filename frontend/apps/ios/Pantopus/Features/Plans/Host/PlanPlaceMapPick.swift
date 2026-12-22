@@ -68,6 +68,9 @@ struct PlanPlaceMapPick: View {
             }
             .padding(Spacing.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // The card's words and buttons in the reading column on a big screen; its bar still runs the width.
+            .readableWidth()
+            .frame(maxWidth: .infinity)
             .background(Theme.Color.appSurface)
             .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
         }

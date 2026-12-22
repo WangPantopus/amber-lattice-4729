@@ -102,6 +102,10 @@ public struct BusinessCatalogView: View {
                     if ok { editorTarget = nil }
                 }
             )
+            // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
+            .presentationSizingPageOnIPad()
+            // A sheet isn't in the screen's reading column: its bar stays inside the sheet.
+            .environment(\.readableColumnInsets, .zero)
         }
         .sheet(isPresented: $showsCategories) {
             BusinessCatalogCategoriesView(
@@ -123,6 +127,8 @@ public struct BusinessCatalogView: View {
             ) { changed in
                 if changed { Task { await viewModel.refresh() } }
             }
+            // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
+            .presentationSizingPageOnIPad()
         }
         .onChange(of: editorTarget?.id) { _, _ in viewModel.clearMutationError() }
         .onChange(of: showsCategories) { _, _ in viewModel.clearMutationError() }

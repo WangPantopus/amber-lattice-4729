@@ -39,8 +39,9 @@ struct ReinventedSpotSheetModifier: ViewModifier {
                     spotGroup = nil
                 }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            // On an iPad a card; its navigation stack gives it no height of its own, so it is given one.
+            .frame(idealHeight: 480)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 

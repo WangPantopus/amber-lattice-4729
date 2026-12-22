@@ -158,6 +158,8 @@ struct LogPackageSheetView: View {
                 }
                 .accessibilityIdentifier("logPackage_submit")
                 .padding(.top, Spacing.s2)
+                // A button, not a banner, across a wide iPad window.
+                .padBottomActionWidth()
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s10)

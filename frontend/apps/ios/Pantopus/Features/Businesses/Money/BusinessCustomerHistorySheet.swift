@@ -59,8 +59,7 @@ struct BusinessCustomerHistorySheet: View {
 
     var body: some View {
         page
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .accessibilityIdentifier("customerHistory.sheet")
             .task { await viewModel.load() }
             .onChange(of: viewModel.isGone) { _, gone in
@@ -82,6 +81,8 @@ struct BusinessCustomerHistorySheet: View {
                         }
                     }
                 )
+                // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
+                .presentationSizingPageOnIPad()
             }
             .sheet(item: $quoteModel) { model in
                 QuoteSendSheet(

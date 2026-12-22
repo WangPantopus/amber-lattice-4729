@@ -31,7 +31,7 @@ public struct ListingOffersView: View {
                         Task { await viewModel.confirmCounter(amount: amount, message: message, target: target) }
                     }
                 )
-                .presentationDetents([.medium])
+                .presentationDetentsFittingContentOnIPad([.medium])
             }
             .sheet(item: $bindable.leaveReviewTarget) { target in
                 TransactionReviewSheetView(
@@ -41,7 +41,7 @@ public struct ListingOffersView: View {
                     },
                     onClose: { viewModel.cancelLeaveReview() }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .confirmationDialog(
                 declineTitle,

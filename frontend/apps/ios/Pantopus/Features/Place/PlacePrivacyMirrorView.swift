@@ -95,9 +95,18 @@ struct PlacePrivacyMirrorView: View {
                     case let .error(message):
                         errorBody(message)
                     case let .loaded(mirror):
-                        neighborCard(mirror)
-                        hiddenList(mirror)
-                        promise
+                        // Where two columns fit (an iPad's column): your home as others see it, beside what they never
+                        // see and the promise. One column in this order on a phone.
+                        PlaceColumns {
+                            neighborCard(mirror)
+                                .placeColumn(.leading, order: 0)
+                            VStack(alignment: .leading, spacing: 16) {
+                                hiddenList(mirror)
+                                promise
+                            }
+                            .modifier(PlaceColumnGap(oneColumn: 16, twoColumns: 0))
+                            .placeColumn(.trailing, order: 1)
+                        }
                     }
                 }
                 .padding(.horizontal, 16)

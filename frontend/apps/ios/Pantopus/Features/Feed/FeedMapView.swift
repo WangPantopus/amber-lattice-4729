@@ -493,7 +493,9 @@ struct FeedMapView: View {
                 .padding(.bottom, showsStatusCard ? Spacing.s0 : bottomClearance)
             }
             .padding(.trailing, 14)
+            // Beside the half-folded Duo's crease, not on it.
             statusLayer
+                .besideFold()
         }
     }
 
@@ -525,17 +527,24 @@ struct FeedMapView: View {
 
     @ViewBuilder private var statusLayer: some View {
         switch viewModel.state {
+        // Each card is a card, not a banner across an iPad window (padBottomActionWidth); the bar counting posts with
+        // no place keeps to the leading side.
         case .loading:
             loadingCard
+                .padBottomActionWidth()
         case let .error(message):
             errorCard(message)
+                .padBottomActionWidth()
         case let .loaded(loaded):
             if let selected = viewModel.selectedEntity {
                 previewCard(selected)
+                    .padBottomActionWidth()
             } else if !loaded.clusterPosts.isEmpty {
                 clusterCard(loaded.clusterPosts)
+                    .padBottomActionWidth()
             } else if loaded.showsUnplaced {
                 unplacedCard(loaded)
+                    .padBottomActionWidth()
             } else if loaded.isEmpty || !loaded.unplacedPosts.isEmpty {
                 VStack(spacing: Spacing.s2) {
                     if !loaded.unplacedPosts.isEmpty {
@@ -545,6 +554,7 @@ struct FeedMapView: View {
                     if loaded.isEmpty {
                         emptyCard(hasHint: loaded.nearestActivityCenter != nil && searchText.trimmingCharacters(in: .whitespacesAndNewlines)
                             .isEmpty)
+                            .padBottomActionWidth()
                     }
                 }
             }

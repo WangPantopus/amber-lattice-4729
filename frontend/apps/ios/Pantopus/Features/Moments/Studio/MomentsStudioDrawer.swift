@@ -65,7 +65,9 @@ struct MomentsStudioDrawer: View {
                     MomentsPlacePicker(model: model) { model.picksPlace = false }
                 }
             }
-            .presentationDetents(model.findsPlace ? [.large] : [.medium])
+            // Lists have no height of their own: the card on an iPad is given one (phones keep their detents).
+            .frame(idealHeight: MomentsSheetHeight.list)
+            .presentationDetentsFittingContentOnIPad(model.findsPlace ? [.large] : [.medium])
             .presentationBackground(Theme.Color.appSurface)
         }
     }

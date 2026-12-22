@@ -107,7 +107,7 @@ struct EndorseSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .onDisappear { model.clearProblem() }
         .accessibilityIdentifier("endorse")
     }

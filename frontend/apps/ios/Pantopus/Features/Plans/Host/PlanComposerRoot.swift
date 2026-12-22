@@ -48,6 +48,7 @@ struct PlanComposerRoot: View {
             if let posted = model.posted, posted.card.isBusiness {
                 // Posted as a business (board B3): bring your regulars.
                 PlanBusinessPostedScreen(plan: posted, onSeePlan: { onFinish(posted.id) }, onDone: { onFinish(nil) })
+                    .readableColumn()
             } else if let posted = model.posted {
                 PlanPostedScreen(
                     plan: posted,
@@ -172,6 +173,8 @@ struct PlanTypePicker: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// "Coming up": the server's occasions in season; empty when there are none or the call failed.
     @State private var occasions: [PlanOccasionDTO] = []
+    /// The kinds grid's width, for how many cards go across.
+    @State private var gridWidth: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -195,6 +198,7 @@ struct PlanTypePicker: View {
                     LazyVGrid(columns: columns, spacing: Spacing.s3) {
                         ForEach(kinds.filter { $0 != .somethingElse }) { kind in card(kind) }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
                     if kinds.contains(.somethingElse) { PlanSomethingElseRow { onPick(.somethingElse) } }
                     Text(business == nil
                         ? "Plans are free and for adults. Kids come with a parent."
@@ -236,11 +240,12 @@ struct PlanTypePicker: View {
         model?.hostAs
     }
 
-    /// Two columns; one at the largest text sizes.
+    /// As many as fit at 160 pt but never fewer than two, so every phone keeps its two (a 320 pt screen with Display
+    /// Zoom included); three or four on the open iPhone Duo and an iPad. One at the largest text sizes.
     private var columns: [GridItem] {
-        typeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.flexible(), spacing: Spacing.s3), GridItem(.flexible(), spacing: Spacing.s3)]
+        guard !typeSize.isAccessibilitySize else { return [GridItem(.flexible())] }
+        let across = max(2, Int((gridWidth + Spacing.s3) / (160 + Spacing.s3)))
+        return Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: across)
     }
 
     private func card(_ kind: PlanKind) -> some View {

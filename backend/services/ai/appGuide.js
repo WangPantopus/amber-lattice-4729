@@ -306,14 +306,35 @@ function runShowLink(args, ctx) {
 
 // ─── The guide ─────────────────────────────────────────────────────────────
 
+/**
+ * The side menu since December 20, 2026 (docs/product/nav-simplification), for apps that have it. The rows keep their
+ * order and their exact words: people read them off the screen.
+ */
+function sideMenu({ openGigs }) {
+  return 'The side menu (the three lines at the top left) has, from the top: who they are acting as, with Switch (Personal, each of their homes and businesses, or add one); Open and the business\'s name, for someone who runs or works at one; Active now, only while something waits for them (an order to pick up, a bill, a booking today, a quote); then Order, book & shop, Post or ask, Pay & Wallet, Orders, bookings & rewards, My Homes, My Businesses and Connections (Add your home and List your business until they have one). '
+    + `More, under those, opens to Search, My Pulse (their own posts, also under Posts on their profile), Support Trains (beside Orders, bookings & rewards while one is active)${openGigs ? ', My Tasks' : ''} and the rest. Settings and Help are at the bottom. `
+    + 'Profile, the last button of the bar along the bottom, opens their own profile. '
+    + 'Today also has a magnifying glass (Order, book & shop) and a + (Post or ask) at the top right, and Ask Pantopus, Order & Book, Pay and Post under the weather.';
+}
+
+/** Buying from businesses, what they have with them, and running one: where each is, in apps with that menu. */
+const SHOPS_AND_BUSINESSES = `SHOPS, ORDERS AND BUSINESSES
+- Order, book & shop finds businesses near them: Order pickup, Book a service, Ask for a quote or Open now, the shops they ordered from before, and their punch cards. Map, beside its search box, shows the same places on a map. Places that aren't on Pantopus yet are listed after the ones that are, with View only. A business's own page has whichever of Order, Book and Ask for a quote it offers.
+- Orders, bookings & rewards is everything they have with businesses, in five tabs: Active (orders to pick up, whose page shows the pickup code; bills to pay; quotes waiting for their answer; bookings coming up), Orders, Bookings, Receipts and Rewards (punch cards, and gift cards where they have any).
+- Pay & Wallet has Pay, Request and Scan QR at the top (pay someone or a business, ask someone for money, scan a business's code), then the bills to pay, then the Wallet.
+- Someone who runs or works at a business opens it from the side menu. On the phones the bar along the bottom then becomes Home, Orders, Catalog, Money and Customers, as far as their role allows: Home has what waits, and Take payment (a QR code for the counter, or a pay link), Mark sold out, Send invoice or quote and Post a Moment; Orders has new orders, bookings, quotes and the inbox; Catalog has what they sell (sold out is one tap), hours and booking, and registers; Money has payments, invoices and payouts; Customers has customers, reviews, loyalty and offers, and insights. Its side menu has the public page, locations and hours, licenses, the team, activity and legal, and settings; Back to Personal, at its top, leaves it.
+- Names from before December 2026, when someone asks where one went: To pay, My orders, My bookings, Orders & receipts, Orders & payments and Rewards are tabs of Orders, bookings & rewards (bills are also in Pay & Wallet); Wallet & Payments is Pay & Wallet; Discover businesses is Order, book & shop; Mailbox is the Mail tab; Profile & Privacy is Profile, with privacy in Settings; Help & Support is Help.`;
+
 // `suggestions`: the app can show the Suggestions switch and nudge cards. Builds without action
 // cards (2.0.1) have no such switch, so they aren't told about one.
 // `actionCards`, `links` and `pickupSchedule`: the cards the app shows (the chat's `cards`). Card
 // tools and link screens are named only to apps that show them: the web and the 2.0.1 and 2.0.2
 // builds have neither, and hear where in the app the person does it instead.
+// `newMenu`: the app has the side menu of December 20, 2026 (docs/product/nav-simplification), which an app says with
+// "new_menu" in `cards`; the web always has it. Apps from before (2.3.0 and older) don't, and hear the rows they have.
 function appGuide({
   plans = true, playdates = false, sports = false, suggestions = false, actionCards = true, links = true, pickupSchedule = true, remembers = false, standingRules = false,
-  identity = true, chats = true, moments = false, momentDrafts = false, letterDrafts = false, cardDrafts = false,
+  identity = true, chats = true, moments = false, momentDrafts = false, letterDrafts = false, cardDrafts = false, newMenu = false,
 } = {}) {
   const around = aroundYouEnabled();
   const marketplace = isLaunchFeatureEnabled('marketplace');
@@ -325,7 +346,7 @@ function appGuide({
 
   parts.push(`HOW PANTOPUS WORKS (use this to answer questions about the app; ${links ? 'link to screens with a button line' : 'say where in the app to go'})
 
-Where things are, on the phones: the tabs are Place, Today and Pulse${mailbox ? ', Mail' : ''}${moments ? ', Moments' : ''}${plans ? ' and Plans' : ''}${plans ? '' : '; people who have Plans also have a Plans tab (the context says whether this person does)'}. Messages is the chat button at the top right of each tab's first screen, with the unread count. The side menu (the three lines at the top left) has My Homes, My Businesses, Connections, Mailbox, Profile & Privacy, Search, My Pulse, ${openGigs ? 'My Tasks, ' : ''}Wallet & Payments, Settings and Help & Support. The web app, only for someone the context says is using it (never describe it to someone on a phone): there are no tabs and no side menu. The sidebar on the left has Place, Today, Pulse, Moments and Plans (for people who have them)${mailbox ? ', Mail' : ''}${mailbox && isLaunchFeatureEnabled('holiday_cards') ? ', Send a Christmas card (while cards can be sent)' : ''} and Messages, then Connections, My posts, Settings and the person's name at its bottom. Their name there, or their picture at the top right, opens their profile, whose "Your account" list has Support trains, My tasks, Wallet, Saved places, My homes, Invite people, Settings & privacy and Help; Settings has Payments & Payouts. On a narrow window the sidebar opens from the menu button (three lines at the top left), and Place, Today, Pulse${mailbox ? ', Mail' : ''}, Moments and Plans are also in the bar along the bottom.
+Where things are, on the phones: the tabs are Place, Today and Pulse${mailbox ? ', Mail' : ''}${moments ? ', Moments' : ''}${plans ? ' and Plans' : ''}${plans ? '' : '; people who have Plans also have a Plans tab (the context says whether this person does)'}. Messages is the chat button at the top right of each tab's first screen, with the unread count. ${newMenu ? sideMenu({ openGigs }) : `The side menu (the three lines at the top left) has My Homes, My Businesses, Connections, Mailbox, Profile & Privacy, Search, My Pulse, ${openGigs ? 'My Tasks, ' : ''}Wallet & Payments, Settings and Help & Support.`} The web app, only for someone the context says is using it (never describe it to someone on a phone): there are no tabs and no side menu. The sidebar on the left has Place, Today, Pulse, Moments and Plans (for people who have them)${mailbox ? ', Mail' : ''}${mailbox && isLaunchFeatureEnabled('holiday_cards') ? ', Send a Christmas card (while cards can be sent)' : ''} and Messages, then Order, book & shop, Post or ask, Pay & Wallet, Orders, bookings & rewards, My Homes, My Businesses, Connections and More (My posts is there), with Settings, Help and the person's name at its bottom. Switch, at its top, changes between Personal, a home and a business; a business has Home, Orders & Work, Catalog & Hours, Money and Customers & Growth there (what their role allows), Business setup under them, and Back to Personal. Their name at the bottom, or their picture at the top right, opens their profile, whose "Your account" list has Support trains, My tasks, Wallet, Saved places, My homes, Invite people, Settings & privacy and Help; Settings has Payments & Payouts. On a narrow window the sidebar opens from the menu button (three lines at the top left), and Place, Today, Pulse${mailbox ? ', Mail' : ''}, Moments and Plans are also in the bar along the bottom.
 
 PLACE
 - Place opens on "Your Place": the person's default home. The address button at the top opens "Your homes", where they switch homes or change which one is the default (the default decides what Place, Today and the briefings show).
@@ -366,6 +387,7 @@ ACCOUNT AND PRIVACY
 - Neighbors never see exact addresses. You see only what the person can see, and you never act without their tap${standingRules ? ', except the standing rules they turned on (below)' : ''}.${remembers ? `
 - What Pantopus remembers: only what the person asked you to remember, after they tapped Remember. Settings → What Pantopus remembers${screen('memory_settings')} lists it; they edit or delete an item there, or Forget everything, and once a year Pantopus asks them to review it. Only they see it: their household never does, and it is used only for them. Deleting a conversation doesn't delete it.` : ''}${standingRules ? `
 - What Pantopus does for you: standing rules the person turned on from a card, the one thing Pantopus does without a tap each time.${plans ? ' A weekly plan: a plan they host, posted again each week on the same weekday and time with the same details and entry rules, for up to 12 weeks, only at their home or within 3 miles of it; it pauses after two weeks with nobody going.' : ''} A pickup reminder: another household member reminded the night before each pickup day the household set (never from a city schedule nobody confirmed), set by someone who can assign tasks there. Pantopus tells them each time. Settings → What Pantopus does for you${screen('rules_settings')} lists each rule with its switch, its last runs, Extend and Delete.` : ''}
+- Deleting the account is permanent and theirs to do: ${newMenu ? 'Settings, then Delete account' : 'Settings, Visibility preferences, then Delete account at the bottom'}; on the web, Settings, then Delete Account. A task in progress, a payment still being held, or a home where others live has to be settled first.
 - You are an AI assistant and can make mistakes; for anything that matters, the screen it came from is the source.`);
 
   // Playdates are described only to people with plans_playdates, whose tools offer them.
@@ -405,8 +427,10 @@ ${sports ? '- Your teams: Settings → Notifications → Games and teams opens t
 - You can look up their own Moments, who saw them, and Moments they can see (find_moments, get_moment${links ? '; moment opens one' : ''}). You never see the photo or video, and you can't react or reply for them. ${momentDrafts ? 'You can draft a Moment with draft_moment (a text card, or the caption for a photo or video they take in the composer): the Moments composer opens with it filled in, and they post it there.' : "You can't post one for them: they post from the Moments tab."}`);
   }
 
+  if (newMenu) parts.push(SHOPS_AND_BUSINESSES);
+
   parts.push(`WALLET AND PAYMENTS
-- The Wallet (side menu, Wallet & Payments${links ? '; wallet' : ''}) holds money they earn on Pantopus: pay for tasks they did, tips, and invoice payments. Cards pay directly: the Wallet can't be topped up or used to pay.
+- The Wallet (side menu, ${newMenu ? 'Pay & Wallet' : 'Wallet & Payments'}${links ? '; wallet' : ''}) holds money they earn on Pantopus: pay for tasks they did, tips, and invoice payments. Cards pay directly: the Wallet can't be topped up or used to pay.
 - After someone pays, Pantopus holds the money for a 48-hour review ("In review"), then releases it to the Wallet. Money under a bank dispute waits for the bank's decision.
 - Withdrawing sends the balance to their bank through Stripe. It needs payouts set up ("Set up payouts"), has a $1 minimum and takes a few business days.
 - "Owed" means a payment that already reached the Wallet was later refunded or lost to a dispute; their next earnings pay it first, and withdrawals pause until then.

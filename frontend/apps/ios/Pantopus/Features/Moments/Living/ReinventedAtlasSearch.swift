@@ -190,7 +190,7 @@ struct ReinventedAtlasSearch: View {
         }
         .sheet(isPresented: $guide) {
             MomentsFieldGuide { guide = false }
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
         }
         .onAppear {
             guard let words = ReinventedAtlasSearchPending.words else { return }

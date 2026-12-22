@@ -66,29 +66,54 @@ struct BuyPackageView: View {
         // caption + eligibility row to keep the sheet focused, matching the JSX.
         let isDeclined = if case .declined = model.payState { true } else { false }
         let hasUpsell = model.existingCredit != nil
+        let isPriceChanged = if case .priceChanged = model.payState { true } else { false }
         return VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    if !isDeclined && !hasUpsell && !model.isGuest {
+                // Where the window holds two phone-wide columns: what they're buying on the left, how they pay on
+                // the right; elsewhere one column in this order.
+                let intro = !isDeclined && !hasUpsell && !model.isGuest
+                WideColumns {
+                    if intro {
                         Text("Save by buying sessions up front.")
                             .font(.system(size: 11.5))
                             .foregroundStyle(Theme.Color.appTextSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
                     }
-                    if case let .declined(message) = model.payState { declinedBanner(message) }
+                    if case let .declined(message) = model.payState {
+                        declinedBanner(message).schedulingSection(
+                            .leading,
+                            order: 1,
+                            spacing: Spacing.s3,
+                            alignment: .center,
+                            isFirst: true
+                        )
+                    }
                     if case let .priceChanged(message) = model.payState {
                         PkgNote(tone: .info, icon: .info, text: message)
                             .accessibilityIdentifier("scheduling.buyPackage.priceChanged")
+                            .schedulingSection(.leading, order: 2, spacing: Spacing.s3, alignment: .center, isFirst: !intro)
                     }
-                    ownerCard
-                    if hasUpsell { upsellBanner(model.creditsLeft) }
-                    summaryCard
-                    if !isDeclined && !hasUpsell { eligibleRow }
-                    if model.isGuest { guestEmailCard }
-                    payMethodRow
-                    footnote
-                    Color.clear.frame(height: Spacing.s4)
+                    ownerCard.schedulingSection(
+                        .leading,
+                        order: 3,
+                        spacing: Spacing.s3,
+                        alignment: .center,
+                        isFirst: !(intro || isDeclined || isPriceChanged)
+                    )
+                    if hasUpsell {
+                        upsellBanner(model.creditsLeft).schedulingSection(.leading, order: 4, spacing: Spacing.s3, alignment: .center)
+                    }
+                    summaryCard.schedulingSection(.leading, order: 5, spacing: Spacing.s3, alignment: .center)
+                    if !isDeclined && !hasUpsell {
+                        eligibleRow.schedulingSection(.leading, order: 6, spacing: Spacing.s3, alignment: .center)
+                    }
+                    if model.isGuest {
+                        guestEmailCard.schedulingSection(.trailing, order: 7, spacing: Spacing.s3, alignment: .center)
+                    }
+                    payMethodRow.schedulingSection(.trailing, order: 8, spacing: Spacing.s3, alignment: .center)
+                    footnote.schedulingSection(.trailing, order: 9, spacing: Spacing.s3, alignment: .center)
                 }
+                .padding(.bottom, Spacing.s3 + Spacing.s4)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
             }

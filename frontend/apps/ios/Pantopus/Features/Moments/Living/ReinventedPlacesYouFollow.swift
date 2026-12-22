@@ -227,7 +227,7 @@ struct ReinventedFollowedPlacesSection: View {
                 }
                 finding = false
             }
-            .presentationDetents([.large])
+            .presentationSizingPageOnIPad()
         }
         .accessibilityIdentifier("reinventedPlaces")
     }
@@ -299,6 +299,7 @@ private struct ReinventedPlaceFinder: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+            .readableColumn()
         }
     }
 }

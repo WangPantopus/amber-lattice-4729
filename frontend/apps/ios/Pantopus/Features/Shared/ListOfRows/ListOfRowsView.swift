@@ -100,7 +100,6 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
             if let besideDetail {
                 ListBesideDetail(
                     opened: $openedRow,
-                    pushWhenNarrow: { $0.row.onTap() },
                     list: { beside in listColumn(besideTap: openingTap(beside: beside)) },
                     detail: { opened in
                         besideDetail(opened.row) ?? AnyView(besidePlaceholderView)

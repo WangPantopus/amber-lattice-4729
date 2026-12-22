@@ -24,10 +24,16 @@ public struct CommunityMailView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             header
-            filterChips
-            content
+            // Out of the reading column on a big iPad window (`wideColumnsScreen`), up to three cards across.
+            Group {
+                filterChips
+                content
+            }
+            .mailPadFormWidth(MailPadLayout.cardScreenWidth)
         }
         .background(Theme.Color.appBg)
+        // An iPad window wide enough gives the cards its width; the cap and the grid above are an iPad's too.
+        .readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
         .navigationBarBackButtonHidden(true)
         .accessibilityIdentifier("communityMail")
         .task { await viewModel.load() }

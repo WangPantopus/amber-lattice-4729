@@ -72,17 +72,19 @@ struct InsightsDashboardView: View {
 
     private var loadedBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                tilesGrid
-                trendCard
-                if !model.topTypes.isEmpty { topTypesCard }
-                footerLinks
-                Color.clear.frame(height: Spacing.s6)
+            // Two columns on a window wide enough: the tiles and links left, the trend and top types right.
+            WideColumns {
+                tilesGrid.schedulingSection(.leading, order: 0)
+                trendCard.schedulingSection(.trailing, order: 1)
+                if !model.topTypes.isEmpty { topTypesCard.schedulingSection(.trailing, order: 2) }
+                footerLinks.schedulingSection(.leading, order: 3)
             }
-            .padding(.horizontal, Spacing.s3)
+            .padding(.bottom, Spacing.s4 + Spacing.s6)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
+        .wideColumnsScreen()
     }
 
     // MARK: Tiles

@@ -57,7 +57,7 @@ struct PlanChangePriceRow: View {
     private var sheet: some View {
         VStack(spacing: 0) {
             PlanNavBar(title: "Price a spot", leading: .close) { editing = false }
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            PlanFittedCardScroll { VStack(alignment: .leading, spacing: Spacing.s4) {
                 PlanPriceSwitch(isOn: $priceOn)
                     .accessibilityIdentifier("planChangePriceOn")
                 if priceOn {
@@ -72,9 +72,10 @@ struct PlanChangePriceRow: View {
                     .accessibilityIdentifier("planChangePriceSave")
             }
             .padding(Spacing.s4)
+            }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
     }
 
     private func open() {

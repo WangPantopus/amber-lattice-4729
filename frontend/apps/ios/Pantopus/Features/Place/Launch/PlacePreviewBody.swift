@@ -64,6 +64,8 @@ struct PlacePreviewBody: View {
                 }
             ) { reading = nil }
                 .presentationDetents([.large])
+                // A reading that grows as it streams: page-sized on an iPad.
+                .presentationSizingPageOnIPad()
         }
     }
 
@@ -167,9 +169,14 @@ struct PlacePreviewContent: View {
         let ballot = PlaceDashboardView.ballot(in: preview.sections ?? [])
         let order = order
         let firstGroup = order.firstIndex { $0.hasPrefix("group:") }
-        VStack(alignment: .leading, spacing: 0) {
+        // One column on a phone; where two fit (an iPad's column), the blocks side by side, each in the shorter column
+        // so far (`PlaceColumns(balanced:)`).
+        PlaceColumns(balanced: true) {
             ForEach(Array(order.enumerated()), id: \.offset) { index, block in
-                self.block(block, at: index, ballot: ballot, drawsFree: index == firstGroup)
+                VStack(alignment: .leading, spacing: 0) {
+                    self.block(block, at: index, ballot: ballot, drawsFree: index == firstGroup)
+                }
+                .placeColumn(.leading, order: index)
             }
         }
         .sheet(item: $ballotGovernments) { sheet in
@@ -180,6 +187,8 @@ struct PlacePreviewContent: View {
             ) { ballotGovernments = nil }
                 .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)
+                // The governments' story is long and animated: page-sized on an iPad, not a tall narrow form.
+                .presentationSizingPageOnIPad()
         }
     }
 

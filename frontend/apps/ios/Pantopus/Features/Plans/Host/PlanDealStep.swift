@@ -15,24 +15,36 @@ struct PlanDealStepScreen: View {
     let step: String
     let onBack: () -> Void
     let onPreview: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The screen's width, for whether the plan's preview fits beside the form (`WideLayout`).
+    @State private var width: CGFloat = 0
 
     var body: some View {
+        // On a big screen the plan as guests will see it sits beside the deal, as on the details step.
+        let previewBeside = WideLayout.splits(width: width, dynamicTypeSize: typeSize)
         VStack(spacing: 0) {
             PlanNavBar(title: "A deal for this plan", leading: .back, trailing: step, onLeading: onBack)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s6) {
-                    planLine
-                    PlanDealForm(draft: model.deal, spots: model.spots, start: model.start, offer: model.dealOffer)
-                    PlanDealGuestsRead(draft: model.deal)
+            HStack(alignment: .top, spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s6) {
+                        planLine
+                        PlanDealForm(draft: model.deal, spots: model.spots, start: model.start, offer: model.dealOffer)
+                        PlanDealGuestsRead(draft: model.deal)
+                    }
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s2)
+                    .padding(.bottom, Spacing.s6)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
-                .padding(.bottom, Spacing.s6)
+                .scrollDismissesKeyboard(.interactively)
+                .frame(maxWidth: previewBeside ? PlanDetailsPreviewColumn.formWidth : .infinity)
+                if previewBeside { PlanDetailsPreviewColumn(model: model) }
             }
-            .scrollDismissesKeyboard(.interactively)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             footer
         }
         .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .wideColumnsScreen()
         .task(id: previewKey) {
             // The sentence follows the choices a moment after the last change.
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -76,6 +88,8 @@ struct PlanDealStepScreen: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        // A phone's button under the deal and its preview, not one across the window.
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)

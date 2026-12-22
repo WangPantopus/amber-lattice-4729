@@ -79,8 +79,7 @@ public struct BusinessInboxView: View {
         })
         .sheet(item: $replyTarget) { mention in
             BusinessInboxReplySheet(viewModel: viewModel, mention: mention)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 

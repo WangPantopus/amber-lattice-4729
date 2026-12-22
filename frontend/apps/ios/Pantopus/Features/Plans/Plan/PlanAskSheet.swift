@@ -63,8 +63,10 @@ struct PlanAskSheet: View {
         .scrollDismissesKeyboard(.interactively)
         // Just tall enough for everything, Send request included; taller than
         // the screen (large text) opens fully and scrolls.
-        .presentationDetents(contentHeight > 0 ? [.height(contentHeight), .large] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(
+            contentHeight > 0 ? [.height(contentHeight), .large] : [.large],
+            dragIndicator: .visible
+        )
         .presentationCornerRadius(26)
         // Opaque, as the boards draw the modal: the plan behind must not show through.
         .presentationBackground(Theme.Color.appSurface)

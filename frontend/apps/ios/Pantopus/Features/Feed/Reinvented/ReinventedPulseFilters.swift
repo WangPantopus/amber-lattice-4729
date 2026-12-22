@@ -256,8 +256,7 @@ struct ReinventedPulseFiltersSheet: View {
             picked = store.filters
             time = map.time
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("reinventedPulse.filters")
     }
 

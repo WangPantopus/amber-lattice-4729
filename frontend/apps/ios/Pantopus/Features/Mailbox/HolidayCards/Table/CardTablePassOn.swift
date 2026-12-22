@@ -48,8 +48,7 @@ struct CardTablePassOnPage: View {
         .onAppear { model.done = { onClose(true) } }
         .sheet(isPresented: $model.asksTown) {
             CardTravelTownSheet(onChosen: model.townChosen) { model.asksTown = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .fullScreenCover(item: Binding(
             get: { model.sealing.map(SealingItem.init) },

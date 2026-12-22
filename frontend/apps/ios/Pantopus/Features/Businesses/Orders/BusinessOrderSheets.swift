@@ -88,7 +88,7 @@ struct BusinessOrderDeclineSheet: View {
         }
         .onAppear { if items.count == 1, let only = items.first?.catalogItemId { soldOut = [only] } }
         .interactiveDismissDisabled(isSending)
-        .presentationDetents([.large])
+        .presentationDetentsFittingContentOnIPad([.large])
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.declineSheet")
     }

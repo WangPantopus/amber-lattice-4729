@@ -258,7 +258,7 @@ struct HolidayHoursSheet: View {
             }
         }
         .interactiveDismissDisabled(isSaving)
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("holidaySheet")
     }
 

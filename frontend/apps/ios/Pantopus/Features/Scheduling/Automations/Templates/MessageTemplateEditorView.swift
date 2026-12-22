@@ -89,19 +89,25 @@ struct MessageTemplateEditorView: View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    channelSection
-                    nameSection
-                    activeSection
-                    if model.showsSubject { subjectSection }
-                    messageSection
-                    if let saveError = model.saveError {
-                        AutoNote(tone: .error, icon: .alertTriangle, text: saveError)
-                    }
-                    if let deleteError = model.deleteError {
-                        AutoNote(tone: .error, icon: .alertTriangle, text: deleteError)
-                    }
-                    if !model.isNew {
-                        deleteTemplateButton
+                    // Where the screen holds two phone-wide columns: the channel, name and switch on the left, the
+                    // subject and message on the right; elsewhere one column in this order.
+                    WideColumns {
+                        channelSection.schedulingSection(.leading, order: 0, spacing: 16)
+                        nameSection.schedulingSection(.leading, order: 1, spacing: 16)
+                        activeSection.schedulingSection(.leading, order: 2, spacing: 16)
+                        if model.showsSubject { subjectSection.schedulingSection(.trailing, order: 3, spacing: 16) }
+                        messageSection.schedulingSection(.trailing, order: 4, spacing: 16)
+                        if let saveError = model.saveError {
+                            AutoNote(tone: .error, icon: .alertTriangle, text: saveError)
+                                .schedulingSection(.trailing, order: 5, spacing: 16)
+                        }
+                        if let deleteError = model.deleteError {
+                            AutoNote(tone: .error, icon: .alertTriangle, text: deleteError)
+                                .schedulingSection(.trailing, order: 6, spacing: 16)
+                        }
+                        if !model.isNew {
+                            deleteTemplateButton.schedulingSection(.leading, order: 7, spacing: 16)
+                        }
                     }
                     Color.clear.frame(height: Spacing.s4)
                 }

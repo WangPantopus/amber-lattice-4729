@@ -132,8 +132,7 @@ struct HolidayCardRow: View {
         }
         .sheet(isPresented: $showsStampBooks) {
             StampBooksSheet(store: stamps, season: StampSeasonWords(cards))
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
                 .task { await stamps.recover()
                     await stamps.watch()
                 }
