@@ -61,13 +61,12 @@ const HIDDEN = new Set([
 // named after whoever keeps one and placed at their address, and the houses on the National Register of Historic
 // Places, which come with no kind and no brand ("Kraus, Joseph, House").
 const HOME_KIND = 'Public bookcase';
-const HOME_NAME = '(^|[^a-z])(house|houses|residence|homestead|farm|farmstead|farmhouse|ranch|cabin|cottage|bungalow|duplex|estate|mansion)($|,| and | [(])';
-const HOME_NAME_RE = new RegExp(HOME_NAME, 'i');
+const HOME_NAME = /(^|[^a-z])(house|houses|residence|homestead|farm|farmstead|farmhouse|ranch|cabin|cottage|bungalow|duplex|estate|mansion)($|,| and | [(])/i;
 
 /** Is a catalog row somebody's home (above)? Treated as a person's row: never listed, pinned or found by name. */
 function atSomeonesHome({ source, category, brand, name }) {
   if (category) return category === HOME_KIND;
-  return source === 'alltheplaces' && !brand && HOME_NAME_RE.test(name || '');
+  return source === 'alltheplaces' && !brand && HOME_NAME.test(name || '');
 }
 
 // Exact codes the word rules below would put in the wrong group.
@@ -309,4 +308,4 @@ function parseGroups(text) {
   return keys.length ? keys : null;
 }
 
-module.exports = { GROUPS, LABELS, HOME_NAME, groupOf, groupOfCode, parseGroups, codeOf, atSomeonesHome };
+module.exports = { GROUPS, LABELS, groupOf, groupOfCode, parseGroups, codeOf, atSomeonesHome };

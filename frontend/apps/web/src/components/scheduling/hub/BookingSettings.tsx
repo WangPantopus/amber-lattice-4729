@@ -7,7 +7,8 @@
 // group with an auto-confirm vs approve-first control.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import {
   Bell,
@@ -68,7 +69,7 @@ function reminderSummary(minutes: number[] | undefined): string | null {
 }
 
 export default function BookingSettings() {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const sp = useSearchParams();
   const routeOwner = useSchedulingOwner();
   const { owners, loading: ownersLoading } = useHubOwners();

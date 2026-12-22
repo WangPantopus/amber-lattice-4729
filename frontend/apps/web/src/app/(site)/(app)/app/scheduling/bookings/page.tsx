@@ -10,7 +10,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
   ChevronLeft,
@@ -28,7 +28,9 @@ import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
 import { businessAccessQuery } from "@/components/business/useBusinessData";
+import { BOOKING_REQUESTS_KEY } from "@/components/business/home/useBusinessWaiting";
 import { businessDashboardPath } from "@/components/business/workspaceTabs";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { decodeError } from "@/components/scheduling/decodeError";
 import {
   pillarForOwner,
@@ -95,27 +97,42 @@ interface Row extends InboxRow {
   ownerRef: SchedulingOwnerRef;
 }
 
+/** A booking's page. Opened from the person's own list of everything, its Back returns there, not to the business's list. */
+function bookingHref(row: Row, fromAll: boolean): string {
+  const query = ownerQueryString(row.ownerRef);
+  return `/app/scheduling/bookings/${row.booking.id}${query}${query && fromAll ? "&list=all" : ""}`;
+}
+
 export default function BookingsInboxPage() {
-  const { owners, loading: ownersLoading } = useScopeOwners();
+  const {
+    owners,
+    loading: ownersLoading,
+    businessesUnread,
+    retry: readOwners,
+  } = useScopeOwners();
   const tz = useMemo(() => viewerTz(), []);
 
   // A business's workspace opens this page on that business alone (?ot=business&oid=); choosing a scope lets it go.
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const focusId = ownerFromQuery((key) => searchParams.get(key)).ownerId ?? null;
   const [chosenScope, setScope] = useState<Scope>("all");
   const focus = focusId
     ? ownersForScope("business", owners).find((t) => t.owner.ownerId === focusId)
     : undefined;
-  const scope: Scope = focus ? "business" : chosenScope;
+  // The address names a business this person isn't on, or theirs couldn't be read: the page says so, and shows nobody else's.
+  const lost = Boolean(focusId) && !ownersLoading && !focus;
+  const scope: Scope = focusId ? "business" : chosenScope;
   const targets = useMemo(
-    () => (focus ? [focus] : ownersForScope(scope, owners)),
+    () => (focus ? [focus] : focusId ? [] : ownersForScope(scope, owners)),
     // `focus` is rebuilt on every render: its id and the list it comes from say when it changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [focus?.owner.ownerId, scope, owners],
+    [focus?.owner.ownerId, focusId, scope, owners],
   );
   const waitingForFocus = Boolean(focusId) && ownersLoading;
-  const [tab, setTab] = useState<Tab>("upcoming");
+  // "1 booking request" on a business's Home opens the requests, not what is already agreed.
+  const [tab, setTab] = useState<Tab>(searchParams.get("view") === "pending" ? "pending" : "upcoming");
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -277,6 +294,7 @@ export default function BookingsInboxPage() {
           );
           toast.success("Request declined.");
         }
+        void queryClient.invalidateQueries({ queryKey: BOOKING_REQUESTS_KEY });
         setRows((rs) => rs.filter((r) => r.booking.id !== row.booking.id));
         // The count is the server's: its own notice of this may have counted it already.
         quietly.current = true;
@@ -287,7 +305,7 @@ export default function BookingsInboxPage() {
         setBusyId(null);
       }
     },
-    [],
+    [queryClient],
   );
 
   const past = tab === "past" || tab === "cancelled";
@@ -327,13 +345,13 @@ export default function BookingsInboxPage() {
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-xl font-bold text-app-text">Bookings</h1>
-            <p className="mt-0.5 text-sm text-app-text-secondary">
+            {!lost && <p className="mt-0.5 text-sm text-app-text-secondary">
               {focus
                 ? `Every booking with ${focus.name}, organized by lifecycle.`
                 : "Every booking across your spaces, organized by lifecycle."}
-            </p>
+            </p>}
           </div>
-          <button
+          {!lost && <button
             type="button"
             onClick={() => {
               setSearchOpen((v) => {
@@ -350,10 +368,10 @@ export default function BookingsInboxPage() {
             ) : (
               <Search className="h-4 w-4" aria-hidden />
             )}
-          </button>
+          </button>}
         </div>
 
-        {searchOpen && (
+        {searchOpen && !lost && (
           <div className="mt-3">
             <input
               autoFocus
@@ -368,7 +386,7 @@ export default function BookingsInboxPage() {
         {multiOwner && (
           <div className="mt-4">
             <ScopePills
-              scope={scope}
+              scope={lost ? null : scope}
               onScope={(next) => {
                 setScope(next);
                 if (focusId) router.replace("/app/scheduling/bookings");
@@ -391,17 +409,25 @@ export default function BookingsInboxPage() {
           </div>
         )}
 
-        <div className="mt-3">
+        {!lost && <div className="mt-3">
           <SegmentedTabs
             options={tabOptions}
             value={tab}
             onChange={(k) => setTab(k as Tab)}
             accentText={accentText}
           />
-        </div>
+        </div>}
       </header>
 
-      {phase === "loading" && (
+      {lost && (
+        <AccessNeeded
+          problem={businessesUnread ? "unread" : "refused"}
+          onRetry={readOwners}
+          above={multiOwner}
+        />
+      )}
+
+      {!lost && phase === "loading" && (
         <div className="flex flex-col gap-2">
           <ShimmerBlock className="mb-1 h-3 w-20 rounded" />
           {[0, 1, 2].map((i) => (
@@ -410,14 +436,14 @@ export default function BookingsInboxPage() {
         </div>
       )}
 
-      {phase === "error" && (
+      {!lost && phase === "error" && (
         <ErrorState
           message="We couldn't load your bookings."
           onRetry={() => setReloadKey((k) => k + 1)}
         />
       )}
 
-      {phase === "ready" && groups.length === 0 && (
+      {!lost && phase === "ready" && groups.length === 0 && (
         <EmptyInbox tab={tab} onShare={() => setShareOpen(true)} />
       )}
 
@@ -434,7 +460,7 @@ export default function BookingsInboxPage() {
                     key={row.booking.id}
                     row={row}
                     tz={tz}
-                    href={`/app/scheduling/bookings/${row.booking.id}${ownerQueryString(row.ownerRef)}`}
+                    href={bookingHref(row, !focus)}
                     unread={tab === "pending"}
                     quickActions={tab === "pending" && maySayYes(row)}
                     busy={busyId === row.booking.id}
@@ -459,8 +485,9 @@ export default function BookingsInboxPage() {
         </p>
       )}
 
-      {/* Share-link FAB — fixed PRIMARY blue regardless of active scope */}
-      <button
+      {/* Share-link FAB — fixed PRIMARY blue regardless of active scope; it shares the link of whoever's list this is,
+          so not before that is known */}
+      {!lost && !waitingForFocus && <button
         type="button"
         onClick={() => setShareOpen(true)}
         className={clsx(
@@ -471,7 +498,7 @@ export default function BookingsInboxPage() {
       >
         <Link2 className="h-4 w-4" strokeWidth={2.4} aria-hidden />
         Share booking link
-      </button>
+      </button>}
 
       <ShareBookingSheet
         open={shareOpen}

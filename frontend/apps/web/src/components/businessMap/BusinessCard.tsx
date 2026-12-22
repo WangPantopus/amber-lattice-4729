@@ -55,7 +55,7 @@ function Actions({ items }: { items: Array<ActionItem | null | false> }) {
   const shown = items.filter(Boolean) as ActionItem[];
   if (!shown.length) return null;
   return (
-    <div className="bm-actions" style={{ gridTemplateColumns: shown.map((a) => (a.wide ? '2fr' : 'minmax(0, 1fr)')).join(' ') }}>
+    <div className="bm-actions" style={{ gridTemplateColumns: shown.map((a) => (a.wide ? 'minmax(0, 2fr)' : 'minmax(max-content, 1fr)')).join(' ') }}>
       {shown.map((a, i) =>
         a.href ? (
           <a

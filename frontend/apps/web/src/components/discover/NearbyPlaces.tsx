@@ -43,9 +43,13 @@ const CATEGORY_KINDS: Record<string, { kinds: BusinessMapGroup[]; word?: string 
   other: { kinds: ['other'] },
 };
 
+/** A filter that only the businesses' own list can answer (rated, verified, new here): nothing else on the page can be said to fit it. */
+export const onlyBusinessesFit = (filters: DiscoveryFilters): boolean =>
+  filters.ratingMin != null || filters.workedNearby || filters.acceptsGigs || filters.newOnPantopus || filters.foundingOnly || filters.verifiedOnly;
+
 /** What to look for; null when no place can fit: nobody rates or verifies them here, and an intent can rule out the category picked. */
 function placesAsk(words: string, intent: DoorwayIntent | null, filters: DiscoveryFilters): { q: string; kinds: BusinessMapGroup[] } | null {
-  if (filters.ratingMin != null || filters.workedNearby || filters.acceptsGigs || filters.newOnPantopus || filters.foundingOnly || filters.verifiedOnly) return null;
+  if (onlyBusinessesFit(filters)) return null;
   const typed = words.trim();
   const picked = filters.categories.map((category) => CATEGORY_KINDS[category] ?? CATEGORY_KINDS.other);
   let kinds = [...new Set(picked.flatMap((category) => category.kinds))];
@@ -71,7 +75,7 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
   words: string;
   intent: DoorwayIntent | null;
   filters: DiscoveryFilters;
-}): { places: SearchListing[]; closest: Closest | null; reading: boolean; failed: boolean; retry: () => void } {
+}): { places: SearchListing[]; /** None that near: the server looked farther. */ farther: boolean; closest: Closest | null; reading: boolean; failed: boolean; retry: () => void } {
   const ask = on && center ? placesAsk(words, intent, filters) : null;
   const read = useQuery({
     queryKey: ['businessMap', 'nearby', center?.lat, center?.lng, filters.radiusMiles, filters.openNow, ask],
@@ -95,11 +99,14 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
     },
     enabled: !!ask,
     staleTime: 2 * 60_000,
+    // As the map's list: some of the places here are still being read, so it is asked again, quietly.
+    refetchInterval: ({ state }) => (state.data?.listings_pending && state.dataUpdateCount < 3 ? 1_500 : false),
     retry: 1,
   });
   const answer = ask ? read.data : undefined;
   return {
     places: answer?.listings ?? [],
+    farther: answer?.expanded_search === true,
     // Their categories aren't what the panel's say, so with one picked only the places are shown.
     closest: answer?.expanded_search ? { near: answer.expanded_near ?? { city: null }, businesses: filters.categories.length ? [] : answer.results } : null,
     reading: !!ask && read.isPending,
@@ -130,10 +137,9 @@ function PlaceRow({ place, href }: { place: SearchListing; href: string }) {
   );
 }
 
-export default function NearbyPlaces({ places, closest = false, words, intent, openNow }: {
+export default function NearbyPlaces({ places, farther, words, intent, openNow }: {
   places: SearchListing[];
-  /** They are the closest matches, not nearby ones. */
-  closest?: boolean;
+  farther: boolean;
   words: string;
   intent: DoorwayIntent | null;
   openNow: boolean;
@@ -141,7 +147,7 @@ export default function NearbyPlaces({ places, closest = false, words, intent, o
   if (!places.length) return null;
   return (
     <section className="mt-6 first:mt-0" aria-labelledby="nearby-places-title" data-testid="nearby-places">
-      <h2 id="nearby-places-title" className="mb-3 text-sm font-semibold text-app-strong">{closest ? 'Businesses farther away' : 'More businesses nearby'}</h2>
+      <h2 id="nearby-places-title" className="mb-3 text-sm font-semibold text-app-strong">{farther ? 'Farther away' : 'More businesses nearby'}</h2>
       <ul className="space-y-2">
         {places.map((place) => (
           <PlaceRow key={place.id} place={place}

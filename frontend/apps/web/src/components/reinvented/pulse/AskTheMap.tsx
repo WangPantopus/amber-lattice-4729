@@ -1,7 +1,7 @@
 'use client';
 
 // Ask the map & unified 5-type Pulse search (CONTRACT 9b + unified suggest + grounded AI answer card):
-//   - Empty focus: starter chips ("What's around", "This weekend", "Food & coffee", "Lost & found") + recent searches.
+//   - Empty focus: starter chips ("What's around", "This weekend", "Food & coffee", "Lost and found") + recent searches.
 //   - Typing: live 5-type autocomplete (Places & addresses · Nearby businesses · Posts & Moments · Plans · People)
 //     via POST /api/reinvented/suggest (body only, never in URL or logs) + prominent "Ask the map" sparkle action.
 //   - Submitting: calls POST /api/reinvented/map/ask, lighting matching post/moment/plan pins and surfacing a
@@ -120,7 +120,7 @@ const DEFAULT_STARTERS: PulseSuggestStarter[] = [
   { id: 'whats-around', label: "What's around", query: "What's around", icon: 'sparkles' },
   { id: 'this-weekend', label: 'This weekend', query: "What's happening this weekend?", icon: 'calendar' },
   { id: 'food-coffee', label: 'Food & coffee', query: 'Best coffee and food nearby', icon: 'coffee' },
-  { id: 'lost-found', label: 'Lost & found', query: 'Lost and found', icon: 'search' },
+  { id: 'lost-found', label: 'Lost and found', query: 'Lost and found', icon: 'search' },
 ];
 
 const RECENT_STORAGE_PREFIX = 'pantopus.pulse.recentAsks.';
