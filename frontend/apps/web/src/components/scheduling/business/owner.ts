@@ -9,8 +9,11 @@
 // GLOBAL WIRING CONTRACT: business → owner_type:'business' + owner_id).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import * as api from "@pantopus/api";
 import type { BusinessMembership, SchedulingOwnerRef } from "@pantopus/types";
+import { schedulingHref } from "@/components/scheduling/schedulingOwner";
+import { useSchedulingOwner } from "@/components/scheduling/SchedulingOwnerProvider";
 
 export interface BusinessOption {
   /** business_user_id — the scheduling owner_id. */
@@ -58,13 +61,22 @@ export interface UseBusinessOwner {
 }
 
 /**
- * Resolve the active business owner. Defaults to the first membership; persists
- * the chosen business for the session via a `business` query param hook handled
- * by the caller (kept lightweight here — just in-memory selection).
+ * Resolve the active business owner: the one the address names (?ot=business&oid=…,
+ * how a business's workspace opens these pages), else the first membership.
  */
-export function useBusinessOwner(initialId?: string | null): UseBusinessOwner {
+export function useBusinessOwner(): UseBusinessOwner {
+  const router = useRouter();
+  const pathname = usePathname();
+  const address = useSchedulingOwner();
+  const asked =
+    address.ownerType === "business" ? (address.ownerId ?? null) : null;
   const [options, setOptions] = useState<BusinessOption[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(initialId ?? null);
+  const [activeId, setActiveId] = useState<string | null>(asked);
+  const [followed, setFollowed] = useState(asked);
+  if (asked !== followed) {
+    setFollowed(asked);
+    if (asked) setActiveId(asked);
+  }
   const [loading, setLoading] = useState(true);
   const [resolved, setResolved] = useState(false);
 
@@ -105,7 +117,21 @@ export function useBusinessOwner(initialId?: string | null): UseBusinessOwner {
     [active],
   );
 
-  const choose = useCallback((id: string) => setActiveId(id), []);
+  const choose = useCallback(
+    (id: string) => {
+      setActiveId(id);
+      // An address that names a business follows the choice: the menu around the page is that business's.
+      if (asked)
+        router.replace(
+          schedulingHref(pathname ?? "/app/scheduling", {
+            ownerType: "business",
+            ownerId: id,
+          }),
+          { scroll: false },
+        );
+    },
+    [asked, pathname, router],
+  );
 
   return {
     loading,

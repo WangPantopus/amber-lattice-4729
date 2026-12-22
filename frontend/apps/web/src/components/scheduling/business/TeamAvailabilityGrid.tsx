@@ -7,11 +7,12 @@
 // coverage strip. Business violet accents.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import { CalendarX, ChevronRight, Info } from "lucide-react";
 import * as api from "@pantopus/api";
 import type { TeamAvailability } from "@pantopus/types";
 import { PillarThemeProvider } from "@/components/scheduling/PillarThemeProvider";
+import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
 import { detectTimezone } from "@/components/scheduling/TimezoneSelector";
 import { decodeError } from "@/components/scheduling/decodeError";
 import ErrorState from "@/components/ui/ErrorState";
@@ -200,6 +201,7 @@ export default function TeamAvailabilityGrid() {
 
   return (
     <PillarThemeProvider pillar="business">
+      <SchedulingOwnerProvider owner={owner}>
       <div className="mx-auto max-w-2xl space-y-3">
         <Header
           options={biz.options}
@@ -246,6 +248,7 @@ export default function TeamAvailabilityGrid() {
 
         {roster.length > 0 && <AssignmentSection owner={owner} roster={roster} />}
       </div>
+      </SchedulingOwnerProvider>
     </PillarThemeProvider>
   );
 }

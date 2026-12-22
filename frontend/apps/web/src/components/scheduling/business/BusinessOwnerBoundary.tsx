@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { Building2 } from "lucide-react";
 import type { SchedulingOwnerRef } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
+import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
 import { useBusinessOwner } from "./owner";
 import { BusinessSwitcher } from "./ui";
 
@@ -61,7 +62,10 @@ export default function BusinessOwnerBoundary({
           />
         </div>
       )}
-      {children(biz.owner)}
+      {/* Links in here stay with this business. */}
+      <SchedulingOwnerProvider owner={biz.owner}>
+        {children(biz.owner)}
+      </SchedulingOwnerProvider>
     </div>
   );
 }
