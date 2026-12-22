@@ -1997,7 +1997,12 @@ export default function ReinventedPulse() {
     if (!lensOpen) return undefined;
     // Opened, the focus goes into its field, so typed words land there (the last walk: they went nowhere); Escape gives it
     // back to the lens button.
-    const field = window.setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-lens-card input, .rp-lens-card textarea')?.focus({ preventScroll: true }), 0);
+    const field = window.setTimeout(() => {
+      const input = board.current?.querySelector<HTMLInputElement>('.rp-lens-card input');
+      input?.focus({ preventScroll: true });
+      // The words asked last are still there: typing takes their place.
+      input?.select();
+    }, 0);
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       setLensOpen(false);

@@ -358,7 +358,8 @@ function buildDeterministicAnswer({ q, intent, refs, fallbackTime, fallbackCount
     const names = biz.slice(0, 2).map((b) => b.title).join(' and ');
     parts.push(`${biz[0].farther ? 'Farther away' : biz.length === 1 ? 'Nearby spot' : 'Nearby spots'}: ${names}`);
   }
-  const summary = `${parts.join('. ')}.`;
+  // What somebody wrote may end the sentence already.
+  const summary = parts.map((part) => (/[.!?…]”?$/.test(part) ? part : `${part}.`)).join(' ');
   const citations = [
     ...posts.slice(0, 2),
     ...plans.slice(0, 2),
