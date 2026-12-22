@@ -60,6 +60,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     @State private var openedResult: OpenedResult?
     /// The open result, just changed from its own screen: when that takes it out of the results, it stays open this once.
     @State private var openedChange: OpenedResultChange?
+    /// The last change the results were read again for.
+    @State private var readChange: OpenedResultChange?
     /// Results showed before the ones being read now, so the note beside them doesn't blink with every letter typed.
     @State private var hadResults = false
 
@@ -389,6 +391,13 @@ private extension SearchListShell {
         private let token = UUID()
     }
 
+    /// The results as the screen has them now, with the change they were read again for: seen together, so a change is
+    /// never judged by the results from before it.
+    struct ReadResults: Equatable {
+        let ids: [AnyHashable]?
+        let change: OpenedResultChange?
+    }
+
     func resultsBesideDetail(_ beside: Beside) -> some View {
         ListBesideDetail(
             opened: $openedResult,
@@ -399,8 +408,12 @@ private extension SearchListShell {
             detail: { opened in beside.detail(opened.result) ?? AnyView(besideNote(beside.placeholder)) },
             placeholder: { besideNote(beside.placeholder) }
         )
-        .onChange(of: readResultIDs(beside)) { _, ids in
-            if let ids { closeOpenedResultOnceGone(from: ids) }
+        .onChange(of: ReadResults(ids: readResultIDs(beside), change: readChange)) { before, now in
+            guard let ids = now.ids else { return }
+            let changeIsRead = openedChange != nil && openedChange == now.change
+            if ids != before.ids || changeIsRead { closeOpenedResultOnceGone(from: ids) }
+            // Still found: nothing to let pass.
+            if changeIsRead { openedChange = nil }
         }
         .onChange(of: query) {
             // Another search closes an item it doesn't find, though its own change had left it open.
@@ -453,13 +466,11 @@ private extension SearchListShell {
     /// The open result changed from its own screen, or closed itself: the results are read again.
     func openedItemChanged(_ beside: Beside) {
         let change = openedResult.map { OpenedResultChange(id: $0.id) }
-        let before = readResultIDs(beside)
         openedChange = change
         Task {
             await beside.onItemChanged()
-            // Still found, or gone since an earlier change: nothing to let pass. (A change made meanwhile has its own.)
-            guard let change, openedChange == change, let after = readResultIDs(beside) else { return }
-            if after.contains(change.id) || after == before { openedChange = nil }
+            // The shell held here still has the results from before: the screen looks at the new ones (`ReadResults`).
+            readChange = change
         }
     }
 
