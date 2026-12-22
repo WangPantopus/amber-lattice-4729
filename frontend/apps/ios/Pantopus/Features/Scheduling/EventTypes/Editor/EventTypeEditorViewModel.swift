@@ -458,7 +458,8 @@ extension EventTypeEditorViewModel {
                 }
             }
             if error.validationDetails.isEmpty {
-                saveError = error.userMessage ?? "Couldn't save your event type."
+                saveError = BusinessCatalogRights.refusal(error, of: owner, what: "services")
+                    ?? error.userMessage ?? "Couldn't save your event type."
             }
         }
     }
