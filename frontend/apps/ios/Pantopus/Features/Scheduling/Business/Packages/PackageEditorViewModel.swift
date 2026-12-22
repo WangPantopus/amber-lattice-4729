@@ -239,7 +239,8 @@ final class PackageEditorViewModel {
             if case .validation = error, error.validationDetails.contains(where: { $0.field == "name" }) {
                 nameError = true
             }
-            saveError = error.userMessage ?? "Couldn't save the package."
+            saveError = BusinessCatalogRights.refusal(error, of: owner, what: "packages")
+                ?? error.userMessage ?? "Couldn't save the package."
         } catch {
             saveError = "Couldn't save the package."
         }

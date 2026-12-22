@@ -61,7 +61,9 @@ export default function PersonMoney({ otherUserId, otherName, onDone, openWith =
       ? allowed.can_pay || allowed.pay_blocked?.code === 'THEY_CANNOT_RECEIVE'
       : allowed.can_request || allowed.request_blocked?.code === 'PAYOUTS_NOT_READY';
     if (may) setMode(openWith);
-  }, [openWith, people.data]);
+    // Asked for on Pay & Wallet, and nothing would open: the server's own words for why.
+    else toast.info((openWith === 'pay' ? allowed.pay_blocked : allowed.request_blocked)?.error ?? (openWith === 'pay' ? `You can’t pay ${otherName} here.` : `You can’t ask ${otherName} for money here.`));
+  }, [openWith, people.data, otherName]);
 
   const p = people.data;
   if (!p) return null;

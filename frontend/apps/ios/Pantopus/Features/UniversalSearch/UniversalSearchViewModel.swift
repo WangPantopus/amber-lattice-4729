@@ -90,10 +90,12 @@ public final class UniversalSearchViewModel {
     let api: APIClient
     private var searchTask: Task<Void, Never>?
 
-    init(api: APIClient = .shared, initialTab: UniversalSearchTab = .all) {
+    /// - Parameter words: what was typed on the screen that opened the search ("Order, book & shop").
+    init(api: APIClient = .shared, initialTab: UniversalSearchTab = .all, words: String = "") {
         self.api = api
         activeTab = initialTab
         recentSearches = recents.load()
+        query = words
     }
 
     // MARK: - Derived view state
@@ -482,7 +484,7 @@ extension UniversalSearchViewModel {
                 subtitle: listing.category,
                 meta: meta,
                 imageURL: nil,
-                destination: .businessListing(listingId: listing.id)
+                destination: .businessListing(listing)
             )
         }
         return Array((accounts + catalogRows).prefix(limit))

@@ -25,10 +25,14 @@ struct BookingsInboxView: View {
     /// Business Mode's Orders · Bookings (2026-12-20): the tab's header replaces Back and the title; Search and
     /// Filter stay.
     private let embedded: Bool
+    /// What Business Mode last asked its Orders tab for: "1 booking request" opens on the requests.
+    private let asked: BusinessTabRequest?
+    @Environment(\.mainButtonKind) private var mainButtonKind
 
-    init(viewModel: BookingsInboxViewModel, embedded: Bool = false) {
+    init(viewModel: BookingsInboxViewModel, embedded: Bool = false, asked: BusinessTabRequest? = nil) {
         _viewModel = State(wrappedValue: viewModel)
         self.embedded = embedded
+        self.asked = asked
     }
 
     var body: some View {
@@ -87,7 +91,16 @@ struct BookingsInboxView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .task { await viewModel.readAccess() }
+        .onChange(of: asked, initial: true) { _, asked in
+            guard asked?.waiting == true, asked?.subTab == .bookings else { return }
+            Task { await viewModel.selectTab(.pending) }
+        }
         .onBookingsChanged { await viewModel.reread() }
+        // Business Mode's "Bookings 1" is this list's own number, also right after an answer on it.
+        .onChange(of: viewModel.pendingCount) { _, count in
+            guard embedded, case let .business(id) = viewModel.owner else { return }
+            ActiveNowStore.shared.keep(bookingRequests: count, businessId: id)
+        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(
@@ -349,13 +362,13 @@ extension BookingsInboxView {
             }
             .padding(.horizontal, Spacing.s4)
             .frame(height: 46)
-            // Design (bookings-inbox-frames.jsx:222): FAB background is fixed
-            // PRIMARY (0284c7) regardless of the active owner pillar — not
-            // accent-polymorphic. Use the stable operational token so a
-            // Home/Business host's FAB stays primary blue, not green/violet.
-            .background(SchedulingIdentityTheme.operationalPrimary)
+            // Design (bookings-inbox-frames.jsx:222): the FAB is PRIMARY
+            // (0284c7) for every owner, also a Home's or a business's. Only
+            // on Business Mode's own tabs it is violet, as their other main
+            // buttons (2026-12-21).
+            .background(mainButtonKind == .business ? Theme.Color.businessSolid : SchedulingIdentityTheme.operationalPrimary)
             .clipShape(Capsule())
-            .pantopusShadow(.primary)
+            .pantopusShadow(mainButtonKind == .business ? .sm : .primary)
             .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
@@ -434,27 +447,6 @@ extension BookingsInboxView {
         return .init(title: "Share your booking link") {
             await MainActor.run { viewModel.shareBookingLink() }
         }
-    }
-}
-
-/// A shimmer placeholder mirroring a booking row's geometry.
-struct BookingRowSkeleton: View {
-    var body: some View {
-        HStack(alignment: .top, spacing: Spacing.s3) {
-            Circle().fill(Theme.Color.appSurfaceSunken).frame(width: 34, height: 34)
-            VStack(alignment: .leading, spacing: 7) {
-                Shimmer(width: 120, height: 10)
-                Shimmer(width: 150, height: 9)
-                Shimmer(width: 80, height: 8)
-            }
-            Spacer()
-            Shimmer(width: 54, height: 16, cornerRadius: Radii.pill)
-        }
-        .padding(Spacing.s3)
-        .background(
-            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-        )
     }
 }
 

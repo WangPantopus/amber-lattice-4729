@@ -22,7 +22,8 @@
 //  Navigation & UX Simplification (2026-12-20, spec 2.1): live rows come first, each only while it has something —
 //  a business the person runs with new orders (its orders), a pickup order ready (its pass, with the code), bills to
 //  pay (Pay & Wallet), quotes waiting ("Orders, bookings & rewards"), an appointment today or tomorrow — from
-//  `ActiveNowStore`, beside everything the card showed before.
+//  `ActiveNowStore`, beside everything the card showed before. The words are the same on web and Android (2026-12-21).
+//  The live rows never take the others' places: up to three of those show under them, as before.
 //
 
 import Observation
@@ -35,6 +36,9 @@ import SwiftUI
 final class TodayNeedsYouModel {
     /// The server's items, most urgent first (at most 20).
     private(set) var items: [AINeedsYouItemDTO] = []
+    /// The server has said at least once what waits (or that it has no such list): none is then really none.
+    private(set) var isAnswered = false
+    private(set) var isReading = false
     private let api: APIClient
 
     init(api: APIClient = .shared) {
@@ -43,6 +47,8 @@ final class TodayNeedsYouModel {
 
     /// The saved list at once, then the server's; what is going on now (the live rows) is read beside it.
     func load() async {
+        isReading = true
+        defer { isReading = false }
         async let live: Void = ActiveNowStore.shared.reload()
         let store = ScreenStore.store(for: api)
         let endpoint = AIEndpoints.needsYou()
@@ -52,9 +58,11 @@ final class TodayNeedsYouModel {
         do {
             let fresh = try await store.load(endpoint, as: AINeedsYouResponse.self, kind: .notifications, force: true)
             items = fresh.value.items
+            isAnswered = true
         } catch APIError.notFound {
             // A server without the route: nothing to show.
             items = []
+            isAnswered = true
         } catch {
             // Offline, a server error or a sign-in change: the last list stays (or nothing).
         }
@@ -125,11 +133,12 @@ struct TodayNeedsYouCard: View {
         let open: @MainActor () -> Void
     }
 
-    private var entries: [Entry] {
+    /// Every row but the live ones: mail, the server's items, tomorrow's pickup.
+    private var others: [Entry] {
         var rows = model.shown(hidingTaskIds: hiddenTaskIds).map(Entry.item)
         if let house, house.unopenedMail > 0 { rows.insert(.mail(house.unopenedMail), at: 0) }
         if let kinds = house?.pickupKinds { rows.append(.pickup(kinds)) }
-        return liveRows.map(Entry.live) + rows
+        return rows
     }
 
     /// The live rows, only for what there is (spec 2.1): new orders at the person's businesses first.
@@ -145,14 +154,25 @@ struct TodayNeedsYouCard: View {
                 identifier: "needsYou.live.businessOrders"
             ) { DeepLinkRouter.shared.handle(path: "/businesses/\(business.id)/orders") }
         }
-        rows += store.readyPickups.prefix(2).map { order in
-            LiveRow(
-                id: "live.pickup.\(order.id)",
+        let ready = store.readyPickups
+        if ready.count > 2 {
+            rows.append(LiveRow(
+                id: "live.pickups",
                 look: Look(icon: .shoppingBag, tint: Theme.Color.success, background: Theme.Color.successBg),
-                title: "Pickup order \(order.orderNumber) ready",
-                subtitle: "\(order.business.name) \u{00B7} Show code",
+                title: "\(ready.count) pickup orders ready \u{00B7} Show codes",
+                subtitle: Set(ready.map(\.business.name)).sorted().joined(separator: ", "),
                 identifier: "needsYou.live.pickup"
-            ) { DeepLinkRouter.shared.handle(path: "/order/\(order.id)") }
+            ) { [rootTabs] in Self.open("/activity?tab=active", from: rootTabs) })
+        } else {
+            rows += ready.map { order in
+                LiveRow(
+                    id: "live.pickup.\(order.id)",
+                    look: Look(icon: .shoppingBag, tint: Theme.Color.success, background: Theme.Color.successBg),
+                    title: "Pickup order \(order.orderNumber) ready \u{00B7} Show code",
+                    subtitle: order.business.name,
+                    identifier: "needsYou.live.pickup"
+                ) { [rootTabs] in Self.open("/order/\(order.id)", from: rootTabs) }
+            }
         }
         if !store.owed.isEmpty {
             let total = InvoiceDetailViewModel.money(store.owed.reduce(0) { $0 + $1.totalCents })
@@ -172,7 +192,7 @@ struct TodayNeedsYouCard: View {
                     : "\(store.quotes.count) quotes waiting from local pros",
                 subtitle: store.quotes.first?.business?.name,
                 identifier: "needsYou.live.quotes"
-            ) { DeepLinkRouter.shared.handle(path: "/activity?tab=active") })
+            ) { [rootTabs] in Self.open("/activity?tab=active", from: rootTabs) })
         }
         if let booking = store.bookingsSoon.first, let when = Self.appointmentWords(booking) {
             rows.append(LiveRow(
@@ -181,7 +201,7 @@ struct TodayNeedsYouCard: View {
                 title: "Appointment \(when)",
                 subtitle: [booking.serviceName, booking.withName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "),
                 identifier: "needsYou.live.booking"
-            ) { DeepLinkRouter.shared.handle(path: "/activity?tab=bookings") })
+            ) { [rootTabs] in Self.open("/activity?tab=bookings", from: rootTabs) })
         }
         return rows
     }
@@ -196,19 +216,28 @@ struct TodayNeedsYouCard: View {
     }
 
     var body: some View {
-        let rows = entries
+        let live = liveRows.map(Entry.live)
+        let rest = others
+        let rows = live + rest
         if rows.isEmpty, house?.hasHome == true {
-            quietLine
+            // "Nothing needs you" is said once everything has answered, never while it is read or couldn't be.
+            if model.isAnswered, ActiveNowStore.shared.isKnown {
+                quietLine
+            } else if model.isReading {
+                Shimmer(height: 45, cornerRadius: Radii.xl)
+                    .padding(.top, Spacing.s3)
+                    .accessibilityHidden(true)
+            }
         } else if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 PlaceSectionHeading(title: "Needs you")
                 PlaceGroupSurface {
-                    let visible = showsAll ? rows : Array(rows.prefix(Self.firstRows))
+                    let visible = showsAll ? rows : live + rest.prefix(Self.firstRows)
                     ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
                         if index > 0 { PlaceRowDivider() }
                         row(entry)
                     }
-                    if rows.count > Self.firstRows {
+                    if rest.count > Self.firstRows {
                         PlaceRowDivider()
                         PlaceInlineAction(
                             title: showsAll ? "Show fewer" : "Show all (\(rows.count))",
@@ -257,7 +286,7 @@ struct TodayNeedsYouCard: View {
             ) { house?.onMail() }
         case let .item(item):
             row(look: Self.look(item.type), title: item.title, subtitle: item.subtitle, identifier: "needsYou.row.\(item.type)") {
-                Self.open(item, onOpenTask: onOpenTask)
+                Self.open(item, from: rootTabs, onOpenTask: onOpenTask)
             }
         case let .pickup(kinds):
             row(
@@ -303,16 +332,25 @@ struct TodayNeedsYouCard: View {
         .accessibilityIdentifier(identifier)
     }
 
+    /// A row's link: a screen it opens in the Place stack comes back to this tab.
+    private static func open(_ link: String, from tabs: RootTabModel?) {
+        if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
+    }
+
     /// A task opens over Today; everything else through the deep-link router. (The note on the house's door opens
     /// the first item the same way.)
-    static func open(_ item: AINeedsYouItemDTO, onOpenTask: ((_ homeId: String, _ taskId: String) -> Void)?) {
+    static func open(
+        _ item: AINeedsYouItemDTO,
+        from tabs: RootTabModel?,
+        onOpenTask: ((_ homeId: String, _ taskId: String) -> Void)?
+    ) {
         if let onOpenTask, let subject = item.subject, subject.type == "task",
            let homeId = subject.homeId, let taskId = subject.id {
             onOpenTask(homeId, taskId)
             return
         }
         guard let link = item.link, !link.isEmpty else { return }
-        DeepLinkRouter.shared.handle(path: link)
+        open(link, from: tabs)
     }
 
     private struct Look {
