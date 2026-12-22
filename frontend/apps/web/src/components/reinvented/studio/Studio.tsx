@@ -110,7 +110,6 @@ import {
   CONTACT_CHOICES,
   eventTimeError,
   kindHint,
-  kindName,
   kindPill,
   purposeOf,
   EXPLORE_KINDS,
@@ -119,6 +118,7 @@ import {
   STUDIO_KINDS,
   type StudioKind,
 } from './postKinds';
+import { kindNameOf as kindName } from '../pulse/kindNames';
 import { offerHomePrompt } from '@/components/reinvented/HomePrompt';
 import './studio.css';
 
@@ -3489,7 +3489,7 @@ export default function Studio({
                             {kindName(postKind)}
                             <button
                               type="button"
-                              aria-label={`Keep it a Moment, not a ${kindName(postKind).toLowerCase()}`}
+                              aria-label={`Keep it a Moment, not ${postKind === 'event' || postKind === 'local_update' ? 'an' : 'a'} ${kindName(postKind).toLowerCase()}`}
                               disabled={!!busy}
                               onClick={() => setKind(null)}
                             >
@@ -3536,7 +3536,7 @@ export default function Studio({
                                 setKindMenu(false);
                               }}
                             >
-                              <strong>{k.name}</strong>
+                              <strong>{kindName(k.kind)}</strong>
                               <span>{k.hint}</span>
                             </button>
                           ))}

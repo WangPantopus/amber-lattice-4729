@@ -1962,6 +1962,11 @@
   background: #ccfbf1;
   color: #115e59;
 }
+/* A kind with no colour of its own: a Post, an Update, a Visitor guide, a story's topic. */
+.rp-status[data-tone='plain'] {
+  background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
+  color: var(--rp-ink);
+}
 .rp-post .rp-place-button {
   color: var(--rp-brand);
 }
@@ -2195,6 +2200,9 @@
   background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
   font-size: 11px;
   font-weight: 700;
+}
+.rp-atlas-post-picture[data-kind] {
+  color: var(--rp-muted);
 }
 .rp-atlas-post-picture img {
   width: 100%;

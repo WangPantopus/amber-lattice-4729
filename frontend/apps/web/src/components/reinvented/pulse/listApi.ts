@@ -18,8 +18,8 @@ export const CHIP_WORDS: Record<Chip, string> = {
   posts: 'Posts',
   learn: 'Learn',
   spots: 'Spots',
-  ask: 'Ask',
-  plans: 'Plans',
+  ask: 'Questions',
+  plans: 'Events & plans',
   sports: 'Sports',
 };
 export const isChip = (v: unknown): v is Chip => typeof v === 'string' && (CHIPS as readonly string[]).includes(v);
