@@ -61,7 +61,7 @@ private struct PlanFormPreviewSplit {
 
     init?(width: CGFloat, hinge: PlaceHinge?, typeSize: DynamicTypeSize) {
         guard WideLayout.splits(width: width, dynamicTypeSize: typeSize) else { return nil }
-        let narrowest = WideLayout.columnMinimum(hinge: hinge)
+        let narrowest = WideLayout.minimumColumn
         if let hinge, hinge.minX >= narrowest, width - hinge.maxX >= narrowest {
             form = hinge.minX
             preview = width - hinge.minX

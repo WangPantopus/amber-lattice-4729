@@ -139,7 +139,7 @@ struct PlanPageSections<Content: View>: View {
 
     var body: some View {
         let allowed = WideLayout.isBigScreen && !typeSize.isAccessibilitySize
-        // Beside the fold a column is a phone's width at every text size, as `WideLayout.columnMinimum(hinge:)`.
+        // Beside the fold a column is a phone's width at every text size.
         let minimum = hinge == nil ? column * max(1, textScale) : column
         PlaceColumnsLayout(
             splits: allowed,
