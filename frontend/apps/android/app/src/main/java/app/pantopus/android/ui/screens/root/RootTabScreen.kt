@@ -11411,7 +11411,12 @@ private fun BusinessModeTab(
     onOpenTab: (BusinessTab, BusinessSub?) -> Unit,
 ) {
     val businessId = entry.arguments?.getString(ChildRoutes.BUSINESS_OWNER_ID_KEY).orEmpty()
-    val subs = tab.subs(access)
+    // Registers stay away where the server doesn't know them. Asked each time Catalog opens, so they come once it does.
+    val registers: PosReturnViewModel = hiltViewModel()
+    val withoutRegisters by registers.without.collectAsStateWithLifecycle()
+    val subs = tab.subs(access).filter { it != BusinessSub.Registers || businessId !in withoutRegisters }
+    val asksRegisters = BusinessSub.Registers in tab.subs(access)
+    LaunchedEffect(businessId, asksRegisters) { if (asksRegisters) registers.look(businessId) }
     var picked by rememberSaveable { mutableStateOf(entry.arguments?.getString(ChildRoutes.BIZ_SUB_KEY)) }
     val sub = BusinessSub.of(tab, picked)?.takeIf { it in subs } ?: subs.firstOrNull()
     val home: () -> Unit = { onOpenTab(BusinessTab.Home, null) }

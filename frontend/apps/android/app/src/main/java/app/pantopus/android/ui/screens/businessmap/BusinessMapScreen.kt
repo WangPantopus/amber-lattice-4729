@@ -280,7 +280,8 @@ fun BusinessMapScreen(
             runCatching { camera.animate(update, FLY_MS) }
         }
     }
-    var height by rememberSaveable { mutableStateOf(ReinventedHeight.Map) }
+    // Opened on one place's card, the sheet starts at half, so the map puts that place in the middle of what shows over it.
+    var height by rememberSaveable { mutableStateOf(if (state.card == null) ReinventedHeight.Map else ReinventedHeight.Middle) }
     // A pin opens its card in the sheet: up from peek to half, so the card is seen.
     LaunchedEffect(state.card?.pin?.key) { if (state.card != null && height == ReinventedHeight.Map) height = ReinventedHeight.Middle }
     val focusManager = LocalFocusManager.current

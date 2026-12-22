@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -196,7 +198,7 @@ private fun ShopPage(
 ) {
     Scaffold(
         containerColor = PantopusColors.appBg,
-        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal),
     ) { padding ->
         ScrollAwayHeaderLayout(
             header = {
@@ -231,6 +233,8 @@ private fun ShopPage(
             },
         ) { top ->
             val list = rememberLazyListState()
+            // The list runs down to the bottom bar; its last row still stops above the phone's own strip when the bar is away.
+            val under = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             ScrollAwayHeaderPage(list)
             PullToRefreshUnderHeader(
                 isRefreshing = state.refreshing,
@@ -241,7 +245,7 @@ private fun ShopPage(
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize().testTag("orderBookShop.list"),
-                    contentPadding = PaddingValues(top = top + Spacing.s3, bottom = Spacing.s10),
+                    contentPadding = PaddingValues(top = top + Spacing.s3, bottom = Spacing.s10 + under),
                     verticalArrangement = Arrangement.spacedBy(Spacing.s2),
                     content = content,
                 )
