@@ -41,7 +41,7 @@ struct HolidayCardCollectionPage: View {
         let columnFold = fold.map { PlaceHinge(minX: $0.minX - margin, maxX: $0.maxX - margin) }
         let (inset, columns) = widePage
             ? HolidayCardPad.grid(in: column, fold: columnFold)
-            : (0, Self.gridItems(Self.columns(column: column, screen: width)))
+            : (inset: 0, columns: Self.gridItems(Self.columns(column: column, screen: width)))
         ScrollViewReader { scroller in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.s0, pinnedViews: [.sectionHeaders]) {
