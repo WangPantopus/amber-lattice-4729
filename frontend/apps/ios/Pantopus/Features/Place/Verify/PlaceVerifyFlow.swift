@@ -164,6 +164,9 @@ struct PlaceVerifySheet: View {
                 todaySheet
             }
         }
+        // In here, not on the sheet's callers: it draws the sheet anew where an iPad window gets narrow or wide, and the
+        // way picked is kept outside it.
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         .task(id: homeId) { await loadFastOptions() }
     }
 

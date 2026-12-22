@@ -184,6 +184,8 @@ struct RootTabBar: View {
         }
         .padding(.horizontal, 2)
         .padding(.top, 6)
+        // On a wide screen the tabs keep together in its middle, as the floating bar's do.
+        .frame(maxWidth: Self.capsuleMaxWidth(tabs: tabs.count))
         .frame(maxWidth: .infinity)
         .frame(height: Self.height, alignment: .top)
         .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))

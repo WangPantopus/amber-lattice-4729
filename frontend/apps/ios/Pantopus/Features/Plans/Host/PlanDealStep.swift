@@ -19,13 +19,14 @@ struct PlanDealStepScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             PlanNavBar(title: "A deal for this plan", leading: .back, trailing: step, onLeading: onBack)
-            // On a big screen the plan as guests will see it sits beside the deal, as on the details step.
-            PlanFormBesidePreview(model: model) {
+            // On a big screen the plan as guests will see it sits beside the deal, as on the details step, with what they
+            // will read of the deal.
+            PlanFormBesidePreview(model: model, deal: model.deal) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s6) {
                         planLine
                         PlanDealForm(draft: model.deal, spots: model.spots, start: model.start, offer: model.dealOffer)
-                        PlanDealGuestsRead(draft: model.deal)
+                        PlanDealGuestsReadUnderForm(draft: model.deal)
                     }
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s2)
@@ -96,6 +97,16 @@ struct PlanDealStepScreen: View {
         let deal = model.deal.input(start: model.start)
         let encoded = (try? JSONEncoder().encode(deal)).flatMap { String(data: $0, encoding: .utf8) } ?? "none"
         return "\(encoded)|\(model.spots)|\(model.start.timeIntervalSince1970)|\(model.dealPriceCents ?? 0)|\(model.dealOnBill)"
+    }
+}
+
+/// "Guests will read" under the form, where the preview isn't beside it.
+private struct PlanDealGuestsReadUnderForm: View {
+    let draft: PlanDealDraft
+    @Environment(\.planPreviewIsBeside) private var previewIsBeside
+
+    var body: some View {
+        if !previewIsBeside { PlanDealGuestsRead(draft: draft) }
     }
 }
 

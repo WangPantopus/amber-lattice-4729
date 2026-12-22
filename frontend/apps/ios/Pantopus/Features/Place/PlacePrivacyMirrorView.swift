@@ -121,7 +121,7 @@ struct PlacePrivacyMirrorView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .refreshable { await viewModel.refresh() }
-        .readableColumnWidens(from: hasColumns ? PlaceColumnsSplit.minimumScreenWidth : .infinity)
+        .placeColumnsWiden(hasColumns)
         .accessibilityIdentifier("place.privacyMirror.screen")
     }
 

@@ -1053,7 +1053,6 @@ public struct HubTabRoot: View {
                     path.append(.waitingRoom(homeId: home.homeId))
                 }
             )
-            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         }
         .findPeopleSheet(isPresented: $showFindPeople)
         // The side menu is `RootTabView`'s, over every tab: its choices
@@ -2230,6 +2229,7 @@ public struct HubTabRoot: View {
                             .guidanceAnchor(.tipMenu)
                     }
                     .accessibilityLabel("Menu")
+                    .accessibilityHint(rootTabs.menuHint)
                     .accessibilityIdentifier("place.menu")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {

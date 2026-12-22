@@ -40,13 +40,13 @@ struct NeighborMessageComposeView: View {
             switch viewModel.state {
             case .loading:
                 ComposeSkeleton()
-                    .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+                    .placeColumnsWiden()
             case let .error(message):
                 ErrorState(message: message) { await viewModel.load() }
             case .loaded:
                 composer
                     // Two columns take the window: a side of the open Duo's fold each.
-                    .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+                    .placeColumnsWiden()
             }
         }
     }
@@ -55,7 +55,8 @@ struct NeighborMessageComposeView: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 // One column on a phone; where two fit (an iPad's column), who and which note on the left, how it
-                // arrives and the safety card on the right, so the preview stays in view while a note is picked.
+                // arrives and the safety card on the right, moving down with the page: the preview stays in view while
+                // a note is picked.
                 PlaceColumns {
                     VStack(alignment: .leading, spacing: 0) {
                         PlaceDetailSectionLabel(text: "To")
@@ -92,8 +93,10 @@ struct NeighborMessageComposeView: View {
                         PlaceDetailSectionLabel(text: "Good to know")
                         SafetyCard()
                     }
+                    .modifier(PlanSectionStaysInView(stays: true))
                     .placeColumn(.trailing, order: 1)
                 }
+                .coordinateSpace(.named(PlanSectionStaysInView.page))
                 .padding(.horizontal, 16)
                 .padding(.bottom, viewModel.sendError == nil ? 132 : 220)
             }

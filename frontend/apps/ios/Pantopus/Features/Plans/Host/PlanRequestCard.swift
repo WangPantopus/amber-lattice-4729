@@ -93,7 +93,6 @@ struct PlanRequestCard: View {
         }
     }
 
-    /// "About 1 mi away · joined 2 plans · 1 mutual connection".
     /// Who is asking: photo, name, verified, the facts and their party.
     private var who: some View {
         HStack(spacing: Spacing.s3) {
@@ -115,6 +114,7 @@ struct PlanRequestCard: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// "About 1 mi away · joined 2 plans · 1 mutual connection".
     private var facts: String {
         var parts: [String] = []
         if let distance = PlanFormat.distance(request.user.distanceBand) {

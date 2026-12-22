@@ -321,6 +321,8 @@ struct PlanChecksRow: View {
             .monospacedDigit()
             .foregroundStyle(Theme.Color.appTextStrong)
             .multilineTextAlignment(.trailing)
+            // An amount gets smaller where it doesn't fit; only words go on to another line.
+            .lineLimit(text?.contains(" ") == true ? nil : 1)
             .minimumScaleFactor(0.8)
     }
 

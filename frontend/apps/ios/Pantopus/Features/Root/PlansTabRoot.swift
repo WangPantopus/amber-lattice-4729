@@ -182,6 +182,9 @@ public struct PlansTabRoot: View {
                 askTopic = nil
             }
         }
+        .onChange(of: rootTabs.reselection?.id) { _, _ in
+            if rootTabs.reselection?.tab == .plans { closePages() }
+        }
         .onChange(of: rootTabs.selected) { _, selected in
             // Another tab (a link's, Messages): the plan a new account opened on stays here as any plan would.
             if selected != .plans { PlanFirstOpen.shared.forget() }
@@ -400,6 +403,16 @@ public struct PlansTabRoot: View {
         if let request = AppScenes.shared.waiting(plans.pendingHost, in: rootTabs.sceneID) {
             plans.pendingHost = nil
             hostRequest = request
+        }
+    }
+}
+
+private extension PlansTabRoot {
+    /// The tab tapped again goes back to its first screen, so the pages opened beside it go too.
+    func closePages() {
+        guard pages.isOpen else { return }
+        leavingChanges(for: plansPath, keeping: nil) {
+            withAnimation(pages.hasRoom ? nil : PlansListStow.animation) { pages.close() }
         }
     }
 }

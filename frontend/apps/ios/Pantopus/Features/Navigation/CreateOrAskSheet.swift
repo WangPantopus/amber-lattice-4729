@@ -172,6 +172,21 @@ struct CreateOrAskSheet: View {
     }
 }
 
+extension CreateOrAskSheet {
+    /// Half the screen, as on every phone; on the open iPhone Duo held sideways a little more, or half of it would cut
+    /// the business line under the tiles.
+    @MainActor static var detents: Set<PresentationDetent> {
+        WideLayout.isBigScreen && !WideLayout.isPad ? [.custom(CreateOrAskDetent.self), .large] : [.medium, .large]
+    }
+}
+
+/// Half the screen, or as tall as the two rows of tiles with the business line under them (351 pt) where that is more.
+private struct CreateOrAskDetent: CustomPresentationDetent {
+    static func height(in context: Context) -> CGFloat? {
+        min(max(context.maxDetentValue / 2, 372), context.maxDetentValue)
+    }
+}
+
 // MARK: - 🔍 and + beside 💬
 
 /// 🔍 (Order, book & shop) and + (Create or ask), beside the chat button at the top right of Today and Pulse

@@ -44,6 +44,12 @@ extension RootTabModel {
         sidebarFits && !sidebarFolded
     }
 
+    /// What ☰ does where the menu is a sidebar, for VoiceOver; where it slides over, "Menu" says it all.
+    var menuHint: String {
+        guard sidebarFits else { return "" }
+        return sidebarFolded ? "Shows the menu" : "Hides the menu"
+    }
+
     /// The Business Mode tab whose sub-tabs the sidebar lists, so that tab leaves out its own strip of them: the tab on
     /// screen, or the one Messages is open over. Nil while the menu slides over or is folded away.
     var businessSidebarTab: RootTab? {
@@ -58,9 +64,10 @@ extension RootTabModel {
         return section
     }
 
-    /// The menu row whose screen is on view, or under what was opened from it, for the sidebar to light.
+    /// The menu row whose screen is on view, or under what was opened from it, for the sidebar to light: Settings and
+    /// Help at its foot too.
     func litMenuRow(of menu: NavigationDrawerViewModel) -> NavigationDrawerDestination? {
-        let rows = (menu.sections.flatMap(\.items) + menu.moreItems).map(\.destination)
+        let rows = (menu.sections.flatMap(\.items) + menu.moreItems).map(\.destination) + [.settings, .helpSupport]
         for route in (openRoutes[selected] ?? []).reversed() {
             if let row = rows.first(where: { HubTabRoot.route(forDrawer: $0, context: menu.context) == route }) { return row }
         }
@@ -139,11 +146,12 @@ struct RootSideMenuHost<Sidebar: View, Menu: View>: ViewModifier {
     let model: RootTabModel
     @ViewBuilder let sidebar: () -> Sidebar
     @ViewBuilder let menu: () -> Menu
-    /// Reads what the sidebar shows, as the menu does when it opens.
-    let readSidebar: @MainActor () -> Void
+    /// Reads what the sidebar shows, as the menu does when it opens. `appearing`: it has just come into view.
+    let readSidebar: @MainActor (_ appearing: Bool) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// The window's width.
-    @State private var width: CGFloat = 0
+    /// The window has the sidebar's width. Not the width itself: a window being resized would draw the menu anew at
+    /// every step of it.
+    @State private var isWide = false
     /// The sidebar's last read.
     @State private var lastRead = Date.distantPast
 
@@ -151,7 +159,8 @@ struct RootSideMenuHost<Sidebar: View, Menu: View>: ViewModifier {
     /// (951 pt) never has the room, so folding it builds no tab again.
     func body(content: Content) -> some View {
         if WideLayout.isPad {
-            let fits = WideLayout.showsSidebar(width: width, dynamicTypeSize: dynamicTypeSize)
+            let fits = isWide && textFits
+            let minimum = WideLayout.sidebarMinimumWidth
             let shows = fits && !model.sidebarFolded
             TabsBesideSidebar(from: minimumWidth) { content }
                 // The sidebar's own surface behind it, for the moment it slides over its empty place.
@@ -171,9 +180,9 @@ struct RootSideMenuHost<Sidebar: View, Menu: View>: ViewModifier {
                     .animation(.easeOut(duration: 0.22), value: model.sidebarFolded)
                 }
                 .overlay { if !fits { menu() } }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .onGeometryChange(for: Bool.self) { $0.size.width >= minimum } action: { isWide = $0 }
                 .onChange(of: fits, initial: true) { _, fits in model.sidebarFits = fits }
-                .task(id: shows) { if shows { read() } }
+                .task(id: shows) { if shows { read(appearing: true) } }
                 // Never opened, it reads when what a row or a tab opened has closed (a home added, a bill paid), and on
                 // another tab once a minute has gone by.
                 .onChange(of: SidebarMoment(tab: model.selected, opened: model.openRoutes[model.selected]?.first)) { old, new in
@@ -187,15 +196,19 @@ struct RootSideMenuHost<Sidebar: View, Menu: View>: ViewModifier {
         }
     }
 
-    private func read() {
+    private func read(appearing: Bool = false) {
         lastRead = Date()
-        readSidebar()
+        readSidebar(appearing)
+    }
+
+    /// A sidebar shows at this text size, in a window with the room for it.
+    private var textFits: Bool {
+        WideLayout.showsSidebar(width: .greatestFiniteMagnitude, dynamicTypeSize: dynamicTypeSize)
     }
 
     /// The narrowest window with the sidebar in it; nil while it is folded away, and at the text sizes without one.
     private var minimumWidth: CGFloat? {
-        let widest = WideLayout.showsSidebar(width: .greatestFiniteMagnitude, dynamicTypeSize: dynamicTypeSize)
-        return widest && !model.sidebarFolded ? WideLayout.sidebarMinimumWidth : nil
+        textFits && !model.sidebarFolded ? WideLayout.sidebarMinimumWidth : nil
     }
 }
 

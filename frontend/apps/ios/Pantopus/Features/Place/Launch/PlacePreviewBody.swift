@@ -66,7 +66,7 @@ struct PlacePreviewBody: View {
         .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // The facts' two columns, and the wall beside them, take the window; the address before them stays in the column.
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         .sheet(item: $reading) { request in
             PlaceReadingSheet(
                 request: request,

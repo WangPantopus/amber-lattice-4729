@@ -528,8 +528,6 @@ extension PlaceLaunchView {
                     }
                 }
             }
-            // Under the privacy line in one column, as before; level with the form's top beside it.
-            .modifier(PlaceColumnGap(oneColumn: 16 + Spacing.s2, twoColumns: 0))
             .placeColumn(.trailing, order: 1)
         }
     }
@@ -543,6 +541,11 @@ private struct PlaceLaunchExample<Content: View>: View {
     @Environment(\.placeColumnsSplit) private var split
 
     var body: some View {
-        if split || !hidesInOneColumn { content() }
+        if split || !hidesInOneColumn {
+            content()
+                // Under the privacy line in one column, as before; level with the form's top beside it. Hidden with the
+                // example, so the suggestions keep the end they had.
+                .padding(.top, split ? 0 : 16 + Spacing.s2)
+        }
     }
 }

@@ -77,6 +77,14 @@ struct TodaySkyHero: View {
         return SkyHouseSpots(size: CGSize(width: cardWidth, height: max(baseHeight, restHeight)), home: home)
     }
 
+    /// The chips stay left of the home's roof: the larger home's, and in two columns the small one's, which stands
+    /// close to them in a column as narrow as a phone. (A phone's own card without the larger home is as it was.)
+    private var chipsWidth: CGFloat? {
+        if let spots { return max(CGFloat(spots.left) - 26, 96) }
+        guard twoColumns, cardWidth > 0 else { return nil }
+        return max(cardWidth * 0.7 - CGFloat(home.leftReach) - 26, 96)
+    }
+
     private var animating: Bool {
         !reduceMotion && scenePhase == .active && onScreen && appeared
     }
@@ -128,8 +136,7 @@ struct TodaySkyHero: View {
                     reading: SkyReadingModel(now: data, note: nowNote, picked: picked, at: minute.date, calendar: calendar),
                     hours: hours.count,
                     scrub: $scrub,
-                    // The chips stay left of the larger home's roof.
-                    chipsWidth: spots.map { max(CGFloat($0.left) - 26, 96) }
+                    chipsWidth: chipsWidth
                 )
                 if picked == nil, let note, !note.bins.isEmpty, let onBins { binsButton(note, action: onBins) }
                 if picked == nil, let house = shownHouse, let spots { SkyHouseTargets(house: house, spots: spots) }
@@ -303,7 +310,7 @@ struct TodaySkyReading: View {
     let reading: SkyReadingModel
     let hours: Int
     @Binding var scrub: Int?
-    /// The house on Today: the widest the chips' rows may be (the larger home stands to their right).
+    /// The widest the chips' rows may be, where the home stands to their right.
     var chipsWidth: CGFloat?
 
     var body: some View {

@@ -34,7 +34,7 @@ struct PlanPreviewScreen: View {
                 .padding(.top, Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
-            .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+            .placeColumnsWiden()
             Button { Task { _ = await model.post() } } label: {
                 PlanButtonLabel(title: "Post plan", kind: .primary, isLoading: model.isPosting)
             }

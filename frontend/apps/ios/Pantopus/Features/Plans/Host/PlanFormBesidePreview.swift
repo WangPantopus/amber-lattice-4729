@@ -15,6 +15,8 @@ import SwiftUI
 
 struct PlanFormBesidePreview<Form: View, Footer: View>: View {
     let model: PlanComposerModel
+    /// The deal being made (the deal step): what guests will read of it, over the preview.
+    var deal: PlanDealDraft?
     @ViewBuilder let form: () -> Form
     /// What stays under the form while it scrolls: the step's button. Its bar runs across the window.
     @ViewBuilder let footer: () -> Footer
@@ -28,10 +30,11 @@ struct PlanFormBesidePreview<Form: View, Footer: View>: View {
             HStack(alignment: .top, spacing: 0) {
                 // In the middle of the room the preview leaves it.
                 form()
+                    .environment(\.planPreviewIsBeside, split != nil)
                     .frame(maxWidth: split?.form ?? .infinity)
                     .frame(maxWidth: .infinity)
                 if let split {
-                    PlanDetailsPreviewColumn(model: model, foldRoom: split.foldRoom)
+                    PlanDetailsPreviewColumn(model: model, deal: deal, foldRoom: split.foldRoom)
                         .frame(width: split.preview)
                 }
             }
@@ -48,6 +51,18 @@ struct PlanFormBesidePreview<Form: View, Footer: View>: View {
         .readableColumnWidens(
             from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
         )
+    }
+}
+
+private struct PlanPreviewIsBesideKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// The form has the plan's preview beside it (`PlanFormBesidePreview`), so what the preview shows isn't in the form too.
+    var planPreviewIsBeside: Bool {
+        get { self[PlanPreviewIsBesideKey.self] }
+        set { self[PlanPreviewIsBesideKey.self] = newValue }
     }
 }
 
@@ -78,12 +93,14 @@ private struct PlanFormPreviewSplit {
 /// private plan, what the people the host invites see, as the Preview step shows it.
 private struct PlanDetailsPreviewColumn: View {
     let model: PlanComposerModel
+    let deal: PlanDealDraft?
     /// Kept clear at its leading edge, beside the Duo's fold.
     let foldRoom: CGFloat
 
     var body: some View {
         ScrollView {
-            Group {
+            VStack(alignment: .leading, spacing: Spacing.s6) {
+                if let deal { PlanDealGuestsRead(draft: deal) }
                 if model.isPrivate {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
                         Text.planOverline("What the people you invite see")

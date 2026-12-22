@@ -256,7 +256,7 @@ struct PlanPastPeopleScreen: View {
             Text("Pick a plan to see who came.")
                 .planFont(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .centeredClearOfFold()
                 .accessibilityIdentifier("planPastPickOne")
         }
     }
