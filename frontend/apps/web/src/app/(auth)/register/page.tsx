@@ -30,7 +30,7 @@ import { markLeavingAuthPage, useLeavingAuthPage } from '@/lib/auth-leaving';
 import { launchFeatures } from '@/lib/featureFlags';
 import { OAUTH_ATTEMPT_UNAVAILABLE_ERROR, beginOAuthAttempt } from '@/lib/oauth-attempt';
 import { rememberPendingSignIn } from '@/lib/pending-sign-in';
-import { stampEntryIntentFromPath } from '@/lib/entryIntent';
+import { intentFromPath, stampEntryIntentFromPath } from '@/lib/entryIntent';
 import WithSearchParams, { type SearchParamsProps } from '@/components/auth/WithSearchParams';
 
 const PASSWORD_MIN_LENGTH = 12;
@@ -216,8 +216,8 @@ function RegisterContent({ searchParams }: SearchParamsProps) {
         </h1>
 
         <p className="mt-2 text-center text-sm text-app-text-secondary">
-          {/* Launch cut #1 (Beacon): the copy leaves Beacons out. */}
-          {launchFeatures.beacon ? 'Keep track of your home, join conversations, and follow Beacons.' : 'Keep track of your home and join conversations.'}
+          {/* Launch cut #1 (Beacon): the copy leaves Beacons out. Someone sent here from a card is told about the card. */}
+          {intentFromPath(redirectTo) === 'card' ? 'For cards with your own photo or voice. Your card is kept, and you go right back to it.' : launchFeatures.beacon ? 'Keep track of your home, join conversations, and follow Beacons.' : 'Keep track of your home and join conversations.'}
         </p>
       </div>
 

@@ -36,20 +36,25 @@ struct OpenedRow: Hashable {
 
 /// Where the open row was last seen: it tells a row that has left the list from one on a page not read again yet.
 private struct OpenedRowPlace {
-    /// The rows after it.
+    /// The row right before it, and the rows after it.
+    private let previous: String?
     private let next: Set<String>
     /// The tab, chip and search the rows were read for.
     let filter: [String?]
 
     init?(of id: String, in ids: [String], filter: [String?]) {
         guard let index = ids.firstIndex(of: id) else { return nil }
+        previous = index > 0 ? ids[index - 1] : nil
         next = Set(ids[(index + 1)...])
         self.filter = filter
     }
 
-    /// Whether `ids`, the same rows started over from the first page, stop before this place.
+    /// Whether `ids`, the same rows started over from the first page, stop before this place: none of the rows after it
+    /// is there, and no other row has come after the one before it.
     func isBeyond(_ ids: [String]) -> Bool {
-        next.isDisjoint(with: ids)
+        guard next.isDisjoint(with: ids) else { return false }
+        guard let previous, ids.contains(previous) else { return true }
+        return ids.last == previous
     }
 }
 
@@ -139,6 +144,10 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 )
                 .onChange(of: loadedRowIDs) { _, ids in
                     if let ids { closeOpenedRowOnceGone(from: ids) }
+                }
+                .onChange(of: rowFilter) {
+                    // From one empty tab to another the rows' ids don't change.
+                    if let ids = loadedRowIDs, ids.isEmpty { closeOpenedRowOnceGone(from: ids) }
                 }
             } else {
                 listColumn(besideTap: nil)
@@ -1240,13 +1249,27 @@ enum RowCardContext {
 /// need the Discover-hub card-stack look.
 public struct ListRowCard: View {
     private let row: RowModel
+    /// Set in a search that opens a result beside its results: this row's result does too (`SearchListShell.opensBeside`).
+    @Environment(\.searchResultOpener) private var searchResultOpener
 
     public init(row: RowModel) {
         self.row = row
     }
 
     public var body: some View {
-        RowView(row: row)
+        RowView(row: opening, isOpen: searchResultOpener?.isOpen == true)
+    }
+
+    private var opening: RowModel {
+        guard let open = searchResultOpener?.openOwn else { return row }
+        var drawn = row
+        let tap = row.onTap
+        drawn.onTap = {
+            MainActor.assumeIsolated {
+                if !open() { tap() }
+            }
+        }
+        return drawn
     }
 }
 

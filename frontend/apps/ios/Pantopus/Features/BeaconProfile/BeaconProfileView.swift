@@ -17,6 +17,8 @@ import SwiftUI
 @MainActor
 public struct BeaconProfileView: View {
     @State private var viewModel: BeaconProfileViewModel
+    /// The list this page is open beside, on a big screen: it reads its rows again when the follow changes here.
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor @Sendable () -> Void
     private let onEditPersona: @MainActor @Sendable (String) -> Void
     private let onComposeBroadcast: @MainActor @Sendable (String) -> Void
@@ -62,7 +64,10 @@ public struct BeaconProfileView: View {
             ),
             onDismiss: {
                 viewModel.clearHandshakeTier()
-                Task { await viewModel.refresh() }
+                Task {
+                    await viewModel.refresh()
+                    besideList?.itemChanged()
+                }
             },
             content: {
                 PrivacyHandshakeWizardView(
@@ -76,10 +81,11 @@ public struct BeaconProfileView: View {
                         }
                     }
                 )
+                .sheetLeavesScreenColumn()
             }
         )
         .accessibilityIdentifier("beaconProfile")
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarHiddenUnlessBesideList()
         .task { await viewModel.load() }
     }
 
@@ -226,7 +232,10 @@ public struct BeaconProfileView: View {
                 BeaconHeaderPrimaryButton(title: "Requested", icon: .check, isProminent: false) {}
             case .active:
                 BeaconHeaderPrimaryButton(title: "Following", icon: .check, isProminent: false) {
-                    Task { await viewModel.unfollow() }
+                    Task {
+                        await viewModel.unfollow()
+                        besideList?.itemChanged()
+                    }
                 }
             }
         }

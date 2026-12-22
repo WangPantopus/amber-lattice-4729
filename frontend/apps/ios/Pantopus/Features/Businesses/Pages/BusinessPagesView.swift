@@ -26,6 +26,8 @@ public struct BusinessPagesView: View {
     @State private var viewModel: BusinessPagesViewModel
     /// The page open beside the list, on a big screen. Elsewhere the host pushes it (`onOpenPage`).
     @State private var form = BesideForm<OpenPage>()
+    /// Back was tapped with a new page's name half typed.
+    @State private var asksAboutNewPage = false
     /// The list has its column beside the open page.
     @State private var isBeside = false
     /// The open page is being saved or published: it stays, and the list waits, until that is done.
@@ -79,7 +81,7 @@ public struct BusinessPagesView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { if canMove(), form.canLeave() { onBack() } } label: {
+                Button { goBack() } label: {
                     Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                 }
                 .accessibilityLabel("Back")
@@ -101,6 +103,7 @@ public struct BusinessPagesView: View {
         }
         .task { await viewModel.load() }
         .asksBeforeDiscarding($form, replacesBack: false, leave: onBack)
+        .discardQuestion(isPresented: $asksAboutNewPage, discard: onBack)
         .onChange(of: viewModel.state) { _, _ in
             // Removed somewhere else, with nothing changed here to lose.
             if let open = form.item, !form.hasChanges, isGone(open) { form.close() }
@@ -135,11 +138,6 @@ public struct BusinessPagesView: View {
         .accessibilityIdentifier("businessPages.screen")
         // On a big screen the menu is one tap away: it asks before a page being named is dropped.
         .swipeBackDisabled(WideLayout.isBigScreen && isNamingPage)
-    }
-
-    /// The Add page form is open with something typed in it.
-    private var isNamingPage: Bool {
-        viewModel.showsAddForm && !(viewModel.draftTitle.isEmpty && viewModel.draftSlug.isEmpty)
     }
 
     /// The list, as the whole screen or in its column.
@@ -411,6 +409,21 @@ private extension BusinessPagesView {
                 .padding(Spacing.s6)
                 .accessibilityIdentifier("businessPages.besidePlaceholder")
         }
+    }
+
+    /// Back asks first about the page open beside the list, then about one being named.
+    func goBack() {
+        guard canMove(), form.canLeave() else { return }
+        if WideLayout.isBigScreen, isNamingPage {
+            asksAboutNewPage = true
+        } else {
+            onBack()
+        }
+    }
+
+    /// The Add page form is open with something typed in it.
+    var isNamingPage: Bool {
+        viewModel.showsAddForm && !(viewModel.draftTitle.isEmpty && viewModel.draftSlug.isEmpty)
     }
 
     func open(_ row: BusinessPageRow, beside: Bool) {
