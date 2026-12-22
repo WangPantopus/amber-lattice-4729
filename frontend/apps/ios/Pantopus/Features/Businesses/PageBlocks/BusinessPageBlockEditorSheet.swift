@@ -157,6 +157,7 @@ public struct BusinessPageBlockEditorSheet: View {
         .accessibilityIdentifier("businessPageBlocks.editor")
         // Cancel drops the changes without asking, so Esc is Cancel only while there are none.
         .closesOnEscape("Cancel", enabled: draft == first, perform: onClose)
+        .keepsTypedWords(draft != first)
         .sendsOnCommandReturn("Done") { onSave(draft) }
         .presentationSizingPageOnIPad()
     }

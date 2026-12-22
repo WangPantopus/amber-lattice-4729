@@ -81,7 +81,7 @@ struct DispatchNeedSheet: View {
         .quoteCardHeight(path.isEmpty ? height : Self.openedHeight)
         // Page-wide on an iPad and only as tall as the step. Phones keep their sheet.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
-        .interactiveDismissDisabled(model.step == .drafted || model.isSending)
+        .keepsTypedWords(!closesFreely, isBusy: model.step == .drafted || model.isSending)
         .accessibilityIdentifier("dispatch.need")
         .closesOnEscape(isSent ? "Done" : "Cancel", enabled: path.isEmpty && closesFreely, perform: onClose)
         // One key for every step, so held down it can't go on from one to the next.

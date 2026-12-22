@@ -70,6 +70,7 @@ struct BusinessCatalogCategoriesView: View {
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("businessCatalog.categoriesSheet")
+        .keepsTypedWords(!newName.isEmpty)
         .closesOnEscape(enabled: newName.isEmpty, perform: onClose)
         .sendsOnCommandReturn("Add", enabled: validName(newName), isSending: isSaving, perform: add)
         .alert("Rename category", isPresented: renamePresented, presenting: renameTarget) { category in

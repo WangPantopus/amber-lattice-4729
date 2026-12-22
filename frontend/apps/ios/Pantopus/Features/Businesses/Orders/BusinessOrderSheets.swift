@@ -97,7 +97,7 @@ struct BusinessOrderDeclineSheet: View {
             }
         }
         .onAppear { if items.count == 1, let only = items.first?.catalogItemId { soldOut = [only] } }
-        .interactiveDismissDisabled(isSending)
+        .keepsTypedWords(!note.isEmpty, isBusy: isSending)
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
         .dismissesKeyboardOnTapOutside()
@@ -210,7 +210,7 @@ struct BusinessOrderRefundSheet: View {
         // Another amount is another refund.
         .onChange(of: isPart) { _, _ in requestId = UUID().uuidString.lowercased() }
         .onChange(of: amount) { _, _ in requestId = UUID().uuidString.lowercased() }
-        .interactiveDismissDisabled(isSending)
+        .keepsTypedWords(!amount.isEmpty || !note.isEmpty, isBusy: isSending)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.refundSheet")
         .closesOnEscape("Cancel", enabled: !isSending && amount.isEmpty && note.isEmpty) { dismiss() }

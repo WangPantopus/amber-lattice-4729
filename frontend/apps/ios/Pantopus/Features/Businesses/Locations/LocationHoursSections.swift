@@ -276,7 +276,7 @@ struct HolidayHoursSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isSaving) }
             }
         }
-        .interactiveDismissDisabled(isSaving)
+        .keepsTypedWords(!isUntouched, isBusy: isSaving)
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("holidaySheet")

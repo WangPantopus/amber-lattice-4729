@@ -134,6 +134,7 @@ struct BusinessCustomerHistorySheet: View {
             }
             // Done drops a note being written without asking, so Esc is Done only while nothing waits to be saved.
             .closesOnEscape("Done", enabled: !holdsTyping) { dismiss() }
+            .keepsTypedWords(holdsTyping)
         }
     }
 
