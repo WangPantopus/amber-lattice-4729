@@ -77,7 +77,7 @@ internal val PULSE_STARTER_PROMPTS =
         PulseStarterPrompt("whats-around", "What's around", "What's around", PantopusIcon.Sparkles),
         PulseStarterPrompt("this-weekend", "This weekend", "What's happening this weekend?", PantopusIcon.Calendar),
         PulseStarterPrompt("food-coffee", "Food & coffee", "Best coffee and food nearby", PantopusIcon.Store),
-        PulseStarterPrompt("lost-found", "Lost & found", "Lost and found", PantopusIcon.Search),
+        PulseStarterPrompt("lost-found", "Lost and found", "Lost and found", PantopusIcon.Search),
     )
 
 /** Callbacks for picking rows from unified Pulse autocomplete. */

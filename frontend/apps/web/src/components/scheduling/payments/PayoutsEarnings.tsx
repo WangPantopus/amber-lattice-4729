@@ -8,7 +8,7 @@
 // "processing/pending" — never as cleared. Business violet accent.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import {
   AlertCircle,
   ArrowDownToLine,

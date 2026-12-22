@@ -143,7 +143,8 @@ final class YourDayModel {
             putAway()
             return
         }
-        await YourDayReminder.arm()
+        // The card doesn't wait for it: iOS can be slow to answer.
+        Task { await YourDayReminder.arm() }
         switch phase {
         case .posting, .reading: return
         default: break

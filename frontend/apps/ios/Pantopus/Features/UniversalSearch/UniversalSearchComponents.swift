@@ -100,6 +100,7 @@ struct UniversalSearchRow: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s3)
         .contentShape(Rectangle())
+        .pointerRowHover()
     }
 
     @ViewBuilder private var leading: some View {
@@ -146,6 +147,7 @@ struct UniversalSearchNotice: View {
                 Text("Retry")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
         }
@@ -187,6 +189,7 @@ struct UniversalSearchBrowseNearbyCard: View {
                     .stroke(Theme.Color.primary200, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("universalSearchBrowseNearbyBusinesses")
