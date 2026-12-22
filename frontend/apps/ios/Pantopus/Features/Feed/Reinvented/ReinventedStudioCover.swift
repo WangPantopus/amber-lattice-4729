@@ -133,6 +133,10 @@ struct ReinventedStudioCover: ViewModifier {
                         )
                     }
             }
+            // A Moment that waited under the Studio in the window over the map, and came here as the screen narrowed.
+            .onChange(of: presenter.composing == nil) { _, closed in
+                if closed { viewer.watching?.isUnderStudio = false }
+            }
     }
 
     private var watching: Binding<MomentsWatchSession?> {
