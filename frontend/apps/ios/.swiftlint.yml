@@ -81,4 +81,31 @@ cyclomatic_complexity:
   warning: 12
   error: 20
 
+# Big screens (iPad and the open iPhone Duo): the helpers to use instead are in frontend/apps/ios/CLAUDE.md, "Big screens".
+custom_rules:
+  raw_presentation_detents:
+    name: "Raw presentation detents"
+    included: 'Pantopus/Features/.*\.swift'
+    # A full-height sheet that is page-sized on an iPad is right as it is.
+    regex: '\.presentationDetents\((?!\[\.large\]\)\s*(//[^\n]*\s*)*\.presentationSizingPageOnIPad)'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Use presentationDetentsFittingContentOnIPad([...]): a card sized to its content on an iPad, the same detents on phones."
+    severity: warning
+  device_check_in_features:
+    name: "Device check in Features"
+    included: 'Pantopus/Features/.*\.swift'
+    # Which ways up the app may turn is asked of the window's device, not of a layout.
+    excluded: 'Pantopus/Features/Mailbox/HolidayCards/Table/CardTableOrientation\.swift'
+    regex: '\buserInterfaceIdiom\b|\bUIScreen\.main\b|\bUIDevice\.current\.model\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Lay out by the window's width and the Duo's fold (WideLayout, ReadableColumn), not by the device."
+    severity: warning
+  raw_inspector:
+    name: "Raw inspector"
+    included: 'Pantopus/Features/.*\.swift'
+    regex: '\.inspector\('
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Use panelBesideOrSheet(isPresented:idealWidth:panel:): .inspector laid its screen out without end and froze the app at launch."
+    severity: warning
+
 reporter: "xcode"
