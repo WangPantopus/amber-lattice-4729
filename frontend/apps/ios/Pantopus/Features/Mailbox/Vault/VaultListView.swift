@@ -63,10 +63,11 @@ struct VaultListView: View {
 }
 
 extension VaultListView {
-    /// The folders' column where the saved items have the piece picked in them beside them.
+    /// The folders' column where the saved items have the piece picked in them beside them: a sidebar's.
     private static let foldersBesideTwo: CGFloat = 300
-    /// The narrowest window with all three: a phone's width for the list and more for the piece.
-    private static let threeColumns: CGFloat = 1180
+    /// The narrowest window with all three (an iPad mini sideways: the list 360 pt, the piece 470). In a narrower one the
+    /// folders' wider column leaves the list less than it needs to open anything beside itself.
+    private static let threeColumns: CGFloat = 1080
 
     /// A list's column, on the open Duo up to the fold; narrower where the piece picked shows too.
     private var foldersWidth: CGFloat {
