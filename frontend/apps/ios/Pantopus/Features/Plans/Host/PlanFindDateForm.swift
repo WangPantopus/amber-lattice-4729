@@ -153,7 +153,7 @@ private struct PlanAddTimeSheet: View {
         }
         .background(Theme.Color.appBg)
         .keepsTypedWords(isChanged)
-        .planSheetDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
         .onChange(of: start) { old, new in end = end.addingTimeInterval(new.timeIntervalSince(old)) }
     }
 

@@ -11,7 +11,12 @@
 //  is taller than the window). A card in the middle of the window isn't dragged
 //  down from an edge, so it shows no drag handle. In a narrow iPad window
 //  sheets are phone sheets again, so they keep their detents and handle there,
-//  as iPhones (the iPhone Duo included) always do.
+//  as iPhones and the closed iPhone Duo always do.
+//
+//  The open Duo keeps the sheet along the bottom and its handle, but a phone's
+//  heights don't suit it either: held sideways the half-screen one cut a form
+//  off, and upright the full one stood half empty over a short form. There the
+//  sheet is as tall as what it holds, and can be pulled up.
 //
 
 import SwiftUI
@@ -19,7 +24,8 @@ import UIKit
 
 public extension View {
     /// In place of `presentationDetents(_:)` and `presentationDragIndicator(_:)` on a sheet: in a regular-width iPad
-    /// window the sheet is sized to its content, with no drag handle; elsewhere it keeps `detents` and `dragIndicator`.
+    /// window the sheet is sized to its content, with no drag handle; on the open iPhone Duo a sheet of the system's own
+    /// heights (`.medium`, `.large`) is as tall as its content; elsewhere it keeps `detents` and `dragIndicator`.
     /// A `NavigationStack`, `List` or `Form` has no height of its own, so a sheet of one collapses there: give it
     /// `.frame(idealHeight:)`. Heights or a size set on the content itself win over these: set them here.
     func presentationDetentsFittingContentOnIPad(
@@ -166,6 +172,8 @@ private struct SheetFitsContentOnIPad: ViewModifier {
     /// becomes a phone sheet): reading them makes the choice below again.
     @Environment(\.horizontalSizeClass) private var sheetWidthClass
     @State private var wasCard: Bool?
+    /// On a Duo: what the content needs at the sheet's width; 0 until it is measured.
+    @State private var ownHeight: CGFloat = 0
 
     func body(content: Content) -> some View {
         let rules = SheetRules(
@@ -187,6 +195,18 @@ private struct SheetFitsContentOnIPad: ViewModifier {
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
                     wasCard = Self.fitsContent(sheetWidthClass, wasCard, in: sceneID)
                 }
+        } else if WideLayout.mayBeBigScreen, selection == nil, let detents, detents.isSubset(of: [.medium, .large]) {
+            // Measured closed too, so the sheet has its height at once when the Duo opens.
+            SheetOwnHeight {
+                Color.clear
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { ownHeight = $0 }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                content
+            }
+            .sheetLeavesScreenColumn()
+            .presentationDetents(WideLayout.isBigScreen && ownHeight > 0 ? [.height(ownHeight), .large] : detents)
+            .presentationDragIndicator(dragIndicator)
         } else {
             // They never change here.
             content
@@ -203,5 +223,20 @@ private struct SheetFitsContentOnIPad: ViewModifier {
         guard #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad else { return false }
         let scene = sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
         return scene?.traitCollection.horizontalSizeClass != .compact
+    }
+}
+
+/// Its last view as it would stand by itself, and behind it the first, given the height the last one has of its own at this
+/// width: what a scroll view holds, and a spacer at its smallest. The sheet's height never changes that, so the two settle.
+private struct SheetOwnHeight: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        subviews.last?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        guard let measure = subviews.first, let form = subviews.last else { return }
+        let own = form.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+        measure.place(at: bounds.origin, proposal: ProposedViewSize(width: 0, height: own))
+        form.place(at: bounds.origin, proposal: proposal)
     }
 }

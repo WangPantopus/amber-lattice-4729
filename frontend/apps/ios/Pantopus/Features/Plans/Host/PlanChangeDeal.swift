@@ -54,7 +54,7 @@ struct PlanChangeDealRow: View {
                     editing = nil
                 }
                 // As tall as the deal's form on an iPad and the open Duo; the phone sheet as before.
-                .planSheetDetents([.large])
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .alert("Remove the deal?", isPresented: $asksRemove) {
                 Button("Remove", role: .destructive) { send(.remove) }
