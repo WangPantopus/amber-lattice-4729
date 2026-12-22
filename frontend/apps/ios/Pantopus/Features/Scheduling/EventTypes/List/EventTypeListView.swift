@@ -520,6 +520,7 @@ private struct EventTypeRowCard: View {
             RoundedRectangle(cornerRadius: 14).stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 14))
+        .pointerCardHover(cornerRadius: 14)
         .pantopusShadow(.sm)
         .opacity(isHidden ? 0.55 : 1)
         .contentShape(Rectangle())
@@ -823,6 +824,7 @@ private struct EventTypeOverflowMenu: View {
                 )
                 .accessibilityIdentifier("scheduling.eventTypes.overflowMenu.\(eventType.id)")
         }
+        .closesOnEscape(perform: onDismiss)
     }
 
     private var menuCard: some View {

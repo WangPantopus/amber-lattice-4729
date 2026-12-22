@@ -32,6 +32,7 @@ struct ExtrasDialog<Content: View>: View {
             card
                 .padding(.horizontal, Spacing.s5)
         }
+        .closesOnEscape(enabled: isDismissable, perform: onDismiss)
         .transition(.opacity)
     }
 

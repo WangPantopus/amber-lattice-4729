@@ -147,6 +147,7 @@ struct MessageTemplateLibraryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .cardRowKeysAndPointer(inset: 14)
         .accessibilityIdentifier("starterRow_\(starter.id)")
         .accessibilityLabel("Duplicate starter \(starter.name)")
     }
@@ -202,11 +203,12 @@ struct MessageTemplateLibraryView: View {
                 Button("Duplicate") { Task { await model.duplicate(template) } }
                 Button("Delete", role: .destructive) { model.deleteTarget = template }
             } label: {
-                Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted).frame(width: 36, height: 36)
+                Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted).frame(width: 36, height: 36).pointerHighlight()
             }
             .accessibilityLabel("More actions for \(template.name)")
         }
         .padding(.vertical, 11)
+        .cardRowKeysAndPointer(inset: 14)
         .accessibilityIdentifier("templateRow_\(template.id)")
     }
 

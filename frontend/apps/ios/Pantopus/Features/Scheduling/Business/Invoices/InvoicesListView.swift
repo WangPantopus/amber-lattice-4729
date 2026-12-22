@@ -12,6 +12,8 @@ import SwiftUI
 struct InvoicesListView: View {
     @State private var model: InvoicesListViewModel
     @Environment(\.dismiss) private var dismiss
+    /// The invoice the arrow keys are on.
+    @State private var keyedId: String?
 
     init(
         owner: SchedulingOwner,
@@ -89,6 +91,14 @@ struct InvoicesListView: View {
     }
 
     private var loadedBody: some View {
+        ScrollViewReader { proxy in
+            rows.arrowKeysMove(selection: $keyedId, through: model.sections.flatMap(\.invoices).map(\.id), scrollingWith: proxy) { id in
+                if let invoice = model.sections.flatMap(\.invoices).first(where: { $0.id == id }) { model.openInvoice(invoice) }
+            }
+        }
+    }
+
+    private var rows: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 summary
@@ -118,6 +128,8 @@ struct InvoicesListView: View {
                                 ownerType: model.theme.title.lowercased(),
                                 isOpened: model.openedInvoiceId == invoice.id
                             ) { model.openInvoice(invoice) }
+                                .cardRowKeysAndPointer(inset: PkgRowCardInset.side, isKeyed: keyedId == invoice.id)
+                                .id(invoice.id)
                             if index < section.invoices.count - 1 { Divider().background(Theme.Color.appBorder) }
                         }
                     }

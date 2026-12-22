@@ -66,6 +66,7 @@ struct InsightsPeriodFilterSheet: View {
             applyBar
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape { dismiss() }
         .accessibilityIdentifier("scheduling.insights.filterSheet")
     }
 
@@ -93,6 +94,7 @@ struct InsightsPeriodFilterSheet: View {
                 Button(action: { dismiss() }, label: {
                     Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                         .frame(width: 32, height: 32)
+                        .pointerHighlight()
                 })
                 .accessibilityLabel("Close")
             }

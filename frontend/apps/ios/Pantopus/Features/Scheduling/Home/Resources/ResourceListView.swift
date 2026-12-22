@@ -47,6 +47,7 @@ struct ResourceListView: View {
                         .background(Theme.Color.homeSolid)
                         .clipShape(Circle())
                         .shadow(color: Theme.Color.home.opacity(0.3), radius: 8, y: 4)
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .padding(Spacing.s4)
@@ -269,6 +270,7 @@ private struct ResourceRow: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .pointerCardHover(cornerRadius: 14)
             .opacity(dim ? 0.55 : 1)
         }
         .buttonStyle(.plain)
@@ -314,6 +316,7 @@ private struct TemplateRow: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add \(template.label)")

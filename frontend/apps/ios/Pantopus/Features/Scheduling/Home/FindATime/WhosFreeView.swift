@@ -153,6 +153,7 @@ struct WhosFreeView: View {
         }
         .popover(item: $selection) { selected in
             popoverCard(selected)
+                .dismissesOnEscape()
                 .presentationCompactAdaptation(.popover)
         }
     }

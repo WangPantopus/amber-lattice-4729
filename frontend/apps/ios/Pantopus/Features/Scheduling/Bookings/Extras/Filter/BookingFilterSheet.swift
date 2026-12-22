@@ -53,6 +53,7 @@ struct BookingFilterSheet: View {
         }
         .background(Theme.Color.appSurface)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
+        .dismissesOnEscape(enabled: viewModel.searchText.isEmpty)
         .accessibilityIdentifier("scheduling.bookingFilter")
         .task(id: viewModel.filterSignature) {
             await viewModel.recountDebounced()

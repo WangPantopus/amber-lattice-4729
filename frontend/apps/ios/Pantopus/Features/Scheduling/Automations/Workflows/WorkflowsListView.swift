@@ -177,6 +177,7 @@ struct WorkflowsListView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .cardRowKeysAndPointer(inset: 13)
                 .accessibilityIdentifier("workflows.defaultRemindersCard")
             }
         }
@@ -267,6 +268,7 @@ struct WorkflowsListView: View {
             }
         }
         .padding(.vertical, 11)
+        .cardRowKeysAndPointer(inset: 13)
         .opacity(model.isGated ? 0.5 : 1)
         .accessibilityIdentifier("workflows.row.\(workflow.id)")
     }

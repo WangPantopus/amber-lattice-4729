@@ -25,6 +25,7 @@ public struct BookingPagePreviewView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             BookingPreviewBar { dismiss() }
+                .closesOnEscape { dismiss() }
             previewPill
             content
         }

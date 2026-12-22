@@ -316,6 +316,7 @@ private struct PackagePill: View {
             trailing
         }
         .padding(.vertical, 12)
+        .cardRowKeysAndPointer(inset: PkgRowCardInset.side)
         .opacity(isArchived ? 0.6 : 1)
         .contentShape(Rectangle())
         .onTapGesture { if !isArchived { onTap() } }
@@ -347,7 +348,7 @@ private struct PackagePill: View {
                 }
                 }
             } label: {
-                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted).frame(width: 32, height: 32)
+                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted).frame(width: 32, height: 32).pointerHighlight()
             }
             .accessibilityLabel("More actions for \(package.name)")
         }

@@ -60,6 +60,7 @@ struct AutoTopBar: View {
             Button { onLeading?() } label: {
                 Icon(leading == .back ? .chevronLeft : .x, size: 21, color: Theme.Color.appText)
                     .frame(width: 40, height: 40)
+                    .pointerHighlight()
             }
             .accessibilityIdentifier(leading == .back ? "automationsTopBarBack" : "automationsTopBarClose")
             .accessibilityLabel(leading == .back ? "Back" : "Close")
@@ -463,6 +464,7 @@ struct AutoSheetHeader: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextStrong)
                 }
                 .frame(width: 28, height: 28)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -594,6 +596,7 @@ struct AutoFAB: View {
             }
             .frame(width: 52, height: 52)
             .pantopusShadow(shadow)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)

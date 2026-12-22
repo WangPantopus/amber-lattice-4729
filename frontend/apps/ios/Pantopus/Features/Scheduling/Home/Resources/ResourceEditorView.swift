@@ -509,6 +509,7 @@ struct ResourceDeleteDialog: View {
             .shadow(color: Color.black.opacity(0.12), radius: 24, y: 8)
             .padding(.horizontal, Spacing.s5)
         }
+        .closesOnEscape("Keep") { isPresented = false }
         .accessibilityElement(children: .contain)
     }
 }

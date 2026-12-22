@@ -554,6 +554,7 @@ private struct SlotPickerCalendar: View {
                             .padding(.bottom, Spacing.s1)
                     }
                 }
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
