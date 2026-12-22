@@ -232,7 +232,7 @@ fun WalletScreen(
                         top()
                         app.pantopus.android.ui.components.WalletBusinessUpgradeCard(
                             onCreateBusiness = onCreateBusiness,
-                            modifier = Modifier.padding(top = Spacing.s3),
+                            modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
                         )
                     },
                 )
