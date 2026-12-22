@@ -42,8 +42,7 @@ public struct PrivacyView: View {
             })
         )
         .accessibilityIdentifier("privacySettings")
-        .defaultScrollAnchor(startsAtDelete ? .bottom : nil)
-        .modifier(ShortPageStaysOnTop())
+        .modifier(OpensAtItsEnd(isOn: startsAtDelete))
         .task {
             neighbors.onToast = { [weak viewModel] toast in viewModel?.toast = toast }
             await neighbors.load()
@@ -87,14 +86,18 @@ public struct PrivacyView: View {
     }
 }
 
-/// On a big screen the two columns may be shorter than the window: opened at its last part, the page stands at the
-/// window's top then, not at its bottom.
-private struct ShortPageStaysOnTop: ViewModifier {
+/// The page opens at its last part. Where all of it fits (two columns on an iPad) it stands at the top as always.
+private struct OpensAtItsEnd: ViewModifier {
+    let isOn: Bool
+
     func body(content: Content) -> some View {
+        // Phones: as it is.
         if #available(iOS 18.0, *), WideLayout.mayBeBigScreen {
-            content.defaultScrollAnchor(WideLayout.isBigScreen ? .top : nil, for: .alignment)
-        } else {
             content
+                .defaultScrollAnchor(isOn ? .bottom : nil)
+                .defaultScrollAnchor(isOn && WideLayout.isBigScreen ? .top : nil, for: .alignment)
+        } else {
+            content.defaultScrollAnchor(isOn && !WideLayout.isBigScreen ? .bottom : nil)
         }
     }
 }
