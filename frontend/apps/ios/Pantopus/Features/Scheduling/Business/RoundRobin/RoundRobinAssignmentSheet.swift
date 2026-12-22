@@ -149,20 +149,28 @@ struct RoundRobinAssignmentSheet: View {
 
     private func seatRow(_ pick: RoundRobinAssignmentViewModel.Pick) -> some View {
         HStack(spacing: 11) {
+            // The whole row picks someone, up to their own controls, not only the small box.
             Button { model.toggle(pick.id) } label: {
-                BizCheckbox(on: pick.checked)
-                    .pointerLift(cornerRadius: 7)
+                HStack(spacing: 11) {
+                    BizCheckbox(on: pick.checked)
+                    BizAvatar(name: pick.name, tintKey: pick.id, imageURL: pick.avatarURL, size: 34)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(pick.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Color.appText).lineLimit(1)
+                        // Design hardcodes this sub-line for every seat (roundrobin-frames.jsx
+                        // SeatRow); the member's job title is never surfaced here.
+                        Text("Uses personal availability")
+                            .font(.system(size: 10.5)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+                    }
+                    Spacer(minLength: Spacing.s2)
+                }
+                // Reaches into the row's own padding; the row stays as tall as it was.
+                .padding(.vertical, Spacing.s3)
+                .marginRowPointer()
+                .padding(.vertical, -Spacing.s3)
             }
             .buttonStyle(.plain)
-            BizAvatar(name: pick.name, tintKey: pick.id, imageURL: pick.avatarURL, size: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(pick.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Color.appText).lineLimit(1)
-                // Design hardcodes this sub-line for every seat (roundrobin-frames.jsx
-                // SeatRow); the member's job title is never surfaced here.
-                Text("Uses personal availability")
-                    .font(.system(size: 10.5)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
-            }
-            Spacer(minLength: Spacing.s2)
+            .accessibilityAddTraits(pick.checked ? .isSelected : [])
             trailing(pick)
         }
         .padding(.vertical, Spacing.s3)

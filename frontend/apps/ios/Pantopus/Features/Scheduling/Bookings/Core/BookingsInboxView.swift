@@ -206,6 +206,7 @@ struct BookingsInboxView: View {
                         .pantopusShadow(.sm)
                 }
             }
+            .contentShape(Rectangle())
             .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)

@@ -231,9 +231,11 @@ extension View {
             .padding(.horizontal, -inset)
     }
 
-    /// A row inside a card's or a sheet's margin: the pointer's tint keeps a little clear of its words.
+    /// A row inside a card's or a sheet's margin: the pointer's tint keeps a little clear of its words, and all of it takes
+    /// the click.
     func marginRowPointer() -> some View {
         padding(.horizontal, Spacing.s2)
+            .contentShape(Rectangle())
             .pointerRowHover(cornerRadius: Radii.md)
             .padding(.horizontal, -Spacing.s2)
     }
@@ -324,6 +326,7 @@ struct PkgSegmented: View {
                         .background(on ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+                        .contentShape(Rectangle())
                         .pointerCardHover(cornerRadius: 7)
                 }
                 .buttonStyle(.plain)

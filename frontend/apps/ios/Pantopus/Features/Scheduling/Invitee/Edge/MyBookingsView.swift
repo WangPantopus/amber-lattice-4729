@@ -254,6 +254,7 @@ struct MyBookingsView: View {
                 .background(isSelected ? Theme.Color.appSurface : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                 .edgeShadow(isSelected ? .sm : nil)
+                .contentShape(Rectangle())
                 .pointerCardHover(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)

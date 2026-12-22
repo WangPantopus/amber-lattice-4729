@@ -391,9 +391,9 @@ private struct DisclosureRow: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                 }
-                .contentShape(Rectangle())
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, 11)
+                .contentShape(Rectangle())
                 .pointerRowHover()
             }
             .buttonStyle(.plain)

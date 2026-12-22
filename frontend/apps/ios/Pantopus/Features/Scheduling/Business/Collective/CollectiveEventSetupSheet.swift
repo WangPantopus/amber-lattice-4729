@@ -189,18 +189,24 @@ struct CollectiveEventSetupSheet: View {
     }
 
     private func seatRow(_ pick: CollectiveEventSetupViewModel.Pick) -> some View {
-        HStack(spacing: 11) {
-            Button { model.toggle(pick.id) } label: { BizCheckbox(on: pick.checked).pointerLift(cornerRadius: 7) }
-                .buttonStyle(.plain)
-            BizAvatar(name: pick.name, tintKey: pick.id, imageURL: pick.avatarURL, size: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(pick.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Color.appText).lineLimit(1)
-                Text(pick.role ?? "Uses personal availability")
-                    .font(.system(size: 10.5)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+        // The whole row picks someone, not only the small box.
+        Button { model.toggle(pick.id) } label: {
+            HStack(spacing: 11) {
+                BizCheckbox(on: pick.checked)
+                BizAvatar(name: pick.name, tintKey: pick.id, imageURL: pick.avatarURL, size: 34)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(pick.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Color.appText).lineLimit(1)
+                    Text(pick.role ?? "Uses personal availability")
+                        .font(.system(size: 10.5)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+                }
+                Spacer(minLength: Spacing.s0)
             }
-            Spacer(minLength: Spacing.s0)
+            .padding(.vertical, Spacing.s3)
+            .marginRowPointer()
         }
-        .padding(.vertical, Spacing.s3)
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(pick.checked ? .isSelected : [])
         .opacity(pick.checked ? 1 : 0.55)
     }
 

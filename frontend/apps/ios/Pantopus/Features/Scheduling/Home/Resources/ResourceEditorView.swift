@@ -384,6 +384,7 @@ struct PhotoAddRow: View {
                         style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])
                     )
             )
+            .contentShape(Rectangle())
             .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)

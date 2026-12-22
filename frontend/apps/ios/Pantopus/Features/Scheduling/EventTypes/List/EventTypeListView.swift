@@ -903,6 +903,7 @@ private struct EventTypeOverflowMenu: View {
             .frame(maxWidth: .infinity)
             .background(isFirst ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
             .pointerCardHover(cornerRadius: 8)
         }
         .buttonStyle(.plain)

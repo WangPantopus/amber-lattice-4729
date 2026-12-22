@@ -339,6 +339,7 @@ struct AutoSegmented: View {
                         .background(on ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+                        .contentShape(Rectangle())
                         .pointerCardHover(cornerRadius: 7)
                 }
                 .buttonStyle(.plain)
