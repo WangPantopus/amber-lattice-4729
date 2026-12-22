@@ -11,7 +11,7 @@ SET LOCAL ROLE service_role;
 DO $$ BEGIN
   IF (SELECT count(*) FROM public."HomeRolePermission") <> 33
     OR (SELECT count(*) FROM public."PostCategoryTTL") <> 20
-    OR (SELECT count(*) FROM public."AddressCalendarRule") <> 106
+    OR (SELECT count(*) FROM public."AddressCalendarRule") <> 111
     OR (SELECT count(*) FROM public."CountyRadonZone") <> 3143
     OR (SELECT count(*) FROM public."HudFmr") <> 3223 THEN
     RAISE EXCEPTION 'Required static references were not installed';

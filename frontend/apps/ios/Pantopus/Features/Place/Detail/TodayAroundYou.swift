@@ -93,7 +93,8 @@ struct TodayAroundYouPage: View {
             }
         }
         .sheet(item: $opened) { story in
-            StoryBrowser(url: story.url).ignoresSafeArea()
+            // A web page: page-sized on an iPad, not a narrow form.
+            StoryBrowser(url: story.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
         // "Repost with your words" opens the composer over Today, once for the page's cards.
         .modifier(ProfilePostQuoteComposer(model: model.cards))

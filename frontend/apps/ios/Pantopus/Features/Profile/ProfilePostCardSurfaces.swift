@@ -39,6 +39,7 @@ struct ProfilePostQuoteComposer: ViewModifier {
                     onPosted: { _ in model.quoteDraft = nil }
                 )
                 .readableColumn()
+                .sheetLeavesScreenColumn()
             }
     }
 }

@@ -72,6 +72,17 @@ public struct CreatorInboxView: View {
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
+        .onChange(of: openedThread) { _, thread in viewModel.shownThreadId = thread?.threadId }
+        .overlay(alignment: .bottom) {
+            if let toast = viewModel.toast {
+                ToastView(message: toast)
+                    .padding(.bottom, Spacing.s6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityIdentifier("creatorInboxToast")
+                    .dismissToast(after: toast) { viewModel.toast = nil }
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: viewModel.toast)
         .accessibilityIdentifier("creatorInbox")
     }
 
@@ -88,7 +99,9 @@ public struct CreatorInboxView: View {
     }
 
     private func open(_ row: CreatorInboxRowContent, beside: Bool) {
-        guard beside else { return onOpenThread(row) }
+        // In a window made narrow, a thread with words not sent yet opens over the list, where they are; a pushed one
+        // starts empty.
+        guard beside || viewModel.holdsWords(threadId: row.id) else { return onOpenThread(row) }
         let thread = viewModel.threadDestination(for: row)
         openedThread = CreatorInboxOpenedThread(personaId: thread.personaId, threadId: thread.threadId)
         viewModel.threadOpenedBeside(id: row.id)
