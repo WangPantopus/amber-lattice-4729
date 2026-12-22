@@ -21,6 +21,8 @@ struct PlanSendCheckSheet: View {
     @State private var amount = ""
     @State private var noDeal = "0"
     @State private var isSending = false
+    /// When ⌘↩ last came, held or pressed.
+    @State private var lastKey = Date.distantPast
     @State private var problem: String?
 
     var body: some View {
@@ -58,7 +60,7 @@ struct PlanSendCheckSheet: View {
                 .planButton(.primary)
                 .disabled(amount.trimmingCharacters(in: .whitespaces).isEmpty || isSending)
                 .accessibilityIdentifier("planCheckSend")
-                .sendsOnCommandReturn(enabled: !amount.trimmingCharacters(in: .whitespaces).isEmpty && !isSending, perform: send)
+                .sendsOnCommandReturn(enabled: !amount.trimmingCharacters(in: .whitespaces).isEmpty, perform: sendFromKey)
                 .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
@@ -74,11 +76,19 @@ struct PlanSendCheckSheet: View {
         Task {
             if let words = await onSend(amount, noDeal) {
                 problem = words
+                isSending = false
             } else {
+                // Still sending while the sheet goes: each check is a bill of its own.
                 dismiss()
             }
-            isSending = false
         }
+    }
+
+    /// ⌘↩ held down comes again and again, while a check is sent and after its answer: only a press of its own sends.
+    private func sendFromKey() {
+        let isHeld = Date().timeIntervalSince(lastKey) < 1
+        lastKey = Date()
+        if !isHeld { send() }
     }
 }
 
