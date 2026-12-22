@@ -134,8 +134,6 @@ public struct WalletView: View {
                     picking = nil
                 }
             )
-            // A list of people to choose from: page-sized on an iPad, in a reading column.
-            .presentationSizingPageOnIPad()
         }
         .sheet(item: $personMoney) { model in
             PersonMoneySheet(
@@ -232,6 +230,7 @@ public struct WalletView: View {
                     if let key = Self.promptKey { UserDefaults.standard.set(true, forKey: key) }
                 } label: {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                        .pointerHighlightsIcon()
                         .hitArea(horizontal: 14, vertical: 14)
                 }
                 .buttonStyle(.plain)
@@ -248,6 +247,7 @@ public struct WalletView: View {
                     .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primarySolid))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
         }
         .padding(Spacing.s4)
         .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
@@ -301,7 +301,8 @@ public struct WalletView: View {
         ScrollView {
             PadSectionStack {
                 payActions
-                    .padding(.bottom, Spacing.s4)
+                    // The loaded page's own space under it on a big screen, so nothing moves when that arrives.
+                    .padding(.bottom, WideLayout.isBigScreen ? Spacing.s3 : Spacing.s4)
                     .walletColumn(.leading, order: -1)
                 if case let .error(message) = viewModel.state {
                     errorShell(message)
@@ -513,6 +514,7 @@ public struct WalletView: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("walletSeeAllActivity")
                 }
             }
@@ -615,6 +617,12 @@ public struct WalletView: View {
         Shimmer(height: 188, cornerRadius: Radii.xl + 2)
             .accessibilityIdentifier("walletLoading")
             .walletColumn(.leading, order: 0)
+        // The two rows under the balance, where the columns stand side by side.
+        if WideLayout.isBigScreen, onOpenPaymentMethods != nil || onOpenReceipts != nil {
+            Shimmer(height: onOpenPaymentMethods == nil || onOpenReceipts == nil ? 52 : 105, cornerRadius: Radii.lg)
+                .padding(.top, Spacing.s3)
+                .walletColumn(.leading, order: 0)
+        }
         Shimmer(height: 220, cornerRadius: Radii.xl)
             .padding(.top, Spacing.s4)
             .walletColumn(.trailing, order: 1, trimsTop: Spacing.s4)
@@ -707,6 +715,7 @@ public struct WalletView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("wallet.withdrawMaxBtn")
                 }
                 .padding(.horizontal, Spacing.s3)
@@ -743,15 +752,18 @@ public struct WalletView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .disabled(viewModel.action == .withdrawing || currentRecovery?.canRetry == false)
             .accessibilityIdentifier("wallet.withdrawBtn")
             Button("Cancel") { showWithdrawSheet = false }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity)
+        .mailClosesOnEscape("Cancel", dropsWords: !withdrawAmount.isEmpty) { showWithdrawSheet = false }
         .presentationDetentsFittingContentOnIPad([.height(400)])
         .accessibilityIdentifier("wallet.withdrawSheet")
     }
@@ -833,6 +845,7 @@ private struct SetupPayoutsCTA: View {
             .pantopusShadow(.primary)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg + 2)
         .accessibilityLabel("Set up payouts")
         .accessibilityIdentifier("wallet.setupPayoutsBtn")
     }
@@ -852,6 +865,7 @@ private struct WalletTopBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("walletBackButton")
 
@@ -871,6 +885,7 @@ private struct WalletTopBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("History")
             .accessibilityIdentifier("walletHistoryButton")
         }
@@ -981,6 +996,7 @@ private struct WithdrawCTA: View {
             .pantopusShadow(.primary)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg + 2)
         .accessibilityLabel("\(label) $\(amount)")
         .accessibilityIdentifier("walletWithdrawButton")
     }

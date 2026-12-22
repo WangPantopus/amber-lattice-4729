@@ -187,8 +187,11 @@ struct BookingRowView: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Decline \(booking.inviteeName ?? "Guest")")
             .accessibilityIdentifier("scheduling.bookingRow.decline")
             Button { onApprove?() } label: {
                 HStack(spacing: Spacing.s1) {
@@ -199,8 +202,10 @@ struct BookingRowView: View {
                 .frame(maxWidth: .infinity, minHeight: 36)
                 .background(mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Approve \(booking.inviteeName ?? "Guest")")
             .accessibilityIdentifier("scheduling.bookingRow.approve")
         }
         .padding(.top, Spacing.s3)

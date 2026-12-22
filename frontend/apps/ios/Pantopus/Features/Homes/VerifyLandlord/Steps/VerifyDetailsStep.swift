@@ -50,7 +50,6 @@ struct VerifyDetailsStep: View {
                 .padding(.top, Spacing.s5)
                 .placeColumn(.trailing, order: 6, trimsTop: Spacing.s5)
         }
-        .accessibilityElement(children: .contain)
     }
 
     /// What went wrong, above the cards: fields to fix, a file or a request that didn't go through.

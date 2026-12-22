@@ -68,8 +68,8 @@ struct DefaultRemindersView: View {
     private var loadedBody: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                // Where the page holds two phone-wide columns: the reminders to pick on the left, when they go out on
-                // the right; elsewhere one column in this order.
+                // Where the page holds two phone-wide columns: the reminders to pick on the left, when they go out and
+                // what they say on the right; elsewhere one column in this order.
                 WideColumns {
                     // Frame 4 (push-off) drops the helper paragraph and leads with
                     // the amber banner; Frames 1–3 lead with the helper instead.
@@ -162,6 +162,7 @@ struct DefaultRemindersView: View {
             .padding(.vertical, 11)
             .padding(.horizontal, 2)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .disabled(capped)
@@ -190,6 +191,7 @@ struct DefaultRemindersView: View {
             .background(Theme.Color.appSurface)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(Theme.Color.appBorderStrong))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(model.atCap)
@@ -273,7 +275,7 @@ struct DefaultRemindersView: View {
                 Shimmer(height: 300, cornerRadius: Radii.xl).schedulingSection(.leading, order: 1, spacing: 12)
                 Shimmer(width: 150, height: 34, cornerRadius: Radii.pill)
                     .schedulingSection(.leading, order: 2, spacing: 12)
-                SchedulingSplitOnly { Shimmer(height: 260, cornerRadius: Radii.xl) }
+                SchedulingSplitOnly { Shimmer(height: 270, cornerRadius: Radii.xl) }
                     .schedulingSection(.trailing, order: 3, spacing: Spacing.s0)
             }
             .wideColumnsMargins()

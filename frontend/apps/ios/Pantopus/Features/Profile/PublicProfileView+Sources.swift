@@ -61,6 +61,9 @@ extension PublicProfileView {
             onShare: share,
             onMore: more,
             moreLabel: "More: follow, block or report",
+            // Their Share button has the sheet itself, so here the ⋯ leaves it to that one.
+            shareSheet: isOwner || preview != nil ? nil : AnyView(linkShareSheet),
+            moreDialog: more == nil || !WideLayout.mayBeBigScreen ? nil : AnyView(moreDialog(Color.clear, at: .itsButton)),
             onShakeHands: shakeHands,
             shakeHandsLabel: isOwner ? "Shake hands" : "Shake hands with \(content.header.firstName)",
             onRefresh: refresh,
@@ -322,6 +325,7 @@ extension PublicProfileView {
             Button("Disconnect", role: .destructive) { viewModel.showDisconnectConfirm = true }
         } label: {
             ProfileActionButton(title: "Connected", icon: .check, style: .secondary, showsChevron: true)
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -393,7 +397,7 @@ extension PublicProfileView {
 
     /// Someone else's profile: their link in the system share sheet, as today's ⋯ → Share profile.
     private func shareTheirProfile() {
-        shareURL = viewModel.profileShareURL
+        sharesTheirProfile = viewModel.profileShareURL != nil
     }
 
     // MARK: - Posts
@@ -426,6 +430,7 @@ extension PublicProfileView {
                     isOwnProfile: payload.isOwner,
                     joinedRecently: payload.header.joinedRecently,
                     isLoading: viewModel.postsLoading,
+                    twoAcross: true,
                     pulseCards: viewModel.postCards,
                     onOpenPost: openPostFromSheet
                 )
@@ -441,7 +446,8 @@ extension PublicProfileView {
                     Button("Close") { showSourcesPosts = false }
                 }
             }
-            .modifier(ProfilePostCardSurfaces(model: viewModel.postCards))
+            .closesOnEscape { showSourcesPosts = false }
+            .modifier(ProfilePostCardSurfaces(model: viewModel.postCards, place: .screen))
         }
     }
 }

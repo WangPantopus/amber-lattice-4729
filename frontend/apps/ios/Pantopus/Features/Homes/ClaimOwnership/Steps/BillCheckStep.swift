@@ -40,7 +40,6 @@ struct BillCheckStep: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
         .fullScreenCover(isPresented: $showsCamera) {
             SystemCameraPicker(isPresented: $showsCamera) { image in use(image) }
                 .ignoresSafeArea()

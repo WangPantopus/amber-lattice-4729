@@ -237,6 +237,7 @@ struct AddToCalendarSheet: View {
                     showCalendarPicker = false
                 } label: {
                     Icon(.chevronLeft, size: 18, color: Theme.Color.appTextStrong)
+                        .iconPointer()
                 }
                 .buttonStyle(.plain)
             }
@@ -293,6 +294,7 @@ struct AddToCalendarSheet: View {
             .frame(height: 48)
             .background(Theme.Color.primary600)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .pantopusShadow(.primaryDeep)
@@ -336,6 +338,7 @@ struct AddToCalendarSheet: View {
                 labelColor: added ? Theme.Color.success : Theme.Color.appText,
                 trailing: added ? .done : .chevron
             )
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(added)
@@ -344,6 +347,7 @@ struct AddToCalendarSheet: View {
     private func providerRow(icon: PantopusIcon, label: String, sub: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             rowContent(leading: .disc(icon: icon, done: false), label: label, sub: sub, trailing: .chevron)
+                .pointerRowHover()
         }
         .buttonStyle(.plain)
     }
@@ -365,6 +369,7 @@ struct AddToCalendarSheet: View {
                 sub: isGenerating ? nil : "Works with any calendar app",
                 trailing: isGenerating ? .skeleton : (isReady ? .done : .chevron)
             )
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(isGenerating)
@@ -380,6 +385,7 @@ struct AddToCalendarSheet: View {
                 sub: calendar.subtitle,
                 trailing: selected ? .selected : .chevron
             )
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
     }
@@ -527,6 +533,7 @@ struct AddToCalendarSheet: View {
                 .frame(height: 46)
                 .background(Theme.Color.primary600)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .pantopusShadow(.primaryDeep)

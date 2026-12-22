@@ -104,6 +104,7 @@ struct ExtrasSolidButton: View {
             .padding(.horizontal, fillWidth ? 0 : Spacing.s5)
             .background(fill)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isBusy)
@@ -137,6 +138,7 @@ struct ExtrasGhostButton: View {
                     .strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)

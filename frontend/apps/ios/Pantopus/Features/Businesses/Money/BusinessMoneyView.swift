@@ -113,12 +113,19 @@ public struct BusinessMoneyView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                Shimmer(height: 132, cornerRadius: Radii.lg)
+            WideColumns {
+                VStack(spacing: Spacing.s3) {
+                    Shimmer(height: 132, cornerRadius: Radii.lg)
+                    Shimmer(height: 110, cornerRadius: Radii.lg)
+                }
+                .placeColumn(.leading, order: 0)
                 Shimmer(height: 110, cornerRadius: Radii.lg)
-                Shimmer(height: 110, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsScreen()
             .accessibilityIdentifier("businessMoney.loading")
         case let .noAccess(message):
             EmptyState(
@@ -150,27 +157,27 @@ public struct BusinessMoneyView: View {
             .accessibilityIdentifier("businessMoney.error")
         case .loaded:
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
+                // On a wide window: the ways to be paid and the invoices they made in one column; this month, the payments
+                // and the rest beside them. Elsewhere one column, in this order, as on a phone.
+                WideColumns {
                     BusinessMoneyOverview(viewModel: viewModel) { openSend($0) }
-                        .padding(.top, 14)
                     if viewModel.access?.payoutsReady == false {
                         payoutsBanner
                             .padding(.top, Spacing.s3)
+                            .placeColumn(.leading, order: 2, trimsTop: Spacing.s3)
                     }
-                    // On a wide window: invoices in one column, payments and the rest beside them, under the overview.
-                    // Elsewhere one column, in this order, as on a phone.
-                    WideColumns {
-                        invoicesSection
-                            .placeColumn(.leading, order: 0)
-                        VStack(alignment: .leading, spacing: Spacing.s0) {
-                            if viewModel.showsPayments {
-                                BusinessMoneyPaymentsSection(viewModel: viewModel) { paymentTarget = MoneyPaymentTarget(id: $0) }
-                            }
-                            moreSection
+                    // A section's title keeps 18 pt above it, left out where it starts its column.
+                    invoicesSection
+                        .placeColumn(.leading, order: 3, trimsTop: 18)
+                    VStack(alignment: .leading, spacing: Spacing.s0) {
+                        if viewModel.showsPayments {
+                            BusinessMoneyPaymentsSection(viewModel: viewModel) { paymentTarget = MoneyPaymentTarget(id: $0) }
                         }
-                        .placeColumn(.trailing, order: 1)
+                        moreSection
                     }
+                    .placeColumn(.trailing, order: 4, trimsTop: 18)
                 }
+                .padding(.top, 14)
                 .wideColumnsMargins(Spacing.s4)
                 .padding(.bottom, Spacing.s10)
             }

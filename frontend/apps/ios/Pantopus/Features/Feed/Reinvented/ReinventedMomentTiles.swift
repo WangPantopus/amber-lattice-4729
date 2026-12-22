@@ -274,6 +274,7 @@ struct ReinventedMomentTile: View {
             .buttonStyle(.plain)
             .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: false, stackCount: cell.count))
             .accessibilityHint("Opens the Moment")
+            .modifier(ReinventedOpenTrait())
             .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
             // The words under the picture open the Moment too, but for the face and the name.
             VStack(alignment: .leading, spacing: 4) {
@@ -349,6 +350,7 @@ struct ReinventedMomentLead: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: kept, stackCount: kept ? 1 : cell.count, distance: distance))
                 .accessibilityHint("Opens the Moment")
+                .modifier(ReinventedOpenTrait())
                 .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
                 // The words beside the picture open the Moment too, but for the face and the name.
                 words

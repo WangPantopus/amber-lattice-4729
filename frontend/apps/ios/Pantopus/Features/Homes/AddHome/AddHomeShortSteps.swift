@@ -53,14 +53,23 @@ struct AddHomeShortFindStep: View {
     @FocusState private var unitFocused: Bool
 
     var body: some View {
-        AddHomeShortLabel(text: "Your home")
-        HeadlineBlock("Find your home", subtitle: "Type your street address and pick it from the list.")
+        // As on the page before it, so the map stays where it was.
         WideColumns {
-            address.placeColumn(.leading, order: 1)
-            AddHomeCheckedMap(address: viewModel.geocodedAddress, isChecking: viewModel.isCheckingAddress)
-                .placeColumn(.trailing, order: 2)
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                AddHomeShortLabel(text: "Your home")
+                HeadlineBlock("Find your home", subtitle: "Type your street address and pick it from the list.")
+            }
+            .placeColumn(.leading, order: 0)
+            address
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 1)
+            AddHomeCheckedMap(
+                address: viewModel.geocodedAddress,
+                isChecking: viewModel.isCheckingAddress,
+                found: viewModel.foundPlace
+            )
+            .placeColumn(.trailing, order: 2)
         }
-        .accessibilityElement(children: .contain)
     }
 
     private var address: some View {
@@ -214,7 +223,6 @@ struct AddHomeShortRoleStep: View {
                 .padding(.top, Spacing.s5)
                 .placeColumn(.leading, order: 3)
         }
-        .accessibilityElement(children: .contain)
     }
 
     private var countyNote: some View {

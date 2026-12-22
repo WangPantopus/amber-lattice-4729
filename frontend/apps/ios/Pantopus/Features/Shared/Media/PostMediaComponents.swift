@@ -29,6 +29,8 @@ struct MediaStillImage: View {
     var keepsOnDisk = true
     var maxPixelSize: Int?
     var fallbackURL: URL?
+    /// With `.fit`: the size the picture is drawn at.
+    var onFitted: ((CGSize) -> Void)?
     /// The picture, and its fallback, could not load: a grid that leaves such pictures out hears it here.
     var onFailure: (@MainActor () -> Void)?
 
@@ -41,7 +43,10 @@ struct MediaStillImage: View {
                         if contentMode == .fill {
                             image.resizable().scaledToFill()
                         } else {
-                            image.resizable().scaledToFit()
+                            image
+                                .resizable()
+                                .scaledToFit()
+                                .onGeometryChange(for: CGSize.self) { $0.size } action: { onFitted?($0) }
                         }
                     case .failure:
                         if let fallbackURL, fallbackURL != url {
@@ -169,6 +174,8 @@ struct LivePhotoTileView: View {
     var showsDot = true
     /// Viewer slide: render a LIVE pill that replays the clip once.
     var showsReplayButton = false
+    /// With `.fit`: the size the still is drawn at.
+    var onFitted: ((CGSize) -> Void)?
     var onTap: (() -> Void)?
 
     @State private var player: AVPlayer?
@@ -232,7 +239,8 @@ struct LivePhotoTileView: View {
                 contentMode: contentMode,
                 keepsOnDisk: !showsReplayButton,
                 maxPixelSize: usesSharpPreview && contentMode == .fill ? 2400 : nil,
-                fallbackURL: thumbnailURL
+                fallbackURL: thumbnailURL,
+                onFitted: onFitted
             )
             if let player {
                 PlayerLayerView(

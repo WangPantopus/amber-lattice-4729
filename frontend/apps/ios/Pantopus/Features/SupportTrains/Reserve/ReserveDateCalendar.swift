@@ -17,8 +17,12 @@ struct ReserveOpenDays {
     /// What the days look like: one with an open date as open, whatever else is on it, for it can be picked; then the
     /// helper's own, then a covered one.
     let marks: [Date: SlotCalendarState]
+    /// The months with a mark, so every colour the calendar explains is on one of them.
     let firstMonth: Date
     let lastMonth: Date
+    /// The month of the first open date.
+    let opensOn: Date
+    let today: Date?
     private let byDay: [Date: [ReserveSlotOption]]
 
     init?(_ options: [ReserveSlotOption], context: ReserveSheetContext) {
@@ -27,7 +31,7 @@ struct ReserveOpenDays {
             guard let day = TrainDay.date(option.slotDate) else { return nil }
             byDay[day, default: []].append(option)
         }
-        guard byDay.count > 1, let first = byDay.keys.min(), let last = byDay.keys.max() else { return nil }
+        guard byDay.count > 1, let firstOpen = byDay.keys.min() else { return nil }
         var marks: [Date: SlotCalendarState] = [:]
         for day in context.coveredDates.compactMap(TrainDay.date) {
             marks[day] = .filled
@@ -40,13 +44,22 @@ struct ReserveOpenDays {
         }
         self.byDay = byDay
         self.marks = marks
-        firstMonth = TrainDay.month(of: first)
-        lastMonth = TrainDay.month(of: last)
+        firstMonth = TrainDay.month(of: marks.keys.min() ?? firstOpen)
+        lastMonth = TrainDay.month(of: marks.keys.max() ?? firstOpen)
+        opensOn = TrainDay.month(of: firstOpen)
+        today = TrainDay.date(context.today)
     }
 
     /// The open dates on a day, in the list's order (a day can have a lunch and a dinner).
     func options(on day: Date) -> [ReserveSlotOption] {
         byDay[day] ?? []
+    }
+
+    /// The kinds of open date on a day, each once ("Lunch", "Dinner").
+    func kinds(on day: Date) -> [String] {
+        options(on: day).map(\.slotLabel).reduce(into: []) { kinds, kind in
+            if !kinds.contains(kind) { kinds.append(kind) }
+        }
     }
 
     /// The day of a chosen date.
@@ -65,10 +78,13 @@ struct ReserveDateCalendar: View {
         TrainMonthCalendar(
             marks: days.marks,
             chosen: days.day(ofSlot: slotId),
+            today: days.today,
             firstMonth: days.firstMonth,
             lastMonth: days.lastMonth,
+            opensOn: days.opensOn,
             canChoose: { !days.options(on: $0).isEmpty },
             label: label,
+            kinds: days.kinds,
             identifier: { "supportTrainReserveDay-\(days.options(on: $0).first?.id ?? "")" },
             choose: { slotId = days.options(on: $0).first?.id }
         )
@@ -76,15 +92,13 @@ struct ReserveDateCalendar: View {
     }
 
     private func label(_ day: Date) -> String {
-        let open = days.options(on: day)
-        let says = if !open.isEmpty {
-            open.map(\.slotLabel).joined(separator: " and ")
-        } else if days.marks[day] == .mine {
-            "your date"
-        } else {
-            "covered"
+        let says: String? = switch days.marks[day] {
+        case .open: "\(days.kinds(on: day).joined(separator: " and ")) open"
+        case .mine: "your date"
+        case .filled: "covered"
+        default: nil
         }
-        return "\(TrainDay.label(day)), \(says)"
+        return [TrainDay.label(day), says].compactMap(\.self).joined(separator: ", ")
     }
 }
 
@@ -103,7 +117,8 @@ struct ReserveDateCalendar: View {
         restrictionChips: [],
         contactlessPreferred: false,
         coveredDates: ["2026-10-07", "2026-10-13"],
-        ownDates: ["2026-10-15"]
+        ownDates: ["2026-10-15"],
+        today: "2026-10-05"
     )
     if let days = ReserveOpenDays(options, context: context) {
         ReserveDateCalendar(days: days, slotId: .constant("s1"))

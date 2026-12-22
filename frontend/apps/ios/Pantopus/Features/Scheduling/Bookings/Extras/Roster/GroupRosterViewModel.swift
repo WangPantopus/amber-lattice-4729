@@ -48,6 +48,8 @@ final class GroupRosterViewModel {
     private(set) var confirmedCount = 0
     private(set) var pendingCount = 0
     var actionError: String?
+    /// Those being given a seat now.
+    private var promoting: Set<String> = []
 
     private let client: SchedulingClient
 
@@ -167,6 +169,9 @@ final class GroupRosterViewModel {
     }
 
     func promote(entryId: String) async {
+        // Each time sends the person a notice: a second tap before the list is read again sends no second one.
+        guard promoting.insert(entryId).inserted else { return }
+        defer { promoting.remove(entryId) }
         actionError = nil
         do {
             let _: SchedulingOkResponse = try await client.request(

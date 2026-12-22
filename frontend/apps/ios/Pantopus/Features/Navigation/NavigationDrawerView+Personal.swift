@@ -58,6 +58,7 @@ extension NavigationDrawerView {
                 .frame(minHeight: 46)
                 .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Spacing.s3)
@@ -98,6 +99,7 @@ extension NavigationDrawerView {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1)
                 )
                 .hitArea(vertical: 4)
+                .pointerRowHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Spacing.s3)
@@ -130,6 +132,7 @@ extension NavigationDrawerView {
                     .padding(.horizontal, Spacing.s5)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s2)
@@ -163,23 +166,30 @@ extension NavigationDrawerView {
         destination: NavigationDrawerDestination,
         identifier: String
     ) -> some View {
-        Button {
+        // Its screen is on view: lit in the sidebar, as the rows above are.
+        let isLit = pinned && litRow == destination
+        return Button {
             dismiss()
             onSelect(destination)
         } label: {
             HStack(spacing: Spacing.s2) {
-                Icon(icon, size: 18, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                Icon(icon, size: 18, strokeWidth: 2, color: isLit ? Theme.Color.primaryInk : Theme.Color.appTextSecondary)
                 Text(title)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
+                    .font(.system(size: 14.5, weight: isLit ? .bold : .semibold))
+                    .foregroundStyle(isLit ? Theme.Color.primaryInkStrong : Theme.Color.appText)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: 46)
-            .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .background(
+                isLit ? Theme.Color.primary50 : Theme.Color.appSurfaceSunken,
+                in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+            )
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
+        .accessibilityAddTraits(isLit ? .isSelected : [])
     }
 
     // MARK: The business's state
@@ -215,6 +225,7 @@ extension NavigationDrawerView {
                         }
                         .foregroundStyle(Theme.Color.business)
                         .hitArea(horizontal: 6, vertical: 14)
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens your page as people see it")
@@ -256,6 +267,7 @@ extension NavigationDrawerView {
             .frame(minHeight: 46)
             .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s3)

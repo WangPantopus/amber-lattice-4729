@@ -95,9 +95,11 @@ struct DiscoveryEmptyCard: View {
             VStack(spacing: Spacing.s2) {
                 Button { Task { await primaryAction() } } label: {
                     actionLabel(primaryTitle, icon: primaryIcon, filled: true)
+                        .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 if let secondaryTitle, let secondaryAction {
+                    // Its one use, "Get notified when times open", does nothing yet, so it stays flat under the pointer.
                     Button(action: secondaryAction) {
                         actionLabel(secondaryTitle, icon: secondaryIcon, filled: false)
                     }

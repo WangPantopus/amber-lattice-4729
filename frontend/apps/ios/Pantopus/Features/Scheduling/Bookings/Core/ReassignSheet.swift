@@ -181,6 +181,7 @@ struct ReassignSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(isOn ? viewModel.accent : Theme.Color.appBorder, lineWidth: 1.5)
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

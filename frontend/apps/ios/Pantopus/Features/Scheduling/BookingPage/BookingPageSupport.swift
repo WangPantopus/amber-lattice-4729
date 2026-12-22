@@ -93,8 +93,8 @@ enum BookingLinkActions {
         top.present(activity, animated: true)
     }
 
-    /// On an iPad the share sheet is a popover: centred over what it opens from, with no arrow (this doesn't know the
-    /// button), not pointing at its top-left corner. iPhones show it as a sheet and ignore this.
+    /// Should an iPad come here (its Share tiles open the share themselves, `systemShareSheet`): a popover centred over
+    /// what it opens from, with no arrow, not pointing at its top-left corner. iPhones show a sheet and ignore this.
     static func centerPopover(of controller: UIViewController, on view: UIView) {
         guard let popover = controller.popoverPresentationController else { return }
         popover.sourceView = view
@@ -321,6 +321,7 @@ struct BookingLinkRow: View {
                 }
                 .padding(.vertical, Spacing.s2)
                 .contentShape(Rectangle())
+                .marginRowPointer()
             }
             .buttonStyle(.plain)
             if showsDivider {
@@ -350,6 +351,8 @@ struct BookingSegmented<Value: Hashable>: View {
                         .background(isSelected ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                         .bookingShadow(isSelected ? .sm : nil)
+                        .clickTakesAll()
+                        .pointerCardHover(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.segment.\(option.0)")
@@ -434,6 +437,7 @@ struct BookingPillChip: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                 .bookingShadow(isSelected ? .primary : nil)
+                .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
     }

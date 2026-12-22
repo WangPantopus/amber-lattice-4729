@@ -18,6 +18,8 @@ struct PlanRepeatsScreen: View {
     let start: Date
     let end: Date
     let noun: PlanRepeatCopy.Noun
+    /// The plan being changed, named while this stands beside the list; nil for a new one.
+    var plan: String?
     let onDone: () -> Void
 
     @State private var addsDay = false
@@ -25,7 +27,7 @@ struct PlanRepeatsScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Repeats", leading: .back, onLeading: onDone)
+            PlanNavBar(title: "Repeats", plan: plan, leading: .back, onLeading: onDone)
             ScrollViewReader { proxy in
                 ScrollView {
                     PlanPageSections(column: PlanPageWidth.monthColumn) {
@@ -115,6 +117,7 @@ struct PlanRepeatsScreen: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -196,6 +199,7 @@ struct PlanRepeatDayButtons: View {
                         .background(Capsule().fill(on ? Theme.Color.primary600 : Color.clear))
                         .overlay(Capsule().strokeBorder(on ? Theme.Color.primary600 : Theme.Color.appTextSecondary, lineWidth: 1))
                         .contentShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(PlanRepeatRules.weekdayNames[weekday - 1])

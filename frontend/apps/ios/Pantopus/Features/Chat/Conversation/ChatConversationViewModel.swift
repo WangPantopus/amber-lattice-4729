@@ -2739,6 +2739,12 @@ public final class ChatConversationViewModel {
         pendingTeardown = nil
     }
 
+    /// The window the thread shows in (`\.appSceneID`): its messages' banners are held back only while that window is up.
+    func isInWindow(_ sceneID: String?) {
+        guard let sceneID else { return }
+        activeThreadTracker.setWindow(sceneID, owner: ObjectIdentifier(self))
+    }
+
     /// The old screen can also leave before the new one appears: the thread
     /// waits a moment before it stops listening, so a fold or a turn keeps its
     /// rooms, its sockets and an assistant reply on its way, and makes no

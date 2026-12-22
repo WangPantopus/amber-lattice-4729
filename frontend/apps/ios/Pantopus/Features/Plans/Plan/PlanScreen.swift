@@ -221,7 +221,7 @@ struct PlanScreen: View {
             PlanGlassButton(icon: .chevronLeft, label: "Back", action: close)
                 .accessibilityIdentifier("planBack")
             Spacer()
-            AskPantopusButton(accessibilityIdentifier: "planAskPantopus") {
+            AskPantopusButton(accessibilityIdentifier: "planAskPantopus", isDisc: true) {
                 pantopusTopic = .plan(id: card.id, title: card.title, isHost: viewModel.mode == .hosting)
             } label: {
                 AskPantopusGlyph()
@@ -391,6 +391,7 @@ struct PlanGlassIcon: View {
             .background(Circle().fill(.regularMaterial))
             .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
             .contentShape(Circle())
+            .pointerLift(cornerRadius: Radii.pill)
     }
 }
 

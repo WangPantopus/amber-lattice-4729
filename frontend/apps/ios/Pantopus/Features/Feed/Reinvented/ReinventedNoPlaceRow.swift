@@ -57,6 +57,8 @@ struct ReinventedEmptyActions: View {
     let map: ReinventedMapModel?
     let onClearFilters: () -> Void
     let onWiden: () -> Void
+    /// "Post here": what it asks hangs from it on a big screen.
+    @State private var postHere = UUID()
 
     var body: some View {
         let following = model.box != nil
@@ -82,8 +84,9 @@ struct ReinventedEmptyActions: View {
                     }
                 } else if model.reach == "around" {
                     pill("Post here", primary: false, id: "reinventedPulse.empty.post") {
-                        ReinventedCreateSwitch.shared.ask()
+                        ReinventedCreateSwitch.shared.ask(at: postHere)
                     }
+                    .holdsCreateQuestion(askedAt: postHere)
                 }
             }
             .padding(.top, Spacing.s1)

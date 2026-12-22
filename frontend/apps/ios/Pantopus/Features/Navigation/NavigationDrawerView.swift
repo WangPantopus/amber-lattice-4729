@@ -39,8 +39,8 @@ struct NavigationDrawerView: View {
     /// The sidebar's sub-tabs of the Business Mode tab on screen, and a pick of one.
     var onBusinessSubTab: (@MainActor (BusinessSubTab) -> Void)?
     var businessSubTabs: BusinessSidebarSection?
-    /// The sidebar's picks that take screens off a stack go through here: it stays in view over a form, which may hold
-    /// something unfinished. Nil, as in the menu that slides over a tab's first screen, runs them at once.
+    /// Picks that take screens off a stack go through here, in the sidebar and in the menu that slides over: a form
+    /// there may hold something unfinished, and the person is asked first. Nil runs them at once.
     var onClearing: (@MainActor (NavigationDrawerClearing, @escaping @MainActor () -> Void) -> Void)?
 
     /// The panel's widest: more than it is on any iPhone (440 × 0.82 = 361 pt), so only a wide screen is capped.
@@ -78,6 +78,9 @@ struct NavigationDrawerView: View {
         // Hub's scroll view and breaks XCUITest's scroll-to-visible actions.
         .accessibilityHidden(!isPresented)
         .accessibilityIdentifier("navDrawer")
+        .closesOnEscape("Close menu", enabled: isPresented) { dismiss() }
+        // Every way out folds the pill's drop-down, a tab picked with the keyboard too.
+        .onChange(of: isPresented) { _, open in if !open { viewModel.isSwitcherOpen = false } }
     }
 
     // MARK: Scrim
@@ -185,6 +188,7 @@ struct NavigationDrawerView: View {
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s2)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("navDrawer.contextPill")
@@ -200,7 +204,8 @@ struct NavigationDrawerView: View {
                 .stroke(open ? pillar.tint : Color.clear, lineWidth: 1)
         }
         .padding(.horizontal, Spacing.s3)
-        .padding(.top, Spacing.s12)
+        // The menu that slides over clears the status bar here; the sidebar starts under it.
+        .padding(.top, pinned ? Spacing.s2 : Spacing.s12)
         .padding(.bottom, Spacing.s3)
     }
 
@@ -306,6 +311,7 @@ struct NavigationDrawerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isLit ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+            .pointerRowHover(cornerRadius: Radii.md)
             .padding(.horizontal, Spacing.s2)
             .contentShape(Rectangle())
         }
@@ -314,7 +320,9 @@ struct NavigationDrawerView: View {
         .accessibilityValue(item.count.map { $0 > 0 ? "\($0)" : "" } ?? "")
         .accessibilityAddTraits(pinned && isLit ? .isSelected : [])
     }
+}
 
+extension NavigationDrawerView {
     // MARK: Back to Hub
 
     private var backToHub: some View {
@@ -354,6 +362,7 @@ struct NavigationDrawerView: View {
                 .background(Theme.Color.primary50)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("navDrawer.backToHub")
@@ -366,6 +375,7 @@ struct NavigationDrawerView: View {
 
     func dismiss() {
         isPresented = false
+        // The sidebar stays where it is, so its own drop-down folds here.
         viewModel.isSwitcherOpen = false
     }
 }
@@ -384,6 +394,7 @@ private extension NavigationDrawerView {
                 Icon(.x, size: 14, strokeWidth: 2.4, color: MailPaper.cardTextSoft)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Hide until next season")
@@ -421,6 +432,7 @@ private extension NavigationDrawerView {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

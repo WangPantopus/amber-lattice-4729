@@ -233,6 +233,7 @@ struct PlanCheckScreen: View {
                     .stroke(selected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: selected ? 1.5 : 1)
             )
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(model.isWorking)
@@ -245,9 +246,16 @@ struct PlanCheckScreen: View {
 
     private var loading: some View {
         VStack(spacing: Spacing.s3) {
-            Shimmer(width: 200, height: 52, cornerRadius: Radii.lg)
-            Shimmer(width: nil, height: 180, cornerRadius: Radii.xl)
-            Shimmer(width: nil, height: 120, cornerRadius: Radii.xl)
+            // The check and the tip, in the columns they come in.
+            PlanPageSections {
+                Group {
+                    Shimmer(width: 200, height: 52, cornerRadius: Radii.lg).frame(maxWidth: .infinity)
+                    Shimmer(width: nil, height: 180, cornerRadius: Radii.xl)
+                }
+                .planPageSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(width: nil, height: 120, cornerRadius: Radii.xl)
+                    .planPageSection(.trailing, order: 1, spacing: Spacing.s3)
+            }
             Spacer()
         }
         .padding(Spacing.s4)

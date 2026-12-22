@@ -84,11 +84,15 @@ struct PlacePrivacyMirrorView: View {
                         .font(.system(size: 24, weight: .bold))
                         .kerning(-0.4)
                         .foregroundStyle(Theme.Color.appText)
+                    // On a page as wide as two columns the words keep a line that reads well, off the half Duo's fold.
                     Text("This is your address as someone outside your household sees it, rendered by the same code that serves them. "
                         + "If it looks wrong here, it is wrong for them too.")
                         .font(.system(size: 14))
                         .lineSpacing(3)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .frame(maxWidth: 672, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .besideFold()
                     switch viewModel.state {
                     case .loading:
                         placeholders
@@ -117,7 +121,15 @@ struct PlacePrivacyMirrorView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .refreshable { await viewModel.refresh() }
+        .placeColumnsWiden(hasColumns)
         .accessibilityIdentifier("place.privacyMirror.screen")
+    }
+
+    /// The page or its placeholders, which stand in two columns where both fit; a message that it couldn't load
+    /// keeps the reading width.
+    private var hasColumns: Bool {
+        if case .error = viewModel.state { return false }
+        return true
     }
 
     private var header: some View {
@@ -127,6 +139,7 @@ struct PlacePrivacyMirrorView: View {
                     .frame(width: 34, height: 34)
                     .background(Theme.Color.appSurface)
                     .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     // A 44-pt target, the circle where it was (as `PlaceDetailHeader`).
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -146,13 +159,19 @@ struct PlacePrivacyMirrorView: View {
     }
 
     private var placeholders: some View {
-        VStack(spacing: 12) {
-            ForEach(0..<2, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Theme.Color.appSurfaceSunken)
-                    .frame(height: i == 0 ? 88 : 160)
-            }
+        PlaceColumns {
+            placeholder(height: 88)
+                .placeColumn(.leading, order: 0)
+            placeholder(height: 160)
+                .modifier(PlaceColumnGap(oneColumn: 12, twoColumns: 0))
+                .placeColumn(.trailing, order: 1)
         }
+    }
+
+    private func placeholder(height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(Theme.Color.appSurfaceSunken)
+            .frame(height: height)
     }
 
     private func errorBody(_ message: String) -> some View {

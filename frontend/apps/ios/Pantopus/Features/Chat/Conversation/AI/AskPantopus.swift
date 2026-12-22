@@ -365,14 +365,23 @@ private struct AskPantopusThread: View {
 /// The icon button for a screen's header: sparkles, "Ask Pantopus" to VoiceOver.
 struct AskPantopusButton<Label: View>: View {
     let accessibilityIdentifier: String
+    /// Whether the label draws a disc of its own (over a map or a photo): an iPad's pointer lifts a disc and lays its
+    /// platter behind a bare glyph.
+    var isDisc = false
     let action: @MainActor () -> Void
     @ViewBuilder let label: () -> Label
 
     var body: some View {
-        Button(action: action, label: label)
-            .buttonStyle(.plain)
-            .accessibilityLabel("Ask Pantopus")
-            .accessibilityIdentifier(accessibilityIdentifier)
+        Button(action: action) {
+            if isDisc {
+                label().pointerLift(cornerRadius: Radii.pill)
+            } else {
+                label().pointerHighlight(cornerRadius: Radii.pill)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ask Pantopus")
+        .accessibilityIdentifier(accessibilityIdentifier)
     }
 }
 
@@ -424,6 +433,7 @@ struct AskPantopusBox: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(spokenLabel)
         .accessibilityAddTraits(.isButton)
@@ -454,6 +464,7 @@ struct AskPantopusRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Ask Pantopus about this post")
         .accessibilityAddTraits(.isButton)
@@ -476,9 +487,9 @@ struct AIAboutStrip: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s2)
         // It ends with its line, not under the open Duo's side strip.
-        .background(Theme.Color.magicBgSoft, ignoresSafeAreaEdges: [])
+        .background { Theme.Color.magicBgSoft.startsAtPanelEdge() }
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chatAIAbout")

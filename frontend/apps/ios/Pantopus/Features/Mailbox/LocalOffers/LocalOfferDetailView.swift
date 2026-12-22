@@ -178,18 +178,24 @@ struct LocalOfferDetailView: View {
         }
     }
 
+    /// A form's width in one column; wider where the ticket sits beside its actions.
+    private var contentWidth: CGFloat {
+        WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize) ? MailPadLayout.twoColumnsWidth : MailPadLayout.formWidth
+    }
+
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            VStack(spacing: Spacing.s4) {
+            MailLoadingColumns {
                 Shimmer(height: 230, cornerRadius: 18)
                 Shimmer(height: 48, cornerRadius: Radii.lg)
+            } trailing: {
                 Shimmer(height: 64, cornerRadius: Radii.lg)
-                Spacer()
             }
             .padding(Spacing.s4)
-            // A form's width on a big window, as the page it stands in for.
-            .mailPadFormWidth()
+            .mailPadFormWidth(contentWidth)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .wideColumnsScreen()
             .accessibilityLabel("Loading this offer")
         case .gone:
             VStack(spacing: Spacing.s4) {
@@ -219,9 +225,7 @@ struct LocalOfferDetailView: View {
                 ScrollView {
                     loaded(offer)
                         .padding(Spacing.s4)
-                        // A form's width in one column; wider where the ticket sits beside its actions.
-                        .mailPadFormWidth(WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
-                            ? MailPadLayout.twoColumnsWidth : MailPadLayout.formWidth)
+                        .mailPadFormWidth(contentWidth)
                 }
                 // The ticket beside its actions across an iPad window wide enough; the other states keep the reading
                 // column.

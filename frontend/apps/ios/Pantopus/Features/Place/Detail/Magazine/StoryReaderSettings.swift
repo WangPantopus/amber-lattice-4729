@@ -87,6 +87,7 @@ struct StoryReaderAaPanel: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .strokeBorder(selected ? ink.primary : swatch.border, lineWidth: selected ? 2 : 1)
                 )
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(option.label) paper")
@@ -107,6 +108,7 @@ struct StoryReaderAaPanel: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .strokeBorder(selected ? ink.primary : ink.border, lineWidth: selected ? 2 : 1)
                 )
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(option.name) text")

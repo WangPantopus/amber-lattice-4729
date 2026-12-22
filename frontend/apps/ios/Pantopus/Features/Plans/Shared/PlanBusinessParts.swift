@@ -241,6 +241,8 @@ struct PlanFoldView: View {
     let moreTimes: PlanMoreTimesDTO
     let window: PlansWindow
     let isOpen: Bool
+    /// The plan an iPad's arrow keys are on.
+    var highlighted: String?
     let onToggle: () -> Void
     let onOpen: (PlanMoreTimeDTO) -> Void
 
@@ -249,6 +251,8 @@ struct PlanFoldView: View {
             if isOpen {
                 ForEach(moreTimes.items) { item in
                     line(item)
+                        .arrowKeyHighlight(highlighted == item.id)
+                        .id(item.id)
                 }
             }
             Button(action: onToggle) {
@@ -261,6 +265,7 @@ struct PlanFoldView: View {
                 }
                 .frame(minHeight: 36, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerHighlight()
             }
             .buttonStyle(.plain)
             .padding(.leading, 44 + Spacing.s3)
@@ -283,6 +288,7 @@ struct PlanFoldView: View {
                 .frame(minHeight: 44)
             }
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .padding(.leading, 44 + Spacing.s3)
@@ -364,6 +370,7 @@ struct PlanHostCard: View {
                 PlanCardBox(padding: 14) {
                     PlanBusinessHostRow(business: business, showsChevron: true)
                 }
+                .pointerCardHover(cornerRadius: Radii.xl2)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the business's page")
@@ -375,6 +382,7 @@ struct PlanHostCard: View {
                 PlanCardBox(padding: 14) {
                     PlanHostRow(host: card.host, kind: card.kind, showsChevron: card.host.userId != nil)
                 }
+                .placeCardHover(opens: card.host.userId != nil, isCard: true, cornerRadius: Radii.xl2)
             }
             .buttonStyle(.plain)
             .disabled(card.host.userId == nil)

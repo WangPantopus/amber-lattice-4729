@@ -41,6 +41,7 @@ struct UniversalSearchItemStrip: View {
                     ForEach(items.shown) { item in
                         Button { onOpen(item) } label: { UniversalSearchItemCard(item: item) }
                             .buttonStyle(.plain)
+                            .universalSearchKeyPlace(UniversalSearchKeyLines.id(item), cornerRadius: Radii.xl)
                             .accessibilityIdentifier("universalSearchItem_\(item.id)")
                     }
                 }
@@ -179,13 +180,15 @@ private struct UniversalSearchItemCard: View {
 struct UniversalSearchItemList: View {
     let items: UniversalSearchItems
     let hasMore: Bool
+    /// How many cards stand in a line, for the arrow keys. The cards say it: they aren't always as wide as the page.
+    @Binding var across: Int
     let onOpen: @MainActor (BusinessItemSearchResponse.Item) -> Void
     let onMore: @MainActor () async -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.readableColumnWidth) private var columnWidth
 
-    /// Wide enough for a picture, a name and a price.
-    private static let cardWidth: CGFloat = 190
+    /// Wide enough for a picture, a name and a price; four fit across an 11" iPad held upright, five a 13" one.
+    private static let cardWidth: CGFloat = 184
 
     /// Cards on a big screen; at the largest text sizes, and on phones, the rows, whose words have the whole width.
     static func showsCards(_ typeSize: DynamicTypeSize) -> Bool {
@@ -221,8 +224,12 @@ struct UniversalSearchItemList: View {
                 ForEach(items.shown) { item in
                     Button { onOpen(item) } label: { UniversalSearchItemCard(item: item, fillsColumn: true) }
                         .buttonStyle(.plain)
+                        .universalSearchKeyPlace(UniversalSearchKeyLines.id(item), cornerRadius: Radii.xl)
                         .accessibilityIdentifier("universalSearchItem_\(item.id)")
                 }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                across = WideLayout.gridColumnCount(width: $0, phone: 2, minimum: Self.cardWidth, spacing: Spacing.s3)
             }
             if hasMore { loadingMore }
         }
@@ -244,6 +251,7 @@ struct UniversalSearchItemList: View {
         LazyVStack(spacing: Spacing.s0) {
             ForEach(Array(items.shown.enumerated()), id: \.element.id) { index, item in
                 BusinessItemRow(item: item) { onOpen(item) }
+                    .universalSearchKeyPlace(UniversalSearchKeyLines.id(item))
                 if index < items.shown.count - 1 {
                     Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, Spacing.s4)
                 }

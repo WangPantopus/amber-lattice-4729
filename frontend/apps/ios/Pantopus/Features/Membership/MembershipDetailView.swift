@@ -66,6 +66,7 @@ public struct MembershipDetailView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("membershipDetailBackButton")
             Spacer()
@@ -79,6 +80,7 @@ public struct MembershipDetailView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Share membership")
             .accessibilityIdentifier("membershipDetailShareButton")
         }
@@ -154,6 +156,7 @@ public struct MembershipDetailView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("membershipDetailRetry")
             Spacer()
         }
@@ -167,7 +170,7 @@ public struct MembershipDetailView: View {
     private func loadedScroll(_ loaded: MembershipDetailContent, slaMissed: Bool) -> some View {
         ScrollView {
             // On a wide iPad: who you support, your plan and its buttons on the left; what you get, messages and the
-            // refund beside them. A phone and the iPhone Duo keep the one stack, 16 pt between sections.
+            // refund beside them. A phone and the closed iPhone Duo keep the one stack, 16 pt between sections.
             PadSectionStack {
                 if let alert = loaded.slaAlert {
                     slaBanner(alert)
@@ -292,6 +295,7 @@ public struct MembershipDetailView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.md)
                 .accessibilityLabel(alert.refundCtaLabel)
                 .accessibilityIdentifier("membershipDetailRefundButton")
 
@@ -309,6 +313,7 @@ public struct MembershipDetailView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityLabel(alert.dismissCtaLabel)
                 .accessibilityIdentifier("membershipDetailSnoozeButton")
             }
@@ -430,6 +435,7 @@ public struct MembershipDetailView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerRowHover()
         .accessibilityLabel("Payment \(loaded.paymentLabel), update")
         .accessibilityIdentifier("membershipDetailPaymentRow")
     }
@@ -547,6 +553,7 @@ public struct MembershipDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .disabled(loaded.personaId.isEmpty)
             .accessibilityLabel("Open inbox")
             .accessibilityIdentifier("membershipDetailOpenInbox")
@@ -612,6 +619,7 @@ public struct MembershipDetailView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .accessibilityLabel("Change tier")
         .accessibilityIdentifier("membershipDetailChangeTier")
     }
@@ -639,6 +647,7 @@ public struct MembershipDetailView: View {
                 }
             )
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.md)
             .disabled(viewModel.isCancelling)
             .accessibilityLabel("Cancel membership")
             .accessibilityIdentifier("membershipDetailCancel")
@@ -687,6 +696,7 @@ public struct MembershipDetailView: View {
                 .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.md)
         .accessibilityLabel("Request a refund")
         .accessibilityIdentifier("membershipDetailRequestRefund")
     }
@@ -748,12 +758,15 @@ public struct MembershipDetailView: View {
                     .frame(height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.md)
             .accessibilityIdentifier("membershipDetailRefundDismiss")
             Spacer(minLength: Spacing.s0)
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
+        // Not while it is on its way: only this card says when it failed.
+        .closesOnEscape("Not now", enabled: !viewModel.isRequestingRefund) { viewModel.isRefundSheetPresented = false }
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("membershipRefundSheet")
     }
@@ -805,11 +818,13 @@ public struct MembershipDetailView: View {
                     .frame(height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.md)
             .accessibilityIdentifier("membershipTierPickerDismiss")
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Cancel", enabled: !viewModel.isChangingTier) { viewModel.isTierPickerPresented = false }
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("membershipTierPicker")
     }
@@ -854,6 +869,7 @@ public struct MembershipDetailView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.md)
         .disabled(viewModel.isChangingTier)
         .accessibilityLabel(
             "\(option.direction.label) to \(option.name), \(option.priceLabel). "

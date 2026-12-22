@@ -222,6 +222,7 @@ struct PollResponseView: View {
                 .background(isOn ? accent : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isClosed)
@@ -317,6 +318,7 @@ struct PollResponseView: View {
                     .frame(maxWidth: 250)
             }
             FindATimePrimaryButton(title: "Done", icon: .check) { dismiss() }
+                .centeredNoteWidth()
                 .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)

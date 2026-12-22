@@ -432,7 +432,7 @@ struct BizSettingsRow<Trailing: View>: View {
         .contentShape(Rectangle())
 
         if let onTap {
-            Button(action: onTap) { row }.buttonStyle(.plain)
+            Button(action: onTap) { row.marginRowPointer() }.buttonStyle(.plain)
         } else {
             row
         }
@@ -461,6 +461,8 @@ struct BizSegmented: View {
                         .background(on ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+                        .clickTakesAll()
+                        .pointerCardHover(cornerRadius: 7)
                 }
                 .buttonStyle(.plain)
             }

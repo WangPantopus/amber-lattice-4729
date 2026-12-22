@@ -67,7 +67,7 @@ struct AppCommands: Commands {
         // ⌘N is New Post, as people expect of the app; a new window, where an iPad can open one, moves to ⌥⌘N.
         CommandGroup(replacing: .newItem) {
             if let newPost {
-                Button(newPost.title) { AppKeys.run(newPost) }
+                Button(newPost.title) { AppKeys.run(newPost, KeyboardShortcut("n")) }
                     .keyboardShortcut("n", modifiers: .command)
                     .disabled(AppLockManager.shared.isLocked)
             }
@@ -75,7 +75,7 @@ struct AppCommands: Commands {
         }
         CommandMenu("Go") {
             if let search {
-                Button(search.title) { AppKeys.run(search) }
+                Button(search.title) { AppKeys.run(search, KeyboardShortcut("f")) }
                     .keyboardShortcut("f", modifiers: .command)
                     .disabled(AppLockManager.shared.isLocked)
             }
@@ -84,8 +84,9 @@ struct AppCommands: Commands {
                     Divider()
                 }
                 ForEach(Array(tabs.prefix(Self.numberedTabs).enumerated()), id: \.element.id) { index, tab in
-                    Button(tab.title) { AppKeys.run(tab) }
-                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                    let key = KeyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                    Button(tab.title) { AppKeys.run(tab, key) }
+                        .keyboardShortcut(key)
                         .disabled(AppLockManager.shared.isLocked)
                 }
             }
@@ -103,8 +104,9 @@ private struct NewWindowCommand: View {
     var body: some View {
         if supportsMultipleWindows {
             Button("New Window") {
-                // A window doesn't depend on what is up over this one, only on the lock.
-                guard !AppLockManager.shared.isLocked else { return }
+                // A window doesn't depend on what is up over this one, only on the lock. Held, the key opens one.
+                HeldKeys.hear(KeyboardShortcut("n", modifiers: [.command, .option]))
+                guard HeldKeys.isNewPress, !AppLockManager.shared.isLocked else { return }
                 let options = UIWindowScene.ActivationRequestOptions()
                 options.requestingScene = AppScenes.current
                 UIApplication.shared.activateSceneSession(
@@ -122,8 +124,10 @@ private struct NewWindowCommand: View {
 /// matter: every window has a key window of its own.
 @MainActor
 private enum AppKeys {
-    static func run(_ action: AppCommandAction) {
-        guard !AppLockManager.shared.isLocked else { return }
+    /// Once for each press of `key`, however long it is held.
+    static func run(_ action: AppCommandAction, _ key: KeyboardShortcut) {
+        HeldKeys.hear(key)
+        guard HeldKeys.isNewPress, !AppLockManager.shared.isLocked else { return }
         let scene = action.sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
         // A key pressed in a window is using it, as a touch is.
         AppScenes.shared.use(scene)
@@ -249,6 +253,9 @@ private struct UnseenShortcut: ViewModifier {
     let action: @MainActor (KeyPlace) -> Void
     @Environment(\.keysRest) private var keysRest
     @State private var place = KeyPlace()
+    /// No other page is pushed over this one. The one below stays alive, and of two buttons with one key SwiftUI presses
+    /// the first it finds, mostly the one below.
+    @State private var isShowing = false
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.appSceneID) private var sceneID
 
@@ -261,6 +268,8 @@ private struct UnseenShortcut: ViewModifier {
             ZStack {
                 KeyPlaceProbe(place: place)
                 Button(title) {
+                    HeldKeys.hear(shortcut, at: shortcut.key.character == KeyEquivalent.escape.character ? place : nil)
+                    guard HeldKeys.isNewPress || goesOn else { return }
                     // The key may have been pressed just as the app locked.
                     guard place.isInUse, !AppLockManager.shared.isLocked else { return }
                     guard !place.isUnderMenu(of: tabs) else {
@@ -278,10 +287,18 @@ private struct UnseenShortcut: ViewModifier {
             .frame(width: 1, height: 1)
             .accessibilityHidden(true)
         }
+        .onAppear { isShowing = true }
+        .onDisappear { isShowing = false }
     }
 
     private var isOn: Bool {
-        enabled && !AppLockManager.shared.isLocked && !GuidanceCenter.shared.coversWindow(sceneID)
+        isShowing && enabled && !AppLockManager.shared.isLocked && !GuidanceCenter.shared.coversWindow(sceneID)
+    }
+
+    /// An arrow goes on while it is held, and `SendKey` listens for as long as its key is. Any other key acts once a press.
+    private var goesOn: Bool {
+        let arrows: [KeyEquivalent] = [.upArrow, .downArrow, .leftArrow, .rightArrow]
+        return shortcut == SendKey.key || arrows.contains { $0.character == shortcut.key.character }
     }
 }
 

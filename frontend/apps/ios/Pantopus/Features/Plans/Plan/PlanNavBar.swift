@@ -21,13 +21,21 @@ struct PlanNavBar: View {
     }
 
     let title: String
-    /// The plan this page is about, said under the title while the page stands beside the list (`PlansPagesBeside`).
+    /// The plan this page is about, said under the title while the plan isn't beside the page (`PlansPagesBeside`).
     var plan: String?
     var leading: Leading = .back
     var trailing: String?
+    /// False while Close would drop something typed, or while it is being sent: Esc does nothing then; the ✕ still closes.
+    var escapeCloses = true
     var onLeading: () -> Void = {}
     var trailingButton: TrailingButton?
     @Environment(\.planPageNextTo) private var nextTo
+    @Environment(PlansPagesBeside.self) private var pages: PlansPagesBeside?
+
+    /// The page stands beside the list, or a person open beside its own list has the plan's room.
+    private var namesPlan: Bool {
+        nextTo == .theList || nextTo == .itsPlan && pages?.isPlanAside == true
+    }
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
@@ -44,16 +52,19 @@ struct PlanNavBar: View {
                     .planFont(.h4)
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
-                if nextTo == .theList, let plan {
+                if namesPlan, let plan {
                     Text(plan).planFont(.caption).foregroundStyle(Theme.Color.appTextSecondary)
                 }
             }
             .frame(maxWidth: .infinity)
             .lineLimit(1)
+            // In the middle of one page, not across the fold, while the iPhone Duo is half folded like a book.
+            .besideFold()
             if let trailingButton {
                 Button(action: trailingButton.action) {
                     Icon(trailingButton.icon, size: 20, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(trailingButton.label)
@@ -77,10 +88,13 @@ struct PlanNavBar: View {
             Icon(icon, size: 20, color: Theme.Color.appText)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier("planNav.\(label.lowercased())")
+        // Esc is Close; Back has no key.
+        .closesOnEscape(enabled: leading == .close && escapeCloses, perform: onLeading)
     }
 }
 

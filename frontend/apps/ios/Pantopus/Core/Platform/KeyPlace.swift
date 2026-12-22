@@ -11,6 +11,7 @@ import UIKit
 /// Where a screen's keys live: in use while its view is in a window and no sheet, cover or popover is up over it.
 @MainActor
 final class KeyPlace {
+    let id = UUID()
     weak var view: UIView?
 
     var isInUse: Bool {
@@ -54,6 +55,24 @@ final class KeyPlace {
             responder = next.next
         }
         return responder as? UIViewController
+    }
+}
+
+/// When each key was last heard: a key that is held comes again and again. The time belongs to the key and not to a page, so
+/// Return pressed twice opens one page, and a second Command-Return never sends on the page under a sheet. One for all
+/// windows: only one has the keyboard.
+@MainActor
+enum HeldKeys {
+    private static var last: [KeyboardShortcut: (time: TimeInterval, place: UUID?)] = [:]
+    /// Whether the key heard last was pressed anew, and isn't one that is still held.
+    private(set) static var isNewPress = true
+
+    /// `place`, for Esc: UIKit repeats a held key for the button it was pressed for and for no other, so Esc heard by another
+    /// page was pressed again, and closes that one too.
+    static func hear(_ key: KeyboardShortcut, at place: KeyPlace? = nil) {
+        let now = ProcessInfo.processInfo.systemUptime
+        isNewPress = last[key].map { now - $0.time > ($0.place == place?.id ? 0.7 : 0.2) } ?? true
+        last[key] = (now, place?.id)
     }
 }
 

@@ -19,6 +19,9 @@ extension MultipartFile {
             ("image/gif", "gif")
         } else if head.starts(with: Array("RIFF".utf8)), head.suffix(4).elementsEqual(Array("WEBP".utf8)) {
             ("image/webp", "webp")
+        } else if head.dropFirst(4).starts(with: Array("ftypavi".utf8)) {
+            // A picture dragged from a website: AVIF has the same container as HEIC.
+            ("image/avif", "avif")
         } else if head.dropFirst(4).starts(with: Array("ftyp".utf8)) {
             ("image/heic", "heic")
         } else {

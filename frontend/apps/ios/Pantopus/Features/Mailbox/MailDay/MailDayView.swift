@@ -101,6 +101,9 @@ public struct MailDayView: View {
                             returned: viewModel.returnedCount,
                             remaining: viewModel.remaining
                         ) { Task { await viewModel.finishDay() } }
+                            .sendsOnCommandReturn("Finish day", enabled: viewModel.canFinishDay) {
+                                Task { await viewModel.finishDay() }
+                            }
                     )
                 }
             )
@@ -380,33 +383,36 @@ public struct MailDayView: View {
     private var settingsBody: some View {
         switch viewModel.settings {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                Shimmer(width: nil, height: 120, cornerRadius: Radii.lg)
-                Shimmer(width: nil, height: 210, cornerRadius: Radii.lg)
-                Shimmer(width: nil, height: 150, cornerRadius: Radii.lg)
-                Shimmer(width: nil, height: 120, cornerRadius: Radii.lg)
+            Group {
+                if WideLayout.mayBeBigScreen, LaunchFeatures.cardTable {
+                    settingsRoom(MailLoadingColumns(spacing: Spacing.s3) {
+                        Shimmer(width: nil, height: 170, cornerRadius: Radii.lg)
+                    } trailing: {
+                        Shimmer(width: nil, height: 130, cornerRadius: Radii.lg)
+                    })
+                } else {
+                    VStack(spacing: Spacing.s3) {
+                        Shimmer(width: nil, height: 120, cornerRadius: Radii.lg)
+                        Shimmer(width: nil, height: 210, cornerRadius: Radii.lg)
+                        Shimmer(width: nil, height: 150, cornerRadius: Radii.lg)
+                        Shimmer(width: nil, height: 120, cornerRadius: Radii.lg)
+                    }
+                    .padding(.horizontal, Spacing.s4)
+                }
             }
-            .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s4)
             .accessibilityIdentifier("mailDaySettingsLoading")
         case let .loaded(form):
             Group {
                 if WideLayout.mayBeBigScreen, LaunchFeatures.cardTable {
                     // The two cards side by side where a big screen holds two columns.
-                    WideColumns {
+                    settingsRoom(WideColumns {
                         deliveryTimeCard(form)
                             .placeColumn(.leading, order: 0)
                         cardSoundsCard
                             .padding(.top, Spacing.s3)
                             .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
-                    }
-                    // One column (an iPad mini upright, the largest text sizes) keeps a form's width.
-                    .mailPadFormWidth(
-                        WideLayout.splits(width: settingsWidth, dynamicTypeSize: dynamicTypeSize)
-                            ? .infinity : MailPadLayout.formWidth
-                    )
-                    .wideColumnsMargins(Spacing.s4)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { settingsWidth = $0 }
+                    })
                 } else {
                     VStack(alignment: .leading, spacing: Spacing.s3) {
                         deliveryTimeCard(form)
@@ -429,6 +435,17 @@ public struct MailDayView: View {
             .frame(maxWidth: .infinity, minHeight: 320)
             .accessibilityIdentifier("mailDaySettingsError")
         }
+    }
+
+    /// The two cards in the reading column; one under the other (a narrow window, the largest text sizes) they keep a
+    /// form's width.
+    private func settingsRoom(_ cards: some View) -> some View {
+        cards
+            .mailPadFormWidth(
+                WideLayout.splits(width: settingsWidth, dynamicTypeSize: dynamicTypeSize) ? .infinity : MailPadLayout.formWidth
+            )
+            .wideColumnsMargins(Spacing.s4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { settingsWidth = $0 }
     }
 
     private func deliveryTimeCard(_ form: MailDaySettingsForm) -> some View {
@@ -566,6 +583,8 @@ public struct MailDayView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, Spacing.s10)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .accessibilityIdentifier("mailDaySettingsToast")
                 .task {
                     try? await Task.sleep(nanoseconds: 2_200_000_000)
@@ -577,14 +596,16 @@ public struct MailDayView: View {
     // MARK: - Loading / error bodies
 
     private var loadingBody: some View {
-        VStack(spacing: Spacing.s4) {
+        MailLoadingColumns {
             Shimmer(width: nil, height: 80, cornerRadius: Radii.lg)
             Shimmer(width: nil, height: 64, cornerRadius: Radii.lg)
             Shimmer(width: nil, height: 160, cornerRadius: Radii.lg)
+        } trailing: {
             Shimmer(width: nil, height: 240, cornerRadius: Radii.lg)
         }
-        .padding(.horizontal, Spacing.s4)
+        .wideColumnsMargins(Spacing.s4)
         .padding(.top, Spacing.s4)
+        .wideColumnsScreen()
         .accessibilityIdentifier("mailDayLoading")
     }
 

@@ -34,7 +34,14 @@ final class BusinessOrdersViewModel {
     private(set) var finished: [BusinessOrderDTO] = []
     private(set) var finishedLoaded = false
     private(set) var finishedFailed = false
-    private(set) var settings: CommerceSettingsDTO?
+    private(set) var settings: CommerceSettingsDTO? {
+        didSet {
+            // The side menu says "Open for orders" beside the very button that pauses them.
+            guard oldValue != nil, settings != oldValue else { return }
+            NotificationCenter.default.post(name: .businessOrderingChanged, object: businessId)
+        }
+    }
+
     /// The server takes orders for later: they have a tab of their own.
     private(set) var takesSchedule = false
     var tab: BusinessOrdersTab = .placed {

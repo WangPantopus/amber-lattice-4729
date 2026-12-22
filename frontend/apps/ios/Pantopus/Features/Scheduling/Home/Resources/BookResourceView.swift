@@ -163,6 +163,7 @@ struct BookResourceView: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         .opacity(state == .off ? 0.5 : 1)
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(state == .off)
@@ -213,6 +214,7 @@ struct BookResourceView: View {
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .disabled(viewModel.members.isEmpty)
         }

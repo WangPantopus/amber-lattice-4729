@@ -27,18 +27,17 @@ struct MyHouseholdAvailabilityView: View {
             .accessibilityIdentifier("householdAvailability")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
-            .confirmationDialog(
-                "Hide your free/busy from \(viewModel.homeName)?",
-                isPresented: $optOutConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("Hide", role: .destructive) {
-                    Task { await viewModel.setExposure(.shareFreeBusy, to: false) }
-                }
-                Button("Keep sharing", role: .cancel) {}
-            } message: {
-                Text("They won't be able to include you in Find a time.")
-            }
+            .asks(hideQuestion, from: .page)
+    }
+
+    private var hideQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Hide your free/busy from \(viewModel.homeName)?",
+            message: "They won't be able to include you in Find a time.",
+            yes: "Hide",
+            no: "Keep sharing",
+            isAsked: $optOutConfirm
+        ) { Task { await viewModel.setExposure(.shareFreeBusy, to: false) } }
     }
 
     @ViewBuilder private var content: some View {
@@ -112,6 +111,7 @@ struct MyHouseholdAvailabilityView: View {
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(Theme.Color.homeSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("householdAvailability_setUpCTA")
@@ -138,6 +138,7 @@ struct MyHouseholdAvailabilityView: View {
                             optOutConfirm = true
                         }
                     }
+                    .asks(hideQuestion, from: .button)
                     HouseholdToggleRow(
                         icon: .arrowsRepeat,
                         label: "Include me in round-robin rotation",
@@ -275,6 +276,7 @@ private struct DeepLinkRow: View {
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
             }
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("householdAvailability_editSource")
@@ -358,6 +360,7 @@ private struct GreenSwitch: View {
                     .padding(.horizontal, 2)
                     .pantopusShadow(.sm)
             }
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -365,6 +368,7 @@ private struct GreenSwitch: View {
     }
 }
 
+/// Quiet hours. It opens nothing yet, so it stays flat under the pointer.
 private struct DisclosureRow: View {
     let icon: PantopusIcon
     let label: String

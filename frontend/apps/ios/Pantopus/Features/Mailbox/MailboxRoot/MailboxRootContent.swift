@@ -63,16 +63,19 @@ struct MailboxRootHeader: View {
     @ViewBuilder
     private var drawerRow: some View {
         if WideLayout.mayBeBigScreen {
-            // The Mailbox's column on an iPad and on the open Duo's left half: every chip whole, a little tighter or
-            // without their icons where they need it, and only then scrolling, so "Sent" never shows cut. The closed Duo
-            // scrolls the row as a phone does.
+            // The Mailbox's column on an iPad and on the open Duo's left half: every chip whole and in view, a little
+            // tighter or without their icons where they need it, and on two lines before one of them is out of sight. The
+            // closed Duo scrolls the row as a phone does.
             ViewThatFits(in: .horizontal) {
                 chips(.full)
                 if WideLayout.isBigScreen {
                     chips(.tight)
                     chips(.bare)
+                    chips(.slim)
+                    chipsOnTwoLines
+                } else {
+                    scrollingChips
                 }
-                scrollingChips
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("mailboxRootDrawerRow")
@@ -89,43 +92,54 @@ struct MailboxRootHeader: View {
     }
 
     private func chips(_ fit: MailboxDrawerChip.Fit) -> some View {
-        HStack(spacing: fit == .full ? Spacing.s2 : 6) {
-            ForEach(viewModel.drawers) { drawer in
-                MailboxDrawerChip(
-                    label: drawer.label,
-                    icon: drawer.icon,
-                    accent: drawer.accent,
-                    isActive: drawer == viewModel.selectedDrawer && !viewModel.showsSent,
-                    unread: viewModel.drawerBadge(drawer),
-                    fit: fit
-                ) {
-                    viewModel.selectDrawer(drawer)
-                }
-                // Each chip whole: a row that doesn't fit is never squeezed (it gives way to a narrower one, or scrolls).
-                .fixedSize()
-                .accessibilityIdentifier("mailboxRootDrawer.\(drawer.rawValue)")
-                // The guidance pointer "Me and Home": one ring around both chips.
-                .guidanceAnchor(.tipMailMeHome, when: drawer == .me || drawer == .home)
+        HStack(spacing: fit.gap) { eachChip(fit) }
+            .padding(.horizontal, fit == .full ? Spacing.s4 : Spacing.s3)
+            .padding(.top, Spacing.s4)
+            .padding(.bottom, Spacing.s1)
+    }
+
+    /// Where not even the narrowest row holds them all.
+    private var chipsOnTwoLines: some View {
+        FilterSheetFlowLayout(spacing: MailboxDrawerChip.Fit.tight.gap) { eachChip(.tight) }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s4)
+            .padding(.bottom, Spacing.s1)
+    }
+
+    @ViewBuilder
+    private func eachChip(_ fit: MailboxDrawerChip.Fit) -> some View {
+        ForEach(viewModel.drawers) { drawer in
+            MailboxDrawerChip(
+                label: drawer.label,
+                icon: drawer.icon,
+                accent: drawer.accent,
+                isActive: drawer == viewModel.selectedDrawer && !viewModel.showsSent,
+                unread: viewModel.drawerBadge(drawer),
+                fit: fit
+            ) {
+                viewModel.selectDrawer(drawer)
             }
-            // What you've sent: not a drawer, so no count.
-            if viewModel.showsSentChip {
-                MailboxDrawerChip(
-                    label: "Sent",
-                    icon: .send,
-                    accent: MailboxDrawer.me.accent,
-                    isActive: viewModel.showsSent,
-                    unread: 0,
-                    fit: fit
-                ) {
-                    viewModel.selectSent()
-                }
-                .fixedSize()
-                .accessibilityIdentifier("mailboxRootDrawer.sent")
-            }
+            // Each chip whole: a row that doesn't fit is never squeezed (it gives way to a narrower one, or scrolls).
+            .fixedSize()
+            .accessibilityIdentifier("mailboxRootDrawer.\(drawer.rawValue)")
+            // The guidance pointer "Me and Home": one ring around both chips.
+            .guidanceAnchor(.tipMailMeHome, when: drawer == .me || drawer == .home)
         }
-        .padding(.horizontal, fit == .full ? Spacing.s4 : Spacing.s3)
-        .padding(.top, Spacing.s4)
-        .padding(.bottom, Spacing.s1)
+        // What you've sent: not a drawer, so no count.
+        if viewModel.showsSentChip {
+            MailboxDrawerChip(
+                label: "Sent",
+                icon: .send,
+                accent: MailboxDrawer.me.accent,
+                isActive: viewModel.showsSent,
+                unread: 0,
+                fit: fit
+            ) {
+                viewModel.selectSent()
+            }
+            .fixedSize()
+            .accessibilityIdentifier("mailboxRootDrawer.sent")
+        }
     }
 
     private var tabBar: some View {
@@ -157,18 +171,44 @@ private struct MailboxDrawerChip: View {
     let accent: Color
     let isActive: Bool
     let unread: Int
-    /// How much room it takes: as drawn, a little tighter, or without its icon (an iPad's narrow Mail column).
+    /// How much room it takes: as drawn, a little tighter, without its icon, or that and tighter still (an iPad's narrow
+    /// Mail column, for a person with a business and Earn).
     var fit: Fit = .full
     let onTap: () -> Void
 
     enum Fit {
-        case full, tight, bare
+        case full, tight, bare, slim
+
+        /// Between the chips, and between a chip's parts.
+        var gap: CGFloat {
+            switch self {
+            case .full: Spacing.s2
+            case .tight, .bare: 6
+            case .slim: Spacing.s1
+            }
+        }
+
+        var leading: CGFloat {
+            switch self {
+            case .full: Spacing.s3
+            case .tight, .bare: 10
+            case .slim: Spacing.s2
+            }
+        }
+
+        var trailing: CGFloat {
+            switch self {
+            case .full: 14
+            case .tight, .bare: 11
+            case .slim: Spacing.s2
+            }
+        }
     }
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: fit == .full ? Spacing.s2 : 6) {
-                if fit != .bare {
+            HStack(spacing: fit.gap) {
+                if fit == .full || fit == .tight {
                     Icon(icon, size: 16, color: foreground)
                 }
                 Text(label)
@@ -179,8 +219,8 @@ private struct MailboxDrawerChip: View {
                     MailboxChipBadge(count: unread, onAccent: isActive, accent: accent)
                 }
             }
-            .padding(.leading, fit == .full ? Spacing.s3 : 10)
-            .padding(.trailing, fit == .full ? 14 : 11)
+            .padding(.leading, fit.leading)
+            .padding(.trailing, fit.trailing)
             .frame(height: 40)
             .background(background)
             .overlay(

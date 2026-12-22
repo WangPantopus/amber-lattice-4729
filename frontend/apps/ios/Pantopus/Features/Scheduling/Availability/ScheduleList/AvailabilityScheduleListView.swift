@@ -317,6 +317,7 @@ private struct ScheduleCard<MenuDialog: ViewModifier>: View {
             Button(action: onMenu) {
                 Icon(.ellipsisVertical, size: 18, color: Theme.Color.appTextMuted)
                     .frame(width: 30, height: 30)
+                    .clickTakesAll()
                     .pointerHighlight()
             }
             .buttonStyle(.plain)

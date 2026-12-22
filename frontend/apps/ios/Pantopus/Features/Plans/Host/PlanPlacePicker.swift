@@ -2,11 +2,9 @@
 //  PlanPlacePicker.swift
 //  Pantopus
 //
-//  Public places near the host, with search and a map (board H6).
-//  Pickup games also offer the public place the host is at (board H4).
+//  Public places near the host, with search and a map (board H6); pickup games also offer the one the host is at (H4).
 //  The list comes ordered for the plan (its kind, a pickup game's sport),
-//  each place saying whether it's open for the plan's time; "Suggest
-//  places" (PlanPlaceSuggestions) has Pantopus pick from it.
+//  each place saying whether it's open for the plan's time; "Suggest places" (PlanPlaceSuggestions) has Pantopus pick from it.
 //
 
 import MapKit
@@ -54,19 +52,11 @@ struct PlanPlacePicker: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Color.clear.frame(width: 44, height: 44)
-                Text("Where?").planFont(.h4).foregroundStyle(Theme.Color.appText).frame(maxWidth: .infinity)
-                Button(action: onClose) {
-                    Icon(.x, size: 20, color: Theme.Color.appText)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Theme.Color.appSurfaceSunken))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
-            }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.vertical, Spacing.s1)
+            PlanPlaceHeader(
+                title: "Where?",
+                escapeCloses: query.isEmpty && (chosen == nil || chosen == model.place),
+                onClose: onClose
+            )
             HStack(alignment: .top, spacing: Spacing.s4) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -256,6 +246,7 @@ struct PlanPlacePicker: View {
         }
         .planButton(.primary)
         .disabled(chosen == nil)
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
@@ -435,6 +426,7 @@ private extension PlanPlacePicker {
             }
             .padding(.vertical, 11)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .disabled(hereNow == .locating)

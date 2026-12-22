@@ -175,8 +175,8 @@ struct WideColumns<Content: View>: View {
             content()
         }
         // The sections' order (`placeColumn`) is theirs alone: what stands above or under the columns is read before or
-        // after them as written, not between them.
-        .accessibilityElement(children: .contain)
+        // after them as written, not between them. A phone's one column reads in that order by itself, with no group.
+        .modifier(PlaceSectionsReadTogether())
         .environment(\.wideColumnsSplit, splits)
         .environment(\.placeColumnsSplit, splits)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

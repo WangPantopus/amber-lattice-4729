@@ -159,16 +159,26 @@ final class UnsentReplies {
     }
 
     /// What was written after `sent`, from the next word on: the keyboard finishing or correcting the last word adds
-    /// nothing to say. Other words are a reply of their own, and wait whole.
+    /// nothing to say (`corrects`). Other words are a reply of their own, and wait whole.
     private static func rest(of text: String, after sent: String) -> String {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = sent.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix(sent) else {
             let words = text.split(whereSeparator: \.isWhitespace)
             let sentWords = sent.split(whereSeparator: \.isWhitespace)
-            return words.count == sentWords.count && words.dropLast() == sentWords.dropLast() ? "" : text
+            let isCorrected = words.count == sentWords.count && words.dropLast() == sentWords.dropLast()
+                && corrects(words.last, sentWords.last)
+            return isCorrected ? "" : text
         }
         let rest = text.dropFirst(sent.count)
         return rest.first?.isWhitespace == true ? rest.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    }
+
+    /// The keyboard made `word` of what was typed: no more than two letters went in or out ("hte", "yhe", "dont"), and some of
+    /// it is still there ("no" after "ok" is another word).
+    private static func corrects(_ word: Substring?, _ typed: Substring?) -> Bool {
+        guard let word = word?.lowercased(), let typed = typed?.lowercased() else { return false }
+        let changes = word.difference(from: typed).count
+        return changes <= 2 && changes < max(word.count, typed.count)
     }
 }

@@ -145,6 +145,7 @@ private struct StorySourceCard: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .disabled(link == nil)

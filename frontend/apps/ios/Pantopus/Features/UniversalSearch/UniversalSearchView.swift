@@ -27,8 +27,13 @@ public struct UniversalSearchView: View {
     /// back from a result (founder report 2026-10-29).
     @State private var focusedOnOpen = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.keysRest) private var keysRest
     /// The room the chips scroll in, for their margin.
     @State private var stripWidth: CGFloat = 0
+    /// How many of the item cards stand in a line.
+    @State private var itemsAcross = 1
+    /// The result the arrow keys are on.
+    @State private var keyRow: String?
 
     init(
         viewModel: UniversalSearchViewModel = UniversalSearchViewModel(),
@@ -122,7 +127,14 @@ public struct UniversalSearchView: View {
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .focused($fieldFocused)
-            .onSubmit { fieldFocused = false }
+            .onSubmit {
+                viewModel.keepSearch()
+                fieldFocused = false
+            }
+            .onKeyPress(.downArrow) { goToResults() }
+            .onChange(of: fieldFocused) { _, isTyping in
+                if isTyping { keyRow = nil }
+            }
             .accessibilityIdentifier("universalSearchField")
 
             if !viewModel.query.isEmpty {
@@ -158,13 +170,17 @@ public struct UniversalSearchView: View {
                     tabChip(tab)
                 }
             }
-            // The results' own margin. By the strip's width: in here `wideColumnsMargins()` would measure the chips.
-            .padding(.horizontal, WideLayout.splits(width: stripWidth, dynamicTypeSize: typeSize) ? WideLayout.margin : Spacing.s4)
+            .padding(.horizontal, chipsMargin)
             .padding(.vertical, Spacing.s3)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("universalSearchTabs")
+    }
+
+    /// The results' own margin, by the strip's width: around the chips `wideColumnsMargins()` would measure the chips.
+    private var chipsMargin: CGFloat {
+        WideLayout.splits(width: stripWidth, dynamicTypeSize: typeSize) ? WideLayout.margin(in: stripWidth) : Spacing.s4
     }
 
     private func tabChip(_ tab: UniversalSearchTab) -> some View {
@@ -194,11 +210,15 @@ public struct UniversalSearchView: View {
     @ViewBuilder private var phaseBody: some View {
         switch viewModel.state {
         case .idle:
-            promptSection(
-                identifier: "universalSearchIdle",
-                headline: "Search Pantopus",
-                subcopy: Self.idleSubcopy
-            )
+            if WideLayout.isBigScreen {
+                beforeTyping
+            } else {
+                promptSection(
+                    identifier: "universalSearchIdle",
+                    headline: "Search Pantopus",
+                    subcopy: Self.idleSubcopy
+                )
+            }
         case .loading:
             shimmerSection
         case let .loaded(sections):
@@ -243,6 +263,16 @@ public struct UniversalSearchView: View {
     }
 
     private func resultsSection(_ sections: [UniversalSearchSection]) -> some View {
+        ScrollViewReader { proxy in
+            resultsScroll(sections)
+                .environment(\.universalSearchKeyRow, keyRow)
+                .background {
+                    UniversalSearchKeyButtons(row: $keyRow, lines: keyLines, proxy: proxy, open: openFromKeys)
+                }
+        }
+    }
+
+    private func resultsScroll(_ sections: [UniversalSearchSection]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s0) {
                 if viewModel.activeTab == .businesses {
@@ -291,14 +321,7 @@ public struct UniversalSearchView: View {
             if viewModel.showsSectionHeaders {
                 UniversalSearchSectionHeader(section: section)
             }
-            UniversalSearchResultsCard(section: section, isOnlyGroup: isOnly) { destination in
-                fieldFocused = false
-                // A business found here: its page views say Search (Wave F).
-                if case let .business(businessId) = destination {
-                    BusinessPageOpenSource.mark(.search, businessKey: businessId)
-                }
-                onOpen(destination)
-            }
+            UniversalSearchResultsCard(section: section, isOnlyGroup: isOnly, onOpen: open)
         }
     }
 
@@ -311,27 +334,113 @@ public struct UniversalSearchView: View {
             case .all:
                 UniversalSearchItemStrip(items: viewModel.items, onOpen: open) { viewModel.selectTab(.items) }
             case .items:
-                UniversalSearchItemList(items: viewModel.items, hasMore: viewModel.itemsHaveMore, onOpen: open) {
-                    await viewModel.loadMoreItems()
-                }
+                UniversalSearchItemList(
+                    items: viewModel.items,
+                    hasMore: viewModel.itemsHaveMore,
+                    across: $itemsAcross,
+                    onOpen: open
+                ) { await viewModel.loadMoreItems() }
             default:
                 EmptyView()
             }
         }
     }
+}
+
+// MARK: - Opening
+
+private extension UniversalSearchView {
+    func open(_ destination: UniversalSearchDestination) {
+        fieldFocused = false
+        viewModel.keepSearch()
+        // A business found here: its page views say Search (Wave F).
+        if case let .business(businessId) = destination {
+            BusinessPageOpenSource.mark(.search, businessKey: businessId)
+        }
+        onOpen(destination)
+    }
 
     /// The business's page, at this item.
-    private func open(_ item: BusinessItemSearchResponse.Item) {
+    func open(_ item: BusinessItemSearchResponse.Item) {
         fieldFocused = false
+        viewModel.keepSearch()
         BusinessPageOpenSource.mark(.globalSearch, businessKey: item.business.id)
         StorefrontOpening.want(.item(item.id), businessId: item.business.id)
         onOpen(.business(businessId: item.business.id))
     }
 }
 
-// MARK: - Loading
+// MARK: - Keys
 
 private extension UniversalSearchView {
+    var foundSections: [UniversalSearchSection] {
+        if case let .loaded(sections) = viewModel.state { return sections }
+        return []
+    }
+
+    /// The items over the results, as this tab shows them.
+    var shownItems: [BusinessItemSearchResponse.Item] {
+        viewModel.activeTab == .all || viewModel.activeTab == .items ? viewModel.items.shown : []
+    }
+
+    /// In the order the page reads: the items (a strip is one line, their grid several), then group after group. One
+    /// group alone runs across both columns.
+    var keyLines: [[String]] {
+        var found = UniversalSearchKeyLines()
+        let items = shownItems.map { UniversalSearchKeyLines.id($0) }
+        let isStrip = viewModel.activeTab == .all
+        found.add(items, across: isStrip ? items.count : (showsItemCards ? itemsAcross : 1))
+        let sections = foundSections
+        let splits = sections.count == 1 && WideLayout.splits(width: stripWidth, dynamicTypeSize: typeSize)
+        for section in sections {
+            found.add(section.results.map { UniversalSearchKeyLines.id($0) }, across: splits ? 2 : 1)
+        }
+        return found.lines
+    }
+
+    /// ↓ in the field: out of it, onto the first result.
+    func goToResults() -> KeyPress.Result {
+        guard WideLayout.isBigScreen, case .loaded = viewModel.state, let first = keyLines.first?.first,
+              TextEditingState.arrowMayLeaveField(keysRest: keysRest) else { return .ignored }
+        fieldFocused = false
+        keyRow = first
+        return .handled
+    }
+
+    /// ↩: what a tap on it does.
+    func openFromKeys(_ id: String) {
+        if let item = shownItems.first(where: { UniversalSearchKeyLines.id($0) == id }) {
+            open(item)
+        } else if let result = foundSections.flatMap(\.results).first(where: { UniversalSearchKeyLines.id($0) == id }) {
+            open(result.destination)
+        }
+    }
+}
+
+// MARK: - Before typing, and loading
+
+private extension UniversalSearchView {
+    var beforeTyping: some View {
+        UniversalSearchBefore(
+            recents: viewModel.recentSearches,
+            activeTab: viewModel.activeTab,
+            onRecent: { words in
+                fieldFocused = false
+                viewModel.query = words
+                viewModel.onQueryChanged()
+            },
+            onRemoveRecent: { viewModel.removeRecentSearch($0) },
+            onClearRecents: { viewModel.clearRecentSearches() },
+            onKind: { tab in
+                viewModel.selectTab(tab)
+                fieldFocused = true
+            },
+            onBrowseNearbyBusinesses: onBrowseNearbyBusinesses
+        )
+        // Another window may have searched or cleared since.
+        .onAppear { viewModel.readRecentSearches() }
+    }
+
     var shimmerSection: some View {
         ScrollView {
             Group {
@@ -374,38 +483,6 @@ private extension UniversalSearchView {
                 )
             }
         }
-    }
-}
-
-// MARK: - Words
-
-private extension UniversalSearchView {
-    /// Launch cuts #4 / #1 / #6: the field prompt names only the sources
-    /// still searched ("Search people…" with all three hidden).
-    static var searchPrompt: String {
-        let names = [
-            LaunchFeatures.openGigs ? "tasks" : nil,
-            "people",
-            LaunchFeatures.beacon ? "Beacons" : nil,
-            LaunchFeatures.businessDirectory ? "businesses" : nil
-        ].compactMap { $0 }
-        return "Search \(names.joined(separator: ", "))…"
-    }
-
-    /// Launch cuts #4 / #1 / #6: the idle copy names only the sources still
-    /// searched ("Find people and homes nearby." with all three hidden).
-    static var idleSubcopy: String {
-        let names = [
-            LaunchFeatures.openGigs ? "tasks" : nil,
-            "people",
-            LaunchFeatures.beacon ? "Beacons" : nil,
-            LaunchFeatures.businessDirectory ? "businesses" : nil,
-            "homes"
-        ].compactMap { $0 }
-        let list = names.count > 2
-            ? names.dropLast().joined(separator: ", ") + ", and " + names[names.count - 1]
-            : names.joined(separator: " and ")
-        return "Find \(list) nearby."
     }
 }
 

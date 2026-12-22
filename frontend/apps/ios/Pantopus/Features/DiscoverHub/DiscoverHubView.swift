@@ -4,7 +4,8 @@
 //
 //  A11.3 Discover magazine surface. The map compresses into a compact
 //  context strip, while the sheet body stacks three grouped rails:
-//  Tasks near you, Marketplace picks, and From your block.
+//  Tasks near you, Marketplace picks, and From your block. On a big screen
+//  the map is a pane beside them (`DiscoverMapPane`) and the rails are grids.
 //
 
 // swiftlint:disable file_length
@@ -54,6 +55,8 @@ struct DiscoverHubMagazineContentView: View {
     let onSeeAllPosts: () -> Void
     let onRetry: () -> Void
     let onNotify: () -> Void
+    /// The map beside the cards, kept here so folding the Duo or turning it finds it where it was left.
+    @State private var mapMemory = DiscoverMapMemory()
 
     private var mapPins: [DiscoverHubMapPin] {
         if case let .populated(content) = state {
@@ -71,9 +74,59 @@ struct DiscoverHubMagazineContentView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            ZStack(alignment: .top) {
-                Theme.Color.appSurface
-                    .ignoresSafeArea()
+            BesidePanes(edge: .trailing, wideShare: 0.4) {
+                mapPane(insets: proxy.safeAreaInsets)
+            } page: { beside in
+                page(beside: beside, insets: proxy.safeAreaInsets)
+            }
+            .background(Theme.Color.appSurface)
+            .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    /// A big screen's map, with the "Expand map" a phone has over its strip.
+    private func mapPane(insets: EdgeInsets) -> some View {
+        DiscoverMapPane(
+            insets: insets,
+            memory: mapMemory,
+            postsOnly: selectedFilter == .post,
+            onPin: openPin,
+            onOpenMap: onOpenMap
+        )
+        .overlay(alignment: .bottom) {
+            expandMapButton
+                .padding(.trailing, Spacing.s3)
+                .padding(.bottom, insets.bottom + Spacing.s3)
+        }
+    }
+
+    /// A pin's own page; a Home's has none to open, and the map itself says where it is.
+    private func openPin(_ entity: ExploreEntity) {
+        switch entity.kind {
+        case .task: onSelectTask(entity.id)
+        case .item: onSelectMarketplace(entity.id)
+        case .post: onSelectPost(entity.id)
+        case .spot: onOpenMap()
+        case .home: break
+        }
+    }
+
+    /// What "Pulse" says with no posts to show. Beside a map that has an area there is none to choose; while that map is
+    /// looking for its area or its posts, or couldn't read them, the map says so itself.
+    private func noPosts(beside: Bool) -> String? {
+        let map = beside ? mapMemory.map : nil
+        guard let map, !map.hasNoArea else { return "Choose an area in Pulse to browse local posts." }
+        guard map.viewingCenter != nil, !map.isCheckingPosts, map.postsFailureMessage == nil else { return nil }
+        return "No posts here yet. Choose another area in Pulse to browse more."
+    }
+
+    /// The cards: under the map strip on a phone, alone where the map is beside them. One view either way, so folding the
+    /// Duo keeps what they are scrolled to.
+    private func page(beside: Bool, insets: EdgeInsets) -> some View {
+        ZStack(alignment: .top) {
+            Theme.Color.appSurface
+                .ignoresSafeArea()
+            if !beside {
                 DiscoverCompactMapPreview(
                     pins: mapPins,
                     cluster: mapCluster,
@@ -85,23 +138,33 @@ struct DiscoverHubMagazineContentView: View {
                     .padding(.horizontal, Spacing.s3)
                     // On an iPad the pill runs the window's width, Back in its top-left corner.
                     .topBarSpansWindow()
-                    .padding(.top, max(proxy.safeAreaInsets.top, Spacing.s2))
+                    .padding(.top, max(insets.top, Spacing.s2))
                 expandMapButton
                     .padding(.trailing, Spacing.s3)
                     .padding(.top, Self.mapHeight - Spacing.s10)
-                magazineSheet
-                    .padding(.top, Self.sheetTopOffset)
             }
-            .background(Theme.Color.appSurface)
-            .ignoresSafeArea(edges: .bottom)
+            // A phone's cards end at the screen's edge, as before; a big screen's end over the tab bar.
+            magazineSheet(beside: beside, bottomRoom: WideLayout.isBigScreen ? insets.bottom : 0)
+                .padding(.top, beside ? 0 : Self.sheetTopOffset)
         }
     }
 
+    /// The bar over a phone's map strip.
     private var topPill: some View {
+        topBar
+            .background(Theme.Color.appSurface.opacity(0.96))
+            .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+            .clipShape(Capsule())
+            .shadow(color: .black.opacity(0.10), radius: 8, x: 0, y: 4)
+            .accessibilityIdentifier("discoverHubTopPill")
+    }
+
+    private var topBar: some View {
         HStack(spacing: Spacing.s0) {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -119,11 +182,6 @@ struct DiscoverHubMagazineContentView: View {
         }
         .padding(.horizontal, Spacing.s1)
         .frame(height: 52)
-        .background(Theme.Color.appSurface.opacity(0.96))
-        .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-        .clipShape(Capsule())
-        .shadow(color: .black.opacity(0.10), radius: 8, x: 0, y: 4)
-        .accessibilityIdentifier("discoverHubTopPill")
     }
 
     private var expandMapButton: some View {
@@ -143,6 +201,7 @@ struct DiscoverHubMagazineContentView: View {
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .clipShape(Capsule())
                 .shadow(color: .black.opacity(0.10), radius: 6, x: 0, y: 3)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Expand map")
@@ -150,37 +209,47 @@ struct DiscoverHubMagazineContentView: View {
         }
     }
 
-    private var magazineSheet: some View {
+    /// A sheet over the map strip, or beside the map the page itself.
+    private func magazineSheet(beside: Bool, bottomRoom: CGFloat) -> some View {
         VStack(spacing: Spacing.s0) {
-            Capsule()
-                .fill(Theme.Color.appBorderStrong)
-                .frame(width: 40, height: 4)
-                .padding(.top, Spacing.s2)
-                .padding(.bottom, Spacing.s1)
-                .accessibilityHidden(true)
+            if beside {
+                // Back and the title over the cards: the map beside them has only its own.
+                topBar
+            } else {
+                Capsule()
+                    .fill(Theme.Color.appBorderStrong)
+                    .frame(width: 40, height: 4)
+                    .padding(.top, Spacing.s2)
+                    .padding(.bottom, Spacing.s1)
+                    .accessibilityHidden(true)
+            }
             DiscoverEntityChipRow(
                 selectedFilter: selectedFilter,
                 onSelect: onSelectFilter
             )
-            sheetBody
+            sheetBody(beside: beside, bottomRoom: bottomRoom)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: -8)
+        .clipShape(RoundedRectangle(cornerRadius: beside ? 0 : Radii.xl2, style: .continuous))
+        .shadow(color: .black.opacity(beside ? 0 : 0.12), radius: 12, x: 0, y: -8)
         .accessibilityIdentifier("discoverHubSheet")
     }
 
-    @ViewBuilder private var sheetBody: some View {
+    @ViewBuilder
+    private func sheetBody(beside: Bool, bottomRoom: CGFloat) -> some View {
         switch state {
         case .loading:
-            DiscoverHubLoadingBody()
+            DiscoverHubLoadingBody(bottomRoom: bottomRoom)
         case .empty:
-            DiscoverHubEmptyBody(onNotify: onNotify)
+            DiscoverHubEmptyBody(bottomRoom: bottomRoom, onNotify: onNotify)
         case let .populated(content):
             DiscoverHubRailsBody(
                 content: content,
+                mapPosts: beside ? mapMemory.nearestPosts : [],
+                noPosts: noPosts(beside: beside),
                 selectedFilter: selectedFilter,
+                bottomRoom: bottomRoom,
                 onSelectTask: onSelectTask,
                 onSelectMarketplace: onSelectMarketplace,
                 onSelectPost: onSelectPost,
@@ -199,7 +268,7 @@ struct DiscoverHubMagazineContentView: View {
 
 // MARK: - Compact map
 
-private struct DiscoverCompactMapPreview: View {
+struct DiscoverCompactMapPreview: View {
     let pins: [DiscoverHubMapPin]
     let cluster: DiscoverHubMapCluster?
     let onOpenMap: () -> Void
@@ -208,7 +277,7 @@ private struct DiscoverCompactMapPreview: View {
         GeometryReader { geo in
             ZStack {
                 Theme.Color.appSurfaceSunken
-                mapBlobs
+                mapBlobs(size: geo.size)
                 mapRoads(size: geo.size)
                 ForEach(pins) { pin in
                     DiscoverMiniPin(pin: pin)
@@ -228,20 +297,24 @@ private struct DiscoverCompactMapPreview: View {
         .clipped()
     }
 
-    private var mapBlobs: some View {
-        ZStack {
+    /// The parks and the water: a phone's strip as it was, a tall pane's (a big screen) larger and spread over it.
+    private func mapBlobs(size: CGSize) -> some View {
+        let isTall = size.height > 300
+        let scale: CGFloat = isTall ? 1.8 : 1
+        let spread: CGFloat = isTall ? size.height / 260 : 1
+        return ZStack {
             Ellipse()
                 .fill(Theme.Color.homeBg)
-                .frame(width: 132, height: 88)
-                .offset(x: -140, y: -28)
+                .frame(width: 132 * scale, height: 88 * scale)
+                .offset(x: -140, y: -28 * spread)
             Ellipse()
                 .fill(Theme.Color.homeBg)
-                .frame(width: 86, height: 60)
-                .offset(x: 118, y: 58)
+                .frame(width: 86 * scale, height: 60 * scale)
+                .offset(x: 118, y: 58 * spread)
             Ellipse()
                 .fill(Theme.Color.primary100)
-                .frame(width: 158, height: 120)
-                .offset(x: 160, y: -82)
+                .frame(width: 158 * scale, height: 120 * scale)
+                .offset(x: 160, y: -82 * spread)
         }
         .accessibilityHidden(true)
     }
@@ -404,6 +477,7 @@ private struct DiscoverEntityChipRow: View {
                         }
                         .overlay(Capsule().stroke(active ? .clear : Theme.Color.appBorder, lineWidth: 1))
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .frame(minHeight: 44)
@@ -433,7 +507,12 @@ private struct DiscoverEntityChip: Identifiable {
 
 private struct DiscoverHubRailsBody: View {
     let content: DiscoverHubMagazineContent
+    /// The nearest posts on the map beside the cards; none where there is no map.
+    let mapPosts: [ExploreEntity]
+    /// Said where there are no posts at all; nil while the map beside the cards is still looking.
+    let noPosts: String?
     let selectedFilter: DiscoverHubMapKind?
+    let bottomRoom: CGFloat
     let onSelectTask: (String) -> Void
     let onSelectMarketplace: (String) -> Void
     let onSelectPost: (String) -> Void
@@ -509,8 +588,15 @@ private struct DiscoverHubRailsBody: View {
                         }
                     }
                     .accessibilityIdentifier("discoverHubPostsRail")
-                    if content.posts.isEmpty {
-                        Text("Choose an area in Pulse to browse local posts.")
+                    if content.posts.isEmpty, !mapPosts.isEmpty {
+                        DiscoverRail(items: mapPosts, cardWidth: 264, bottomPadding: Spacing.s4) { post in
+                            DiscoverMapPostCard(post: post) {
+                                onSelectPost(post.id)
+                            }
+                        }
+                        .accessibilityIdentifier("discoverHubMapPosts")
+                    } else if content.posts.isEmpty, let noPosts {
+                        Text(noPosts)
                             .font(.subheadline)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -519,6 +605,7 @@ private struct DiscoverHubRailsBody: View {
                     }
                 }
             }
+            .padding(.bottom, bottomRoom)
         }
         .accessibilityIdentifier("discoverHubRails")
     }
@@ -537,7 +624,8 @@ private struct DiscoverCardWidth: ViewModifier {
 
     func body(content: Content) -> some View {
         if fills {
-            content.frame(maxWidth: .infinity, alignment: alignment)
+            // As tall as the tallest in its row.
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         } else {
             content.frame(width: width, alignment: alignment)
         }
@@ -545,7 +633,8 @@ private struct DiscoverCardWidth: ViewModifier {
 }
 
 /// A rail of cards: a phone's sideways scroller, or on a big screen every card in a grid across the width, as many as
-/// fit at their own size, a little wider to fill it (`WideLayout`'s rule: where two phone-wide columns fit).
+/// fit at their own size, a little wider to fill it. Where their side is narrow (an iPad mini upright), listings stand two
+/// across and a task is a row of its own.
 private struct DiscoverRail<Items: RandomAccessCollection, Card: View>: View where Items.Element: Identifiable {
     let items: Items
     let cardWidth: CGFloat
@@ -554,11 +643,23 @@ private struct DiscoverRail<Items: RandomAccessCollection, Card: View>: View whe
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
 
+    /// How many cards go across; nil keeps the sideways scroller: on a phone, in an iPad window narrower than one, and at
+    /// the accessibility text sizes.
+    private var across: Int? {
+        guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize, width >= 360 else { return nil }
+        let room = width - Spacing.s4 * 2
+        let fit = Int((room + Spacing.s3) / (cardWidth + Spacing.s3))
+        // Two across a few points under their own width, unless the text is large. Narrower than that, a task's price and
+        // kind would break inside a word: one across.
+        let pair = (room - Spacing.s3) / 2
+        return max(fit, pair >= cardWidth - Spacing.s1 && typeSize < .xxLarge ? 2 : 1)
+    }
+
     var body: some View {
         Group {
-            if WideLayout.splits(width: width, dynamicTypeSize: typeSize) {
+            if let across {
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: cardWidth), spacing: Spacing.s3, alignment: .top)],
+                    columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s3, alignment: .top), count: across),
                     alignment: .leading,
                     spacing: Spacing.s3
                 ) {
@@ -579,7 +680,7 @@ private struct DiscoverRail<Items: RandomAccessCollection, Card: View>: View whe
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
@@ -621,6 +722,7 @@ private struct DiscoverRailSectionHeader: View {
                 }
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minHeight: 44)
+                .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier(identifier)
@@ -635,6 +737,7 @@ private struct DiscoverRailSectionHeader: View {
 private struct DiscoverTaskRailCard: View {
     let item: DiscoverHubTaskCard
     let onTap: () -> Void
+    @Environment(\.discoverCardsFillColumns) private var inGrid
 
     var body: some View {
         Button(action: onTap) {
@@ -650,7 +753,8 @@ private struct DiscoverTaskRailCard: View {
                         .pantopusTextStyle(.caption)
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(2)
+                        // In a grid the card can be narrower than a phone's: the same words in one more line.
+                        .lineLimit(inGrid ? 3 : 2)
                         .multilineTextAlignment(.leading)
                     HStack(spacing: Spacing.s1) {
                         Text(item.price)
@@ -673,6 +777,7 @@ private struct DiscoverTaskRailCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -723,7 +828,7 @@ private struct DiscoverMarketplaceRailCard: View {
                 }
                 .padding(Spacing.s2)
             }
-            .modifier(DiscoverCardWidth(width: 148, alignment: .center))
+            .modifier(DiscoverCardWidth(width: 148, alignment: .top))
             .background(Theme.Color.appSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
@@ -731,6 +836,7 @@ private struct DiscoverMarketplaceRailCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -785,6 +891,7 @@ private struct DiscoverPostRailCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -801,26 +908,73 @@ private struct DiscoverPostRailCard: View {
     }
 }
 
+/// One of the nearest posts on the map beside the cards.
+private struct DiscoverMapPostCard: View {
+    let post: ExploreEntity
+    let onTap: () -> Void
+
+    /// A post without a title brings all its words.
+    private var title: String {
+        String(post.title.prefix(160))
+    }
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text(title)
+                    .pantopusTextStyle(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text("\(post.metaLead) · \(post.distanceLabel)")
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(Spacing.s3)
+            .modifier(DiscoverCardWidth(width: 264, alignment: .topLeading))
+            .background(Theme.Color.appSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+            .pointerCardHover()
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("discoverHubMapPost_\(post.id)")
+    }
+}
+
 // MARK: - Loading / empty / error
 
+/// The rails while they load, as they will lie: sideways on a phone; on a big screen a rail's five cards in a grid, and no
+/// blanks for Pulse, which answers with a sentence or the map's posts.
 private struct DiscoverHubLoadingBody: View {
+    let bottomRoom: CGFloat
+
+    private struct Blank: Identifiable {
+        let id: Int
+    }
+
     var body: some View {
+        let isBig = WideLayout.isBigScreen
+        // On a phone the third card already runs off the screen.
+        let blanks = (0..<(isBig ? 5 : 3)).map(Blank.init)
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: Spacing.s0) {
-                ForEach(0..<3, id: \.self) { index in
+                ForEach(0..<(isBig ? 2 : 3), id: \.self) { index in
                     DiscoverSkeletonHeader(titleWidth: index == 1 ? 164 : 142)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: Spacing.s3) {
-                            ForEach(0..<3, id: \.self) { _ in
-                                DiscoverRailSkeletonCard(height: index == 1 ? 164 : 72)
-                            }
-                        }
-                        .padding(.horizontal, Spacing.s4)
-                        .padding(.vertical, Spacing.s1)
+                    DiscoverRail(items: blanks, cardWidth: index == 1 ? 148 : 208) { _ in
+                        DiscoverRailSkeletonCard(height: index == 1 ? 164 : 72)
                     }
                 }
             }
-            .padding(.bottom, Spacing.s4)
+            .padding(.bottom, Spacing.s4 + bottomRoom)
         }
         .accessibilityLabel("Loading discovery")
         .accessibilityIdentifier("discoverHubLoading")
@@ -828,6 +982,7 @@ private struct DiscoverHubLoadingBody: View {
 }
 
 private struct DiscoverHubEmptyBody: View {
+    let bottomRoom: CGFloat
     let onNotify: () -> Void
 
     var body: some View {
@@ -888,13 +1043,14 @@ private struct DiscoverHubEmptyBody: View {
                     .background(Theme.Color.appSurface)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("discoverHubBrowsePulse")
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, Spacing.s6)
-            .padding(.bottom, Spacing.s5)
+            .padding(.bottom, Spacing.s5 + bottomRoom)
         }
         .accessibilityIdentifier("discoverHubEmpty")
     }
@@ -920,6 +1076,7 @@ private struct DiscoverHubErrorBody: View {
                     .frame(minHeight: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("discoverHubRetry")
@@ -962,7 +1119,8 @@ private struct DiscoverRailSkeletonCard: View {
     var body: some View {
         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
             .fill(Theme.Color.appSurface)
-            .frame(width: height > 100 ? 148 : 208, height: height)
+            .modifier(DiscoverCardWidth(width: height > 100 ? 148 : 208, alignment: .center))
+            .frame(height: height)
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)

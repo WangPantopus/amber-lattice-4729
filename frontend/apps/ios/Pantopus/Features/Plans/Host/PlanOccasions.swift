@@ -57,6 +57,7 @@ struct PlanComingUpSection: View {
             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Color.appSurfaceSunken))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(occasion.text)

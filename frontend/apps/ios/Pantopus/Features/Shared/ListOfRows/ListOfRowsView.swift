@@ -116,8 +116,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     @State private var noteFAB: FABAction?
     /// The rows' own icon, kept while another tab's rows are read.
     @State private var rowsIcon: PantopusIcon?
-    /// The row open beside the list.
-    @State private var openedRow: OpenedRow?
+    /// The row open beside the list. Another one asks first while words typed in it weren't sent.
+    @State private var openItem = BesideForm<OpenedRow>()
     /// Where the open row was last seen in the rows.
     @State private var openedPlace: OpenedRowPlace?
     /// The open row, just changed from its own screen: when that takes it out of the rows, it stays open this once.
@@ -169,10 +169,11 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         Group {
             if let besideDetail {
                 ListBesideDetail(
-                    opened: $openedRow,
+                    opened: $openItem.opened,
                     hasRows: hasNote,
                     isNew: isNew,
                     onItemChanged: { openedItemChanged() },
+                    onItemClosed: { openItem.close() },
                     list: { beside in
                         listColumn(besideTap: openingTap(beside: beside))
                             .onChange(of: beside ? onlyRow?.id : nil, initial: true) { _, id in
@@ -184,6 +185,10 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     },
                     placeholder: { besidePlaceholderView }
                 )
+                .asksBeforeTypedWordsGo(from: $openItem)
+                .onChange(of: openedRow) { _, row in
+                    openedPlace = row.flatMap { OpenedRowPlace(of: $0.id, in: loadedRowIDs ?? [], filter: rowFilter) }
+                }
                 .onChange(of: BesideListNote.rowIcon(of: dataSource.state), initial: true) { _, icon in
                     if let icon { rowsIcon = icon }
                 }
@@ -196,9 +201,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     if !counts.isEmpty { noteCounts = counts }
                     if counts.contains(where: { $0.value > 0 }) { hasHadRows = true }
                 }
-                .onChange(of: dataSource.fab?.accessibilityLabel, initial: true) {
-                    if let fab = dataSource.fab { noteFAB = fab }
-                }
+                .onChange(of: dataSource.fab?.accessibilityLabel, initial: true) { keepFAB() }
                 .onChange(of: loadedRowIDs, initial: true) { _, ids in
                     if let ids, ids.count > 1 { isPastOnlyRow = true }
                     if let ids { closeOpenedRowOnceGone(from: ids) }
@@ -314,6 +317,11 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         .offersKeys(search: besideTap != nil || openedRow == nil ? searchKey : nil)
     }
 
+    /// The row open beside the list.
+    private var openedRow: OpenedRow? {
+        openItem.item
+    }
+
     /// The ids of the rows the list shows now, none when it is empty; nil while it loads or after it failed to.
     private var loadedRowIDs: [String]? {
         switch dataSource.state {
@@ -336,22 +344,24 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
 
     /// The opened row closes when it leaves the list (another tab or chip, a search, a refresh that dropped it), so the
     /// right side doesn't show an item the list has let go. It stays while the list reads its rows again (coming back
-    /// from a form pushed over both) or failed to, when its own change took it out of them, and when they start over from
-    /// the first page and it was on a later one.
+    /// from a form pushed over both) or failed to, when its own change took it out of them, when they start over from the
+    /// first page and it was on a later one, and while words typed in it weren't sent.
     private func closeOpenedRowOnceGone(from ids: [String]) {
         guard let id = openedRow?.id else { return }
         if let place = OpenedRowPlace(of: id, in: ids, filter: rowFilter) {
             openedPlace = place
+        } else if openItem.hasChanges {
+            return
         } else if openedPlace?.filter != rowFilter {
             // Another tab, chip or search, which doesn't have it.
             openedChange = nil
-            openedRow = nil
+            openItem.close()
         } else if openedChange?.rowID == id {
             openedChange = nil
         } else if case .loaded(_, hasMore: true) = dataSource.state, openedPlace?.isBeyond(ids) == true {
             return
         } else {
-            openedRow = nil
+            openItem.close()
         }
     }
 
@@ -376,11 +386,11 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         return { row in openBeside(row) }
     }
 
-    /// Opens `row` beside the list when the screen has a view for it; false for a row that pushes as before.
+    /// Opens `row` beside the list when the screen has a view for it, or asks first (`openItem`); false for a row that pushes
+    /// as before.
     private func openBeside(_ row: RowModel) -> Bool {
         guard besideDetail?(row) != nil else { return false }
-        openedRow = OpenedRow(row: row)
-        openedPlace = OpenedRowPlace(of: row.id, in: loadedRowIDs ?? [], filter: rowFilter)
+        openItem.show(OpenedRow(row: row))
         return true
     }
 
@@ -437,7 +447,7 @@ public extension ListOfRowsView {
 }
 
 private extension ListOfRowsView {
-    func emptyPage(_ content: EmptyContent) -> some View {
+    func emptyPage(_ content: ListOfRowsState.EmptyContent) -> some View {
         // Scrollable and at least the full height it had, so a pull
         // refreshes an empty list too (an emptied My posts tab never
         // reloaded) and a large text size scrolls instead of clipping.
@@ -489,8 +499,10 @@ private extension ListOfRowsView {
     }
 
     func openOnlyRow() {
-        guard openedRow == nil, let row = onlyRow else { return }
+        guard let row = onlyRow else { return }
+        // Also when it is open already (from a link): once the person closes it, it doesn't open again by itself.
         isPastOnlyRow = true
+        guard openedRow == nil else { return }
         _ = openBeside(row)
     }
 }
@@ -528,7 +540,6 @@ private extension ListOfRowsView {
     }
 
     var besidePlaceholderView: some View {
-        let reads = isReading || loadedRowIDs == nil
         let counts = BesideListNote.counts(of: dataSource)
         return BesideListNote(
             icon: besideIcon ?? rowsIcon ?? .list,
@@ -538,12 +549,25 @@ private extension ListOfRowsView {
         )
     }
 
-    /// Reads, while the note keeps what it says.
+    /// Reading, or not read yet: the note keeps what it said.
+    var reads: Bool {
+        isReading || loadedRowIDs == nil
+    }
+
+    /// The + the note keeps while it reads is the one it had: none in a tab without one (Members' Requests, Audit Log).
+    func keepFAB() {
+        if dataSource.fab != nil || !reads { noteFAB = dataSource.fab }
+    }
+
+    /// Reads, while the note keeps what it says. A read cut short by leaving the page settles nothing: it reads again
+    /// on the way back.
     func reading(_ read: @MainActor () async -> Void) async {
         isReading = true
         await read()
         isReading = false
+        guard !Task.isCancelled else { return }
         hasRead = true
+        keepFAB()
     }
 }
 
@@ -1452,6 +1476,7 @@ public struct ListRowCard: View {
 
     public var body: some View {
         RowView(row: opening, isOpen: searchResultOpener?.isOpen == true)
+            .searchResultKeyTint()
     }
 
     private var opening: RowModel {
@@ -1718,7 +1743,7 @@ struct RowView: View {
         HStack(alignment: .center, spacing: Spacing.s1) {
             Text(row.title)
                 .pantopusTextStyle(.body)
-                .foregroundStyle(Theme.Color.appText)
+                .foregroundStyle(row.titleIsExample ? Theme.Color.appTextMuted : Theme.Color.appText)
                 .fontWeight(row.highlight == .unread ? .bold : .semibold)
                 .lineLimit(row.titleLineLimit)
                 .fixedSize(horizontal: false, vertical: row.titleLineLimit == nil)

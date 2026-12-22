@@ -104,10 +104,19 @@ struct BookingSlotCard: View {
 }
 
 /// Expandable "Intake answers · N answers" disclosure rendering the booking's
-/// `intake_answers` JSON object as question → answer rows.
+/// `intake_answers` JSON object as question → answer rows. Folded on phones; open where the page has two columns, whose
+/// second one has the room.
 struct IntakeAnswersDisclosure: View {
     let answers: JSONValue?
-    @State private var expanded = false
+    /// Open in one column too: what the customer wrote is what the decision is about.
+    var startsOpen = false
+    @Environment(\.wideColumnsSplit) private var split
+    /// What the person chose; nil until they tap it.
+    @State private var isOpen: Bool?
+
+    private var expanded: Bool {
+        isOpen ?? (startsOpen || split)
+    }
 
     private var pairs: [(String, String)] {
         guard let dict = answers?.dictValue else { return [] }
@@ -127,7 +136,7 @@ struct IntakeAnswersDisclosure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Button {
-                withAnimation(.snappy) { expanded.toggle() }
+                withAnimation(.snappy) { isOpen = !expanded }
             } label: {
                 HStack(spacing: Spacing.s3) {
                     Icon(.clipboardList, size: 16, color: Theme.Color.appTextSecondary)
@@ -146,6 +155,7 @@ struct IntakeAnswersDisclosure: View {
                     Icon(expanded ? .chevronUp : .chevronDown, size: 18, color: Theme.Color.appTextMuted)
                 }
                 .contentShape(Rectangle())
+                .marginRowPointer()
             }
             .buttonStyle(.plain)
             .disabled(pairs.isEmpty)
@@ -230,6 +240,7 @@ struct ReasonChipRow<Reason: Hashable>: View {
                         Capsule().strokeBorder(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(Capsule())
+                    .pointerCardHover(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
         }
@@ -300,6 +311,7 @@ struct SheetCTAButton: View {
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)

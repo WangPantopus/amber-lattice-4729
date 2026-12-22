@@ -175,9 +175,15 @@ struct CouponScanResultView: View {
     let onPrimary: @MainActor () -> Void
     let onDone: @MainActor () -> Void
 
+    /// On a big screen the answer is one block in the middle, the buttons right under its words; on a phone they are at
+    /// the foot, by the thumb.
+    private var isOneBlock: Bool {
+        WideLayout.isBigScreen
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s4) {
-            Spacer(minLength: Spacing.s6)
+            if !isOneBlock { Spacer(minLength: Spacing.s6) }
             Icon(icon, size: 56, strokeWidth: 2.2, color: Theme.Color.appTextInverse)
                 .frame(width: 112, height: 112)
                 .background(solid, in: Circle())
@@ -195,7 +201,7 @@ struct CouponScanResultView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: Spacing.s6)
+            if !isOneBlock { Spacer(minLength: Spacing.s6) }
             VStack(spacing: Spacing.s2) {
                 PrimaryButton(title: primaryTitle) { onPrimary() }
                     .accessibilityIdentifier(primaryIdentifier)
@@ -203,9 +209,11 @@ struct CouponScanResultView: View {
                     .accessibilityIdentifier("couponScan.done")
             }
             .padBottomActionWidth()
+            .padding(.top, isOneBlock ? Spacing.s2 : Spacing.s0)
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Fills the sheet; on the half-folded Duo the block keeps to one side of the crease.
+        .centeredClearOfFold()
         .background(wash)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("couponScan.result")

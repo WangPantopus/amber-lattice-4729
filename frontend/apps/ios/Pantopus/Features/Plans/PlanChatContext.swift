@@ -83,6 +83,7 @@ struct PlanChatStrip: View {
         .padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(context.kind.tint))
         .contentShape(Rectangle())
+        .placeCardHover(opens: opens, isCard: true, cornerRadius: 14)
     }
 }
 

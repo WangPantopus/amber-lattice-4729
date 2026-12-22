@@ -22,6 +22,7 @@ public struct AddHomeWizardView: View {
     @State private var keyboardVisible = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appSceneID) private var sceneID
 
     private let onOpenHomes: () -> Void
     /// A Home was created: open it (the Place tab lands on Your Place for it).
@@ -67,9 +68,10 @@ public struct AddHomeWizardView: View {
         self.onOpenHomeToVerify = onOpenHomeToVerify
     }
 
-    public var body: some View {
-        WizardShell(model: viewModel, scrollResetID: "\(viewModel.currentStep.rawValue):\(viewModel.errorMessage != nil)") {
-            if let error = viewModel.errorMessage {
+    /// What went wrong and the ways on from it, on one side of the half-folded Duo's crease.
+    @ViewBuilder private var errorAndWaysOn: some View {
+        if let error = viewModel.errorMessage {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
                 AddHomeErrorBanner(message: error)
                 if viewModel.currentStep == .confirm {
                     Button("Try again", action: viewModel.retryCheckAddress)
@@ -86,16 +88,29 @@ public struct AddHomeWizardView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // At its own height: the fold helper sets a fixed one, which the stack would share out again and cut the error short.
+            .fixedSize(horizontal: false, vertical: true)
+            .besideFold()
+        }
+    }
+
+    public var body: some View {
+        WizardShell(model: viewModel, scrollResetID: "\(viewModel.currentStep.rawValue):\(viewModel.errorMessage != nil)") {
+            errorAndWaysOn
             if viewModel.showsCreationRecovery {
                 AddHomeCreationRecoveryView(viewModel: viewModel)
             } else {
                 stepContent
             }
         }
+        // Its steps have two sides (the address and its map, the role and the codes), so a 13-inch iPad's room goes to both.
+        .stepMaxWidth(viewModel.showsCreationRecovery ? WizardWideLayout.stepReadingWidth : 1120)
         .toolbar(.hidden, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if keyboardVisible {
+            // Another window's keyboard is not this page's.
+            if keyboardVisible, AppScenes.windowScenes.count < 2 || TextEditingState.shared.isEditing(in: sceneID) {
                 HStack {
                     Spacer()
                     Button("Done") {
@@ -379,17 +394,56 @@ private struct AddHomeConfirmStep: View {
     @Bindable var viewModel: AddHomeWizardViewModel
 
     var body: some View {
-        HeadlineBlock("Confirm the property")
-        SubcopyBlock(
-            "Review the address and Home details. Property information may be unavailable."
-        )
+        // A big screen: the address on its map, and the Home's details beside it. The heading leads the left side, off
+        // the half-folded Duo's crease.
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                HeadlineBlock("Confirm the property")
+                SubcopyBlock(
+                    "Review the address and Home details. Property information may be unavailable."
+                )
+            }
+            .placeColumn(.leading, order: 0)
+            AddHomeCheckedAddress(viewModel: viewModel)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 1)
+            AddHomeDetailsColumn(viewModel: viewModel)
+                .placeColumn(.trailing, order: 2)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The address as it was checked: on a phone under a drawn strip, beside the details on a real map.
+private struct AddHomeCheckedAddress: View {
+    let viewModel: AddHomeWizardViewModel
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    private var hasPlace: Bool {
+        viewModel.geocodedAddress?.latitude != nil && viewModel.geocodedAddress?.longitude != nil
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            // Not an empty box where the address has no place: the drawn strip stands there then.
+            if viewModel.isCheckingAddress || hasPlace {
+                AddHomeCheckedMap(
+                    address: viewModel.geocodedAddress,
+                    isChecking: viewModel.isCheckingAddress,
+                    found: viewModel.foundPlace,
+                    height: 260
+                )
+            }
             if let mismatch = viewModel.zipMismatch {
                 ZipMismatchBanner(mismatch: mismatch) {
                     viewModel.applyGeocodedZip()
                 }
             } else if let geocodedAddress = viewModel.geocodedAddress, viewModel.isGeocodeResolved {
-                GeocodeConfirmationBlock(address: geocodedAddress, postalNotice: viewModel.postalNotice)
+                GeocodeConfirmationBlock(
+                    address: geocodedAddress,
+                    postalNotice: viewModel.postalNotice,
+                    drawsMap: !isBeside || !hasPlace
+                )
             }
             AddressConfirmationFields(
                 address: viewModel.form.address,
@@ -399,14 +453,29 @@ private struct AddHomeConfirmStep: View {
             if let check = viewModel.addressCheck, viewModel.isGeocodeResolved {
                 AddressVerdictRow(check: check)
             }
-            // A12.2 Details — nickname / type / beds / baths / sizes /
-            // year / description, pre-filled from public records. Hidden
-            // on the join-an-existing-home path, which RN skips too
-            // (`useHomeForm.ts:619-623, :700-705`).
-            if !viewModel.isClaimingExistingHome && viewModel.isGeocodeResolved {
-                Divider().background(Theme.Color.appBorderSubtle)
+        }
+    }
+}
+
+/// A12.2 Details — nickname / type / beds / baths / sizes / year / description, pre-filled from public records. Hidden
+/// on the join-an-existing-home path, which RN skips too (`useHomeForm.ts:619-623, :700-705`).
+private struct AddHomeDetailsColumn: View {
+    let viewModel: AddHomeWizardViewModel
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
+        if !viewModel.isClaimingExistingHome, viewModel.isGeocodeResolved {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if !isBeside { Divider().background(Theme.Color.appBorderSubtle) }
                 AddHomeDetailsSection(viewModel: viewModel)
             }
+            .padding(.top, isBeside ? Spacing.s0 : Spacing.s3)
+        } else if isBeside, viewModel.isCheckingAddress {
+            // The details' place while the address is checked, so the address doesn't move aside when they come.
+            VStack(spacing: Spacing.s3) {
+                ForEach(0..<5, id: \.self) { _ in Shimmer(height: 56, cornerRadius: Radii.md) }
+            }
+            .accessibilityHidden(true)
         }
     }
 }
@@ -417,26 +486,53 @@ private struct RoleStep: View {
     @Bindable var viewModel: AddHomeWizardViewModel
 
     var body: some View {
-        HeadlineBlock("What's your role?")
-        SubcopyBlock("This determines what verification we'll ask for next.")
-        if viewModel.lateDetailsAdded {
-            AddedDetailsLine { viewModel.reviewAddedDetails() }
-        }
-        VStack(spacing: Spacing.s2) {
-            ForEach(AddHomeRole.allCases, id: \.self) { role in
-                RoleRow(role: role, isSelected: viewModel.form.role == role) {
-                    viewModel.selectRole(role)
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                HeadlineBlock("What's your role?")
+                SubcopyBlock("This determines what verification we'll ask for next.")
+                if viewModel.lateDetailsAdded {
+                    AddedDetailsLine { viewModel.reviewAddedDetails() }
                 }
             }
+            .placeColumn(.leading, order: 0)
+            VStack(spacing: Spacing.s2) {
+                ForEach(AddHomeRole.allCases, id: \.self) { role in
+                    RoleRow(
+                        role: role,
+                        isSelected: viewModel.form.role == role,
+                        joinsExisting: viewModel.isClaimingExistingHome
+                    ) {
+                        viewModel.selectRole(role)
+                    }
+                }
+            }
+            .padding(.top, Spacing.s5)
+            .placeColumn(.leading, order: 1)
+            AddHomeAccessSetupColumn(viewModel: viewModel)
+                .placeColumn(.trailing, order: 2)
         }
-        // A12.2 Setup — RN's Setup step is role picker + "Networks &
-        // codes" in one screen (`SetupStep.tsx:33-174`), and the block is
-        // hidden when joining an existing home (`SetupStep.tsx:66`).
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// A12.2 Setup — RN's Setup step is role picker + "Networks & codes" in one screen (`SetupStep.tsx:33-174`), and the
+/// block is hidden when joining an existing home (`SetupStep.tsx:66`). Under the roles on a phone, beside them on a big
+/// screen.
+private struct AddHomeAccessSetupColumn: View {
+    let viewModel: AddHomeWizardViewModel
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
         if viewModel.showsAccessSetup {
-            Divider()
-                .background(Theme.Color.appBorderSubtle)
-                .padding(.vertical, Spacing.s2)
-            AddHomeAccessSetupSection(viewModel: viewModel)
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                if !isBeside {
+                    Divider()
+                        .background(Theme.Color.appBorderSubtle)
+                        .padding(.vertical, Spacing.s2)
+                }
+                AddHomeAccessSetupSection(viewModel: viewModel)
+            }
+            .padding(.top, isBeside ? Spacing.s0 : Spacing.s5)
         }
     }
 }
@@ -469,17 +565,30 @@ private struct ReviewStep: View {
     @Bindable var viewModel: AddHomeWizardViewModel
 
     var body: some View {
-        HeadlineBlock("Review and submit")
-        SubcopyBlock("Make sure everything below looks right before submitting.")
-        if viewModel.lateDetailsAdded, !viewModel.isClaimingExistingHome {
-            AddedDetailsLine { viewModel.reviewAddedDetails() }
+        // A big screen: what will be saved, and the Home on its map beside it.
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                HeadlineBlock("Review and submit")
+                SubcopyBlock("Make sure everything below looks right before submitting.")
+                if viewModel.lateDetailsAdded, !viewModel.isClaimingExistingHome {
+                    AddedDetailsLine { viewModel.reviewAddedDetails() }
+                }
+            }
+            .placeColumn(.leading, order: 0)
+            ReviewSummaryBlock(summaryRows)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 1)
+            SubcopyBlock(viewModel.isClaimingExistingHome
+                ? "Submitting saves a residency request. It does not request mail or grant household access."
+                : "Saving starts your private Home setup. Residency and ownership require verification.")
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 2)
+            if let address = viewModel.geocodedAddress, address.latitude != nil, address.longitude != nil {
+                AddHomeCheckedMap(address: address, isChecking: false)
+                    .placeColumn(.trailing, order: 3)
+            }
         }
-        ReviewSummaryBlock(summaryRows)
-        if viewModel.isClaimingExistingHome {
-            SubcopyBlock("Submitting saves a residency request. It does not request mail or grant household access.")
-        } else {
-            SubcopyBlock("Saving starts your private Home setup. Residency and ownership require verification.")
-        }
+        .accessibilityElement(children: .contain)
     }
 
     /// Review the requested address, role and optional setup before saving.
@@ -657,7 +766,16 @@ private struct AddressVerdictRow: View {
 private struct RoleRow: View {
     let role: AddHomeRole
     let isSelected: Bool
+    /// The address has a Home already, so an owner proves it next, not later.
+    let joinsExisting: Bool
     let onTap: () -> Void
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    /// What the role means, where the roles have a side of their own.
+    private var detail: String {
+        if role == .owner, joinsExisting { return "You confirm ownership with a document next." }
+        return AddHomeShortRoleStep.detail(role)
+    }
 
     var body: some View {
         Button(action: onTap) {
@@ -673,9 +791,17 @@ private struct RoleRow: View {
                         Circle().fill(Theme.Color.primary600).frame(width: 12, height: 12)
                     }
                 }
-                Text(role.label)
-                    .pantopusTextStyle(.body)
-                    .foregroundStyle(Theme.Color.appText)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(role.label)
+                        .pantopusTextStyle(.body)
+                        .foregroundStyle(Theme.Color.appText)
+                    if isBeside {
+                        Text(detail)
+                            .pantopusTextStyle(.caption)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Spacer()
             }
             .padding(Spacing.s3)
@@ -688,6 +814,8 @@ private struct RoleRow: View {
                         lineWidth: isSelected ? 2 : 1
                     )
             )
+            .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("addHome_role_\(role.rawValue)")
@@ -709,6 +837,8 @@ private struct AddHomeErrorBanner: View {
         .padding(Spacing.s3)
         .background(Theme.Color.errorBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        // A line of text to read, not the window's whole width.
+        .frame(maxWidth: 672, alignment: .leading)
         .accessibilityIdentifier("addHomeErrorBanner")
     }
 }

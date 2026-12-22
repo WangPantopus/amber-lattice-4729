@@ -127,7 +127,7 @@ final class PinboardPrompt {
     var fromList: Open?
     var inViewer: Open?
     /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
-    @ObservationIgnored var viewer: ObjectIdentifier?
+    var viewer: ObjectIdentifier?
     /// The viewer playing a piece of a board: it plays on although a board may be open under it, and shows no pinboard
     /// chip (the board is where it came from). Kept until that viewer has gone: a chip drawn again on a viewer that is
     /// leaving would bind the open board and close it as it went.
@@ -193,6 +193,13 @@ final class PinboardPrompt {
     /// The piece over a board open over a viewer closed: the board is there again.
     func closeOverBoard() {
         overBoard = nil
+    }
+
+    /// The viewer the board is open over has gone, or stands on a table: the board closes, and the piece playing over it
+    /// with it (its sheet doesn't say so when the board goes from under it), or it came up over the next board.
+    func viewerGone() {
+        if let overBoard, isPiece(overBoard.model) { piece = nil }
+        (inViewer, viewer, overBoard) = (nil, nil, nil)
     }
 
     /// That piece's sheet has gone (`onDismiss`): not when it only went to another window, where it still shows.
@@ -357,8 +364,8 @@ struct MomentPinboardView: View {
     }
 
     private func pieces(_ pieces: [PinboardDTO.Piece]) -> some View {
-        // Two across on every iPhone; as many as fit at 180 pt in the page-sized sheet on an iPad and on the open Duo.
-        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 180, spacing: Spacing.s2), spacing: Spacing.s2) {
+        // Two across on every iPhone; as many as fit at 164 pt in the page-sized sheet on an iPad and on the open Duo.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 164, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(pieces) { piece in
                 Button { open(piece) } label: { tile(piece).pointerCardHover(cornerRadius: Radii.md) }
                     .buttonStyle(.plain)
@@ -371,9 +378,7 @@ struct MomentPinboardView: View {
 
     private func tile(_ piece: PinboardDTO.Piece) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .frame(height: 180)
+            TogetherTile(standing: WideLayout.isBigScreen) { Color.clear }
                 .overlay {
                     AsyncImage(url: piece.picture) { image in
                         image.resizable().scaledToFill()
@@ -443,7 +448,6 @@ struct MomentPinboardView: View {
 struct MomentPinboardChip: View {
     let model: MomentsViewerModel
     @State private var prompt = PinboardPrompt.shared
-    @Environment(\.appSceneID) private var sceneID
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
@@ -468,7 +472,7 @@ struct MomentPinboardChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the pinboard's pieces")
             .accessibilityIdentifier("moments.viewer.pinboard")
-            .sheet(item: AppScenes.shared.oneWindow($prompt.inViewer, "moments.pinboard.viewer", in: sceneID)) { open in
+            .sheet(item: model.own($prompt.inViewer) { prompt.viewer }) { open in
                 MomentPinboardView(id: open.id) { board in
                     model.close()
                     // The Pulse tab presents the Studio: from a viewer over another tab nothing opened until Pulse did.
@@ -485,6 +489,6 @@ struct MomentPinboardChip: View {
 extension MomentsViewerModel {
     /// The viewer holds still while a pinboard is open over it; the piece playing over that board plays.
     var pinboardOpen: Bool {
-        PinboardPrompt.shared.inViewer != nil && !PinboardPrompt.shared.isPiece(self)
+        PinboardPrompt.shared.inViewer != nil && PinboardPrompt.shared.viewer == ObjectIdentifier(self)
     }
 }

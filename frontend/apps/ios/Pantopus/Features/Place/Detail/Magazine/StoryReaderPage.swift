@@ -49,12 +49,14 @@ struct StoryReaderPage: View {
         let ink = style.ink
         let room = room
         let aside = aside(where: room)
+        // On a big screen nil until the page knows its width: the replies wait for their place.
+        let isBeside: Bool? = width == 0 && WideLayout.mayBeBigScreen ? nil : aside != nil
         ScrollViewReader { proxy in
             HStack(spacing: aside?.gap ?? 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s5) {
                         article
-                        if aside == nil { talkAndSources }
+                        if isBeside == false { talkAndSources }
                         footer
                             .id("footer")
                     }
@@ -81,7 +83,9 @@ struct StoryReaderPage: View {
                     .overlay(alignment: .leading) { Rectangle().fill(ink.border).frame(width: 1) }
                 }
             }
-            .onChange(of: aside != nil, initial: true) { _, isBeside in goToPlace(beside: isBeside) }
+            .onChange(of: isBeside, initial: true) { _, isBeside in
+                if let isBeside { goToPlace(beside: isBeside) }
+            }
             .onChange(of: topPart) { _, part in keepPlace(part, beside: aside != nil) }
             .onChange(of: asidePart) { _, part in keepAsidePlace(part) }
             .task(id: room != nil) {
@@ -283,6 +287,7 @@ struct StoryReaderPage: View {
                                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                         .strokeBorder(ink.border, lineWidth: 1)
                                 )
+                                .pointerHighlight(cornerRadius: Radii.lg)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Previous story: \(previous.headline)")
@@ -304,6 +309,7 @@ struct StoryReaderPage: View {
                                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                         .strokeBorder(ink.border, lineWidth: 1)
                                 )
+                                .pointerLift(cornerRadius: Radii.lg)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Next story: \(next.headline)")

@@ -14,19 +14,24 @@ struct AddressStep: View {
     @FocusState private var focusedField: AddressField?
 
     var body: some View {
-        if viewModel.isShortAdd {
-            AddHomeShortLabel(text: "Your home")
-            HeadlineBlock("Find your home", subtitle: "Type your street address and pick it from the list.")
-        } else {
-            HeadlineBlock("Where do you live?")
-            SubcopyBlock("Enter your address. We'll check the address before you choose how to join or set up your Home.")
-        }
+        // The heading leads the left side, off the half-folded Duo's crease.
         WideColumns {
-            search.placeColumn(.leading, order: 1)
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                if viewModel.isShortAdd {
+                    AddHomeShortLabel(text: "Your home")
+                    HeadlineBlock("Find your home", subtitle: "Type your street address and pick it from the list.")
+                } else {
+                    HeadlineBlock("Where do you live?")
+                    SubcopyBlock("Enter your address. We'll check the address before you choose how to join or set up your Home.")
+                }
+            }
+            .placeColumn(.leading, order: 0)
+            search
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 1)
             AddHomeResultsMap(viewModel: viewModel, onPick: pick)
                 .placeColumn(.trailing, order: 2)
         }
-        .accessibilityElement(children: .contain)
     }
 
     private var search: some View {

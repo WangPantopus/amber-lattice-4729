@@ -66,28 +66,35 @@ struct GoodsSellSheet: View {
         .accessibilityIdentifier("goods.sell.mode")
     }
 
+    /// The photos; on a big screen with what happens after them, beside them on a wide card.
     private var photosStep: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            modePicker
-            DispatchPanel(identifier: "goods.sell.photos") {
-                DispatchHeading(text: "Snap 1 to 3 photos")
-                DispatchPhotoTrayView(tray: model.photos, label: "Add photos")
-                DispatchNote(text: "Pantopus drafts the rest. Photos lose their location before anyone sees them.", icon: .lock)
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                modePicker
+                DispatchPanel(identifier: "goods.sell.photos") {
+                    DispatchHeading(text: "Snap 1 to 3 photos")
+                    DispatchPhotoTrayView(tray: model.photos, label: "Add photos")
+                    DispatchNote(text: "Pantopus drafts the rest. Photos lose their location before anyone sees them.", icon: .lock)
+                }
+                PrimaryButton(
+                    title: "Draft it",
+                    isLoading: model.isWorking,
+                    isEnabled: !model.photos.fileIds.isEmpty && !model.photos.isSending
+                ) {
+                    await model.draftFromPhotos()
+                }
+                .accessibilityIdentifier("goods.sell.draft")
+                GhostButton(title: "Write it myself") { model.writeItMyself() }
+                    .accessibilityIdentifier("goods.sell.write")
             }
-            PrimaryButton(
-                title: "Draft it",
-                isLoading: model.isWorking,
-                isEnabled: !model.photos.fileIds.isEmpty && !model.photos.isSending
-            ) {
-                await model.draftFromPhotos()
+            .placeColumn(.leading, order: 0)
+            if WideLayout.isBigScreen {
+                GoodsSellNext(mode: model.mode)
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
-            .accessibilityIdentifier("goods.sell.draft")
-            GhostButton(title: "Write it myself") { model.writeItMyself() }
-                .accessibilityIdentifier("goods.sell.write")
         }
-        // One short step: on a wide card it keeps a column's width.
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
     }
 
     /// On a wide card what it is stands beside its price, its pickup and the button.
@@ -257,6 +264,75 @@ struct GoodsSellSheet: View {
     private static func dayLetter(_ day: Int) -> String {
         let symbols = Calendar.current.veryShortWeekdaySymbols
         return symbols[day % 7]
+    }
+}
+
+/// What happens after the photos, for what is picked over them: selling, renting out, lending or giving away.
+private struct GoodsSellNext: View {
+    let mode: GoodsSellModel.Mode
+    @ScaledMetric private var badge: CGFloat = 26
+
+    private struct Step: Identifiable {
+        let id: Int
+        let title: String
+        let line: String
+    }
+
+    private var steps: [Step] {
+        [
+            Step(
+                id: 1,
+                title: "Pantopus drafts it",
+                line: "What it is and a few words about it, from your photos. Change anything you like."
+            ),
+            Step(id: 2, title: decision.title, line: decision.line),
+            Step(
+                id: 3,
+                title: mode == .sale ? "You hear when someone makes an offer" : "You hear when someone wants it",
+                line: "It isn't listed anywhere: people near you who ask for something like it are matched privately. Saying yes "
+                    + "is one tap, and only \(whoSeesYourStreet) sees your street, around pickup."
+            )
+        ]
+    }
+
+    /// Something sold or given away may be collected by a helper, where its owner says so.
+    private var whoSeesYourStreet: String {
+        mode == .sale || mode == .free ? "the person you pick, or a helper you allow," : "the person you pick"
+    }
+
+    /// What is theirs to decide.
+    private var decision: (title: String, line: String) {
+        switch mode {
+        case .sale: ("You set the price", "And the days for pickup. Offers under a price you pick can be turned away for you.")
+        case .rent: ("You set the price for a day", "With a deposit if you want one, back when it returns fine, and the days for pickup.")
+        case .borrow: ("You say for how long", "Up to five days at a time, and the days for pickup.")
+        case .free: ("You pick the days", "When it can be picked up from your porch.")
+        }
+    }
+
+    var body: some View {
+        DispatchPanel(identifier: "goods.sell.next") {
+            DispatchHeading(text: "What happens next")
+            ForEach(steps) { step in
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    Text("\(step.id)")
+                        .scaledFont(13, weight: .bold)
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(width: badge, height: badge)
+                        .background(Theme.Color.primary50, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(step.title)
+                            .scaledFont(14.5, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                        Text(step.line)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 

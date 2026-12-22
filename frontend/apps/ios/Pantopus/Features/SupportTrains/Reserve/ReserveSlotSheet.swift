@@ -128,9 +128,15 @@ public struct ReserveSlotSheet: View {
                     errorBox(errorMessage)
                 }
             }
+            // On a card as wide as the calendar and the dates, the short steps stand over their buttons.
+            .frame(maxWidth: WideLayout.isBigScreen ? Self.stepWidth : nil, alignment: .leading)
+            .frame(maxWidth: WideLayout.isBigScreen ? .infinity : nil)
             .padding(Spacing.s5)
         }
     }
+
+    /// As wide as the buttons under it (`padBottomActionWidth()`).
+    private static let stepWidth: CGFloat = 560
 
     @ViewBuilder private var recipientNotice: some View {
         if !recipientDetailsAvailable {
@@ -432,6 +438,7 @@ public struct ReserveSlotSheet: View {
                     Task { await advance() }
                 }
             }
+            .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
         }

@@ -4,10 +4,10 @@
 //
 //  A support train's dates on a month calendar, in the colours of the train's
 //  own page (`SlotCalendar`), on an iPad and the open iPhone Duo: beside the
-//  open dates when a helper signs up (`ReserveSlotSheet`), and beside a date's
-//  kind and times when the organizer adds or edits one (`SlotEditorSheet`), so
-//  the days that still need help show. Phones and narrow windows have the list,
-//  or the date picker, alone.
+//  open dates when a helper signs up (`ReserveSlotSheet`), over the dates the
+//  organizer manages (`ManageDatesCalendar`), and beside a date's kind and
+//  times when the organizer adds or edits one (`SlotEditorSheet`), so the days
+//  that still need help show. Phones have the list, or the date picker, alone.
 //
 
 import SwiftUI
@@ -71,39 +71,50 @@ enum TrainDay {
     }
 }
 
-/// One month at a time: a day with an open date has the dashed outline it has on the train's page, a covered one and the
-/// reader's own their colours there, the chosen day is filled, the rest are plain. Under it, what the colours say.
+/// One month at a time, as wide as its place: a day with an open date has the dashed outline it has on the train's page,
+/// a covered one and the reader's own their colours there, the chosen day is filled, today has a blue number with a line
+/// under it, the rest are plain. Under it, what the colours say.
 struct TrainMonthCalendar: View {
     /// What the train has on its days (open, covered, the reader's own).
     let marks: [Date: SlotCalendarState]
     let chosen: Date?
+    /// Today where the train is.
+    let today: Date?
     /// The first and last month the arrows go to; no last one goes on without end.
     let firstMonth: Date
     let lastMonth: Date?
+    /// The month to begin with while no day is chosen.
+    let opensOn: Date
     let canChoose: (Date) -> Bool
     /// What VoiceOver says for a day that can be chosen or has a colour.
     let label: (Date) -> String
+    /// The kinds of date on a day ("Dinner"), under its number where the days are wide enough to say it.
+    let kinds: (Date) -> [String]
     let identifier: (Date) -> String
     let choose: (Date) -> Void
 
     /// The month the arrows turned to; nil shows the chosen day's.
     @State private var turnedTo: Date?
+    @State private var saysKinds = false
 
-    private static let cellHeight: CGFloat = 40
+    private static let cellHeight: CGFloat = 44
     private static let cellGap: CGFloat = 2
     private static let weeks = 6
-    /// Seven days of 36 pt, the narrowest a finger hits well enough beside the list, up to 44.
+    private static let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    private static let weekdayLetters = ["S", "M", "T", "W", "T", "F", "S"]
+    /// Seven days of 36 pt, the narrowest a finger hits well enough beside the list.
     static let narrowest: CGFloat = 7 * 36 + 6 * cellGap
-    private static let widest: CGFloat = 7 * 44 + 6 * cellGap
+    /// Seven days "Breakfast" fits in.
+    private static let saysKindsFrom: CGFloat = 7 * 60 + 6 * cellGap
 
     var body: some View {
-        let month = turnedTo ?? chosen.map(TrainDay.month) ?? firstMonth
+        let month = turnedTo ?? chosen.map(TrainDay.month) ?? opensOn
         let cells = cells(month)
         VStack(alignment: .leading, spacing: Spacing.s1) {
             header(month)
             HStack(spacing: Self.cellGap) {
-                ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, letter in
-                    Text(letter)
+                ForEach(Array((saysKinds ? Self.weekdays : Self.weekdayLetters).enumerated()), id: \.offset) { _, weekday in
+                    Text(weekday)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .frame(maxWidth: .infinity)
@@ -122,7 +133,8 @@ struct TrainMonthCalendar: View {
             }
             legend
         }
-        .frame(minWidth: Self.narrowest, idealWidth: Self.narrowest, maxWidth: Self.widest, alignment: .leading)
+        .frame(minWidth: Self.narrowest, idealWidth: Self.narrowest, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { saysKinds = $0 >= Self.saysKindsFrom }
         // A day chosen elsewhere (the list) brings its month.
         .onChange(of: chosen) { turnedTo = nil }
         .accessibilityElement(children: .contain)
@@ -140,7 +152,7 @@ struct TrainMonthCalendar: View {
                 turnButton(.chevronRight, "Next month", to: turned(1, from: month))
             }
         }
-        .frame(height: 40)
+        .frame(height: 44)
     }
 
     /// The month before or after this one, while there is one to go to.
@@ -153,7 +165,7 @@ struct TrainMonthCalendar: View {
     private func turnButton(_ icon: PantopusIcon, _ label: String, to month: Date?) -> some View {
         Button { turnedTo = month } label: {
             Icon(icon, size: 18, color: month == nil ? Theme.Color.appTextMuted : Theme.Color.appTextSecondary)
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
                 .pointerHighlight(cornerRadius: Radii.md)
         }
@@ -174,42 +186,74 @@ struct TrainMonthCalendar: View {
                         .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(label(day))
+                .accessibilityLabel(says(day))
                 .accessibilityAddTraits(day == chosen ? [.isSelected] : [])
                 .accessibilityIdentifier(identifier(day))
             } else {
                 face(day)
-                    .accessibilityLabel(label(day))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(says(day))
                     // A plain day has nothing to say.
-                    .accessibilityHidden(marks[day] == nil && day != chosen)
+                    .accessibilityHidden(marks[day] == nil && day != chosen && day != today)
             }
         } else {
             Color.clear.frame(height: Self.cellHeight)
         }
     }
 
+    private func says(_ day: Date) -> String {
+        day == today ? "Today, \(label(day))" : label(day)
+    }
+
     private func face(_ day: Date) -> some View {
         let isChosen = day == chosen
         let mark = marks[day]
         let style = SlotCalendarCellStyle.of(mark ?? .unscheduled)
-        let plain = canChoose(day) ? Theme.Color.appText : style.foreground
-        return Text("\(TrainDay.calendar.component(.day, from: day))")
-            .font(.system(size: 13, weight: isChosen ? .bold : style.weight))
-            .monospacedDigit()
-            .foregroundStyle(isChosen ? Theme.Color.appTextInverse : mark == nil ? plain : style.foreground)
-            .frame(maxWidth: .infinity)
-            .frame(height: Self.cellHeight)
-            .background(isChosen ? Theme.Color.primarySolid : mark == nil ? .clear : style.background)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .overlay {
-                if !isChosen, mark != nil {
-                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                        .strokeBorder(
-                            style.border,
-                            style: StrokeStyle(lineWidth: style.borderWidth, dash: mark == .open ? [3, 2] : [])
-                        )
+        let ink = ink(day, style: style)
+        return VStack(spacing: 2) {
+            Text("\(TrainDay.calendar.component(.day, from: day))")
+                .font(.system(size: 13, weight: isChosen || day == today ? .bold : style.weight))
+                .monospacedDigit()
+                .overlay(alignment: .bottom) {
+                    if day == today {
+                        Capsule().fill(ink).frame(width: 14, height: 2).offset(y: 2)
+                    }
                 }
+            if saysKinds {
+                // A day without a date keeps the line, so the numbers of a week stand level.
+                Text(kindsLine(day))
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
             }
+        }
+        .foregroundStyle(ink)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.cellHeight)
+        .background(isChosen ? Theme.Color.primarySolid : mark == nil ? .clear : style.background)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .overlay {
+            if !isChosen, mark != nil {
+                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                    .strokeBorder(
+                        style.border,
+                        style: StrokeStyle(lineWidth: style.borderWidth, dash: mark == .open ? [3, 2] : [])
+                    )
+            }
+        }
+    }
+
+    private func ink(_ day: Date, style: SlotCalendarCellStyle) -> Color {
+        if day == chosen { return Theme.Color.appTextInverse }
+        // Today is blue, unless a colour says somebody has it.
+        if day == today, marks[day] ?? .open == .open { return Theme.Color.primaryInk }
+        return marks[day] == nil && canChoose(day) ? Theme.Color.appText : style.foreground
+    }
+
+    /// "Dinner", or "Lunch +1" for a day with more than one kind.
+    private func kindsLine(_ day: Date) -> String {
+        let kinds = kinds(day)
+        guard let first = kinds.first else { return " " }
+        return kinds.count > 1 ? "\(first) +\(kinds.count - 1)" : first
     }
 
     /// The colours on this calendar in the train page's words, once there is more than one to tell apart.
@@ -244,10 +288,13 @@ struct TrainMonthCalendar: View {
         TrainMonthCalendar(
             marks: marks,
             chosen: first,
+            today: TrainDay.date("2026-10-05"),
             firstMonth: TrainDay.month(of: first),
             lastMonth: nil,
+            opensOn: TrainDay.month(of: first),
             canChoose: { $0 >= first },
             label: { TrainDay.label($0) },
+            kinds: { marks[$0] == nil ? [] : ["Dinner"] },
             identifier: { "day-\($0)" },
             choose: { _ in }
         )

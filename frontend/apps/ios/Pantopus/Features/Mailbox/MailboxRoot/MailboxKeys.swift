@@ -27,6 +27,9 @@ struct MailListKeys<Row: Hashable>: ViewModifier {
     let open: @MainActor (Row) -> Void
     @State private var row: Row?
     @Environment(\.openMailPieceId) private var openPieceId
+    @Environment(\.mailListTakesKeys) private var takesKeys
+    @Environment(\.appSceneID) private var sceneID
+    @Environment(\.keysRest) private var keysRest
 
     func body(content: Content) -> some View {
         if WideLayout.mayBeBigScreen {
@@ -38,9 +41,21 @@ struct MailListKeys<Row: Hashable>: ViewModifier {
                 .onChange(of: openPieceId) { _, id in
                     if id != nil { row = nil }
                 }
+                // ↓ in the search box over the list, mail search's or the Vault's.
+                .onKeyPress(.downArrow) { goToFirst() }
         } else {
             content
         }
+    }
+
+    /// Leaves the search box for the first piece it found.
+    private func goToFirst() -> KeyPress.Result {
+        guard WideLayout.isBigScreen, takesKeys, TextEditingState.shared.isEditing(in: sceneID), let first = rows().first,
+              TextEditingState.arrowMayLeaveField(keysRest: keysRest) else { return .ignored }
+        Keyboard.close()
+        row = first
+        proxy.scrollTo(first)
+        return .handled
     }
 }
 

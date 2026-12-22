@@ -114,7 +114,7 @@ struct PlacePulseView: View {
             .refreshable { await viewModel.refresh() }
             // Its tiers in two columns where two fit, as the section pages: the window's width from there. The one
             // "No new signals" card keeps the reading column.
-            .readableColumnWidens(from: pulse.signals.isEmpty ? .infinity : PlaceColumnsSplit.minimumScreenWidth)
+            .placeColumnsWiden(!pulse.signals.isEmpty)
         case let .error(message):
             ErrorState(message: message) { await viewModel.refresh() }
         }

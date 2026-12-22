@@ -176,6 +176,7 @@ public struct ViewAsResponse: Decodable, Sendable, Hashable {
         public let locality: Locality?
         public let stats: Stats?
         public let viewer: ViewerRelationship?
+        public var avatarUrl: String?
 
         public struct Locality: Decodable, Sendable, Hashable {
             public let city: String?

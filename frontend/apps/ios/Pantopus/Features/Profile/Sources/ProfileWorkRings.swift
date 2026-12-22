@@ -73,6 +73,7 @@ struct ProfileWorkRingsBlock: View {
                             .background(on ? Theme.Color.appText : Theme.Color.appSurfaceSunken, in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.pill)
                     .accessibilityLabel(Self.chipLabel(item))
                     .accessibilityHint(list == nil ? "" : on ? "Shows every year" : "Shows the pieces of \(String(item.year))")
                     .accessibilityAddTraits(on ? .isSelected : [])

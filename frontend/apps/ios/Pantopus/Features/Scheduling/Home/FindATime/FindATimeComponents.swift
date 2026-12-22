@@ -137,6 +137,7 @@ struct FindATimeSegmented: View {
                         .background(isOn ? accent : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                         .contentShape(Rectangle())
+                        .pointerCardHover(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
             }
@@ -189,6 +190,7 @@ struct FindATimePrimaryButton: View {
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(isEnabled ? Theme.Color.homeSolid : Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)
@@ -230,6 +232,7 @@ struct FindATimeSecondaryButton: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1)
             }
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(isLoading)

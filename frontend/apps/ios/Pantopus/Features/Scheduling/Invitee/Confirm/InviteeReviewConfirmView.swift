@@ -211,6 +211,7 @@ struct InviteeReviewConfirmView: View {
                     .foregroundStyle(viewModel.accent)
                 Spacer(minLength: Spacing.s0)
             }
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,6 +249,7 @@ struct InviteeReviewConfirmView: View {
                 title: "Add your details to continue",
                 message: "Head back to enter your name and email."
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }

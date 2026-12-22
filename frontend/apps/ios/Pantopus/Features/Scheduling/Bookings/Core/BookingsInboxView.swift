@@ -13,7 +13,7 @@
 import SwiftUI
 
 struct BookingsInboxView: View {
-    @State private var viewModel: BookingsInboxViewModel
+    @State var viewModel: BookingsInboxViewModel
     @Environment(\.dismiss) private var dismiss
     /// The search box has the keyboard: a tap on the bookings only closes it
     /// (founder request 2026-10-29).
@@ -45,7 +45,7 @@ struct BookingsInboxView: View {
             onItemChanged: { Task { await viewModel.reread() } },
             list: { beside in
                 inbox
-                    .onChange(of: beside, initial: true) { _, isBeside in viewModel.opensBeside = isBeside }
+                    .onChange(of: beside, initial: true) { _, isBeside in viewModel.showsBeside(isBeside) }
                     // Not while a booking covers the list (its window was made narrow): the box would open unseen.
                     .offersKeys(search: beside || viewModel.opened == nil ? searchKey : nil)
             },
@@ -55,8 +55,13 @@ struct BookingsInboxView: View {
                     owner: viewModel.owner
                 ) { viewModel.open($0) }
                     .readableColumn()
+                    // Its page says what is opened from it, and what is answered in it; a tap anywhere in it counts too.
+                    .environment(viewModel)
+                    .simultaneousGesture(TapGesture().onEnded { viewModel.openedIsUsed(booking.id) })
             },
-            placeholder: { SchedulingPickNote(icon: .calendarCheck, text: "Pick a booking") }
+            placeholder: {
+                if let facts = viewModel.factsShown { besideNote(facts) }
+            }
         )
         .accessibilityIdentifier("scheduling.bookingsInbox")
     }
@@ -108,8 +113,8 @@ struct BookingsInboxView: View {
                 owner: viewModel.owner,
                 eventName: viewModel.eventName(for: sheet.booking),
                 onCompleted: {
-                    viewModel.rowChanged(sheet.booking)
-                    await viewModel.handleSheetCompleted()
+                    viewModel.rowIsDone(sheet)
+                    await viewModel.handleSheetCompleted(sheet)
                 },
                 onSwitchToReschedule: { booking in viewModel.activeSheet = .reschedule(booking) }
             )
@@ -201,7 +206,8 @@ struct BookingsInboxView: View {
                         .pantopusShadow(.sm)
                 }
             }
-            .pointerHighlight(cornerRadius: Radii.md)
+            .clickTakesAll()
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab == .pending ? "Pending approval, \(viewModel.pendingCount)" : tab.title)
@@ -229,6 +235,7 @@ struct BookingsInboxView: View {
                 } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextMuted)
                         .hitArea(horizontal: 8, vertical: 8)
+                        .iconPointer()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -256,6 +263,7 @@ struct BookingsInboxView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { viewModel.actionError = nil } label: {
                 Icon(.x, size: 13, color: Theme.Color.error)
+                    .iconPointer()
             }
             .buttonStyle(.plain)
         }
@@ -292,11 +300,27 @@ extension BookingsInboxView {
     private var loadedList: some View {
         let sections = viewModel.sections
         let bookings = sections.flatMap(\.bookings)
+        let ids = bookings.map(\.id)
         return ScrollViewReader { proxy in
-            rows(sections).arrowKeysMove(selection: $keyedId, through: bookings.map(\.id), scrollingWith: proxy) { id in
+            rows(sections).arrowKeysMove(selection: keyedPlace(in: ids), through: ids, scrollingWith: proxy) { id in
+                if id == viewModel.opened?.id { keyedId = nil }
                 if let booking = bookings.first(where: { $0.id == id }) { viewModel.openDetail(booking) }
             }
+            // The first request opens by itself as the rows arrive, and may stand below what the column shows.
+            .onAppear { if let id = viewModel.opened?.id { proxy.scrollTo(id) } }
+            .onChange(of: viewModel.opened?.id) { _, id in
+                guard let id else { return }
+                // The opened row has its own tint.
+                keyedId = nil
+                // The queue, or the steps on the request, may open one further down: its row comes into view.
+                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+            }
         }
+    }
+
+    /// Where the arrow keys are: the row they went to, else the one open beside the list.
+    private func keyedPlace(in ids: [String]) -> Binding<String?> {
+        Binding(get: { [keyedId, viewModel.opened?.id].compactMap { $0 }.first(where: ids.contains) }, set: { keyedId = $0 })
     }
 
     private func rows(_ sections: [BookingSection]) -> some View {

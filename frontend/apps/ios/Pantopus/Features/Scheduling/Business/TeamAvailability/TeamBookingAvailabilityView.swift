@@ -176,6 +176,7 @@ struct TeamBookingAvailabilityView: View {
             .padding(.vertical, Spacing.s3)
             .opacity(row.bookable ? 1 : 0.55)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(row.name), \(row.summary), \(row.bookable ? "bookable" : "off")")
@@ -345,6 +346,7 @@ struct AssignmentPickerSheet: View {
                                 lineWidth: 1
                             ))
                             .contentShape(Rectangle())
+                            .pointerCardHover(cornerRadius: Radii.lg)
                         }
                         .buttonStyle(.plain)
                     }

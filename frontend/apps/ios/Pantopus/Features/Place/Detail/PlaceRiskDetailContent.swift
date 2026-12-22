@@ -15,6 +15,13 @@ struct PlaceRiskDetailContent: View {
     let intel: PlaceIntelligence
     let vm: PlaceDetailViewModel
     @State private var fridge: PlaceFridgeCardViewModel?
+    /// The topic gone to from "At a glance", its card marked for a moment.
+    @State private var marked: PlaceSectionID?
+    /// Takes the mark off again; going to another topic, or to the same one, starts it anew.
+    @State private var unmarking: Task<Void, Never>?
+    /// VoiceOver goes to that card, too.
+    @AccessibilityFocusState private var read: PlaceSectionID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(intel: PlaceIntelligence, vm: PlaceDetailViewModel) {
         self.intel = intel
@@ -31,12 +38,18 @@ struct PlaceRiskDetailContent: View {
 
     /// One column on a phone; on a big screen the topics side by side (`PlaceColumns(balanced:)`), each section whole.
     var body: some View {
+        ScrollViewReader { proxy in sections(proxy) }
+    }
+
+    private func sections(_ proxy: ScrollViewProxy) -> some View {
         PlaceColumns(balanced: true) {
             // What each result is and how far it reaches, before the details: a
             // county radon zone isn't a home test, and nearby sites aren't contamination.
             if !topics.isEmpty {
-                VStack(alignment: .leading, spacing: 0) { atAGlance }
-                    .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceRiskAtAGlance(topics: topics, vm: vm) { show($0, proxy: proxy) }
+                }
+                .placeColumn(.leading, order: 0)
             }
 
             // Heat & cold leads: it is the only thing here with a forecast
@@ -45,10 +58,10 @@ struct PlaceRiskDetailContent: View {
                 VStack(alignment: .leading, spacing: 0) {
                     PlaceDetailSectionLabel(text: "Heat & cold")
                     if let data = heat.heatCold, heat.status == .ready || heat.status == .stale {
-                        HeatColdCard(data: data)
+                        HeatColdCard(data: data).modifier(topicCard(.heatCold))
                         PlaceSourceNote(name: heat.source ?? "", asOf: "7-day forecast")
                     } else {
-                        vm.fallbackCard(heat)
+                        vm.fallbackCard(heat).modifier(topicCard(.heatCold))
                     }
                 }
                 .placeColumn(.leading, order: 1)
@@ -63,7 +76,7 @@ struct PlaceRiskDetailContent: View {
                 VStack(alignment: .leading, spacing: 0) {
                     PlaceDetailSectionLabel(text: "Health & environment")
                     VStack(spacing: 8) {
-                        ForEach(health, id: \.id) { env in healthCard(env) }
+                        ForEach(health, id: \.id) { env in healthCard(env).modifier(topicCard(env.id)) }
                     }
                     PlaceSourceNote(name: "EPA radon zones · SDWIS · ECHO", asOf: nil)
                 }
@@ -85,28 +98,29 @@ struct PlaceRiskDetailContent: View {
         }
     }
 
-    @ViewBuilder
-    private var atAGlance: some View {
-        PlaceDetailSectionLabel(text: "At a glance")
-        PlaceGroupSurface {
-            ForEach(Array(topics.enumerated()), id: \.element.id) { index, env in
-                if index > 0 { PlaceRowDivider() }
-                PlaceEvidenceRow(env: env, verifiesFirst: vm.verifiesFirst, onUnlock: vm.verifyAction)
-            }
+    private func topicCard(_ id: PlaceSectionID) -> PlaceRiskTopicCard {
+        PlaceRiskTopicCard(id: id, marked: marked, read: $read)
+    }
+
+    /// Brings a topic's card into view, as little as that takes, and marks it for a moment.
+    private func show(_ id: PlaceSectionID, proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(PlaceRiskTopicCard.Anchor(id: id)) }
+        marked = id
+        read = id
+        unmarking?.cancel()
+        unmarking = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { marked = nil }
         }
-        Text("No overall score: each topic stands on its own evidence. The details below keep every source and limit.")
-            .font(Theme.Font.caption)
-            .foregroundStyle(Theme.Color.appTextMuted)
-            .padding(.top, 8)
     }
 
     @ViewBuilder
     private var floodAndHazards: some View {
         PlaceDetailSectionLabel(text: "Flood & hazards")
         VStack(spacing: 8) {
-            if let flood = vm.section(.flood, in: intel) { riskCard(flood) }
-            if let seismic = vm.section(.seismic, in: intel) { riskCard(seismic) }
-            if let wildfire = vm.section(.wildfire, in: intel) { riskCard(wildfire) }
+            if let flood = vm.section(.flood, in: intel) { riskCard(flood).modifier(topicCard(.flood)) }
+            if let seismic = vm.section(.seismic, in: intel) { riskCard(seismic).modifier(topicCard(.seismic)) }
+            if let wildfire = vm.section(.wildfire, in: intel) { riskCard(wildfire).modifier(topicCard(.wildfire)) }
         }
         if let flood = vm.section(.flood, in: intel) {
             PlaceSourceNote(name: "FEMA · USGS · USFS", asOf: PlacePresentation.fmtMonthYear(flood.asOf))
@@ -390,6 +404,7 @@ private struct EmergencyChecklist: View {
                     .foregroundStyle(Theme.Color.appText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityValue(checked.contains(item) ? "Ready" : "Not ready")

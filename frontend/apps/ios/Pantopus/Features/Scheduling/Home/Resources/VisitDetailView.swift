@@ -73,18 +73,17 @@ struct VisitDetailView: View {
         } message: {
             Text(viewModel.actionError ?? "")
         }
-        .confirmationDialog(
-            "Cancel this visit?",
-            isPresented: $viewModel.showCancelConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Cancel visit", role: .destructive) {
-                Task { if await viewModel.cancelVisit() { dismiss() } }
-            }
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("This removes the visit from the family calendar.")
-        }
+        .asks(cancelQuestion, from: .page)
+    }
+
+    private var cancelQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Cancel this visit?",
+            message: "This removes the visit from the family calendar.",
+            yes: "Cancel visit",
+            no: "Keep",
+            isAsked: $viewModel.showCancelConfirm
+        ) { Task { if await viewModel.cancelVisit() { dismiss() } } }
     }
 
     // MARK: Loaded
@@ -329,6 +328,7 @@ struct VisitDetailView: View {
                 HomeSecondaryButton(title: "Cancel", icon: .x, tone: Theme.Color.error) {
                     viewModel.showCancelConfirm = true
                 }
+                .asks(cancelQuestion, from: .button)
                 HomePrimaryButton(title: "Reschedule", icon: .calendarClock) {
                     viewModel.beginEdit()
                 }
@@ -460,6 +460,7 @@ private struct VisitEditSheet: View {
                                 Spacer()
                                 SelectionCheck(isOn: viewModel.editWhoIsHome.contains(member.id))
                             }
+                            .marginRowPointer()
                         }
                         .buttonStyle(.plain)
                         if index < viewModel.members.count - 1 {

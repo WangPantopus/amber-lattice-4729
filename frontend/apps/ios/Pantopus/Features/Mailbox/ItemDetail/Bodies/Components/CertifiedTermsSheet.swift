@@ -154,6 +154,7 @@ public struct CertifiedTermsSummaryCard: View {
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                     .mailWordHighlight()
                 }
                 .buttonStyle(.plain)

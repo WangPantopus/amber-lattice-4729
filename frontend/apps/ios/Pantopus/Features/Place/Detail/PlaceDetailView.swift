@@ -60,7 +60,6 @@ struct PlaceDetailView: View {
                         }
                     }
                 )
-                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
             }
     }
 
@@ -122,7 +121,7 @@ struct PlaceDetailView: View {
                 .refreshable { await viewModel.refresh() }
                 // Each page lays its sections out in two columns where two fit (`PlaceColumns`), as Your Place does:
                 // there the reading column leaves it the screen's width.
-                .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+                .placeColumnsWiden()
             }
         case let .error(message):
             if viewModel.accessDenied {
@@ -185,7 +184,7 @@ struct PlaceDetailSkeleton: View {
             }
             .padding(.horizontal, 16)
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         .accessibilityLabel("Loading section details")
     }
 }

@@ -7,14 +7,15 @@
 //  plans, soonest first; the one picked opens its chat with the pictures in
 //  the composer and the words in the text box, through the same flow a
 //  message uses (`ShareInChatFlow`). A plan whose chat hasn't opened, or has
-//  closed, says so and stays in the list. On an iPad and the open iPhone Duo,
-//  where both fit, the list stays and the chat opens beside it.
+//  closed, says so and stays in the list. On an iPad and the open iPhone Duo
+//  the list stays and the chat opens beside it, or over it where only one fits.
 //
 
 import SwiftUI
 
 struct ShareInPlanFlow: View {
     private let attachments: [ChatQueuedAttachment]
+    private let firstFrames: [String: UIImage]
     private let text: String
     private let onClose: @MainActor () -> Void
 
@@ -29,30 +30,57 @@ struct ShareInPlanFlow: View {
     @State private var beside: ShareInChatRoute
     @State private var planBeside: String?
 
-    init(attachments: [ChatQueuedAttachment], text: String, onClose: @escaping @MainActor () -> Void) {
+    init(
+        attachments: [ChatQueuedAttachment],
+        firstFrames: [String: UIImage],
+        text: String,
+        onClose: @escaping @MainActor () -> Void
+    ) {
         self.attachments = attachments
+        self.firstFrames = firstFrames
         self.text = text
         self.onClose = onClose
-        _beside = State(initialValue: ShareInChatRoute(attachments: attachments, text: text, roomId: nil))
+        _beside = State(initialValue: ShareInChatRoute(
+            attachments: attachments,
+            firstFrames: firstFrames,
+            text: text,
+            roomId: nil
+        ))
     }
 
     var body: some View {
         Group {
             if let roomId {
-                ShareInChatFlow(attachments: attachments, text: text, roomId: roomId, onClose: onClose)
+                ShareInChatFlow(
+                    attachments: attachments,
+                    firstFrames: firstFrames,
+                    text: text,
+                    roomId: roomId,
+                    onClose: onClose
+                )
             } else if WideLayout.mayBeBigScreen {
                 ShareInPickerBesideChat(
                     route: beside,
-                    note: "Pick a plan to open its chat here.",
-                    hasRows: plans.map { !$0.isEmpty } ?? !failed
+                    note: plans.map { !$0.isEmpty } ?? !failed ? "Pick a plan to open its chat here." : nil,
+                    onDone: leave
                 ) { picker }
             } else {
                 picker
             }
         }
         .task { await load() }
-        // Esc is the list's Cancel, until a chat is open.
-        .closesOnEscape("Cancel", enabled: roomId == nil && beside.picksChat, perform: onClose)
+        // Esc is the list's Cancel until a chat is open, and its Done once what was shared has gone.
+        .closesOnEscape(
+            beside.isDone ? "Done" : "Cancel",
+            enabled: roomId == nil && (beside.picksChat || beside.isDone),
+            perform: leave
+        )
+    }
+
+    /// The list's way out: what was shared isn't left as a draft in the chat open beside it.
+    private func leave() {
+        beside.closeBeside()
+        onClose()
     }
 
     private var picker: some View {
@@ -62,16 +90,12 @@ struct ShareInPlanFlow: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                 HStack {
-                    Button(beside.isDone ? "Done" : "Cancel") {
-                        // Not left as a draft in the chat open beside the list.
-                        beside.closeBeside()
-                        onClose()
-                    }
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .frame(minHeight: 44)
-                    .pointerHighlight(cornerRadius: Radii.sm)
-                    .accessibilityIdentifier("shareIn.plans.cancel")
+                    Button(beside.isDone ? "Done" : "Cancel", action: leave)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(minHeight: 44)
+                        .pointerHighlight(cornerRadius: Radii.sm)
+                        .accessibilityIdentifier("shareIn.plans.cancel")
                     Spacer()
                 }
             }

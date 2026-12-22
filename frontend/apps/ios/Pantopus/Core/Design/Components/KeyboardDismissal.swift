@@ -135,6 +135,8 @@ final class TextEditingState {
 
     /// The same for the window `sceneID` (`\.appSceneID`). With one window, or while it isn't known, it is `isEditing`.
     func isEditing(in sceneID: String?) -> Bool {
+        // Read first: a view that asked with one window open hears of this too.
+        let typedIn = typedIn
         guard isEditing || !typedIn.isEmpty else { return false }
         guard let sceneID, AppScenes.windowScenes.count > 1 else { return isEditing }
         return typedIn.contains(sceneID)
@@ -147,14 +149,20 @@ final class TextEditingState {
             UITextField.textDidEndEditingNotification, UITextView.textDidEndEditingNotification
         ]
         for name in changes {
+            let begins = name == UITextField.textDidBeginEditingNotification || name == UITextView.textDidBeginEditingNotification
             // The observers live as long as the app; typing can move straight
             // from one box to another, so ask the responder chain each time.
             _ = center.addObserver(forName: name, object: nil, queue: .main) { note in
                 MainActor.assumeIsolated {
-                    if let box = note.object as? UIView { TextEditingState.shared.boxes.add(box) }
+                    // Not as it ends: the box may be on its way out with its screen, and a weak table can't take it then.
+                    if begins, let box = note.object as? UIView { TextEditingState.shared.boxes.add(box) }
                 }
                 Task { @MainActor in TextEditingState.shared.refresh() }
             }
+        }
+        // A window closed while it was typed in: the one that is left must not go on as typed in.
+        _ = center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in TextEditingState.shared.refresh() }
         }
     }
 
@@ -394,10 +402,9 @@ final class FocusedTextKeeper {
     }
 }
 
-/// The responder the keyboard is typing into, found by asking the responder
-/// chain (an action sent to no target goes to the first responder).
+/// The responder the keyboard is typing into: an action sent to no target goes to the first responder.
 @MainActor
-private enum FirstResponder {
+enum FirstResponder {
     weak static var found: UIResponder?
 
     static var current: UIResponder? {
@@ -413,9 +420,8 @@ private extension UIResponder {
     }
 }
 
-/// An area where a tap leaves the keyboard up, and with `alsoWhileScrolling`
-/// a drag too. Only touches on this screen count, not ones on a sheet that
-/// covers it.
+/// An area where a tap leaves the keyboard up, and with `alsoWhileScrolling` a drag too. Only touches on this screen
+/// count, not ones on a sheet that covers it.
 private struct KeepsKeyboardRegion: UIViewRepresentable {
     let alsoWhileScrolling: Bool
 

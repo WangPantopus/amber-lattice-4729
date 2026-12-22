@@ -16,6 +16,8 @@ public struct OneOffLinkGeneratorView: View {
     @State private var viewModel: OneOffLinkGeneratorViewModel
     @State private var showCopied = false
     @State private var copiedInline = false
+    /// The system's share, opened from the Share tile on a big screen.
+    @State private var sharing = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -180,8 +182,9 @@ public struct OneOffLinkGeneratorView: View {
                 OneOffSection(label: "Send via") {
                     HStack(spacing: Spacing.s3) {
                         OneOffShareTile(icon: .share, title: "Share") {
-                            BookingLinkActions.presentShare([link.shareURL])
+                            if WideLayout.isBigScreen { sharing = true } else { BookingLinkActions.presentShare([link.shareURL]) }
                         }
+                        .systemShareSheet(isPresented: $sharing) { [link.shareURL] }
                         OneOffShareTile(icon: .messageCircle, title: "Messages") {
                             BookingLinkActions.openMessages(with: link.shareURL, openURL: openURL)
                         }
@@ -248,6 +251,7 @@ private struct OneOffEventTypeCard: View {
                     }
                 } label: {
                     eventRow
+                        .pointerRowHover()
                 }
                 .accessibilityIdentifier("oneOffLinkGenerator.eventTypePicker")
             }
@@ -393,6 +397,7 @@ private struct OneOffAvailabilityCard: View {
                 .padding(.vertical, Spacing.s2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .accessibilityIdentifier("oneOffLinkGenerator.addTime")
         }
@@ -426,6 +431,7 @@ private struct OneOffSlotRow: View {
                 Icon(.x, size: 15, color: Theme.Color.appTextMuted)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("oneOffLinkGenerator.removeSlot")
@@ -536,6 +542,7 @@ private struct OneOffGenerateButton: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .bookingShadow(isEnabled ? .primary : nil)
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)
@@ -596,6 +603,7 @@ private struct OneOffResultURL: View {
                 .padding(.vertical, Spacing.s2)
                 .background(copied ? Theme.Color.successSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("oneOffLinkGenerator.copy")
@@ -668,6 +676,8 @@ private struct OneOffShareTile: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
             .frame(maxWidth: .infinity)
+            .clickTakesAll()
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("oneOffLinkGenerator.shareTarget.\(title)")
@@ -688,6 +698,7 @@ private struct OneOffCreateAnotherButton: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("oneOffLinkGenerator.createAnother")
@@ -724,6 +735,7 @@ private struct OneOffGenerateErrorNote: View {
                     }
                     .padding(.top, Spacing.s1)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("oneOffLinkGenerator.retryGenerate")

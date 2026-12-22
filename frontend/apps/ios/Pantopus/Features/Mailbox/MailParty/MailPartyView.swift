@@ -65,6 +65,7 @@ struct MailPartyView: View {
             Button(action: { Task { await tapBack() } }, label: {
                 Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlight(cornerRadius: Radii.pill)
             })
             .buttonStyle(.plain)
@@ -108,7 +109,7 @@ struct MailPartyView: View {
     private var discoverFrame: some View {
         switch viewModel.discover {
         case .loading:
-            skeleton
+            discoverSkeleton
                 .accessibilityIdentifier("mailParty_discoverLoading")
         case .empty:
             EmptyState(
@@ -176,11 +177,6 @@ struct MailPartyView: View {
         }
     }
 
-    /// One across on phones; on a big screen as many as fit at a phone card's width.
-    private static var cardColumns: [GridItem] {
-        WideLayout.gridColumns(phone: 1, minimum: 288, spacing: Spacing.s2, alignment: .top)
-    }
-
     private func phoneDiscoverBody(
         sessions: [MailPartySessionCard],
         startable: [MailPartyStartableItem]
@@ -189,7 +185,8 @@ struct MailPartyView: View {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 if !sessions.isEmpty {
                     sectionHeader("HAPPENING NOW")
-                    LazyVGrid(columns: Self.cardColumns, spacing: Spacing.s2) {
+                    // One across on phones; on a big screen as many as fit at a phone card's width.
+                    MailCardGrid(minimum: 288, spacing: Spacing.s2) {
                         ForEach(sessions) { session in
                             sessionCard(session)
                         }
@@ -197,7 +194,7 @@ struct MailPartyView: View {
                 }
                 if !startable.isEmpty {
                     sectionHeader("START A PARTY")
-                    LazyVGrid(columns: Self.cardColumns, spacing: Spacing.s2) {
+                    MailCardGrid(minimum: 288, spacing: Spacing.s2) {
                         ForEach(startable) { item in
                             startableRow(item)
                         }
@@ -209,6 +206,7 @@ struct MailPartyView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .refreshable { await viewModel.refresh() }
+        .mailWidensAtFold()
         .accessibilityIdentifier("mailParty_discoverList")
     }
 
@@ -300,7 +298,7 @@ struct MailPartyView: View {
         if let live = viewModel.live {
             switch live {
             case .loading:
-                skeleton
+                sessionSkeleton
                     .accessibilityIdentifier("mailParty_sessionLoading")
             case let .empty(session):
                 liveBody(session, rosterIsEmpty: true)

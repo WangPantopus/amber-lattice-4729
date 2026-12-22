@@ -333,16 +333,7 @@ public struct FeedView: View {
             }
         }
         .onAppear { Analytics.track(.screenPulseFeedViewed(intent: viewModel.activeIntent.rawValue)) }
-        .confirmationDialog(
-            "Filter by intent",
-            isPresented: $showsIntentPicker,
-            titleVisibility: .visible
-        ) {
-            ForEach(PulseIntent.filterCases, id: \.rawValue) { intent in
-                Button(intent.label) { selectIntent(intent) }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
+        .modifier(intentPicker(at: .screen))
         .modifier(FeedPostActionSurfaces(
             viewModel: viewModel,
             shareTarget: $shareTarget,
@@ -754,6 +745,7 @@ public struct FeedView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Filter posts")
                 .accessibilityIdentifier("pulseFilterButton")
+                .dialogsOpenHere { $0.modifier(intentPicker(at: .button(FeedIntentPicker.button))) }
             }
             preferencesButton
         }
@@ -807,7 +799,7 @@ public struct FeedView: View {
                         .background(active ? Theme.Color.primarySolid : Color.clear)
                         .clipShape(Capsule())
                         .contentShape(Capsule())
-                        .pointerHighlight(cornerRadius: Radii.pill)
+                        .pointerControl(filled: active, cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("pulseViewModeSegment_\(mode.rawValue)")
@@ -992,7 +984,7 @@ public struct FeedView: View {
                     .frame(height: 26)
                     .background(active ? Theme.Color.primarySolid : Color.clear)
                     .clipShape(Capsule())
-                    .pointerHighlight(cornerRadius: Radii.pill)
+                    .pointerControl(filled: active, cornerRadius: Radii.pill)
                     .hitArea(vertical: 9)
                 }
                 .buttonStyle(.plain)
@@ -1115,15 +1107,11 @@ public struct FeedView: View {
             .scrollDismissesKeyboard(.immediately)
             .accessibilityIdentifier("pulseFeedEmpty")
         } else {
-            VStack(spacing: Spacing.s3) {
-                Spacer()
-                emptyStack(content)
-                Spacer()
-            }
-            .padding(Spacing.s5)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .closesKeyboardFirst(searchFieldFocused)
-            .accessibilityIdentifier("pulseFeedEmpty")
+            VStack(spacing: Spacing.s3) { emptyStack(content) }
+                .padding(Spacing.s5)
+                .centeredClearOfFold()
+                .closesKeyboardFirst(searchFieldFocused)
+                .accessibilityIdentifier("pulseFeedEmpty")
         }
     }
 
@@ -1209,7 +1197,8 @@ public struct FeedView: View {
     }
 
     private func populatedFrame(_ rows: [PulsePostCardContent]) -> some View {
-        ScrollViewReader { proxy in
+        let order = rows.filter { !$0.actions.isSeeded }.map(\.id)
+        return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: true) {
                 // While Search posts has the keyboard, a tap on the posts
                 // only closes it (founder request 2026-10-29).
@@ -1235,9 +1224,12 @@ public struct FeedView: View {
                 Task { await scrollBack(to: postId, proxy: proxy) }
             }
             .task { await returnToReadingPost(proxy) }
+            .onChange(of: PulseKeyedOrder(list: viewModel.listReplacements, ids: order)) { before, now in
+                if let keyedPostId, !now.ids.contains(keyedPostId) { self.keyedPostId = now.place(of: keyedPostId, in: before) }
+            }
             .arrowKeysMove(
                 selection: Binding(get: { keyedPlace(in: rows) }, set: { moveKeys(to: $0, in: rows) }),
-                through: rows.filter { !$0.actions.isSeeded }.map(\.id),
+                through: order,
                 scrollingWith: proxy
             ) { postId in
                 // Only a post that is marked opens, not the place the keys would start from.
@@ -1470,9 +1462,11 @@ public struct FeedView: View {
     /// On a big screen the card's options, and the questions they lead to, open from its own ⋯ (`DialogPlace`).
     private func optionsDialogs(_ row: PulsePostCardContent) -> AnyView? {
         guard WideLayout.mayBeBigScreen else { return nil }
-        return AnyView(Color.clear.modifier(
-            FeedPostDialogs(viewModel: viewModel, shareTarget: $shareTarget, row: row, place: .button(row.id))
-        ))
+        return AnyView(
+            Color.clear
+                .modifier(FeedPostDialogs(viewModel: viewModel, shareTarget: $shareTarget, row: row, place: .button(row.id)))
+                .modifier(FeedPostShare(viewModel: viewModel, target: $shareTarget, place: .button(row.id)))
+        )
     }
 
     /// "Repost with your words": the composer opens on the host's stack when it has one, over the feed otherwise.
@@ -1486,7 +1480,6 @@ public struct FeedView: View {
 
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 40, color: Theme.Color.error)
             Text("Couldn't load Pulse")
                 .font(.system(size: 18, weight: .bold))
@@ -1509,11 +1502,15 @@ public struct FeedView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulseFeedRetry")
-            Spacer()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("pulseFeedError")
+    }
+
+    /// The filter button's list: from the screen on phones, from the button itself on a big screen.
+    private func intentPicker(at place: DialogPlace) -> FeedIntentPicker {
+        FeedIntentPicker(isShown: $showsIntentPicker, place: place) { selectIntent($0) }
     }
 
     @MainActor
@@ -1617,11 +1614,7 @@ private struct FeedPostActionSurfaces: ViewModifier {
                 Text("It leaves Pulse. You can restore it from My posts.")
             }
             .modifier(PulseFeedRepostSurfaces(viewModel: viewModel))
-            .sheet(item: $shareTarget) { target in
-                SystemShareSheet(items: [target.url]) {
-                    run { await viewModel.recordShare(postId: target.id, sessionId: target.sessionId) }
-                }
-            }
+            .modifier(FeedPostShare(viewModel: viewModel, target: $shareTarget, place: .screen))
             .sheet(isPresented: presentingPreferences) {
                 FeedPreferencesSheet(
                     onClose: { viewModel.showsPreferences = false },

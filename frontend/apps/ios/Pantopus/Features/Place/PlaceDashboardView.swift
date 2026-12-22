@@ -147,7 +147,7 @@ struct PlaceDashboardView: View {
                         // ☰ at the top left, the bell and the chat button at the
                         // top right (founder decision 2026-11-08).
                         Button(action: onOpenMenu) { Label("Menu", systemImage: "line.3.horizontal") }
-                            .frame(minHeight: 44).accessibilityIdentifier("place.menu")
+                            .frame(minHeight: 44).menuButtonHint().accessibilityIdentifier("place.menu")
                         Spacer()
                         PlaceBellButton(unreadCount: viewModel.unreadCount, action: viewModel.onOpenNotifications)
                         MessagesButton(accessibilityIdentifier: "place.chat")
@@ -156,7 +156,7 @@ struct PlaceDashboardView: View {
                             .frame(minHeight: 44).accessibilityIdentifier("place.back")
                         Spacer()
                         Button(action: onOpenMenu) { Label("Menu", systemImage: "line.3.horizontal") }
-                            .frame(minHeight: 44).accessibilityIdentifier("place.menu")
+                            .frame(minHeight: 44).menuButtonHint().accessibilityIdentifier("place.menu")
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -258,7 +258,6 @@ struct PlaceDashboardView: View {
                     viewModel.onOpenVerificationStatus()
                 }
             )
-            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         }
     }
 
@@ -285,7 +284,7 @@ struct PlaceDashboardView: View {
                     // status), the home and its tools, what's worth a look, the home
                     // at a glance, then neighbors, privacy and Ask. On the open Duo the
                     // first three are a column beside the rest.
-                    PlaceColumns {
+                    PlaceColumns(groupsOnPhones: true) {
                         VStack(alignment: .leading, spacing: 0) {
                             leadBanner(claim: claim)
                             homeCard(intel, claim: claim, canVerify: canVerify, showsVerify: showsVerify)
@@ -320,7 +319,7 @@ struct PlaceDashboardView: View {
                     .padding(.bottom, Spacing.s10)
                 }
             }
-            .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+            .placeColumnsWiden()
             .onChange(of: scrollToTop) { _, _ in
                 withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
             }
@@ -408,9 +407,11 @@ struct PlaceDashboardView: View {
             Icon(.menu, size: 20, color: Theme.Color.appText)
                 .frame(width: Spacing.s12, height: Spacing.s12)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Menu")
+        .menuButtonHint()
         .accessibilityIdentifier("place.menu")
     }
 
@@ -504,6 +505,7 @@ struct PlaceDashboardView: View {
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(Capsule())
             .overlay(Capsule().strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -870,6 +872,7 @@ struct PlaceDashboardView: View {
                     PlaceSystemsTimeline(data: data)
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
+                        .pointerTextRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens Your home, with each system's full timeline.")
@@ -965,6 +968,7 @@ struct PlaceDashboardView: View {
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            .pointerCardHover(cornerRadius: 12)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("place.privacyMirror")
@@ -1077,6 +1081,7 @@ struct PlaceVerifyBanner: View {
                 RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                     .strokeBorder(Theme.Color.primary200, lineWidth: 1)
             )
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -1097,7 +1102,7 @@ struct PlaceDashboardSkeleton: View {
                 .padding(.top, Spacing.s2)
 
                 // The home card and a group, beside the other two where the page has two columns.
-                PlaceColumns {
+                PlaceColumns(groupsOnPhones: true) {
                     VStack(alignment: .leading, spacing: 0) {
                         PlaceSkeleton(widthFraction: 1, height: 132, radius: 16)
                             .padding(.top, 16)
@@ -1116,7 +1121,7 @@ struct PlaceDashboardSkeleton: View {
                 .padding(.horizontal, 16)
             }
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         .accessibilityLabel("Loading your place")
     }
 

@@ -42,16 +42,17 @@ struct MailSentPieceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             header
-            // On an iPad page wide enough the card keeps the main column and what can be done with it, its trail
+            // On a big-screen page wide enough the card keeps the main column and what can be done with it, its trail
             // and Take it back sit in a panel beside it.
-            MailPadPanelPage { panelWidth in
-                if case let .loaded(piece) = viewModel.state {
-                    paneled(piece, panelWidth: panelWidth)
-                } else {
-                    oneColumn
+            MailPadPanelPage { panel in
+                ScrollView {
+                    content(panel)
+                        .padding(.horizontal, panel?.margin ?? Spacing.s4)
+                        .padding(.top, Spacing.s1)
+                        .padding(.bottom, Spacing.s8)
+                        .frame(maxWidth: .infinity)
                 }
-            } narrow: {
-                oneColumn
+                .refreshable { await viewModel.load() }
             }
         }
         .background(Theme.Color.appBg.ignoresSafeArea())
@@ -82,41 +83,6 @@ struct MailSentPieceView: View {
         return content
     }
 
-    private var oneColumn: some View {
-        ScrollView {
-            content
-                .frame(maxWidth: 560)
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s1)
-                .padding(.bottom, Spacing.s8)
-                .frame(maxWidth: .infinity)
-        }
-        .refreshable { await viewModel.load() }
-    }
-
-    private func paneled(_ piece: MailSentPiece, panelWidth: CGFloat) -> some View {
-        ScrollView {
-            HStack(alignment: .top, spacing: WideLayout.gap) {
-                VStack(alignment: .leading, spacing: 18) {
-                    pieceItself(piece)
-                }
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
-                VStack(alignment: .leading, spacing: 18) {
-                    pieceAside(piece)
-                }
-                // Its own height: the trail's line would otherwise stretch to the card's beside it.
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, Spacing.s1)
-                .frame(width: panelWidth)
-            }
-            .padding(.horizontal, WideLayout.margin)
-            .padding(.top, Spacing.s1)
-            .padding(.bottom, Spacing.s8)
-        }
-        .refreshable { await viewModel.load() }
-    }
-
     /// After "Take your card back?": gone from Sent, and back to it.
     private func confirmTakeBack() {
         Task {
@@ -138,23 +104,23 @@ struct MailSentPieceView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(_ panel: MailPanelPlace?) -> some View {
+        // As wide as a card gets here, or the card and its panel.
+        let widest: CGFloat = panel == nil ? 560 : .infinity
         switch viewModel.state {
         case .loading:
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(width: 240, height: 28)
-                Shimmer(width: 200, height: 14)
-                Shimmer(height: 150, cornerRadius: Radii.sm)
-                Shimmer(height: 360, cornerRadius: Radii.sm)
+            MailPanelColumns(panel: panel, spacing: 18, pieceWidth: 560, panelTop: Spacing.s1) {
+                loadingPiece
+            } aside: {
+                if panel != nil { loadingAside }
             }
-            .padding(.top, Spacing.s2)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Loading your mail")
+            .frame(maxWidth: widest)
         case let .error(message):
             ErrorState(headline: "Couldn't load your mail", message: message) {
                 await viewModel.retry()
             }
             .padding(.top, Spacing.s8)
+            .frame(maxWidth: 560)
         case let .gone(message):
             ErrorState(
                 // A heading, like "Couldn't load your mail": no closing period.
@@ -168,16 +134,37 @@ struct MailSentPieceView: View {
             }
             .padding(.top, Spacing.s8)
             .accessibilityIdentifier("mailSentPieceGone")
+            .frame(maxWidth: 560)
         case let .loaded(piece):
-            loaded(piece)
+            MailPanelColumns(panel: panel, spacing: 18, pieceWidth: 560, panelTop: Spacing.s1) {
+                pieceItself(piece)
+            } aside: {
+                pieceAside(piece)
+            }
+            .frame(maxWidth: widest)
         }
     }
 
-    private func loaded(_ piece: MailSentPiece) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            pieceItself(piece)
-            pieceAside(piece)
+    private var loadingPiece: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Shimmer(width: 240, height: 28)
+            Shimmer(width: 200, height: 14)
+            Shimmer(height: 150, cornerRadius: Radii.sm)
+            Shimmer(height: 360, cornerRadius: Radii.sm)
         }
+        .padding(.top, Spacing.s2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading your mail")
+    }
+
+    /// The panel beside it on a big screen: what can be done with it, then its trail.
+    private var loadingAside: some View {
+        VStack(spacing: 10) {
+            Shimmer(height: 48, cornerRadius: Radii.lg)
+            Shimmer(height: 48, cornerRadius: Radii.lg)
+            Shimmer(height: 150, cornerRadius: Radii.lg)
+        }
+        .accessibilityHidden(true)
     }
 
     /// Who it's to, the envelope as it lies in their Mailbox and what you sent.
@@ -227,7 +214,7 @@ struct MailSentPieceView: View {
         }
     }
 
-    /// What can be done with it, its trail and Take it back: after it on a phone, beside it on an iPad.
+    /// What can be done with it, its trail and Take it back: after it on a phone, beside it on a big screen.
     @ViewBuilder
     private func pieceAside(_ piece: MailSentPiece) -> some View {
         let envelope = MailPieceModel.sent(piece)

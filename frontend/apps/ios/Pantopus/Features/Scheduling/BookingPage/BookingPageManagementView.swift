@@ -159,7 +159,7 @@ public struct BookingPageManagementView: View {
                 onRegenerate: { Task { await viewModel.regenerateLink() } },
                 onTurnOnPage: viewModel.isAcceptingBookings ? nil : { Task { await viewModel.turnOnPage() } }
             )
-            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+            .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
     }
 
@@ -617,6 +617,7 @@ private struct BookingMgmtFooterButton: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(disabled)

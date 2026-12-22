@@ -58,6 +58,7 @@ public struct BroadcastDetailView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("broadcastDetailBackButton")
             Spacer()
@@ -71,6 +72,7 @@ public struct BroadcastDetailView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("More actions")
             .accessibilityIdentifier("broadcastDetailOverflow")
         }
@@ -90,7 +92,7 @@ public struct BroadcastDetailView: View {
         case let .loaded(loaded):
             ScrollView {
                 // On a wide iPad: the broadcast and its replies on the left, its numbers and tier split beside them.
-                // A phone and the iPhone Duo keep the one stack, 16 pt between sections.
+                // A phone and the closed iPhone Duo keep the one stack, 16 pt between sections.
                 PadSectionStack {
                     heroCard(loaded.hero)
                         .padSectionColumn(.leading, order: 0)
@@ -167,6 +169,7 @@ public struct BroadcastDetailView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("broadcastDetailRetry")
             Spacer()
         }
@@ -495,6 +498,7 @@ public struct BroadcastDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityLabel("Reply to broadcast")
             .accessibilityIdentifier("broadcastDetailReply")
         }
@@ -534,6 +538,7 @@ public struct BroadcastDetailView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .accessibilityLabel(label)
     }
 }

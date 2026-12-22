@@ -19,7 +19,7 @@ struct PendingPlaceView: View {
                         actions(draft).placeColumn(.leading, order: 0)
                         preview.placeSection(.trailing, order: 1)
                     }
-                    .accessibilityElement(children: .contain)
+                    .modifier(PlaceSectionsReadTogether())
                     .wideColumnsScreen()
                     // Half folded like a book, the iPhone Duo has one on each side of its fold.
                     .placeKeepsBesideFoldInOneColumn()

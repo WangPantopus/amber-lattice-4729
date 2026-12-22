@@ -164,6 +164,7 @@ struct DiscoverySlotPickerView: View {
                 .background(isOn ? viewModel.accent : Theme.Color.appSurface, in: Capsule())
                 .overlay(Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)

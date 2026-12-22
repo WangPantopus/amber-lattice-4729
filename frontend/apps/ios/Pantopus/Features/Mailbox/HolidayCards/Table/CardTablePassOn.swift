@@ -4,9 +4,9 @@
 //
 //  Pass it on (server switch `card_travel`, travelling card plan Part 4): the reply's sheet with two fields more, over
 //  the card's own cloth. The card lies at the top, picture side up, and the sheet's top lies at 86% of its height, over
-//  only its printed strip, so the whole picture shows (the founder's rule of November 17). On the open Duo the card
-//  is on the left page and the sheet on the right; nothing crosses the hinge. "Send it on" runs the server's checks,
-//  then the card is sealed by hand as any card is.
+//  only its printed strip, so the whole picture shows (the founder's rule of November 17). On a big screen wide
+//  enough the card lies beside the sheet, on the open Duo each on its own page; nothing crosses the hinge. "Send it on"
+//  runs the server's checks, then the card is sealed by hand as any card is.
 //
 
 import SwiftUI
@@ -17,9 +17,12 @@ struct CardTablePassOnPage: View {
     let onClose: (_ sent: Bool) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Where the sheet's top lies, as a share of the card's height (as the joined card's reply).
     private static let sheetTop: CGFloat = 0.86
+    /// The sheet's widest.
+    private static let sheetWidth: CGFloat = 520
 
     init(cardId: String, content: CardTableContent, place: Int, onClose: @escaping (_ sent: Bool) -> Void) {
         _model = State(initialValue: CardTablePassOnModel(cardId: cardId, content: content, place: place))
@@ -57,38 +60,36 @@ struct CardTablePassOnPage: View {
         .accessibilityIdentifier("cardPassOn")
     }
 
-    /// On a phone (and everywhere the room isn't a book), the card at the top and the sheet over its printed strip
-    /// and on down; the whole scrolls, keyboard and all, under the ✕'s strip. Half folded like a book (the open Duo
-    /// held sideways), the card on the left page and the sheet on the right. While a name or address is typed, "Who
-    /// gets it next" rises to the top so the matches show above the keyboard. The sheet stays in one place whichever
-    /// way the room is laid out, so folding the Duo keeps the keyboard and where the sheet is scrolled.
+    /// On a phone, and where a big screen holds one column, the card at the top and the sheet over its printed strip
+    /// and on down; the whole scrolls, keyboard and all, under the ✕'s strip. On a big screen wide enough the card lies
+    /// beside the sheet (`CardBesideSheet`), on the open Duo held sideways on the left page and the sheet on the right.
+    /// While a name or address is typed, "Who gets it next" rises to the top so the matches show above the keyboard. The
+    /// sheet stays in one place whichever way the room is laid out, so turning an iPad or folding the Duo keeps the
+    /// keyboard and where the sheet is scrolled.
     private func page(_ geo: GeometryProxy) -> some View {
         let size = geo.size
-        let hingeX: CGFloat? = if case let .sideways(hinge, true) = CardTableFoldReader.fold(geo, insets: EdgeInsets()) {
-            hinge
-        } else {
-            nil
-        }
-        let phoneCard = max(140, min(size.width - 120, 260))
-        return HStack(spacing: 0) {
-            if let hingeX {
-                let pageWidth = max(0, min(hingeX, size.width - hingeX))
-                card(width: max(140, min(pageWidth - 48, (size.height - 80) / 1.2, 360)))
-                    .frame(width: hingeX, height: size.height)
+        let beside = CardBesideSheet(geo: geo, sheet: Self.sheetWidth, dynamicTypeSize: dynamicTypeSize)
+        let topCard = max(140, min(size.width - 120, WideLayout.isBigScreen ? 360 : 260))
+        return HStack(alignment: .top, spacing: 0) {
+            if let beside {
+                card(width: beside.cardWidth)
+                    .padding(.top, beside.isBook ? 0 : Spacing.s16)
+                    .frame(width: beside.cardPage, height: beside.isBook ? size.height : nil)
             }
             VStack(spacing: 0) {
-                if hingeX == nil {
+                if beside == nil {
                     Color.clear.frame(height: 56)
                 }
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: 0) {
-                            if hingeX == nil {
-                                card(width: phoneCard)
+                            if beside == nil {
+                                card(width: topCard)
                             }
                             CardPassOnSheet(model: model)
-                                .padding(.top, hingeX == nil ? -phoneCard * 1.2 * (1 - Self.sheetTop) : 56)
-                                .frame(maxWidth: 520)
+                                .padding(.top, aboveSheet(beside, card: topCard))
+                                .frame(maxWidth: Self.sheetWidth)
+                                .padding(beside?.sheetMargins ?? EdgeInsets())
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -103,9 +104,15 @@ struct CardTablePassOnPage: View {
                     }
                 }
             }
-            .frame(width: hingeX.map { max(0, size.width - $0) })
+            .frame(width: beside?.sheetPage)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
+    }
+
+    /// Over the strip of the card above it; beside the card, under the ✕'s strip, level with the card.
+    private func aboveSheet(_ beside: CardBesideSheet?, card: CGFloat) -> CGFloat {
+        guard let beside else { return -card * 1.2 * (1 - Self.sheetTop) }
+        return beside.isBook ? 56 : Spacing.s16
     }
 
     private func card(width: CGFloat) -> some View {
@@ -136,6 +143,11 @@ private struct CardPassOnSheet: View {
 
     /// Where the page scrolls to while a name or address is typed.
     static let whoAnchor = "cardPassOnWhoAnchor"
+
+    /// On a big screen the sheet ends on the cloth, a whole sheet of paper; a phone's runs off the bottom of the screen.
+    private var lowerCorners: CGFloat {
+        WideLayout.isBigScreen ? 24 : 0
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -188,11 +200,18 @@ private struct CardPassOnSheet: View {
         .padding(.top, 20)
         .padding(.bottom, Spacing.s8)
         .background {
-            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
-                .fill(MailPaper.tableSlip)
-                .shadow(color: .black.opacity(0.4), radius: 14, x: 0, y: -4)
-                .ignoresSafeArea(edges: .bottom)
+            UnevenRoundedRectangle(
+                topLeadingRadius: 24,
+                bottomLeadingRadius: lowerCorners,
+                bottomTrailingRadius: lowerCorners,
+                topTrailingRadius: 24,
+                style: .continuous
+            )
+            .fill(MailPaper.tableSlip)
+            .shadow(color: .black.opacity(0.4), radius: 14, x: 0, y: -4)
+            .ignoresSafeArea(edges: .bottom)
         }
+        .padding(.bottom, WideLayout.isBigScreen ? Spacing.s6 : 0)
         .environment(\.colorScheme, .light)
         .onChange(of: searching) { _, typing in model.searching = typing }
     }

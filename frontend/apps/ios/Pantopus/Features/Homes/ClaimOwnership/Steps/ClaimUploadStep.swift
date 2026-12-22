@@ -66,7 +66,6 @@ struct ClaimUploadStepContent: View {
         // column (phones, narrow windows) keeps this order and spacing.
         WideColumns { columns }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var columns: some View {

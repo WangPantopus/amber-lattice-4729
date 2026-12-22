@@ -59,6 +59,16 @@ public final class SupportTrainsSearchViewModel {
         return corpus.filter { Self.searchableText(for: $0).contains(needle) }
     }
 
+    /// No word typed yet.
+    var isBlank: Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Every train, in the list's order: what a big screen shows before a word is typed.
+    var allTrains: [SupportTrainListItemDTO] {
+        corpus
+    }
+
     // MARK: - Lifecycle
 
     public func load() async {

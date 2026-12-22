@@ -90,6 +90,7 @@ struct PlanPlaceMapPick: View {
         } else {
             words
                 .readableWidth()
+                .besideFold()
                 .frame(maxWidth: .infinity)
                 .background(Theme.Color.appSurface)
                 .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
@@ -97,20 +98,8 @@ struct PlanPlaceMapPick: View {
     }
 
     private var header: some View {
-        HStack {
-            Color.clear.frame(width: 44, height: 44)
-            Text("Pick a place").planFont(.h4).foregroundStyle(Theme.Color.appText).frame(maxWidth: .infinity)
-            Button(action: onClose) {
-                Icon(.x, size: 20, color: Theme.Color.appText)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(Theme.Color.appSurfaceSunken))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s1)
-        .background(Theme.Color.appSurface)
+        PlanPlaceHeader(title: "Pick a place", onClose: onClose)
+            .background(Theme.Color.appSurface)
     }
 
     private var hint: some View {
@@ -263,6 +252,7 @@ struct PlanPlaceMapPickRow: View {
                 .padding(.vertical, 11)
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

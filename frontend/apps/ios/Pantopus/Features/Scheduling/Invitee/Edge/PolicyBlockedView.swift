@@ -29,15 +29,18 @@ struct PolicyBlockedView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            .confirmationDialog(
-                "Cancel this booking?",
-                isPresented: $confirmCancel,
-                titleVisibility: .visible
-            ) {
-                Button("Cancel booking", role: .destructive) { Task { await viewModel.cancel() } }
-                Button("Keep my booking", role: .cancel) {}
-            }
+            .asks(cancelQuestion, from: .page)
             .accessibilityIdentifier("scheduling.policyBlocked")
+    }
+
+    /// On a big screen it opens from the button that asked: the row, "Cancel instead" or the dock's, never two at once.
+    private var cancelQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Cancel this booking?",
+            yes: "Cancel booking",
+            no: "Keep my booking",
+            isAsked: $confirmCancel
+        ) { Task { await viewModel.cancel() } }
     }
 
     @ViewBuilder
@@ -193,6 +196,7 @@ struct PolicyBlockedView: View {
                     subtitle: cancelSubtitle(freeUntil: freeUntil, tz: viewModel.tz(response)),
                     tone: .error
                 ) { confirmCancel = true }
+                    .asks(cancelQuestion, from: .button)
             }
         }
         .padding(.top, Spacing.s1)
@@ -213,9 +217,11 @@ struct PolicyBlockedView: View {
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryInk)
             }
+            .pointerHighlightsWords()
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
+        .asks(cancelQuestion, from: .button)
         .padding(.top, Spacing.s1)
     }
 
@@ -224,6 +230,7 @@ struct PolicyBlockedView: View {
             Text("See full cancellation policy")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .pointerHighlightsWords()
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
@@ -249,6 +256,7 @@ struct PolicyBlockedView: View {
                     title: refundCTATitle(refundCents, response: response),
                     isLoading: viewModel.isCancelling
                 ) { confirmCancel = true }
+                    .asks(cancelQuestion, from: .button)
                 GhostButton(title: "Keep my booking") { dismiss() }
             }
         case .changeNotAllowed:
@@ -281,6 +289,7 @@ struct PolicyBlockedView: View {
                     .stroke(Theme.Color.primary100, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
