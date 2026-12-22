@@ -172,6 +172,8 @@ struct MomentFieldCardView: View {
         .background(Color(white: 0.11).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        // On a big screen a tap beside the sheet doesn't drop them; Cancel does.
+        .keepsTypedWords(name != (card?.myCorrection?.name ?? "") || note != (card?.myCorrection?.note ?? ""))
         .onAppear { typing = true }
     }
 
