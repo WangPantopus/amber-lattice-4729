@@ -1426,8 +1426,10 @@ router.get('/discover', verifyToken, async (req, res) => {
 const PUBLIC_BUSINESS_USER_FIELDS = ['id', 'username', 'name', 'profile_picture_url', 'cover_photo_url', 'bio',
   'tagline', 'social_links', 'account_type', 'verified', 'city', 'state', 'average_rating', 'review_count',
   'followers_count', 'gigs_completed', 'created_at'];
-const PRIVATE_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
-  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at', 'commerce_settings'];
+// What only the server uses of a profile row: the business's own team doesn't get it either.
+const INTERNAL_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
+  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at'];
+const PRIVATE_PROFILE_FIELDS = [...INTERNAL_PROFILE_FIELDS, 'commerce_settings'];
 
 function publicBusinessUser(user) {
   const out = {};
@@ -1437,12 +1439,17 @@ function publicBusinessUser(user) {
   return out;
 }
 
-// The profile row for its team. The number its missed-order texts go to is only for those who may change the ordering
-// settings, as in businessCommerce/settings.js teamView.
+// The profile row for its team, without what only the server uses. The number its missed-order texts go to is only for
+// those who may change the ordering settings, as in businessCommerce/settings.js teamView.
 function teamProfile(profile, mayChangeSettings) {
-  if (mayChangeSettings || !profile?.commerce_settings) return profile;
-  const { sms_alert_phone_e164: _number, ...settings } = profile.commerce_settings;
-  return { ...profile, commerce_settings: settings };
+  if (!profile) return profile;
+  const out = { ...profile };
+  for (const field of INTERNAL_PROFILE_FIELDS) delete out[field];
+  if (!mayChangeSettings && out.commerce_settings) {
+    const { sms_alert_phone_e164: _number, ...settings } = out.commerce_settings;
+    out.commerce_settings = settings;
+  }
+  return out;
 }
 
 /**

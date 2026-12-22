@@ -1,7 +1,8 @@
 /**
  * The number a business's missed-order texts go to is only for those who may change its ordering settings
  * (catalog.manage), as businessCommerce/settings.js teamView has it. GET /:businessId and GET /:businessId/dashboard
- * also answer with the profile row, which holds those settings as they are stored.
+ * also answer with the profile row, which holds those settings as they are stored. Nobody gets the columns of that row
+ * that only the server uses.
  *
  * Drives the real handlers and the real permission helpers over the in-memory tables.
  */
@@ -14,6 +15,17 @@ const { resetTables, seedTable } = supabaseAdmin;
 
 const BIZ = 'biz-1';
 const NUMBER = '+13605550123';
+// What only the server uses: the owner's personal account, the mail address row, the fee, who verified the business,
+// and what its jobs keep count of.
+const INTERNAL = {
+  personal_user_id: 'owner',
+  mailing_address_id: 'address-1',
+  fee_override_pct: 10,
+  verified_by: 'reviewer',
+  reminder_count: 2,
+  avg_response_calc_at: '2026-12-01T00:00:00.000Z',
+  founding_benefit_expires_at: '2027-06-01T00:00:00.000Z',
+};
 
 const app = express();
 app.use('/api/businesses', require('../routes/businesses'));
@@ -30,6 +42,8 @@ beforeEach(() => {
     business_user_id: BIZ,
     business_type: 'restaurant',
     is_published: true,
+    founding_badge: true,
+    ...INTERNAL,
     commerce_settings: { ordering_enabled: true, sms_alert_enabled: true, sms_alert_phone_e164: NUMBER },
   }]);
   seedTable('BusinessTeam', ['owner', 'admin', 'staff'].map((role) => (
@@ -54,13 +68,20 @@ describe.each([['GET /:businessId', page], ['GET /:businessId/dashboard', dashbo
     expect(res.body.profile.commerce_settings).toEqual({ ordering_enabled: true, sms_alert_enabled: true });
     expect(JSON.stringify(res.body)).not.toContain(NUMBER);
   });
+
+  test.each(['owner', 'admin', 'staff'])('keeps the columns only the server uses from the %s', async (member) => {
+    const { body: { profile } } = await open(member);
+    expect(profile).toMatchObject({ business_type: 'restaurant', is_published: true, founding_badge: true });
+    expect(Object.keys(INTERNAL).filter((column) => column in profile)).toEqual([]);
+  });
 });
 
-test('someone outside the team gets none of the settings', async () => {
+test('someone outside the team gets none of the settings, nor the columns only the server uses', async () => {
   const res = await page('neighbor');
   expect(res.status).toBe(200);
   expect(res.body.profile.business_type).toBe('restaurant');
   expect(res.body.profile).not.toHaveProperty('commerce_settings');
+  expect(Object.keys(INTERNAL).filter((column) => column in res.body.profile)).toEqual([]);
   expect(JSON.stringify(res.body)).not.toContain(NUMBER);
 
   expect((await dashboard('neighbor')).status).toBe(403);
