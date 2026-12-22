@@ -39,7 +39,7 @@ struct RewardsView: View {
         .task { await model.load() }
         // Ordered beside the cards: nobody comes back to them, so they are read again here.
         .onReceive(NotificationCenter.default.publisher(for: .storefrontOrdersChanged)) { _ in
-            if WideLayout.isBigScreen { Task { await model.load() } }
+            if WideLayout.mayBeBigScreen { Task { await model.load() } }
         }
         .toolbar(embedded ? .automatic : .hidden, for: .navigationBar)
         .accessibilityIdentifier("rewards")
