@@ -21,10 +21,37 @@ import SwiftUI
 extension View {
     /// The pointer's highlight under a control drawn without a filled background: an icon, a text button, an outline
     /// or lightly tinted chip. The pointer becomes a platter behind the control in its shape (`Radii.pill` for a
-    /// capsule). Put it after the control's padding, so the shape is the whole control. A solid-filled button would
+    /// capsule). Put it after the control's padding, so the shape is the whole control, and after a `contentShape`
+    /// where that padding or frame is see-through, so all of what lights takes the click. A solid-filled button would
     /// hide the platter: give it `pointerLift` instead.
     func pointerHighlight(cornerRadius: CGFloat = Radii.lg) -> some View {
         modifier(PointerEffect(effect: .highlight, cornerRadius: cornerRadius))
+    }
+
+    /// The highlight for an icon or a few words drawn without a frame of their own (a small ✕, "Void link"): the platter
+    /// goes `outset` past them on every side, all of it takes the click, and the layout stays as it was. Put it in the
+    /// button's label, before a `hitArea` that reaches at least as far. Phones, which have no pointer, get nothing.
+    @ViewBuilder
+    func pointerHighlight(outset: CGFloat) -> some View {
+        if WideLayout.isPad {
+            padding(outset)
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
+                .padding(-outset)
+        } else {
+            self
+        }
+    }
+
+    /// All of a button's frame takes the click, on an iPad only. It stands where `contentShape(Rectangle())` would, before the
+    /// look, when a tap removes or sends something or another button is close by: phones keep the tap area they had.
+    @ViewBuilder
+    func pointerClickArea() -> some View {
+        if WideLayout.isPad {
+            contentShape(Rectangle())
+        } else {
+            self
+        }
     }
 
     /// A small filled control or tile (a solid button, a photo tile, an icon tile) lifts a little under the pointer,
@@ -46,6 +73,21 @@ extension View {
     /// it too. Put it after the row's padding, frame and background.
     func pointerRowHover(cornerRadius: CGFloat = 0) -> some View {
         modifier(PointerTint(cornerRadius: cornerRadius))
+    }
+
+    /// The tint for a row whose card keeps a margin around it: it goes `outset` past the row on each side, so the row's
+    /// words don't touch the tint's edge, and all of it takes the click. The layout stays as it was. Put it in the row's
+    /// label. Phones, which have no pointer, get nothing.
+    @ViewBuilder
+    func pointerRowHover(outset: CGFloat) -> some View {
+        if WideLayout.isPad {
+            padding(.horizontal, outset)
+                .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
+                .padding(.horizontal, -outset)
+        } else {
+            self
+        }
     }
 
     /// A card (a post, a listing, a plan) tints while the pointer is over it, the pointer still showing so the card's

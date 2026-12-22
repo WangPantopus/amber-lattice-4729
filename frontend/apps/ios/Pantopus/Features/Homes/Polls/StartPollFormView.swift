@@ -124,6 +124,7 @@ struct StartPollFormView: View {
                             Spacer()
                         }
                         .frame(minHeight: 44)
+                        .pointerRowHover(outset: Spacing.s2)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Add option")
@@ -268,6 +269,7 @@ private struct KindRow: View {
                         lineWidth: isSelected ? 1.5 : 1
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(kind.label)
@@ -297,6 +299,8 @@ private struct OptionRow: View {
                 Button(action: onRemove) {
                     Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                         .frame(width: 32, height: 44)
+                        .pointerClickArea()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove option \(index + 1)")
@@ -415,6 +419,7 @@ private struct MemberToggleRow: View {
                         lineWidth: isOn ? 1.5 : 1
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(member.name)

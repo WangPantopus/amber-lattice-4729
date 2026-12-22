@@ -119,6 +119,7 @@ struct AddEventDayPreview: View {
                             .foregroundStyle(Theme.Color.homeDark)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("addEventDay_retry")

@@ -149,6 +149,7 @@ struct HomeCalendarMonthGrid: View {
                         .padding(.horizontal, Spacing.s2)
                         .frame(height: 36)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeCalendar_monthToday")
@@ -168,6 +169,7 @@ struct HomeCalendarMonthGrid: View {
             Icon(icon, size: 19, color: Theme.Color.appTextSecondary)
                 .frame(width: 36, height: 36)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -212,6 +214,7 @@ struct HomeCalendarMonthGrid: View {
             }
             .frame(maxWidth: .infinity, minHeight: 46)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(spokenLabel(day))
@@ -246,6 +249,7 @@ struct HomeCalendarFilterChip: View {
                     Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("homeCalendar_filter_\(label)")

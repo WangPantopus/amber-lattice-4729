@@ -283,6 +283,7 @@ private struct CategoryPill: View {
                 Capsule().stroke(isSelected ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -431,6 +432,7 @@ private struct SegmentButton: View {
                 .frame(height: 30)
                 .background(isSelected ? Theme.Color.homeSolid : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                .pointerControl(filled: isSelected, cornerRadius: Radii.sm)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -496,6 +498,7 @@ private struct AttendeeRow: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("addEvent_attendee_\(attendee.id)")
@@ -611,6 +614,7 @@ private struct ReminderChip: View {
                 Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("addEvent_reminder_\(label)")

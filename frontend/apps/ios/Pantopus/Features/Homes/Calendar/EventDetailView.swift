@@ -475,6 +475,7 @@ private struct SecondaryEditButton: View {
                     .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -504,6 +505,8 @@ private struct DeleteTextButton: View {
             .padding(.horizontal, Spacing.s2)
             .frame(minHeight: 44)
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerClickArea()
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -912,6 +915,8 @@ private struct YourRsvpCard: View {
                         .frame(maxWidth: .infinity, minHeight: 34)
                         .background(selected == choice ? Theme.Color.homeSolid : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                        .pointerClickArea()
+                        .pointerControl(filled: selected == choice, cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("eventDetail_rsvp_\(choice.rawValue)")
@@ -950,6 +955,7 @@ private struct YourRsvpCard: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.Color.homeDark)
                 }
+                .pointerHighlight(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             // "Change" is disabled offline (the POST would fail and silently

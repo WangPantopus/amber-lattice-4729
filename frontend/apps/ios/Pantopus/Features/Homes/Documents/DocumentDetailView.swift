@@ -757,6 +757,7 @@ private struct UnsupportedPreview: View {
                         RoundedRectangle(cornerRadius: Radii.pill)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .accessibilityIdentifier("documentDetailPreviewOpenExternally")
             }
@@ -989,6 +990,7 @@ private struct FooterButton: View {
             }
             .frame(maxWidth: .infinity, minHeight: 56)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

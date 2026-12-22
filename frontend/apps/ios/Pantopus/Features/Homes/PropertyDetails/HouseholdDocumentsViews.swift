@@ -69,6 +69,7 @@ struct HouseholdDocumentsCard: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .disabled(state.reading || saving)
