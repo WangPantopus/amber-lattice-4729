@@ -20,7 +20,9 @@ struct HomeResidencyProgressView: View {
                 } else if let error = viewModel.error {
                     Text(error).scaledFont(16)
                         .accessibilityIdentifier("homeResidencyError")
-                    Button("Retry") { Task { await viewModel.refresh() } }.frame(minHeight: 44)
+                    Button("Retry") { Task { await viewModel.refresh() } }
+                        .shortPageButton(.primary)
+                        .frame(minHeight: 44)
                         .accessibilityIdentifier("homeResidencyRetry")
                 } else if let progress = viewModel.progress {
                     if let request = progress.request {
@@ -48,7 +50,9 @@ struct HomeResidencyProgressView: View {
                             .addHome
                         )
                     }
-                    Button("Refresh status") { Task { await viewModel.refresh() } }.frame(minHeight: 44)
+                    Button("Refresh status") { Task { await viewModel.refresh() } }
+                        .shortPageButton()
+                        .frame(minHeight: 44)
                         .accessibilityIdentifier("homeResidencyRefresh")
                 }
             }
@@ -76,8 +80,14 @@ struct HomeResidencyProgressView: View {
         }
     }
 
+    /// The first of the ways on that show, the page's main one.
+    private var firstDestination: HomeResidencyNavigation? {
+        [.home, .mail, .ownership, .addHome].first { viewModel.permits($0) }
+    }
+
     private func action(_ label: String, _ destination: HomeResidencyNavigation) -> some View {
         Button(label) { if viewModel.permits(destination) { onNavigate(destination) } }
+            .shortPageButton(destination == firstDestination ? .primary : .secondary)
             .frame(minHeight: 44)
             .accessibilityIdentifier("homeResidencyAction")
     }

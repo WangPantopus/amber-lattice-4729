@@ -16,6 +16,11 @@ struct PickedFilePage: View {
     let filename: String
     /// Said in its place for a file that can't be drawn (a spreadsheet).
     let unavailable: String
+    /// The tallest its page is drawn, whole.
+    var tallest: CGFloat = 460
+    /// A tap opens it over the whole screen (`PickedFileViewer`); nil: it doesn't. The screen presents it, not this page,
+    /// which stands beside or in the step by the width and goes when the device is turned, folded or its window dragged.
+    var onOpen: (() -> Void)?
 
     private struct Drawn {
         var image: UIImage?
@@ -27,7 +32,16 @@ struct PickedFilePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            page
+            if let onOpen, drawn?.image != nil {
+                Button(action: onOpen) {
+                    page.pointerCardHover(cornerRadius: Radii.lg)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens it larger")
+                .accessibilityIdentifier("pickedFileOpen")
+            } else {
+                page
+            }
             if let drawn, drawn.pages > 1 {
                 Text("Page 1 of \(drawn.pages)")
                     .pantopusTextStyle(.caption)
@@ -49,7 +63,7 @@ struct PickedFilePage: View {
                 .resizable()
                 .scaledToFit()
                 // A tall page keeps to about a screenful, whole; a wide photo takes the column.
-                .frame(maxWidth: .infinity, maxHeight: 460)
+                .frame(maxWidth: .infinity, maxHeight: tallest)
                 .padding(Spacing.s3)
                 .background(Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))

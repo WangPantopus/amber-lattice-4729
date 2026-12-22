@@ -41,6 +41,7 @@ struct PlanPreviewScreen: View {
             .planButton(.primary)
             .disabled(model.isPosting)
             .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)

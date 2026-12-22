@@ -211,6 +211,7 @@ struct YourDayCard: View {
                                     .accessibilityIdentifier("yourDay.photo.atHome")
                             }
                         }
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                     .disabled(model.phase != .ready)
@@ -289,6 +290,7 @@ struct YourDayCard: View {
             .frame(maxWidth: wide ? .infinity : nil, minHeight: 42)
             .background(Capsule().fill(strong ? Theme.Color.primarySolid : Theme.Color.appSurface))
             .overlay(Capsule().stroke(strong ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .contentShape(Capsule())
     }
 
@@ -390,6 +392,7 @@ struct YourDayAsideBlock: View {
                                 .minimumScaleFactor(0.85)
                         }
                         .frame(width: 104, alignment: .leading)
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                     .disabled(busy)

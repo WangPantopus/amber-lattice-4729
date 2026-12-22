@@ -86,6 +86,13 @@ final class ReinventedMapAsk {
     private(set) var asking = false
     private(set) var error: String?
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// The map that was asked: the one of the window the words were typed in.
+    @ObservationIgnored private weak var asked: ReinventedLivingMap?
+
+    /// A map shows another time: what was asked of it goes. Another window's map leaves it alone.
+    func timeChanged(on living: ReinventedLivingMap) {
+        if asked == nil || asked === living { clear() }
+    }
 
     func clear() {
         task?.cancel()
@@ -104,15 +111,16 @@ final class ReinventedMapAsk {
         lit?.pins[id]
     }
 
-    /// Asks for the map's box and time as last answered, and lights the pins of `items` that match.
-    func ask(_ text: String, items: [ReinventedMapModel.Item], timeOverride: String? = nil) {
+    /// Asks for the map's box and time as last answered, and lights the pins of `map` that match.
+    func ask(_ text: String, on map: ReinventedMapModel, timeOverride: String? = nil) {
+        let (living, items) = (map.inWindow.living, map.items)
         let q = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         // Said, not passed over (I-M5): Search on one letter, or before the map had answered once, did nothing at all.
         guard q.count >= 2 else {
             if !q.isEmpty { error = "Ask with at least two letters." }
             return
         }
-        guard let region = ReinventedLivingMap.shared.region else {
+        guard let region = living.region else {
             error = "The map is still loading. Try again in a moment."
             return
         }
@@ -123,9 +131,10 @@ final class ReinventedMapAsk {
             west: box.west,
             north: box.north,
             east: box.east,
-            time: timeOverride ?? ReinventedLivingMap.shared.time
+            time: timeOverride ?? living.time
         )
         task?.cancel()
+        asked = living
         asking = true
         error = nil
         task = Task { [weak self] in
@@ -210,7 +219,7 @@ struct ReinventedAskBar: View {
                     .foregroundStyle(Theme.Color.appText)
                     .submitLabel(.search)
                     .focused($typing)
-                    .onSubmit { ask.ask(text, items: map.items) }
+                    .onSubmit { ask.ask(text, on: map) }
                     .disabled(ask.asking)
                     .accessibilityIdentifier("reinventedPulse.ask.field")
                 if ask.asking {
@@ -223,6 +232,7 @@ struct ReinventedAskBar: View {
                         Icon(.x, size: 15, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear and show every pin")

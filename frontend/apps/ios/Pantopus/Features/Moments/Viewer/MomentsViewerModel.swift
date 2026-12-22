@@ -281,7 +281,7 @@ final class MomentsViewerModel {
     }
 
     private func play(_ url: URL, of detail: MomentDTO) {
-        if !muted, detail.loopSpan == nil { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
+        if !muted, detail.loopSpan == nil { MomentsVoiceAudio.beginVideo() }
         video.isMuted = muted
         video.onReady = { [weak self] in
             guard let self, started, brief?.id == detail.id else { return }

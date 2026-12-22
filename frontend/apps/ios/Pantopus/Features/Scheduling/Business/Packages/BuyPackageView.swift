@@ -38,6 +38,7 @@ struct BuyPackageView: View {
             PkgTopBar(title: "Buy package") { dismiss() }
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
@@ -114,10 +115,10 @@ struct BuyPackageView: View {
                     footnote.schedulingSection(.trailing, order: 9, spacing: Spacing.s3, alignment: .center)
                 }
                 .padding(.bottom, Spacing.s3 + Spacing.s4)
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins()
                 .padding(.top, Spacing.s3)
             }
-            PkgDock {
+            PkgDock(underTrailingColumn: true) {
                 PkgPrimaryButton(
                     label: model.payButtonLabel,
                     icon: .lock,
@@ -266,15 +267,18 @@ struct BuyPackageView: View {
             Spacer()
             if model.isConfirmed {
                 PkgPrimaryButton(label: "View my packages", icon: .tag) { model.useCreditInstead() }
+                    .centeredNoteWidth()
                     .padding(.horizontal, Spacing.s4)
             } else {
                 PkgPrimaryButton(label: "Check again", icon: .rotateCw, loading: model.isChecking) {
                     Task { await model.checkAgain() }
                 }
+                .centeredNoteWidth()
                 .padding(.horizontal, Spacing.s4)
                 .accessibilityIdentifier("scheduling.buyPackage.checkAgain")
             }
             PkgGhostButton(label: "Done") { dismiss() }
+                .centeredNoteWidth()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s6)
         }
@@ -283,11 +287,17 @@ struct BuyPackageView: View {
     }
 
     private var loadingBody: some View {
+        // In the checkout's columns: what they're buying on the left, how they pay on the right.
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            ForEach(0..<3, id: \.self) { _ in Shimmer(height: 72, cornerRadius: Radii.xl) }
+            WideColumns {
+                ForEach(0..<3, id: \.self) { index in
+                    Shimmer(height: 72, cornerRadius: Radii.xl)
+                        .schedulingSection(index < 2 ? .leading : .trailing, order: index, spacing: Spacing.s3)
+                }
+            }
             Spacer()
         }
-        .padding(.horizontal, Spacing.s4)
+        .wideColumnsMargins()
         .padding(.top, Spacing.s3)
     }
 }

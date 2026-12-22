@@ -193,7 +193,7 @@ struct StorefrontStockSheet: View {
 
     /// The sheet's width allows the items side by side.
     private var wide: Bool {
-        WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize)
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
     private static let cardColumns = [GridItem(.adaptive(minimum: 280), spacing: Spacing.s2, alignment: .top)]

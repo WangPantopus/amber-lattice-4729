@@ -153,6 +153,7 @@ struct ProfileRoleEditor: View {
 
     @State private var model: ProfileRoleEditorModel
     @State private var confirmingRemove = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(start: ProfileRoleEditorStart, onFinished: @escaping () -> Void) {
         _model = State(initialValue: ProfileRoleEditorModel(start: start))
@@ -184,16 +185,17 @@ struct ProfileRoleEditor: View {
                     ProfileRolePlace(model: model)
                 } trailing: {
                     ProfileRoleMonths(model: model)
-                }
-                if let problem = model.problem {
-                    Text(problem)
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.error)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if let problem = model.problem {
+                        Text(problem)
+                            .scaledFont(14)
+                            .foregroundStyle(Theme.Color.error)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if !model.isNew {
                     PantopusButton(title: "Remove", kind: .destructive) { confirmingRemove = true }
                         .padBottomActionWidth()
+                        .besideFold()
                 }
             }
             .padding(Spacing.s4)
@@ -205,12 +207,13 @@ struct ProfileRoleEditor: View {
                 if await model.save() { onFinished() }
             }
             .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appBg)
         }
-        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
-        .readableColumnBesideFold()
+        // Half folded like a book, the form's halves stand on both pages of the iPhone Duo; one column keeps to one page.
+        .keepsToOnePage(while: typeSize.isAccessibilitySize)
         .profileColumn()
         .navigationTitle(model.isNew ? "Where you worked or learned" : "Change it")
         .navigationBarTitleDisplayMode(.inline)

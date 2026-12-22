@@ -285,7 +285,7 @@ struct CardTableSendPage: View {
                 forMedia: viewModel.stampsForMedia,
                 season: StampSeasonWords(viewModel.cards)
             )
-            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+            .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
         // Its own question: the Sent page under the table asks with the flow's.
         .sheet(isPresented: Binding(get: { model.linkShareText != nil }, set: { if !$0 { model.linkShareText = nil } })) {

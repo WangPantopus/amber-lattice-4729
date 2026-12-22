@@ -32,6 +32,10 @@ struct BookingFollowUpSheet: View {
         .presentationDetents([.large])
         .presentationSizingPageOnIPad()
         .presentationDragIndicator(.hidden)
+        .sendsOnCommandReturn(enabled: !viewModel.primaryIsGhost && viewModel.canSubmit && !viewModel.isSending && !viewModel.didSend) {
+            Task { await viewModel.send() }
+        }
+        .dismissesOnEscape(enabled: viewModel.message.isEmpty && viewModel.privateNote.isEmpty && !viewModel.isSending)
         .accessibilityIdentifier("scheduling.followUp")
         .task(id: viewModel.didSend) {
             guard viewModel.didSend else { return }

@@ -316,6 +316,10 @@ final class ManualBookingViewModel: WizardModel {
     // MARK: Create
 
     private func attemptCreate() async {
+        // Book is off from the press on, while the look for an overlap runs too: a second press can't book twice.
+        guard !isCreating else { return }
+        isCreating = true
+        defer { isCreating = false }
         if let conflict = await overlapConflict() {
             doubleBookConflict = conflict
             showDoubleBook = true

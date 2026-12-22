@@ -58,17 +58,7 @@ struct MomentsStudioDrawer: View {
         .presentationContentInteraction(.scrolls)
         // The short list of names, and the place picker it can open, as on today's Post sheet.
         .sheet(isPresented: Binding(get: { model.picksPlace || model.findsPlace }, set: { if !$0 { model.closePlaceSheets() } })) {
-            Group {
-                if model.findsPlace, let anchor = model.placePickerAnchor {
-                    rows.placeFinder(anchor: anchor)
-                } else {
-                    MomentsPlacePicker(model: model) { model.picksPlace = false }
-                }
-            }
-            // Lists have no height of their own: the card on an iPad is given one (phones keep their detents).
-            .frame(idealHeight: MomentsSheetHeight.list)
-            .presentationDetentsFittingContentOnIPad(model.findsPlace ? [.large] : [.medium])
-            .presentationBackground(Theme.Color.appSurface)
+            rows.placeSheet
         }
     }
 
@@ -213,6 +203,7 @@ struct MomentsStudioDrawer: View {
             .padding(Spacing.s3)
             .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.appSurfaceRaised))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("moments.studio.drawer.toPost")
@@ -305,6 +296,7 @@ struct MomentsStudioDrawer: View {
                                 .stroke(selected ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: 12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(hours == 1 ? "1 hour" : "\(hours) hours")

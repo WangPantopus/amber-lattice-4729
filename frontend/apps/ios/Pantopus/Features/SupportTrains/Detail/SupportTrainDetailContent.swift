@@ -306,17 +306,24 @@ public struct ReserveSheetContext: Equatable, Sendable, Hashable {
     public let contactlessPreferred: Bool
     /// The train's IANA zone: an arrival time is that clock time on the date, where the train is.
     public let timeZoneId: String?
+    /// The days to come that someone has taken, and the ones the helper has ("2026-10-11"), for the sheet's calendar.
+    public let coveredDates: [String]
+    public let ownDates: [String]
 
     public init(
         enabledModes: [SupportTrainContributionMode],
         restrictionChips: [String],
         contactlessPreferred: Bool,
-        timeZoneId: String? = nil
+        timeZoneId: String? = nil,
+        coveredDates: [String] = [],
+        ownDates: [String] = []
     ) {
         self.enabledModes = enabledModes
         self.restrictionChips = restrictionChips
         self.contactlessPreferred = contactlessPreferred
         self.timeZoneId = timeZoneId
+        self.coveredDates = coveredDates
+        self.ownDates = ownDates
     }
 }
 

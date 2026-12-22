@@ -53,6 +53,11 @@ enum RootTabOrder {
         return !defaults.bool(forKey: key(account))
     }
 
+    /// The signed-in account has a Home, as its last home list on this phone says.
+    static func knownHome(defaults: UserDefaults = .standard) -> Bool {
+        signedInAccount.map { defaults.bool(forKey: key($0)) } ?? false
+    }
+
     /// Pulse is the first tab for `account`: no Home and the switch on, as this phone last read them, and no address
     /// from the front door waiting to be saved.
     static func pulseFirst(account: String?, defaults: UserDefaults = .standard) -> Bool {
