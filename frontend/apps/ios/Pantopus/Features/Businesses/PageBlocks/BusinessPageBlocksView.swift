@@ -299,9 +299,20 @@ public struct BusinessPageBlocksView: View {
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.warningBg)
 
-            ScrollView {
-                BusinessPageBlocksPreview(blocks: viewModel.blocks)
-                    .padding(Spacing.s4)
+            if !showsExit, BusinessPageBlocksPreview.shown(viewModel.blocks, forVisitors: false).isEmpty {
+                // Beside the blocks with nothing of them to show.
+                BesideListNote(
+                    icon: .eye,
+                    line: viewModel.blocks.isEmpty
+                        ? "Your page shows here as you add blocks."
+                        : "Every block is hidden, so visitors see an empty page.",
+                    identifier: "businessPageBlocks.previewNote"
+                )
+            } else {
+                ScrollView {
+                    BusinessPageBlocksPreview(blocks: viewModel.blocks)
+                        .padding(Spacing.s4)
+                }
             }
 
             if showsExit {
