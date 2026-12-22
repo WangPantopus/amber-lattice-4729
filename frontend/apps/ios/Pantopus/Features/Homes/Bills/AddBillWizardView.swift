@@ -43,6 +43,15 @@ struct AddBillWizardView: View {
                 }
             }
         }
+        .livePreview {
+            Group {
+                // Saving asks for the access again; the bill stays shown meanwhile. One that couldn't be read has nothing to show.
+                if viewModel.loadError == nil,
+                   viewModel.canManageFinance || viewModel.isCheckingAccess || viewModel.isSubmitting {
+                    AddBillPreview(viewModel: viewModel)
+                }
+            }
+        }
         .accessibilityIdentifier("addBillWizard")
         .onAppear {
             Analytics.track(.screenAddBillWizardStepViewed(stepNumber: 1, stepName: "details"))
