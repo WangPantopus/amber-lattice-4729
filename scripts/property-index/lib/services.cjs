@@ -49,9 +49,10 @@ const ROUGHLY = { feet: { maxAllowableOffset: '300', geometryPrecision: '0' }, d
  *   centroids: a coordinate system's code (one in feet, or 4326 for longitude and latitude), for each row's shape's middle in it as `centroid`
  *     ([x, y], or null),
  *   outlines: the server doesn't work middles out, so they're the middles of roughly drawn outlines' boxes,
- *   factor: how many times its usual page the server may send, where it says it can and `pageSize` asks for more }
+ *   factor: how many times its usual page the server may send, where it says it can and `pageSize` asks for more,
+ *   standard: the server's larger page for plain rows (its standardMaxRecordCount, 32,000), where `pageSize` asks for it }
  */
-async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [], centroids = null, outlines = false, factor = null } = {}) {
+async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [], centroids = null, outlines = false, factor = null, standard = false } = {}) {
   let last = -1;
   let rows = 0;
   let columns = fields;
@@ -63,7 +64,7 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
   for (;;) {
     const query = new URLSearchParams({
       where: `(${where}) AND ${oid} > ${last}`, outFields: [oid, ...columns].join(','), returnGeometry: 'false', orderByFields: oid,
-      resultRecordCount: String(pageSize), f: 'json', ...(factor ? { maxRecordCountFactor: String(factor) } : {}), ...(centroids ? { outSR: centroids } : {}),
+      resultRecordCount: String(pageSize), f: 'json', ...(factor ? { maxRecordCountFactor: String(factor) } : {}), ...(standard ? { resultType: 'standard' } : {}), ...(centroids ? { outSR: centroids } : {}),
       ...(centroids && (outlines ? { returnGeometry: 'true', ...ROUGHLY[centroids === '4326' ? 'degrees' : 'feet'] } : { returnCentroid: 'true' })),
     });
     const page = await getJson(`${url}/query?${query}`, `A map layer at row ${rows}`);
