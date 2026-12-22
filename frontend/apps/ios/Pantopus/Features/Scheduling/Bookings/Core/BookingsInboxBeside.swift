@@ -23,7 +23,8 @@ extension BookingsInboxViewModel {
         case byItself
         /// The person's: they picked it, touched it, or opened something from it. It stays, whoever answers it.
         case theirs
-        /// They answered it and have left it alone since: the next request takes its place.
+        /// They answered it and have left it alone since: the next request takes its place, if one waits when the list is
+        /// read again. If none does, it is theirs.
         case answered
     }
 
@@ -104,9 +105,14 @@ extension BookingsInboxViewModel {
     /// The list was read: an open request that waits no more makes room for the next, unless it is in the person's hands.
     func keepsQueueGoing(after before: [BookingDTO]) {
         if let shown = opened?.id, openedUse != .theirs, !bookings.contains(where: { $0.id == shown }),
-           !openNextRequest(after: before), openedUse == .byItself {
-            // Someone else answered it, and none waits: its page would still offer to.
-            opened = nil
+           !openNextRequest(after: before) {
+            if openedUse == .byItself {
+                // Someone else answered it, and none waits: its page would still offer to.
+                opened = nil
+            } else {
+                // They answered the last one: its page is theirs to go on with, whatever comes in later.
+                openedUse = .theirs
+            }
         }
         openFirstRequest()
     }
