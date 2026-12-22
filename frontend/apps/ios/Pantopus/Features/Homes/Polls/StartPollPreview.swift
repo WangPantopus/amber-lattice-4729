@@ -38,18 +38,24 @@ struct StartPollPreview: View {
 }
 
 extension StartPollFormViewModel {
-    /// The poll as the form stands, with stand-in words where nothing is typed yet.
+    /// The poll as the form stands, with stand-in words where nothing is typed yet: the question, and options up to the
+    /// two every poll needs. A blank option isn't posted, so it doesn't show otherwise.
     var previewPoll: PollDTO {
         let title = question.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let labels = options.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let needsStandIns = labels.filter { !$0.isEmpty }.count < StartPollBounds.minOptions
+        let shown = zip(options, labels).enumerated().compactMap { index, entry -> PollOptionDTO? in
+            let (option, label) = entry
+            if !label.isEmpty { return PollOptionDTO(id: option.id, label: label) }
+            guard needsStandIns, index < StartPollBounds.minOptions else { return nil }
+            return PollOptionDTO(id: option.id, label: "Option \(index + 1)")
+        }
         return PollDTO(
             id: "preview",
             homeId: "preview",
             title: title.isEmpty ? "Your question" : title,
             pollType: kind.wirePollType,
-            options: options.enumerated().map { index, option in
-                let label = option.label.trimmingCharacters(in: .whitespacesAndNewlines)
-                return PollOptionDTO(id: option.id, label: label.isEmpty ? "Option \(index + 1)" : label)
-            },
+            options: shown,
             closesAt: closesAt.map(StartPollFormViewModel.formatIso)
         )
     }

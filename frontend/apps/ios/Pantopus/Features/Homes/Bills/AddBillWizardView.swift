@@ -45,7 +45,9 @@ struct AddBillWizardView: View {
         }
         .livePreview {
             Group {
-                if viewModel.canManageFinance || viewModel.isCheckingAccess {
+                // Saving asks for the access again; the bill stays shown meanwhile. One that couldn't be read has nothing to show.
+                if viewModel.loadError == nil,
+                   viewModel.canManageFinance || viewModel.isCheckingAccess || viewModel.isSubmitting {
                     AddBillPreview(viewModel: viewModel)
                 }
             }

@@ -37,7 +37,7 @@ struct TransferOwnershipPreview: View {
 
     private var owners: some View {
         VStack(spacing: Spacing.s0) {
-            row("You", status: "Comes off the record", icon: .user, ink: Theme.Color.error)
+            row("You", status: "No longer an owner, still a member", icon: .user, ink: Theme.Color.error)
             divider
             if viewModel.otherOwnerCount > 0 {
                 row(coOwners, status: "No change", icon: .users, ink: Theme.Color.appTextSecondary)
@@ -86,7 +86,7 @@ struct TransferOwnershipPreview: View {
             steps.append("\(coOwners) must approve before it takes effect.")
         }
         steps.append("When it takes effect, your own owner record ends.")
-        steps.append("The buyer verifies ownership, and the home is theirs.")
+        steps.append("The buyer verifies ownership and becomes an owner.")
         return steps
     }
 }

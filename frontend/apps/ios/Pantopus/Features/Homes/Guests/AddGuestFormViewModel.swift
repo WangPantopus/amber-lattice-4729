@@ -102,7 +102,8 @@ public final class AddGuestFormViewModel {
             && !selectedSections.isEmpty
     }
 
-    private var hasValidDuration: Bool {
+    /// How long the pass is good for is picked, with both days of a custom range.
+    var hasValidDuration: Bool {
         guard let duration else { return false }
         guard duration == AddGuestSampleData.durationCustomId else { return true }
         guard let start = customStart, let end = customEnd else { return false }
