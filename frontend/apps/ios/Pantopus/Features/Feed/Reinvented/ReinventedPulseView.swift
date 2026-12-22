@@ -143,8 +143,7 @@ struct ReinventedPulseView: View {
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
                 // As the kept Moment's: a narrower iPad window's, or the open Duo's held upright.
                 .presentationSizingPageFittedOnIPad([.large])
-                // A Moment deleted for good leaves the map too.
-                .onDisappear { if inAtlas { map.reread() } }
+                .onDisappear { if inAtlas { map.reread() } } // deleted for good, it leaves the map too
         }
         // A Moment's link or notice (PHASE-1 §3): with every Moment in Pulse, it plays here.
         .modifier(ReinventedLinkedMomentWaits(play: playLinked))
@@ -200,6 +199,7 @@ struct ReinventedPulseView: View {
     /// List, Map or Atlas: Atlas shows the person's kept Moments in the list's place and on the map.
     private func show(atlas: Bool, at next: Height) {
         if atlas { (folded, model.followsPlace) = (false, false) }
+        if atlas, !inAtlas { self.atlas.opens() }
         inAtlas = atlas
         map.show(atlas: atlas)
         setHeight(next)

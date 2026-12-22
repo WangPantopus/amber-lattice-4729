@@ -51,6 +51,8 @@ struct PulseSplitView<Feed: View, Destination: View>: View {
     @Binding var path: RouteStack<PulseRoute>
     /// The feed's map, in the post column while no post is open there; nil with List picked.
     var map: AnyView?
+    /// False once the feed has no post to pick: the column stays blank then.
+    var mayHavePosts = true
     @ViewBuilder let feed: () -> Feed
     @ViewBuilder let destination: (PulseRoute) -> Destination
 
@@ -72,8 +74,10 @@ struct PulseSplitView<Feed: View, Destination: View>: View {
                         .environment(\.itemZoomNamespace, nil)
                 } else if let map {
                     map
-                } else {
+                } else if mayHavePosts {
                     PulsePostPlaceholder()
+                } else {
+                    Theme.Color.appBg
                 }
             } destination: { route in
                 destination(route)

@@ -91,9 +91,18 @@ final class ReinventedMapAsk {
     private(set) var asking = false
     private(set) var error: String?
     @ObservationIgnored private var task: Task<Void, Never>?
+    /// A question about another time than the map shows, until the map has answered for that time.
+    @ObservationIgnored private var waiting: (time: String, ask: @MainActor () -> Void)?
+
+    /// The question waiting, once: the map answered for `time`, and one about another time is out of date.
+    func takeWaiting(for time: String) -> (@MainActor () -> Void)? {
+        defer { waiting = nil }
+        return waiting?.time == time ? waiting?.ask : nil
+    }
 
     func clear() {
         task?.cancel()
+        waiting = nil
         asking = false
         if lit != nil { lit = nil }
         if error != nil { error = nil }
@@ -109,8 +118,18 @@ final class ReinventedMapAsk {
         lit?.pins[id]
     }
 
+    /// Asks the same about another time: the map goes there first. Its answer clears what was asked about the time before, so a
+    /// question asked at once lost its own answer.
+    func ask(_ text: String, on map: ReinventedMapModel, at time: String) {
+        guard map.inWindow.living.time != time else { return ask(text, on: map) }
+        waiting = (time, { [weak self, weak map] in
+            if let map { self?.ask(text, on: map) }
+        })
+        if map.time == time { map.reread() } else { map.pick(time: time) }
+    }
+
     /// Asks for the map's box and time as last answered, and lights the pins of `map` that match.
-    func ask(_ text: String, on map: ReinventedMapModel, timeOverride: String? = nil) {
+    func ask(_ text: String, on map: ReinventedMapModel) {
         let (living, items) = (map.inWindow.living, map.items)
         let q = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         // Said, not passed over (I-M5): Search on one letter, or before the map had answered once, did nothing at all.
@@ -118,6 +137,9 @@ final class ReinventedMapAsk {
             if !q.isEmpty { error = "Ask with at least two letters." }
             return
         }
+        // Asked while the map is on its way to another time: this one waits for it instead.
+        if let time = waiting?.time, time == map.time { return ask(text, on: map, at: time) }
+        waiting = nil
         guard let region = living.region else {
             error = "The map is still loading. Try again in a moment."
             return
@@ -129,7 +151,7 @@ final class ReinventedMapAsk {
             west: box.west,
             north: box.north,
             east: box.east,
-            time: timeOverride ?? living.time
+            time: living.time
         )
         task?.cancel()
         asking = true

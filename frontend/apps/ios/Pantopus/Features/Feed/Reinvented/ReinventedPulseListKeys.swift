@@ -20,7 +20,7 @@ import SwiftUI
 final class ReinventedListKeys {
     /// The marked row, by its id in the model's rows; nil until an arrow is pressed.
     fileprivate(set) var row: String?
-    @ObservationIgnored fileprivate var onScreen: Set<String> = []
+    @ObservationIgnored fileprivate(set) var onScreen: Set<String> = []
     @ObservationIgnored private var steppedAt: TimeInterval = 0
 
     /// A row opened by hand: the keys, once in use, go on from it.
