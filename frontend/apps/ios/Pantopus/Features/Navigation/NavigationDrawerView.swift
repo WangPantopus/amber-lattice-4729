@@ -27,10 +27,31 @@ struct NavigationDrawerView: View {
     /// are open (TABCARD): the send flow. Nil leaves the row out.
     var onSendChristmasCard: (@MainActor () -> Void)?
 
+    /// The menu as a sidebar beside the tabs (`RootSideMenuHost`): always open, with no scrim, and a pick opens its screen
+    /// beside it instead of closing it.
+    var pinned = false
+    /// The row whose screen is on view, lit in the sidebar.
+    var litRow: NavigationDrawerDestination?
+    /// The sidebar's sub-tabs of the Business Mode tab on screen, and a pick of one.
+    var onBusinessSubTab: (@MainActor (BusinessSubTab) -> Void)?
+    var businessSubTabs: BusinessSidebarSection?
+    /// The sidebar's picks that take screens off a stack go through here: it stays in view over a form, which may hold
+    /// something unfinished. Nil, as in the menu that slides over a tab's first screen, runs them at once.
+    var onClearing: (@MainActor (NavigationDrawerClearing, @escaping @MainActor () -> Void) -> Void)?
+
     /// The panel's widest: more than it is on any iPhone (440 × 0.82 = 361 pt), so only a wide screen is capped.
     private static let maxPanelWidth: CGFloat = 400
 
     var body: some View {
+        if pinned {
+            sidebar
+        } else {
+            drawer
+        }
+    }
+
+    /// The menu sliding over the screen, on its scrim.
+    private var drawer: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 if isPresented {
@@ -72,6 +93,22 @@ struct NavigationDrawerView: View {
     /// screen edge; the scroll content adds it back so the last row can
     /// scroll clear of the tab bar.
     private func panel(bottomInset: CGFloat) -> some View {
+        menu(bottomInset: bottomInset)
+            .background(Theme.Color.appSurface)
+            .clipShape(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 0,
+                    bottomLeadingRadius: 0,
+                    bottomTrailingRadius: Radii.xl2,
+                    topTrailingRadius: Radii.xl2
+                )
+            )
+            .shadow(color: Color.black.opacity(0.28), radius: 20, x: 8, y: 0)
+            .ignoresSafeArea(edges: .bottom)
+    }
+
+    /// The pill over its rows.
+    func menu(bottomInset: CGFloat) -> some View {
         VStack(spacing: Spacing.s0) {
             contextPill
             ScrollView {
@@ -87,6 +124,7 @@ struct NavigationDrawerView: View {
                         // Business Mode's way out, first under the pill (spec 3.3).
                         if case .business = viewModel.context {
                             backToPersonal
+                            if let businessSubTabs { businessSubTabRows(businessSubTabs) }
                         }
                         ForEach(viewModel.sections) { section in
                             sectionView(section)
@@ -107,17 +145,6 @@ struct NavigationDrawerView: View {
             }
             .accessibilityIdentifier("navDrawer.scroll")
         }
-        .background(Theme.Color.appSurface)
-        .clipShape(
-            UnevenRoundedRectangle(
-                topLeadingRadius: 0,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: Radii.xl2,
-                topTrailingRadius: Radii.xl2
-            )
-        )
-        .shadow(color: Color.black.opacity(0.28), radius: 20, x: 8, y: 0)
-        .ignoresSafeArea(edges: .bottom)
     }
 
     // MARK: Context pill
@@ -214,23 +241,26 @@ struct NavigationDrawerView: View {
     }
 
     func rowView(_ item: NavigationDrawerItem) -> some View {
-        Button {
-            dismiss()
-            onSelect(item.destination)
+        let isLit = pinned ? item.destination == litRow : item.isActive
+        return Button {
+            clearing(NavigationDrawerClearing(row: item.destination, in: viewModel.context)) {
+                dismiss()
+                onSelect(item.destination)
+            }
         } label: {
             HStack(spacing: Spacing.s3) {
                 Icon(
                     item.icon,
                     size: 20,
                     strokeWidth: 2,
-                    color: item.isActive ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
+                    color: isLit ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
                 )
                 Text(item.label)
-                    .font(.system(size: 14.5, weight: item.isActive ? .bold : .medium))
-                    .foregroundStyle(item.isActive ? Theme.Color.primaryInkStrong : Theme.Color.appText)
+                    .font(.system(size: 14.5, weight: isLit ? .bold : .medium))
+                    .foregroundStyle(isLit ? Theme.Color.primaryInkStrong : Theme.Color.appText)
                 Spacer(minLength: Spacing.s2)
                 NavigationDrawerCountPill(number: item.count ?? 0, slug: item.slug)
-                if item.isActive {
+                if isLit {
                     Circle()
                         .fill(Theme.Color.primary600)
                         .frame(width: 6, height: 6)
@@ -239,7 +269,7 @@ struct NavigationDrawerView: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 46)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(item.isActive ? Theme.Color.primary50 : Color.clear)
+            .background(isLit ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
             .padding(.horizontal, Spacing.s2)
             .contentShape(Rectangle())
@@ -247,6 +277,7 @@ struct NavigationDrawerView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("navDrawer.item.\(item.slug)")
         .accessibilityValue(item.count.map { $0 > 0 ? "\($0)" : "" } ?? "")
+        .accessibilityAddTraits(pinned && isLit ? .isSelected : [])
     }
 
     // MARK: Christmas card
@@ -254,8 +285,10 @@ struct NavigationDrawerView: View {
     /// The cream row with the red envelope (drawing SideMenu): the card flow.
     private func christmasCardRow(_ action: @escaping @MainActor () -> Void) -> some View {
         Button {
-            dismiss()
-            action()
+            clearing(.mail) {
+                dismiss()
+                action()
+            }
         } label: {
             HStack(spacing: Spacing.s3) {
                 ChristmasMailIcon(size: 20)
@@ -296,8 +329,10 @@ struct NavigationDrawerView: View {
                 .frame(height: 1)
                 .padding(.top, Spacing.s2)
             Button {
-                dismiss()
-                onBackToHub()
+                clearing(.place) {
+                    dismiss()
+                    onBackToHub()
+                }
             } label: {
                 HStack(spacing: Spacing.s3) {
                     Circle()

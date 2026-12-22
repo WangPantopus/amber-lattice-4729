@@ -83,6 +83,8 @@ public struct MomentsTabRoot: View {
     @State private var duo = MomentsDuoScreen()
     @State private var showsAreaPicker = false
     @State private var navigator = MomentsNavigator.shared
+    /// The window this tab is in: what another screen or a link hands over opens in the one the person is using.
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     /// The phone's light or dark, for the sheets over the always-dark viewer.
     @Environment(\.colorScheme) private var colorScheme
 
@@ -131,9 +133,9 @@ public struct MomentsTabRoot: View {
                 navigator.pendingShare = nil
             }
         }
-        .onChange(of: navigator.pending, initial: true) { _, _ in playLinked() }
+        .onChange(of: waiting(navigator.pending), initial: true) { _, _ in playLinked() }
         // Shared from another app into Moments: the composer opens with it.
-        .onChange(of: navigator.pendingShare, initial: true) { _, shared in
+        .onChange(of: waiting(navigator.pendingShare), initial: true) { _, shared in
             guard flags.moments, composing == nil, let shared else { return }
             navigator.pendingShare = nil
             showsAreaPicker = false
@@ -142,7 +144,7 @@ public struct MomentsTabRoot: View {
             )
         }
         // "Post a Moment" from "Create or ask": the composer, as the tab's own + opens it.
-        .onChange(of: navigator.pendingCompose, initial: true) { _, wanted in
+        .onChange(of: navigator.pendingCompose && AppScenes.shared.takesLinks(in: rootTabs?.sceneID), initial: true) { _, wanted in
             guard wanted else { return }
             navigator.pendingCompose = false
             guard flags.moments, composing == nil else { return }
@@ -191,10 +193,15 @@ public struct MomentsTabRoot: View {
         watching = nil
     }
 
+    /// What was handed to Moments, while this window is the one to open it.
+    private func waiting<Value>(_ value: Value?) -> Value? {
+        AppScenes.shared.waiting(value, in: rootTabs?.sceneID)
+    }
+
     /// A Moment named by a link (the "added a Moment" push): the viewer opens on that one, as from a chat
     /// quote. Ended, or not yours to see: the map, with a line saying so.
     private func playLinked() {
-        guard flags.moments, composing == nil, let id = navigator.pending else { return }
+        guard flags.moments, composing == nil, let id = waiting(navigator.pending) else { return }
         navigator.pending = nil
         showsAreaPicker = false
         Task {

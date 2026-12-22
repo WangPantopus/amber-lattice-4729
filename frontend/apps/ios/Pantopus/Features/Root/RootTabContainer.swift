@@ -45,6 +45,8 @@ struct RootTabHostedRoot: View {
             .environment(environment.tabs)
             .environment(AppLockManager.shared)
             .environment(\.scenePhase, environment.scenePhase)
+            // The window these tabs are in, for what opens in one window only (`AppScenes`).
+            .environment(\.appSceneID, environment.tabs.sceneID)
             .environment(\.itemZoomNamespace, itemZoom)
             // The app-wide tint, as `RootTabView` sets it on the system tab view.
             .tint(Theme.Color.primaryTint)
@@ -198,6 +200,7 @@ final class RootTabContainerController: UIViewController {
             }
         }
         scrollWatcher.tabs = environment.tabs
+        environment.tabs.container = self
         if barSpace != self.barSpace {
             self.barSpace = barSpace
             applyBarInset()
@@ -233,6 +236,15 @@ final class RootTabContainerController: UIViewController {
         for navigation in Self.outermostNavigationControllers(in: host)
             where navigation.viewIfLoaded?.window != nil && navigation.viewControllers.count > 1 {
             navigation.popToRootViewController(animated: true)
+        }
+    }
+
+    /// A screen on one of these tabs' stacks holds something unfinished (`swipeBackDisabled(_:)`). In a tab of two halves
+    /// (Mail) the second half starts with the first screen opened, so there the first ones count too.
+    func holdsUnfinishedScreen(in tabs: [RootTab]) -> Bool {
+        tabs.compactMap { hosts[$0] }.contains { host in
+            let stacks = Self.outermostNavigationControllers(in: host)
+            return stacks.contains { $0.holdsUnfinishedScreen(countingFirst: stacks.count > 1) }
         }
     }
 

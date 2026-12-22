@@ -13,103 +13,265 @@
 //
 
 import SwiftUI
-import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 @MainActor
 @Observable
 final class AppScenes {
     static let shared = AppScenes()
 
-    /// The window the person last touched, typed in, or brought forward (`UISceneSession.persistentIdentifier`).
-    private(set) var focusedSceneID: String?
-    @ObservationIgnored private weak var focusedScene: UIWindowScene?
+    /// Goes up when what waits for the right window is worth another look: a view that asked `takesLinks(in:)` in its
+    /// body asks again. It never moves while the app has one window.
+    private var linkTurn = 0
 
-    /// A link one window opened for itself (`AppWindowLink`): only that window's tabs take the next link.
-    @ObservationIgnored private var linkTarget: (sceneID: String, until: Date)?
-
+    /// The window the person last touched, or the one the app came forward with.
+    @ObservationIgnored private weak var inUse: UIWindowScene?
+    /// A window was told that a waiting link isn't its to take.
+    @ObservationIgnored private var linkWaits = false
+    /// The window that is opening a link of its own (`AppWindowLink`): its tabs take that link, wherever the person is.
+    @ObservationIgnored private var opening: (sceneID: String, link: DeepLinkRouter.Destination)?
+    /// `openNext` is at work.
+    @ObservationIgnored private var isOpeningLinks = false
+    /// Links taken from the router that a tab will be handed once something is known (`handsOver`).
+    @ObservationIgnored private var handingOver = 0
+    /// The windows that open theirs next: the router holds one link at a time, and after a relaunch several windows
+    /// come back at once.
+    @ObservationIgnored private var openings: [(path: String, sceneID: String)] = []
+    /// The window that shows what shared state opened, by name (`oneWindow`).
+    @ObservationIgnored private var presenters: [String: String] = [:]
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     private init() {
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: UIWindow.didBecomeKeyNotification, object: nil, queue: .main) { note in
-            MainActor.assumeIsolated { AppScenes.shared.focus((note.object as? UIWindow)?.windowScene) }
-        })
         observers.append(center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { note in
-            MainActor.assumeIsolated { AppScenes.shared.focus(note.object as? UIWindowScene) }
+            MainActor.assumeIsolated {
+                if let scene = note.object as? UIWindowScene { AppScenes.shared.cameForward(scene) }
+            }
+        })
+        observers.append(center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                if let closed = (note.object as? UIScene)?.session.persistentIdentifier {
+                    AppScenes.shared.presenters = AppScenes.shared.presenters.filter { $0.value != closed }
+                }
+                AppScenes.shared.lookAgain()
+            }
         })
     }
 
-    /// Record that the person is using `scene` now.
-    func focus(_ scene: UIWindowScene?) {
-        guard let scene else { return }
-        focusedScene = scene
-        let id = scene.session.persistentIdentifier
-        if focusedSceneID != id { focusedSceneID = id }
-    }
+    // MARK: The windows
 
-    /// Every window scene the app has on screen or in the background.
+    /// Every window the app has open, on screen or in the background.
     static var windowScenes: [UIWindowScene] {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.session.role == .windowApplication }
     }
 
-    /// The window scene to use now: the one the person is using while it is still in the foreground, else the first
-    /// foreground-active one, else any. Use it in place of `connectedScenes.first { … foregroundActive }`.
+    static func scene(withID sceneID: String) -> UIWindowScene? {
+        windowScenes.first { $0.session.persistentIdentifier == sceneID }
+    }
+
+    /// The window to use now: the one the person is using, else one that is on screen, else (none is up yet) any. Use
+    /// it in place of `connectedScenes.first { … foregroundActive }`.
     static var current: UIWindowScene? {
         let scenes = windowScenes
-        if let focused = shared.focusedScene, scenes.contains(focused),
-           focused.activationState == .foregroundActive || focused.activationState == .foregroundInactive {
-            return focused
-        }
-        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        if let inUse = shared.inUse, inUse.isOnScreen, scenes.contains(inUse) { return inUse }
+        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first(where: \.isOnScreen) ?? scenes.first
     }
 
-    /// The key window of `current` (the app's own window, not an overlay that never becomes key).
+    /// The key window of `current`, to present over: the app's own, or a window of its own that is up over it and took
+    /// the keyboard (a payment link's). The lock and the app switcher's cover never become key.
     static var currentWindow: UIWindow? {
         guard let scene = current else { return nil }
         return scene.keyWindow ?? scene.windows.first { !$0.isHidden }
     }
 
-    /// Whether the tabs in the window `sceneID` should take the pending link now (`DeepLinkRouter.shared.pending`,
-    /// a push tap, a widget). With one window: always. With more: the window that asked for its own link, else the
-    /// window the person is using. Call `didTakeLink()` after taking it.
-    func takesLinks(in sceneID: String?) -> Bool {
-        let scenes = Self.windowScenes
-        guard scenes.count > 1, let sceneID else { return true }
-        if let target = linkTarget, target.until > Date(), scenes.contains(where: { $0.session.persistentIdentifier == target.sceneID }) {
-            return target.sceneID == sceneID
+    /// The person is using `scene` now.
+    func use(_ scene: UIWindowScene?) {
+        guard let scene, scene !== inUse else { return }
+        inUse = scene
+        lookAgain()
+    }
+
+    /// The app came forward with `scene`. Windows side by side come forward together, in no order to rely on, so once
+    /// they are all up the one used last stays the one in use if it is among them.
+    private func cameForward(_ scene: UIWindowScene) {
+        guard Self.windowScenes.count > 1 else {
+            use(scene)
+            return
         }
-        guard let focused = Self.current else { return true }
-        return focused.session.persistentIdentifier == sceneID
+        Task {
+            try? await Task.sleep(for: .milliseconds(150))
+            if let inUse, inUse.isOnScreen {
+                lookAgain()
+            } else if scene.isOnScreen {
+                use(scene)
+            }
+        }
     }
 
-    /// The next link belongs to the window `sceneID` (it opened as that link's window).
-    func routeNextLink(to sceneID: String) {
-        linkTarget = (sceneID, Date().addingTimeInterval(10))
+    // MARK: Links
+
+    /// What waits for the whole app (a link, a route handed to another tab), as the window `sceneID` sees it: the value
+    /// in the window that acts on it, nil in the others. Read it through this wherever it is watched and taken
+    /// (`.onChange(of: AppScenes.shared.waiting(navigator.pending, in: tabs.sceneID))`); a link has
+    /// `DeepLinkRouter.pending(in:)`. With one window it is the value itself.
+    func waiting<Value>(_ value: Value?, in sceneID: String?) -> Value? {
+        guard value != nil, takesLinks(in: sceneID) else { return nil }
+        return value
     }
 
-    /// A window's tabs took the pending link.
-    func didTakeLink() {
-        linkTarget = nil
+    /// Whether the tabs of the window `sceneID` (`\.appSceneID`) take a link that waits to be opened: a push, a widget,
+    /// a URL (`DeepLinkRouter.shared.pending`), or a hand-off to another tab (`PlansNavigator`, `MomentsNavigator`).
+    /// With one window: always. With more: the window that asked for the link for itself, else the one the person is
+    /// using. While none is on screen (a push tapped with the app in the background) no window takes it, so it isn't
+    /// opened where nobody is looking. A view that asks in its body asks again when another window may take it.
+    func takesLinks(in sceneID: String?) -> Bool {
+        takes(in: sceneID, openingsToo: true)
     }
 
-    // MARK: Windows opened for one thing
-
-    /// The chat, post or plan each window was opened for, by scene id, until its root opens it.
-    @ObservationIgnored private var windowLinks: [String: AppWindowLink] = [:]
-
-    /// The scene `scene` connected for `link` (`PantopusSceneDelegate`).
-    func setWindowLink(_ link: AppWindowLink, for scene: UIWindowScene) {
-        windowLinks[scene.session.persistentIdentifier] = link
-        link.mark(scene)
+    /// `takesLinks(in:)` for the router's link: one that came in while a window opens its own isn't that window's.
+    fileprivate func takes(_ link: DeepLinkRouter.Destination, in sceneID: String?) -> Bool {
+        takes(in: sceneID, openingsToo: opening?.link == link)
     }
 
-    /// The link the window `sceneID` was opened for, once: nil after the first ask.
-    func takeWindowLink(for sceneID: String) -> AppWindowLink? {
-        windowLinks.removeValue(forKey: sceneID)
+    private func takes(in sceneID: String?, openingsToo: Bool) -> Bool {
+        _ = linkTurn
+        let scenes = Self.windowScenes
+        guard scenes.count > 1 else { return true }
+        let window = window(forLinks: scenes, openingsToo: openingsToo)
+        let takes = sceneID != nil && window?.session.persistentIdentifier == sceneID
+        if !takes { linkWaits = true }
+        return takes
     }
 
-    static func scene(withID sceneID: String) -> UIWindowScene? {
-        windowScenes.first { $0.session.persistentIdentifier == sceneID }
+    private func window(forLinks scenes: [UIWindowScene], openingsToo: Bool) -> UIWindowScene? {
+        if openingsToo, let opening,
+           let target = scenes.first(where: { $0.session.persistentIdentifier == opening.sceneID }) { return target }
+        let onScreen = scenes.filter(\.isOnScreen)
+        if let inUse, onScreen.contains(inUse) { return inUse }
+        // The same one whichever window asks.
+        return onScreen.min { $0.session.persistentIdentifier < $1.session.persistentIdentifier }
+    }
+
+    /// Open `path` in the window `sceneID`, whichever window the person is using.
+    func open(path: String, in sceneID: String) {
+        openings.append((path, sceneID))
+        guard !isOpeningLinks else { return }
+        isOpeningLinks = true
+        Task {
+            while !openings.isEmpty {
+                await openNext()
+            }
+            isOpeningLinks = false
+            // Whatever came in meanwhile is for the window in use.
+            lookAgain()
+        }
+    }
+
+    private func openNext() async {
+        let router = DeepLinkRouter.shared
+        // A link that is there already (the push that started the app) goes first: the router holds one.
+        await wait { router.pending != nil }
+        let next = openings.removeFirst()
+        // Closed meanwhile: its link goes with it.
+        guard Self.scene(withID: next.sceneID) != nil else { return }
+        router.handle(path: next.path)
+        guard let link = router.pending else { return }
+        opening = (next.sceneID, link)
+        // Until its tabs have taken it (they may still be loading), a plan's tab what it is handed included.
+        await wait {
+            if Self.scene(withID: next.sceneID) == nil {
+                // Closed before it got there.
+                if router.pending == link { _ = router.consume() }
+                if link.isPlan { PlansNavigator.shared.pending = nil }
+            }
+            return router.pending == link || (link.isPlan && (self.handingOver > 0 || PlansNavigator.shared.pending != nil))
+        }
+        opening = nil
+    }
+
+    /// While `isBusy`, 10 seconds at most.
+    private func wait(while isBusy: () -> Bool) async {
+        for _ in 0..<100 {
+            guard isBusy() else { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// For a link a window's root has taken but can hand to a tab only once `work` has found something out (whether
+    /// Plans is on): until then a window that is opening it stays the one that takes it.
+    func handsOver(_ work: @escaping @MainActor () async -> Void) {
+        handingOver += 1
+        Task {
+            await work()
+            handingOver -= 1
+        }
+    }
+
+    // MARK: What every window shares
+
+    /// For a sheet, cover or alert that state shared by the whole app opens (`SomePrompt.shared.request`): the window in
+    /// use when it opened shows it, the others don't. Pass the shared state's binding, a name for it, and the window
+    /// (`\.appSceneID`). With one window this is the binding itself.
+    func oneWindow<Item>(_ item: Binding<Item?>, _ name: String, in sceneID: String?) -> Binding<Item?> {
+        Binding {
+            guard let value = item.wrappedValue else {
+                self.presenters[name] = nil
+                return nil
+            }
+            return self.presents(name, in: sceneID) ? value : nil
+        } set: { value in
+            if self.presents(name, in: sceneID) { item.wrappedValue = value }
+        }
+    }
+
+    /// `oneWindow` for an alert or sheet shown by a flag.
+    func oneWindow(_ isPresented: Binding<Bool>, _ name: String, in sceneID: String?) -> Binding<Bool> {
+        let item = Binding<Bool?> { isPresented.wrappedValue ? true : nil } set: { isPresented.wrappedValue = $0 ?? false }
+        let here = oneWindow(item, name, in: sceneID)
+        return Binding { here.wrappedValue ?? false } set: { here.wrappedValue = $0 ? true : nil }
+    }
+
+    /// Whether the window `sceneID` is the one showing `name`: the window in use when it was first asked, until it is
+    /// put away or that window closes.
+    private func presents(_ name: String, in sceneID: String?) -> Bool {
+        // Asked again when that window closes.
+        _ = linkTurn
+        if Self.windowScenes.count > 1 { linkWaits = true }
+        if let presenter = presenters[name], Self.scene(withID: presenter) != nil { return presenter == sceneID }
+        let current = Self.current?.session.persistentIdentifier
+        presenters[name] = current
+        return current == sceneID || Self.windowScenes.count < 2
+    }
+
+    /// Have the windows ask again for what none of them has taken.
+    fileprivate func lookAgain() {
+        guard linkWaits else { return }
+        linkWaits = false
+        linkTurn += 1
+    }
+}
+
+extension DeepLinkRouter {
+    /// The waiting link as the window `sceneID` sees it: nil while another window is the one to open it
+    /// (`AppScenes.takesLinks(in:)`). With one window this is `pending`.
+    func pending(in sceneID: String?) -> Destination? {
+        guard let pending, AppScenes.shared.takes(pending, in: sceneID) else { return nil }
+        return pending
+    }
+}
+
+private extension DeepLinkRouter.Destination {
+    var isPlan: Bool {
+        if case .plan = self { true } else { false }
+    }
+}
+
+private extension UIWindowScene {
+    /// Up in front of the person, or about to be.
+    var isOnScreen: Bool {
+        activationState == .foregroundActive || activationState == .foregroundInactive
     }
 }
 
@@ -117,7 +279,8 @@ final class AppScenes {
 
 extension EnvironmentValues {
     /// The `UISceneSession.persistentIdentifier` of the window this view is in; nil until the window is up. Pass it to
-    /// `AppScenes.shared.takesLinks(in:)`.
+    /// `AppScenes.shared.takesLinks(in:)`. The tabs' screens don't inherit it (each tab has a hosting controller of its
+    /// own, `RootTabContainer`): they get it from the tab bar's model.
     @Entry var appSceneID: String?
 }
 
@@ -136,6 +299,8 @@ private struct CarriesAppScene: ViewModifier {
         content
             .environment(\.appSceneID, sceneID)
             .background(AppSceneProbe(sceneID: $sceneID).frame(width: 0, height: 0).accessibilityHidden(true))
+            // A window that asked before it knew its own id.
+            .onChange(of: sceneID) { AppScenes.shared.lookAgain() }
     }
 }
 
@@ -151,28 +316,26 @@ private struct AppSceneProbe: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: ProbeView, context _: Context) {
-        view.onScene = { id in
-            if sceneID != id { sceneID = id }
-        }
-    }
+    func updateUIView(_: ProbeView, context _: Context) {}
 
     final class ProbeView: UIView {
-        var onScene: ((String?) -> Void)?
+        var onScene: ((String) -> Void)?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard let window else { return }
-            onScene?(window.windowScene?.session.persistentIdentifier)
+            guard let window, let scene = window.windowScene else { return }
+            let id = scene.session.persistentIdentifier
+            // Not in the middle of SwiftUI's own update, which put this view in the window.
+            Task { [weak self] in self?.onScene?(id) }
             // One window (every iPhone): nothing to follow, nothing added.
             guard UIApplication.shared.supportsMultipleScenes,
-                  !(window.gestureRecognizers ?? []).contains(where: { $0 is FocusTouch }) else { return }
-            window.addGestureRecognizer(FocusTouch())
+                  !(window.gestureRecognizers ?? []).contains(where: { $0 is UseTouch }) else { return }
+            window.addGestureRecognizer(UseTouch())
         }
     }
 
-    /// Notes the window a touch starts in, then fails at once: it never takes a touch or delays one.
-    final class FocusTouch: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    /// Notes the window a touch or a click starts in, then fails at once: it never takes a touch or delays one.
+    final class UseTouch: UIGestureRecognizer, UIGestureRecognizerDelegate {
         init() {
             super.init(target: nil, action: nil)
             cancelsTouchesInView = false
@@ -183,7 +346,7 @@ private struct AppSceneProbe: UIViewRepresentable {
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             super.touchesBegan(touches, with: event)
-            AppScenes.shared.focus(view?.window?.windowScene)
+            AppScenes.shared.use(view?.window?.windowScene ?? (view as? UIWindow)?.windowScene)
             state = .failed
         }
 
