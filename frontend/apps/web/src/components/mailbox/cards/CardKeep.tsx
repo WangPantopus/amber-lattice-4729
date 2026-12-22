@@ -1,8 +1,8 @@
 'use client';
 
 // ============================================================
-// Keeping a card made for another day (cardOccasions), for whoever has it open: its reader from the table's menu or its
-// page, its sender once it's sealed. As a picture, the card lying open with its note beside it (sharePicture
+// Keeping a card made without an account, for whoever has it open: its sender once it's sealed, and the reader of one for
+// another day (cardOccasions) from the table's menu or its page. As a picture, the card lying open with its note beside it (sharePicture
 // drawKeepsake); or on paper, one sheet printed on one side that folds twice into a real card, for an ordinary card
 // envelope (A2; drawPrintSheet). Both are drawn on this device, from what is on its screen: nothing is sent anywhere,
 // and no address of anyone's is asked for. The sheet is a picture too, not a page of its own: an iPhone prints a page

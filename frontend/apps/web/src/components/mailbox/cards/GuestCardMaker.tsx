@@ -424,7 +424,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
                 <p data-testid="guestCardLink" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>{plainLink(made.link)}</p>
                 <div data-row>
                   <a href={made.link} target="_blank" rel="noreferrer" data-testid="guestCardSee">See it as they will</a>
-                  {occasion ? <button type="button" onClick={() => setKeeping(true)} data-testid="guestCardKeep">Save or print</button> : null}
+                  <button type="button" onClick={() => setKeeping(true)} data-testid="guestCardKeep">Save or print</button>
                   {went ? null : <button type="button" onClick={another} data-testid="guestCardAnother">Same card for someone else</button>}
                   <button type="button" onClick={() => { void takeBack(); }} data-testid="guestCardTakeBack">Take it back</button>
                   {occasion?.kind === 'birthday' ? <button type="button" onClick={nextYear} data-testid="guestCardNextYear">Remind me next year</button> : null}
