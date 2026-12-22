@@ -91,7 +91,8 @@ private struct FoldSideLayout: Layout {
         content.place(
             at: CGPoint(x: area.midX, y: bounds.midY),
             anchor: .center,
-            proposal: ProposedViewSize(width: area.width, height: bounds.height)
+            // As it was measured: the measured height itself would be shared out again and cut a text short.
+            proposal: ProposedViewSize(width: area.width, height: proposal.height)
         )
     }
 
