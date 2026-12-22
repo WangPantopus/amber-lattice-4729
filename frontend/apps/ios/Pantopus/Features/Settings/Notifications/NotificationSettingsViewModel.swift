@@ -467,10 +467,12 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
     /// The same switch as Profile → Settings on the web. It isn't the phone's
     /// own notification permission, which is the banner above.
     private func pushGroup(isOn: Bool) -> GroupedListGroup {
-        GroupedListGroup(
+        // On a big screen half of the groups stand in the column beside it.
+        let place = WideLayout.isBigScreen ? "here" : "below"
+        return GroupedListGroup(
             id: GroupID.push,
             overline: "Account",
-            helper: isOn ? nil : "Push is off, so nothing below will reach your \(DeviceWords.plainName).",
+            helper: isOn ? nil : "Push is off, so nothing \(place) will reach your \(DeviceWords.plainName).",
             rows: [
                 GroupedListRow(
                     id: RowID.pushNotifications,
