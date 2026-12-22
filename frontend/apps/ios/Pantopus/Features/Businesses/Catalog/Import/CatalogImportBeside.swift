@@ -62,6 +62,11 @@ struct CatalogImportOutlook<Toggles: View>: View {
                 HStack(spacing: Spacing.s2) {
                     CatalogImportModePill(mode: mode)
                     Spacer(minLength: Spacing.s2)
+                    if isOff(mode) {
+                        Text("Off for now")
+                            .scaledFont(12.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
                     Text("\(model.count(mode))")
                         .scaledFont(15, weight: .bold)
                         .monospacedDigit()
@@ -74,6 +79,15 @@ struct CatalogImportOutlook<Toggles: View>: View {
             }
         }
         .accessibilityIdentifier("catalogImport.outlook.counts")
+    }
+
+    /// Its switch is off: the items go live, and nobody can order or book them yet.
+    private func isOff(_ mode: CatalogImportLine.Mode) -> Bool {
+        switch mode {
+        case .order: !model.takesOrders
+        case .book: !model.takesBookings
+        case .quote, .display: false
+        }
     }
 
     /// Publish waits for these: each opens its fields.
@@ -139,7 +153,7 @@ struct CatalogImportLinePreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("On your page", style: .overline)
+            Text(line.isKept ? "On your page" : "Left out", style: .overline)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             HStack(alignment: .top, spacing: Spacing.s3) {
                 StorefrontItemPicture(url: line.imageURL, size: 96)

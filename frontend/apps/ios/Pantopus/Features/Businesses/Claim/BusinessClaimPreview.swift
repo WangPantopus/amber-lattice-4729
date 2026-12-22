@@ -47,8 +47,8 @@ extension BusinessClaimModel {
     var pageSoFar: BusinessPageSoFar {
         if step == .confirm { return editedPage }
         var page = mode == .create ? startingPage : pageAsItIs
-        // Where the record's lines go once the proof is in.
-        if isProving { page.outlined.insert(.trust) }
+        // Where the record's lines go once the proof is in: only a licence brings any.
+        if isProving, candidate?.licence?.isEmpty == false { page.outlined.insert(.trust) }
         return page
     }
 
@@ -85,8 +85,8 @@ extension BusinessClaimModel {
         current.categories = existing.profile?.categories ?? []
         // What of the place a customer gets (a home shows its town alone) is the rule of the page's editor.
         let rest = EditBusinessPageRest(existing, mainPlace: place)
-        let written = BusinessPageSoFar.trimmed(existing.profile?.description ?? "")
-        current.about = written.isEmpty ? rest.bio : written
+        let said = [existing.profile?.description, rest.bio, existing.business.tagline]
+        current.about = said.map { BusinessPageSoFar.trimmed($0 ?? "") }.first { !$0.isEmpty } ?? ""
         current.place = BusinessPageSoFar.place(
             locality: town,
             street: rest.hidesStreet ? "" : place?.streetLine ?? "",
