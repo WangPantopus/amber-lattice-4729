@@ -14,6 +14,8 @@ import SwiftUI
 
 struct MyBusinessesView: View {
     @State private var viewModel: MyBusinessesViewModel
+    /// How many cards lie side by side, for the arrow keys.
+    @State private var cardsAcross = 1
 
     init(viewModel: MyBusinessesViewModel = MyBusinessesViewModel()) {
         _viewModel = State(initialValue: viewModel)
@@ -68,11 +70,11 @@ struct MyBusinessesView: View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 BusinessesIntroCard(count: cards.count)
-                // One card a row on every iPhone (none is two 280 pt cards wide); side by side on an iPad and the open
-                // Duo.
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
-                    spacing: Spacing.s3
+                FoldClearGrid(
+                    phone: 1,
+                    minimum: MyBusinessesPage.narrowestCard,
+                    spacing: Spacing.s3,
+                    cardsAcross: $cardsAcross
                 ) {
                     ForEach(cards) { card in
                         BusinessCardView(model: card) {
@@ -82,16 +84,51 @@ struct MyBusinessesView: View {
                     }
                 }
             }
+            .modifier(MyBusinessesPage(cards: cards.count))
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, 96)
         }
         .refreshable { await viewModel.refresh() }
-        .listKeys(
-            cards,
-            columns: { WideLayout.gridColumnCount(width: $0 - 2 * Spacing.s4, phone: 1, minimum: 280, spacing: Spacing.s3) },
-            open: { viewModel.onOpenBusiness($0.id) }
-        )
+        .listKeys(cards, across: cardsAcross) { viewModel.onOpenBusiness($0.id) }
+    }
+}
+
+/// The page is as wide as its cards: one a row on every iPhone and at the largest text; on a big screen one card keeps a
+/// form's width in the middle, two stand side by side, and from three on they take the window. On the open Duo held sideways
+/// they always do, so none of them lies on the fold.
+struct MyBusinessesPage: ViewModifier {
+    static let narrowestCard: CGFloat = 280
+    private static let widestCard: CGFloat = 400
+
+    let cards: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.readableColumnWidth) private var columnWidth
+    @State private var hinge: PlaceHinge?
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: width)
+            .frame(maxWidth: .infinity)
+            .readsPlaceHinge($hinge)
+            .readableColumnWidens(from: min(foldWidens, cardsWiden))
+    }
+
+    private var isWide: Bool {
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize
+    }
+
+    private var width: CGFloat {
+        guard isWide, hinge == nil else { return .infinity }
+        return cards == 1 ? 560 : CGFloat(cards) * Self.widestCard + CGFloat(cards - 1) * Spacing.s3
+    }
+
+    private var foldWidens: CGFloat {
+        WideLayout.columnsWidenFrom(columnWidth: columnWidth, dynamicTypeSize: typeSize)
+    }
+
+    private var cardsWiden: CGFloat {
+        isWide && cards > 2 ? WideLayout.minimumScreenWidth : .infinity
     }
 }
 

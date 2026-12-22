@@ -10,6 +10,8 @@ import SwiftUI
 
 struct ReceivedInvoicesView: View {
     @State private var viewModel: ReceivedInvoicesViewModel
+    /// The one open beside the list: it reads the rows again itself when it is paid or declined.
+    @State private var openInvoice: String?
 
     init(viewModel: ReceivedInvoicesViewModel) {
         _viewModel = State(initialValue: viewModel)
