@@ -120,15 +120,15 @@ struct ReinventedAtlasView: View {
     /// The width the photos have, for their lines; read only where a big screen is possible.
     @State private var gridWidth: CGFloat = 0
 
-    /// 3 across on phones, in the list window (326 to 380 pt) and in a 320 pt iPad window; more where the Atlas spans a
+    /// 3 across on phones, in the list window (306 to 380 pt) and in a 320 pt iPad window; more where the Atlas spans a
     /// wider screen (the tray of an iPad window under the list window's width).
     private var columns: [GridItem] {
-        WideLayout.gridColumns(phone: 3, minimum: 90, spacing: 6)
+        WideLayout.gridColumns(phone: 3, minimum: 86, spacing: 6)
     }
 
     /// How many photos stand in a line, as `columns` has them; three until the width is known.
     private var across: Int {
-        gridWidth > 0 ? WideLayout.gridColumnCount(width: gridWidth, phone: 3, minimum: 90, spacing: 6) : 3
+        gridWidth > 0 ? WideLayout.gridColumnCount(width: gridWidth, phone: 3, minimum: 86, spacing: 6) : 3
     }
 
     /// The photos line by line as they lie on the page, each day starting a new line.
