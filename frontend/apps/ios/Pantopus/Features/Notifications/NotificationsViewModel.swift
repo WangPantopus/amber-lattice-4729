@@ -344,6 +344,8 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
     /// rows on the second page (RN keeps the same per-context map —
     /// `src/app/notifications.tsx:16-18`).
     private var offsets: [String: Int] = [:]
+    /// The same for the rows on screen: a first page being read has cleared `offsets`.
+    @ObservationIgnored private var shownOffsets: [String: Int] = [:]
     /// True once the route explicitly requested a zone (Hub megaphone →
     /// `?context=audience`). Keeps the strip visible from first paint.
     private let hasExplicitZone: Bool
@@ -351,6 +353,8 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
     /// list stays unscoped, matching RN's flag-off behaviour.
     private var zoneWasChosen: Bool = false
     private let pageSize = 20
+    /// The most rows one request returns (`backend/routes/notifications.js`).
+    private let largestPage = 50
 
     init(
         api: APIClient = .shared,
@@ -569,6 +573,9 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
     // MARK: - Fetching
 
     private func fetch(reset: Bool, force: Bool = false) async {
+        // Opening a notification beside the list marks it read, and that reads the list again: as many rows as are shown,
+        // so the list doesn't jump back to its first page under the row just tapped.
+        let shown = reset && openedBeside != nil ? shownOffsets : [:]
         if reset {
             loadGeneration &+= 1
             loadMoreError = nil
@@ -576,7 +583,7 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
         }
         let generation = loadGeneration
         loadingPage = true
-        await fetchPage(reset: reset, generation: generation, force: force)
+        await fetchPage(reset: reset, generation: generation, force: force, shown: shown)
         // A late page from an older load must not clear the current load's guard.
         if generation == loadGeneration { loadingPage = false }
     }
@@ -584,7 +591,8 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
     /// Pull one page for the active zone. The result is applied only while
     /// `generation` is still current: switching All/Unread/Read or the zone
     /// mid-request must not show the old filter's rows (UX inventory S3-48).
-    private func fetchPage(reset: Bool, generation: Int, force: Bool) async {
+    /// `shown`: how many rows of each context a first page reads again; none for the usual page.
+    private func fetchPage(reset: Bool, generation: Int, force: Bool, shown: [String: Int]) async {
         let unreadOnly = selectedTab == NotificationsTab.unread
         do {
             let contexts = activeContexts ?? [""]
@@ -594,22 +602,34 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
             var scopedUnread = 0
             var sawUnreadCount = false
             for context in contexts {
-                let response = try await page(
-                    context: context,
-                    offset: nextOffsets[context] ?? 0,
-                    unreadOnly: unreadOnly,
-                    force: force
-                )
-                incoming.append(contentsOf: response.notifications)
-                nextOffsets[context] = (nextOffsets[context] ?? 0) + response.notifications.count
-                anyMore = anyMore || (response.hasMore ?? false)
-                if let count = response.unreadCount {
-                    scopedUnread += count
+                let end = (nextOffsets[context] ?? 0) + max(pageSize, shown[context] ?? 0)
+                var contextUnread: Int?
+                var goesOn = false
+                // One request, unless a first page reads again more rows than one returns.
+                repeat {
+                    let offset = nextOffsets[context] ?? 0
+                    let response = try await page(
+                        context: context,
+                        offset: offset,
+                        limit: min(end - offset, largestPage),
+                        unreadOnly: unreadOnly,
+                        force: force
+                    )
+                    incoming.append(contentsOf: response.notifications)
+                    nextOffsets[context] = offset + response.notifications.count
+                    contextUnread = response.unreadCount ?? contextUnread
+                    goesOn = response.hasMore ?? false
+                    if response.notifications.isEmpty { break }
+                } while goesOn && (nextOffsets[context] ?? 0) < end
+                anyMore = anyMore || goesOn
+                if let contextUnread {
+                    scopedUnread += contextUnread
                     sawUnreadCount = true
                 }
             }
             guard generation == loadGeneration else { return }
             offsets = nextOffsets
+            shownOffsets = nextOffsets
             // First-launch scope: rows whose type or link opens a feature
             // hidden for the first launch are skipped (the offsets above
             // still count them, so paging stays aligned with the server).
@@ -640,9 +660,9 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
         }
     }
 
-    private func pageEndpoint(context: String, offset: Int, unreadOnly: Bool) -> Endpoint {
+    private func pageEndpoint(context: String, offset: Int, limit: Int, unreadOnly: Bool) -> Endpoint {
         NotificationsEndpoints.list(
-            limit: pageSize,
+            limit: limit,
             offset: offset,
             unreadOnly: unreadOnly,
             context: context.isEmpty ? nil : context
@@ -650,8 +670,14 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
     }
 
     /// The first page of a zone is a store entry; later pages are not.
-    private func page(context: String, offset: Int, unreadOnly: Bool, force: Bool) async throws -> NotificationsListResponse {
-        let endpoint = pageEndpoint(context: context, offset: offset, unreadOnly: unreadOnly)
+    private func page(
+        context: String,
+        offset: Int,
+        limit: Int,
+        unreadOnly: Bool,
+        force: Bool
+    ) async throws -> NotificationsListResponse {
+        let endpoint = pageEndpoint(context: context, offset: offset, limit: limit, unreadOnly: unreadOnly)
         guard offset == 0 else { return try await api.request(endpoint) }
         return try await store.load(
             endpoint,
@@ -671,7 +697,7 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
         var unread = 0
         for context in activeContexts ?? [""] {
             guard let copy = store.peek(
-                pageEndpoint(context: context, offset: 0, unreadOnly: unreadOnly),
+                pageEndpoint(context: context, offset: 0, limit: pageSize, unreadOnly: unreadOnly),
                 as: NotificationsListResponse.self
             )?.value else { return }
             incoming.append(contentsOf: copy.notifications)
@@ -680,6 +706,7 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
             unread += copy.unreadCount ?? copy.notifications.filter { $0.isRead != true }.count
         }
         offsets = nextOffsets
+        shownOffsets = nextOffsets
         notifications = Self.sortedByRecency(incoming.filter(Self.isAvailableAtLaunch))
         hasMore = anyMore
         unreadCount = unread

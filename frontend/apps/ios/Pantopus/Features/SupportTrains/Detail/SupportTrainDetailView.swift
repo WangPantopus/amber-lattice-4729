@@ -164,8 +164,10 @@ public struct SupportTrainDetailView: View {
     }
 
     /// What the trains list shows of this train: a change here (a date taken or left) reads the rows beside it again.
+    /// Nil until the server answered: the kept copy that shows first names no role, so the answer isn't a change.
     private var listedFacts: [String]? {
-        viewModel.currentContent.map { content in
+        guard viewModel.recipientDetailsAvailable else { return nil }
+        return viewModel.currentContent.map { content in
             ["\(content.typeDates.slotsFilled) of \(content.typeDates.slotsTotal)", content.viewerRole.rawValue]
         }
     }

@@ -152,7 +152,9 @@ final class MyHomesListViewModel: ListOfRowsDataSource {
         requests = page?.requests ?? []
         claims = claimsCopy?.claims ?? []
         nextCursor = page?.nextCursor
-        if homes != nil || page != nil || claimsCopy != nil {
+        // The store holds the Homes back when one of them is a guest's or ends on a date. Drawn without them, the list on
+        // a big screen would close the Home open beside it; it stays loading until they are read.
+        if homes != nil || (!WideLayout.isBigScreen && (page != nil || claimsCopy != nil)) {
             render(revision: revision)
         }
         do {
