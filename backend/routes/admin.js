@@ -178,12 +178,15 @@ router.post('/creators', async (req, res) => {
 // POST   /crew-days/:crew/households { people } — marks people by exact email address or username (in the body, never in
 //                                              the address), so the crew's first invoice to each carries that rate
 // DELETE /crew-days/:crew/households/:userId — takes a mark back until they have paid
+// POST   /crew-days/:crew/links { what, price_cents, tax_cents, where, last_day } — makes a payment link every house on the
+//                                              street can pay, with no account (services/businessMoney/crewDayLinks.js)
+// DELETE /crew-days/:crew/links/:linkId      — stops one
 function crewDayAnswer(what, work) {
   return async (req, res) => {
     try {
       res.json(await work(req));
     } catch (err) {
-      if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.field ? { field: err.field } : {}) });
       logger.error('admin.crew_days.error', { what, error: err.message });
       res.status(500).json({ error: 'Something went wrong. Please try again.' });
     }
@@ -192,6 +195,8 @@ function crewDayAnswer(what, work) {
 router.get('/crew-days/:crew', crewDayAnswer('read', (req) => crewDayHouseholds.readCrewDay(req.params.crew)));
 router.post('/crew-days/:crew/households', crewDayAnswer('mark', (req) => crewDayHouseholds.markHouseholds(req.params.crew, req.body?.people, req.user.id)));
 router.delete('/crew-days/:crew/households/:userId', crewDayAnswer('unmark', (req) => crewDayHouseholds.unmarkHousehold(req.params.crew, req.params.userId, req.user.id)));
+router.post('/crew-days/:crew/links', crewDayAnswer('make link', (req) => crewDayHouseholds.makeLink(req.params.crew, req.body, req.user.id)));
+router.delete('/crew-days/:crew/links/:linkId', crewDayAnswer('stop link', (req) => crewDayHouseholds.stopLink(req.params.crew, req.params.linkId, req.user.id)));
 
 router.get('/pending-claims', async (req, res) => {
   try {

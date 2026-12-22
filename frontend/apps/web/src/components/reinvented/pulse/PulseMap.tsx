@@ -518,13 +518,16 @@ function reachingPins(c: Cover): Cover {
  * How far the top line over the map, the sheet over its bottom (a phone's width) and the floating panel over its left (a
  * wide screen, PHASE-6 E) reach into it, in pixels: the map counts only the part left open.
  */
-/** The phone sheet's top at the rest it is sliding to: its rect, less the slide's transform now, plus the one it is heading to. */
+/** The phone sheet's top at the rest it is sliding to: its rect, less the slide's transform now, plus the one it is heading to.
+ * Open, it leaves only a strip of the map: what counts then is what it leaves once it is small again. A first view made
+ * behind an open list (Pulse opens at the size kept from last time) was fitted into that strip, several times too far out. */
 function settledTop(sheet: HTMLElement, r: DOMRect): number {
-  const to = /translate3d\(\s*0(?:px)?,\s*(-?[\d.]+)px/.exec(sheet.style.transform);
-  if (!to) return r.top;
+  const half = sheet.dataset.rest === 'full' ? sheet.dataset.half : undefined;
+  const to = half ?? /translate3d\(\s*0(?:px)?,\s*(-?[\d.]+)px/.exec(sheet.style.transform)?.[1];
+  if (to === undefined) return r.top;
   const now = getComputedStyle(sheet).transform;
   const at = now && now !== 'none' ? new DOMMatrixReadOnly(now).m42 : 0;
-  return r.top - at + parseFloat(to[1]);
+  return r.top - at + parseFloat(to);
 }
 
 function coveredInsets(mapEl: HTMLElement | null): Cover {

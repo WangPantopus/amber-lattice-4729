@@ -41,6 +41,7 @@ const { localDisplayNames } = require('../utils/identityProfiles');
 const { maskContact } = require('../jobs/mailEscrowExpiry');
 // Christmas cards (launch key holiday_cards): the season's pictures, arrivals and the sealed note.
 const holidayCards = require('../services/holidayCards');
+const cardOccasions = require('../services/cardOccasions');
 // The travelling card (launch key card_travel): towns, journeys and pass-ons.
 const cardTravel = require('../services/cardTravel');
 const cardEmail = require('../services/cardEmail');
@@ -419,11 +420,12 @@ function closedEscrowReason(mail) {
   return null;
 }
 
-// Whether a waiting (escrow) Christmas card is still sealed: honors sealed_until once Christmas morning passes.
-function isCardEscrowSealed(mail, now = new Date()) {
+// Whether a waiting (escrow) Christmas card is still sealed: honors sealed_until once Christmas morning passes. A card
+// for another day (services/cardOccasions) opens at midnight where its reader is: `timeZone`, as their page says it.
+function isCardEscrowSealed(mail, now = new Date(), timeZone = null) {
   const card = mail?.mail_extracted?.card;
   if (!card) return false;
-  if (card.sealed_until) return holidayCards.isSealed(mail, now);
+  if (card.sealed_until) return holidayCards.isSealed(mail, now, timeZone);
   return card.arrival === 'sealed_christmas';
 }
 
@@ -442,8 +444,9 @@ function guestEnvelopeName(card) {
 // shows no front (null), and neither does a picture that isn't on the list.
 function cardLinkFront(card, sealed = card?.arrival === 'sealed_christmas') {
   if (!card || sealed) return null;
-  // A catalog card or a thank-you card; never the photo card, whose front is the sender's own (pictureDesign).
-  const design = holidayCards.pictureDesign(card.design);
+  // A catalog card or a thank-you card; never the photo card, whose front is the sender's own (pictureDesign). An
+  // occasion's card has the line that occasion prints under the picture.
+  const design = card.occasion ? holidayCards.occasionDesign(cardOccasions.occasionOf(card.occasion), card.design) : holidayCards.pictureDesign(card.design);
   if (!design) return null;
   return { design: design.id, caption: design.caption, ...(design.credit ? { credit: design.credit } : {}),
     paper: design.paper, table: design.table || null, mood: design.mood || null };
@@ -2457,6 +2460,8 @@ router.get('/cards', verifyToken, async (req, res) => {
     const thankYou = improved ? holidayCards.thankYouControls(timeZone, now) : null;
     // The year-round photo card, while it can be sent now by their clock and a photo can be added at all.
     const everydayPhoto = improved && controls.photo.usable ? holidayCards.everydayPhotoControls(timeZone, now) : null;
+    const occasions = cardOccasions.occasions().filter((o) => cardOccasions.sendingWindow(o, timeZone, now) === 'open')
+      .map(({ kind, slug, name, sealed_day }) => ({ kind, slug, name, sealed_day }));
     return res.json({
       // The apps draw the round's experience only from an answer that says so (absent while it is off).
       ...(improved ? { improved: true } : {}),
@@ -2491,6 +2496,9 @@ router.get('/cards', verifyToken, async (req, res) => {
       // prints under the photo, its envelope, its arrivals, and whether Christmas cards are over (`only`). `photo_card`
       // above stays the Christmas one, to the letter. Absent: none can be sent.
       ...(everydayPhoto ? { photo_card_everyday: everydayPhoto } : {}),
+      // Cards for other days that can be made now by their clock (services/cardOccasions): the page to make one on,
+      // /cards/<slug>, and what to call it. The website's Mail screen leads there; the phone apps don't read it.
+      ...(cardGuestSendOn() && occasions.length ? { occasions } : {}),
       // "{first name}’s card is on your mantel" (Wave 4.1): the card, whose it is, whether they can write back to it,
       // and the stamps they can send with (null when the balance can't be read). Absent: no strip.
       ...(welcome ? { welcome: { ...welcome, stamps: stamps ? stamps.available : null } } : {}),
@@ -2605,6 +2613,7 @@ router.delete('/cards/signature', verifyToken, cardSignatureLimiter, async (req,
 router.get('/cards/designs', (req, res) => {
   if (!cardsOn()) return sendCardsOff(res);
   res.set('Cache-Control', 'public, max-age=3600');
+  const occasions = cardGuestSendOn() ? holidayCards.occasionsPublic(mailDelivery.FALLBACK_TIME_ZONE) : [];
   return res.json({
     year: holidayCards.SEASON.year,
     collections: holidayCards.COLLECTIONS,
@@ -2638,6 +2647,9 @@ router.get('/cards/designs', (req, res) => {
     ...(publicMediaFreeLimit() > 0 ? { media_free_limit: publicMediaFreeLimit() } : {}),
     // A card can be made and shared by link without an account (POST /cards/guest), for the public card pages.
     ...(cardGuestSendOn() ? { guest_send: true } : {}),
+    // Cards for other days (services/cardOccasions), each a page of its own (/cards/<slug>): its pictures, words and
+    // days, and whether it can be sent now by Pacific time. Absent while they are off.
+    ...(occasions.length ? { occasions } : {}),
   });
 });
 
@@ -2932,6 +2944,8 @@ router.get('/cards/waiting', verifyToken, async (req, res) => {
 // recorded after the answer is decided and never awaited by it, so sending, opening and claiming are no slower.
 /** How a card went: to a person on Pantopus, by email, or by link. */
 const cardVia = (mail) => (holidayCards.isByLink(mail) ? 'link' : mail?.escrow_status ? 'email' : 'person');
+/** For counting: the day a card is for ("new_year"), on the cards that have one (services/cardOccasions). */
+const cardOccasionMeta = (mail) => (mail?.mail_extracted?.card?.occasion ? { occasion: mail.mail_extracted.card.occasion } : {});
 // card_page_seen is written on a public GET, so reloading a working link must not grow FunnelEvent without bound: at most
 // one row a minute for each card, per process, from its readers and (apart, so a web visit still counts once) from the
 // web page's own server. A small map of when each was last counted, pruned of anything older than the minute.
@@ -3248,6 +3262,10 @@ const guestCardSchema = Joi.object({
   signature: CARD_SIGNATURE_FIELD,
   // The visitor's own clock, for the last day cards can go; Pacific when it isn't a zone we know.
   time_zone: Joi.string().allow('', null).max(64),
+  // A card for another day (services/cardOccasions), and whether it stays sealed until that day begins where its reader
+  // is: yes unless told not to, while the day hasn't begun where its sender is.
+  occasion: Joi.string().allow('', null).max(40),
+  seal: Joi.boolean().allow(null),
   request_id: Joi.string().uuid().required(),
   // The browser's random counting id (packages/api funnel): counts only.
   anon_id: Joi.string().allow('', null).pattern(/^[A-Za-z0-9_-]+$/).max(64),
@@ -3256,14 +3274,23 @@ const guestZone = (zone) => {
   try { return zone && Intl.DateTimeFormat('en-US', { timeZone: zone }) ? zone : mailDelivery.FALLBACK_TIME_ZONE; } catch { return mailDelivery.FALLBACK_TIME_ZONE; }
 };
 
-/** What a guest card must pass, in words for its page: { refusal }, or { design, message, fromName, toName, signature }. */
+/**
+ * What a guest card must pass, in words for its page: { refusal }, or { design, message, fromName, toName, signature },
+ * and for another day's card its { occasion, sealedUntil } (by its sender's clock; null when it isn't sealed).
+ */
 function checkGuestCard(body, now) {
   const refuse = refuseCard;
   const zone = guestZone(body.time_zone);
+  const occasion = body.occasion ? cardOccasions.occasions().find((o) => o.kind === body.occasion) : null;
+  if (body.occasion && !occasion) return refuse(410, 'Those cards aren’t open right now.', 'CARDS_CLOSED');
   const thankYou = cardImprovementsOn() && holidayCards.isThankYouDesign(body.design);
-  const design = thankYou ? holidayCards.designOf(body.design) : holidayCards.pickableDesign(body.design);
+  const design = occasion ? holidayCards.occasionDesign(occasion, body.design)
+    : thankYou ? holidayCards.designOf(body.design) : holidayCards.pickableDesign(body.design);
   if (!design) return refuse(400, 'Pick one of the cards.', 'CARD_DESIGN_UNKNOWN');
-  if (thankYou ? holidayCards.thankYouSendable(design.id, zone, now) !== 'open' : !holidayCards.seasonOpen(zone, now)) {
+  if (occasion) {
+    const days = cardOccasions.sendingWindow(occasion, zone, now);
+    if (days !== 'open') return refuse(410, days === 'after' ? `${occasion.plural} are done for this year.` : `${occasion.plural} aren’t open yet.`, 'CARDS_CLOSED');
+  } else if (thankYou ? holidayCards.thankYouSendable(design.id, zone, now) !== 'open' : !holidayCards.seasonOpen(zone, now)) {
     return refuse(410, thankYou ? 'Thank-you cards aren’t open right now.' : 'Christmas cards are done for this year.', 'CARDS_CLOSED');
   }
   const message = cardNote(holidayCards.seenText(body.message));
@@ -3283,28 +3310,33 @@ function checkGuestCard(body, now) {
   if (signed.refusal) return refuse(400, 'Your signature didn’t come through. Sign again, or leave your name typed.', signed.refusal);
   // Printed as it was typed ("Aunt Lin", "Your neighbors"): a no-break space holds the words together where the apps
   // shorten a member's full name to the first ("Ana Reyes" is signed Ana).
-  return { design, message, fromName: from.name.replace(/ /g, '\u00a0'), toName: to.name, signature: signed.signature };
+  const begins = occasion?.sealed_day && body.seal !== false ? cardOccasions.dayBegins(occasion.sealed_day, zone) : null;
+  return { design, message, fromName: from.name.replace(/ /g, '\u00a0'), toName: to.name, signature: signed.signature,
+    occasion, sealedUntil: begins && Date.parse(begins) > now.getTime() ? begins : null };
 }
 
 const guestCardAnswer = (mail, now) => ({ card: holidayCards.sentSummary(mail, now),
   link: cardEmail.guestCardLink(holidayCards.guestLinkCode(mail.id)), keep: holidayCards.guestKeepToken(mail.id) });
 
 /**
- * POST /api/mailbox/cards/guest  { design, message, from_name, to_name?, signature?, time_zone?, request_id }
+ * POST /api/mailbox/cards/guest  { design, message, from_name, to_name?, signature?, time_zone?, occasion?, seal?, request_id }
  * Public (no sign-in). Makes a card by link signed with the name its sender typed: 201 { card, link, keep }. `keep` is
  * its sender's alone, to take it back. A repeat with the same request ID answers the card it made (200), or 409 when
- * what it says changed.
+ * what it says changed. With `occasion` ("new_year"), one of that day's cards, sealed until it begins unless `seal` is
+ * false (services/cardOccasions).
  */
 router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, cardGuestSendAllLimiter, validate(guestCardSchema), async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const now = new Date();
   const checked = checkGuestCard(req.body, now);
   if (checked.refusal) return reply(res, checked.refusal);
-  const { design, message, fromName, toName, signature } = checked;
+  const { design, message, fromName, toName, signature, occasion, sealedUntil } = checked;
   const requestId = String(req.body.request_id).toLowerCase();
   const rowId = holidayCards.requestRowId('guest', requestId);
   const code = holidayCards.guestLinkCode(rowId);
-  const digest = holidayCards.requestDigest({ design: design.id, message, arrival: 'now', toEmail: 'link', signature, toName: `${toName}\n${fromName}` });
+  const digest = holidayCards.requestDigest({ design: design.id, message, arrival: 'now', toEmail: 'link', signature, toName: `${toName}\n${fromName}`,
+    // As asked, not as decided: the same send tried again after midnight is still the same card.
+    ...(occasion ? { occasion: occasion.kind, sealed: req.body.seal !== false } : {}) });
   let objectId = null;
   try {
     if (!code) throw new Error('no card link secret');
@@ -3321,9 +3353,11 @@ router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, c
     if (repeated) return reply(res, repeated);
 
     const card = {
-      design: design.id, caption: design.caption, holiday: holidayCards.SEASON.holiday,
-      year: holidayCards.kindOf(design.id) ? Number(mailDelivery.localDate(now, guestZone(req.body.time_zone)).slice(0, 4)) : holidayCards.SEASON.year,
-      arrival: 'now', sealed_until: null, take_back_until: null, by_link: true, guest: true, to_name: toName || null,
+      design: design.id, caption: design.caption, holiday: occasion ? occasion.kind : holidayCards.SEASON.holiday,
+      year: occasion ? occasion.year
+        : holidayCards.kindOf(design.id) ? Number(mailDelivery.localDate(now, guestZone(req.body.time_zone)).slice(0, 4)) : holidayCards.SEASON.year,
+      arrival: 'now', sealed_until: sealedUntil, take_back_until: null, by_link: true, guest: true, to_name: toName || null,
+      ...(occasion ? { occasion: occasion.kind, ...(sealedUntil ? { sealed_day: occasion.sealed_day } : {}) } : {}),
       request: { id: requestId, digest, settled_at: now.toISOString() },
     };
     // The note and signature live only in the card's private copy, as every card's do.
@@ -3357,7 +3391,8 @@ router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, c
     }
     logger.info('Guest card made', { mailId: mail.id, design: design.id });
     void recordFunnelEvent('card_sent', { anonId: req.body.anon_id || null,
-      meta: { via: 'link', list_size: 1, stamp: 'none', travels: false, guest: true } });
+      meta: { via: 'link', list_size: 1, stamp: 'none', travels: false, guest: true,
+        ...(occasion ? { occasion: occasion.kind, sealed: Boolean(sealedUntil) } : {}) } });
     return res.status(201).json(guestCardAnswer(mail, now));
   } catch (err) {
     logger.error('Guest card error', { error: err.message });
@@ -3377,10 +3412,10 @@ router.post('/cards/guest/:id/take-back', cardGuestSendNetworkLimiter, validate(
   }
   try {
     const { data, error } = await supabaseAdmin.from('Mail').update({ escrow_status: 'withdrawn' })
-      .eq('id', id).eq('escrow_status', 'pending').contains('mail_extracted', { card: { guest: true } }).select('id');
+      .eq('id', id).eq('escrow_status', 'pending').contains('mail_extracted', { card: { guest: true } }).select('id, mail_extracted');
     if (error) throw new Error(error.message);
     if (data?.length) {
-      void recordFunnelEvent('card_taken_back', { meta: { via: 'link', guest: true } });
+      void recordFunnelEvent('card_taken_back', { meta: { via: 'link', guest: true, ...cardOccasionMeta(data[0]) } });
       return res.json({ taken_back: true });
     }
     // Its link is dead already (taken back before, reported, or past its 90 days), which is what was asked for. A card
@@ -5796,8 +5831,12 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
 // ESCROW CLAIM ENDPOINTS
 // ============================================================
 
+// The reader's own time zone, as their page says it (`tz`, `time_zone`): only for a card that opens at midnight where they
+// are (services/cardOccasions). Anything that isn't a zone is none, and the card then keeps its sender's midnight.
+const readerZone = (value) => (typeof value === 'string' && value && value.length <= 64 && guestZone(value) === value ? value : null);
+
 /**
- * GET /api/mailbox/claim/:mailId?token=…
+ * GET /api/mailbox/claim/:mailId?token=…&tz=…
  * Public (no sign-in): what the link in a letter's email or text opens (the web app's /open/:mailId page). It shows
  * who the letter is from and its preview, never the letter itself, which the person reads once it is in their
  * mailbox (POST /claim/:mailId). A Christmas card shows its front, the stock picture the sender picked (`card.front`,
@@ -5850,7 +5889,10 @@ router.get('/claim/:mailId', async (req, res) => {
     // The card round (cardImprovementsOn): a sealed card's page stops saying sealed once its Christmas morning has
     // passed, and says whether it opens without signing in and the name on its envelope. Off: as before the round.
     const improved = cardImprovementsOn();
-    const cardSealed = card ? (improved ? isCardEscrowSealed(mail) : card.arrival === 'sealed_christmas') : false;
+    const now = new Date();
+    const zone = readerZone(req.query.tz);
+    const occasion = card ? cardOccasions.occasionOf(card.occasion) : null;
+    const cardSealed = card ? (improved || occasion ? isCardEscrowSealed(mail, now, zone) : card.arrival === 'sealed_christmas') : false;
     if (card) previewText = null;
     // A travelling card (card_travel): its envelope's postmarks and how far it came, towns and dates only (Part 7).
     const travel = card?.travel ? await cardTravel.linkView(mail.id).catch(() => null) : null;
@@ -5860,7 +5902,7 @@ router.get('/claim/:mailId', async (req, res) => {
     if (card) {
       const webServer = !req.get('origin') && /^(node|undici)\b/i.test(String(req.get('user-agent') || ''));
       if (pageSeenDue(`${mail.id}:${webServer ? 'server' : 'reader'}`)) {
-        void recordFunnelEvent('card_page_seen', { meta: { via: cardVia(mail), sealed: cardSealed,
+        void recordFunnelEvent('card_page_seen', { meta: { via: cardVia(mail), sealed: cardSealed, ...cardOccasionMeta(mail),
           ...(webServer ? { web_server: true } : {}) } });
       }
     }
@@ -5882,7 +5924,13 @@ router.get('/claim/:mailId', async (req, res) => {
           // A thank-you card: what it is, its name, the line under its picture and its envelope (none on a Christmas card).
           ...holidayCards.kindFields(card),
           sealed: cardSealed,
-          ...(improved && cardSealed && card.sealed_until ? { sealed_until: card.sealed_until } : {}),
+          ...(improved && cardSealed && card.sealed_until ? { sealed_until: holidayCards.sealLifts(card, zone) } : {}),
+          // A card for another day opens here and is never saved to a mailbox (web_only). `now` is this server's clock, so
+          // the page counts down to midnight right on a phone whose clock is wrong; `send`: its page, while it's open.
+          // `opens_day`: the day that begins as its seal lifts.
+          ...(occasion ? { web_only: true, now: now.toISOString(), ...(cardSealed && card.sealed_day ? { opens_day: card.sealed_day } : {}),
+            ...(cardGuestSendOn() && cardOccasions.occasions().includes(occasion) && cardOccasions.sendingWindow(occasion, zone || mailDelivery.FALLBACK_TIME_ZONE, now) === 'open'
+              ? { send: `/cards/${occasion.slug}` } : {}) } : {}),
           front: cardLinkFront(card, cardSealed),
           ...(improved ? { guest_open: cardTableOn() && cardGuestOpenEnabled() } : {}),
           ...(toName ? { to_name: toName } : {}),
@@ -5927,23 +5975,27 @@ router.get('/claim/code/:code', async (req, res) => {
 // link-preview bots and email scanners never read private notes or media). Ordinary letters, bills and sealed cards
 // stay gated. Strictly rate-limited per IP and per card.
 const CARD_GUEST_OPEN_LIMIT = { error: 'Too many tries right now. Try again in a few minutes.', code: 'CARD_GUEST_LIMIT' };
-const cardGuestOpenNetworkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, keyGenerator: clientIpKey, message: CARD_GUEST_OPEN_LIMIT });
-const cardGuestOpenCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, keyGenerator: (req) => `guest-open:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
+// By network address, high enough for a houseful on one Wi-Fi opening their New Year cards in the same minute.
+const cardGuestOpenNetworkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120, keyGenerator: clientIpKey, message: CARD_GUEST_OPEN_LIMIT });
+// By card: a New Year card sent to a whole family's group chat is opened by all of them at midnight.
+const cardGuestOpenCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 200, keyGenerator: (req) => `guest-open:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
 // A card's photo, Live Photo clip and voice are counted apart from its opens: each open reads up to three of them, and
 // counted together a link several people opened (a family's group chat) stopped opening after the seventh.
 const cardGuestMediaCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 120, keyGenerator: (req) => `guest-media:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
-// The same for one network address: sharing the opens' 30, a family on one Wi-Fi got about seven opens of a card with
-// a photo, a clip and a voice (four requests each).
+// The same for one network address: counted with the opens, a family on one Wi-Fi ran out after a few opens of a card
+// with a photo, a clip and a voice (four requests each).
 const cardGuestMediaNetworkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120, keyGenerator: clientIpKey, message: CARD_GUEST_OPEN_LIMIT });
 const cardGuestOpenSchema = Joi.object({
   token: Joi.string().max(256).required(),
+  // The reader's own time zone (readerZone).
+  time_zone: Joi.string().allow('', null).max(64),
 });
 // While the card round is off (cardImprovementsOn) these two routes aren't there, as before it: the request falls
 // through to the app's own 404, before any limiter or check answers.
 const whileCardRoundOn = (req, res, next) => (cardImprovementsOn() ? next() : next('route'));
 
 /**
- * POST /api/mailbox/claim/:mailId/open  { token }
+ * POST /api/mailbox/claim/:mailId/open  { token, time_zone? }
  * Public (no sign-in): opens a pending Christmas card on the browser table so the recipient can break the wax seal and
  * read the card before deciding to save it or write back. Never opens ordinary letters or bills, and never reads
  * MailObject for a card still sealed until Christmas morning. Photos are always returned covered until tapped.
@@ -5979,7 +6031,8 @@ router.post('/claim/:mailId/open', whileCardRoundOn, cardGuestOpenNetworkLimiter
 
     const now = new Date();
     const card = mail.mail_extracted.card;
-    const sealed = isCardEscrowSealed(mail, now);
+    const zone = readerZone(req.body.time_zone);
+    const sealed = isCardEscrowSealed(mail, now, zone);
     const sender = sentAsBusiness(mail)
       ? { ...claimPageSender(mail), senderKind: 'business' }
       : { ...(await claimPagePerson(mail.sender_user_id, mail.sender_display)), senderKind: 'person' };
@@ -6003,7 +6056,8 @@ router.post('/claim/:mailId/open', whileCardRoundOn, cardGuestOpenNetworkLimiter
           mood: null,
           year: card.year || holidayCards.SEASON.year,
           sealed: true,
-          sealed_until: card.sealed_until || null,
+          sealed_until: holidayCards.sealLifts(card, zone),
+          ...(card.occasion ? { now: now.toISOString() } : {}),
           verse: null,
           signature: null,
           photo: null,
@@ -6017,11 +6071,11 @@ router.post('/claim/:mailId/open', whileCardRoundOn, cardGuestOpenNetworkLimiter
 
     const { payload } = mail.object_id ? await mailObjects.readPayload(mail.object_id) : { payload: null };
     const note = typeof payload?.body?.content === 'string' ? payload.body.content : '';
-    const view = holidayCards.cardView({ ...mail, object_payload: payload, card_photo_covered: true }, now);
+    const view = holidayCards.cardView({ ...mail, object_payload: payload, card_photo_covered: true }, now, zone);
     logger.info('Card guest opened', { mailId: mail.id, via: cardVia(mail) });
     // Counted at most once a minute per card: whether a link that was shared gets opened.
     if (pageSeenDue(`${mail.id}:opened`)) {
-      void recordFunnelEvent('card_opened', { meta: { via: cardVia(mail), ...(holidayCards.isGuestCard(mail) ? { guest: true } : {}) } });
+      void recordFunnelEvent('card_opened', { meta: { via: cardVia(mail), ...cardOccasionMeta(mail), ...(holidayCards.isGuestCard(mail) ? { guest: true } : {}) } });
     }
 
     return res.json({
@@ -6064,7 +6118,7 @@ router.post('/claim/:mailId/report', cardGuestOpenNetworkLimiter, validate(cardG
     if (closed?.length) {
       await holidayCards.setCardKeys(mail.id, { set: { withdrawn: { reason: 'reported', at: new Date().toISOString() } } });
       logger.warn('Guest card reported', { mailId: mail.id });
-      void recordFunnelEvent('card_reported', { meta: { via: 'link', guest: true } });
+      void recordFunnelEvent('card_reported', { meta: { via: 'link', guest: true, ...cardOccasionMeta(mail) } });
       void adminAlerts.notifyGuestCardReported({ mailId: mail.id }).catch(() => {});
     }
     return res.json({ reported: true });
@@ -6124,6 +6178,10 @@ const mailCodeSchema = Joi.object({
   email: Joi.string().trim().email().max(320).allow('', null),
 });
 
+// A card for another day (services/cardOccasions) opens on its link's page and nowhere else, so there is no code to ask
+// for and nothing to save.
+const sendCardWebOnly = (res) => res.status(409).json({ error: 'This card opens right here on its page. There’s nothing to sign in for.', code: 'CARD_WEB_ONLY', card: true });
+
 // The letter behind a working link that can still be opened, and the address its code goes to (res.locals), before the
 // per-letter and per-address limits.
 async function codeLetter(req, res, next) {
@@ -6134,6 +6192,7 @@ async function codeLetter(req, res, next) {
     if (found.refusal) return res.status(found.refusal.status).json({ error: found.refusal.error, code: found.refusal.code });
     const closed = closedEscrowReason(found.mail);
     if (closed) return res.status(closed.status).json({ error: closed.error, code: closed.code, card: closed.card });
+    if (holidayCards.isWebOnly(found.mail)) return sendCardWebOnly(res);
     res.locals.codeMail = found.mail;
     res.locals.codeAddress = found.address;
     return next();
@@ -6231,6 +6290,7 @@ router.post('/claim/:mailId', verifyToken, async (req, res) => {
       }
       return res.status(closed.status).json({ error: closed.error, code: closed.code, card: closed.card });
     }
+    if (holidayCards.isWebOnly(mail)) return sendCardWebOnly(res);
 
     if (String(mail.sender_user_id) === String(claimerId)) {
       return res.status(400).json({

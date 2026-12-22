@@ -69,20 +69,42 @@ function photoMetadata(name: string, names: Names): Metadata {
   };
 }
 
-export type CardLink = { names: Names; thanks: { design: string | null } | null; photo: { name: string } | null };
+/** A New Year card's link: the sealed envelope in the night, and when it opens. Never the picture. */
+function newYearMetadata(sealed: boolean, names: Names): Metadata {
+  const title = titleOf('New Year card', names);
+  const from = names.from ? `From ${names.from}. ` : '';
+  const description = sealed ? `${from}It opens at midnight.` : `${from}Tap to open it.`;
+  const image = '/holiday-cards/share/new-year-link.jpg';
+  return {
+    metadataBase: new URL(APP_WEB_URL),
+    title,
+    description,
+    robots: { index: false, follow: false },
+    openGraph: { title, description, type: 'website', images: [{ url: image, width: 1200, height: 630, alt: 'A sealed envelope over a street of lit windows, and fireworks' }] },
+    twitter: { card: 'summary_large_image', title, description, images: [image] },
+  };
+}
+/** The browser bars' colour on a New Year card's page, from the first paint. */
+export const NIGHT = '#0b1030';
+
+export type CardLink = {
+  names: Names; thanks: { design: string | null } | null; photo: { name: string } | null;
+  /** A New Year card, whether it's still sealed (by its sender's clock unless the reader's time zone was given), and the day it opens. */
+  night: { sealed: boolean; day: string | null } | null;
+};
 
 /**
  * Whether this link is a card's, who it's for and from, and a thank-you card's (Wave 5) design. Only the server knows,
  * and it tells only that. Shared by the page and its metadata.
  */
-export const cardLink = cache(async (mailId: string, token: string): Promise<CardLink | null> => {
+export const cardLink = cache(async (mailId: string, token: string, timeZone?: string): Promise<CardLink | null> => {
   if (!launchFeatures.cardTable || !token) return null;
   try {
-    const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/mailbox/claim/${encodeURIComponent(mailId)}?token=${encodeURIComponent(token)}`, {
+    const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/mailbox/claim/${encodeURIComponent(mailId)}?token=${encodeURIComponent(token)}${timeZone ? `&tz=${encodeURIComponent(timeZone)}` : ''}`, {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
-    type Card = { kind?: string; name?: string; to_name?: string | null; front?: { design?: string | null } | null };
+    type Card = { kind?: string; name?: string; to_name?: string | null; front?: { design?: string | null } | null; sealed?: boolean; opens_day?: string };
     const answer = await response.json() as { mail?: { senderName?: string; card?: Card | null }; card?: Card | null };
     const card = answer.mail?.card || answer.card;
     if (!card) return null;
@@ -93,6 +115,7 @@ export const cardLink = cache(async (mailId: string, token: string): Promise<Car
       thanks: card.kind === 'thank_you' ? { design: card.front?.design ?? null } : null,
       // Its name is the server's; kept to letters, spaces and hyphens since it goes into the page's title.
       photo: card.kind === 'photo' ? { name: /^[\p{L} -]{1,40}$/u.test(card.name ?? '') ? (card.name as string) : 'photo card' } : null,
+      night: card.kind === 'new_year' ? { sealed: card.sealed === true, day: card.opens_day ?? null } : null,
     };
   } catch {
     return null;
@@ -102,6 +125,7 @@ export const cardLink = cache(async (mailId: string, token: string): Promise<Car
 /** The link's own page title and preview; a letter's when it isn't a card's, or can't be read. */
 export function linkMetadata(link: CardLink | null): Metadata {
   if (!link) return LETTER;
+  if (link.night) return newYearMetadata(link.night.sealed, link.names);
   if (link.thanks) return thanksMetadata(link.thanks.design, link.names);
   return link.photo ? photoMetadata(link.photo.name, link.names) : christmasMetadata(link.names);
 }

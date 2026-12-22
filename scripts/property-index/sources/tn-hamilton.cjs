@@ -2,7 +2,8 @@
 // Hamilton County, Tennessee (Chattanooga): the two files the Assessor of Property posts for anyone to download, rebuilt every weekend: the parcels, with
 // address, use, acres, appraised values (full market value) and the latest sale, and the buildings, with kind, year, size, stories and baths. The
 // page and the files' layout state no terms (read December 22, 2026). No bedrooms. The parcels' file has owner and mailing columns, never read.
-// Neither file has a ZIP, so those come from the 911 address points on the county's public map server, which carry the parcel's number.
+// Neither file has a ZIP, so those come from the 911 address points on the county's public map server, which carry the parcel's number. The Assessor states
+// acres for one house in eight; every other lot is measured from the parcel map on that server, and says so.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,6 +11,8 @@ const { spawn } = require('node:child_process');
 const { parts } = require('../../../backend/services/propertyRecords/addressKey');
 const { download, streamLines, splitQuoted, zipDates, cachedLayer } = require('../lib/tables.cjs');
 const { streetParts, year, zipCode, isoDate, onRecord, realUnit } = require('../lib/addresses.cjs');
+const { layerRows, cached } = require('../lib/services.cjs');
+const { markMapLot } = require('../lib/held.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
@@ -20,6 +23,8 @@ const FIPS = '47065';
 const COUNTY = 'Hamilton County';
 const FILES = 'https://www.hamiltontn.gov/_downloadsAssessor/';
 const ADDRESSES = 'https://gis.hamiltontn.gov/server/rest/services/Addressing/MapServer/0';
+// Its shapes are drawn in the state plane system, in feet.
+const PARCEL_MAP = 'https://gis.hamiltontn.gov/server/rest/services/Parcels/MapServer/0';
 const ADDRESS_COLUMNS = ['STNUM', 'DIRPFX', 'PRETYPE', 'STNAME', 'TYPESFX', 'DIRSFX', 'TAX_MAP_NO', 'CITY', 'ZIPCODE'];
 
 // Where each column stands. The file is sorted with its header among the rows, so the header is checked wherever it comes.
@@ -146,6 +151,25 @@ async function addressPoints(file) {
   return { listed, middles };
 }
 
+/** Lots the Assessor doesn't state, from the area each parcel is drawn with: never a condominium's, or a parcel drawn in several shapes. */
+async function measureLots(records, dir) {
+  const areas = new Map();
+  for await (const row of cached(path.join(dir, 'areas.jsonl.gz'), () => layerRows(PARCEL_MAP, ['TAX_MAP_NO', 'Shape.STArea()'], { pageSize: 1000 }))) {
+    const parcel = word(row.TAX_MAP_NO)?.replace(/\s+/g, ' ');
+    if (parcel) areas.set(parcel, areas.has(parcel) ? null : row['Shape.STArea()']);
+  }
+  let filled = 0;
+  for (const record of records) {
+    const { facts } = record;
+    const area = areas.get(facts.parcel_number);
+    if (record.kind === 'unit' || record.home_type === 'condo' || facts.lot_acres || facts.lot_sqft || !(area > 200)) continue;
+    facts.lot_sqft = Math.round(area);
+    markMapLot(record, 'lot_sqft');
+    filled += 1;
+  }
+  log(`${COUNTY}: ${filled} lots measured from the parcel map`);
+}
+
 async function* build({ work, today }) {
   const dir = path.join(work, 'tn-hamilton');
   fs.mkdirSync(dir, { recursive: true });
@@ -164,6 +188,7 @@ async function* build({ work, today }) {
   }
   log(`${COUNTY}: ${records.length} of ${total} parcels have an address; ${homes.size} have a dwelling`);
   if (records.length < 130000 || homes.size < 110000) throw new Error('Hamilton\'s files no longer hold its homes');
+  await measureLots(records, dir);
   for (const building of condoBuildings(records, { fips: FIPS, county: COUNTY })) records.push(building);
   const { listed, middles } = await addressPoints(path.join(dir, 'addresses.jsonl'));
   placeRecords(records, ({ facts }) => middles.get(facts.parcel_number), { work, fips: FIPS, state: 'TN', name: COUNTY, listed });

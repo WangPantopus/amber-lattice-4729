@@ -1342,7 +1342,7 @@ const PUBLIC_BUSINESS_USER_FIELDS = ['id', 'username', 'name', 'profile_picture_
   'tagline', 'social_links', 'account_type', 'verified', 'city', 'state', 'average_rating', 'review_count',
   'followers_count', 'gigs_completed', 'created_at'];
 const PRIVATE_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
-  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at'];
+  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at', 'commerce_settings'];
 
 function publicBusinessUser(user) {
   const out = {};
@@ -1352,11 +1352,19 @@ function publicBusinessUser(user) {
   return out;
 }
 
+// The profile row for its team. The number its missed-order texts go to is only for those who may change the ordering
+// settings, as in businessCommerce/settings.js teamView.
+function teamProfile(profile, mayChangeSettings) {
+  if (mayChangeSettings || !profile?.commerce_settings) return profile;
+  const { sms_alert_phone_e164: _number, ...settings } = profile.commerce_settings;
+  return { ...profile, commerce_settings: settings };
+}
+
 /**
  * GET /:businessId — Get business details (admin or public)
  *
- * Team members get the full rows. Anyone else gets the public view in the same shape, because the apps
- * render a crew page from it.
+ * Team members get the full rows (the profile as teamProfile has it). Anyone else gets the public view in the same
+ * shape, because the apps render a crew page from it.
  */
 router.get('/:businessId', verifyToken, async (req, res) => {
   try {
@@ -1446,9 +1454,12 @@ router.get('/:businessId', verifyToken, async (req, res) => {
     // What stands for a proven phone number on the server never leaves it.
     delete bizUser.phone_e164_hash;
 
+    // A check that fails answers false: the number stays out then too.
+    const mayChangeSettings = access.isOwner || await hasPermission(businessId, userId, 'catalog.manage');
+
     res.json({
       business: bizUser,
-      profile: profile || null,
+      profile: teamProfile(profile, mayChangeSettings) || null,
       locations: locations || [],
       access: {
         hasAccess: access.hasAccess,
@@ -1564,7 +1575,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
 
     res.json({
       business: bizUser,
-      profile,
+      profile: teamProfile(profile, can('catalog.manage')),
       locations: locations || [],
       team: teamMembers || [],
       catalog: catalogItems || [],

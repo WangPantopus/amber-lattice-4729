@@ -1,0 +1,84 @@
+/* A New Year card's page (NewYearNight): the night of December 31 over a street with its windows lit, the sealed envelope
+   and the time left. Always dark. Sizes that follow large text are in rem; the page scrolls when they outgrow it. */
+.night {
+  position: relative; display: flex; flex-direction: column; min-height: 100dvh; overflow: hidden; color-scheme: dark; color: var(--cream);
+  background: linear-gradient(#0b1030 0%, #151b4a 34%, #2f2f72 66%, #57478a 88%, #6c5290 100%);
+  --cream: #f6ecd9; --cream-soft: rgba(246, 236, 217, 0.84); --cream-faint: rgba(246, 236, 217, 0.72);
+  --glass: rgba(11, 16, 48, 0.5); --glass-line: rgba(246, 236, 217, 0.26); --gold: #f0cd85; --ink: #2a1c14; --pavement: #11163c;
+  --serif: ui-serif, 'New York', Georgia, 'Times New Roman', serif;
+  /* The time left in figures of one height (Georgia's hang below the line). */
+  --figures: ui-serif, 'New York', Palatino, 'Palatino Linotype', 'Times New Roman', serif;
+  /* A soft dark behind the words, so no star shines through them. */
+  --quiet: 0 0 0.3125rem rgba(19, 24, 68, 0.95), 0 0 0.75rem rgba(19, 24, 68, 0.9);
+  font: 0.9375rem/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+}
+.sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.sky::before, .sky::after { content: ''; position: absolute; inset: 0 0 26% 0; background: url('/holiday-cards/night/stars.svg') 0 0 / 800px 500px; -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent); }
+.sky::after { background-position: 310px 190px; background-size: 1040px 650px; animation: twinkle 4.5s ease-in-out infinite alternate; }
+@keyframes twinkle { from { opacity: 0.25; } to { opacity: 0.95; } }
+.fireworks { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 5rem); display: block; }
+.column {
+  position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.125rem; width: 100%; max-width: 26.25rem; margin: 0 auto; box-sizing: border-box;
+  padding: max(1.5rem, env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) 1.25rem max(1.25rem, env(safe-area-inset-left, 0px));
+}
+.words { width: 100%; text-align: center; text-shadow: var(--quiet); }
+.words h1 { margin: 0; font: 400 1.875rem/1.15 var(--serif); color: #fbf1dc; text-wrap: balance; overflow-wrap: anywhere; }
+.words p { margin: 0.25rem 0 0; font: italic 1.125rem/1.3 var(--serif); color: var(--cream-soft); overflow-wrap: anywhere; }
+.struck h1, .year { animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(0.5rem) scale(0.96); } to { opacity: 1; transform: none; } }
+
+/* The envelope, shut: its flap, its wax and what it is stamped. */
+.envelope { position: relative; flex: none; width: min(54vw, 27dvh, 15.5rem); aspect-ratio: 1200 / 1392; margin: 0.25rem 0; padding: 0; border: 0; background: none; transform: rotate(-3deg); filter: drop-shadow(3px 10px 14px rgba(4, 6, 24, 0.6)); }
+.envelope img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.envelope img.flap { height: auto; }
+.envelope img.wax { left: 35.2%; top: 26.3%; width: 29.6%; height: auto; }
+button.envelope { cursor: pointer; transition: transform 0.2s ease; }
+button.envelope:hover { transform: rotate(-1.5deg) translateY(-3px); }
+.mark {
+  position: absolute; left: 50%; top: 75%; transform: translate(-50%, -50%) rotate(-6deg); padding: 0.28em 0.6em; border: 0.17em double #a5352b; border-radius: 0.3em; color: #a5352b;
+  font: 700 min(2.35vw, 1.17dvh, 0.6875rem) / 1.25 var(--serif); letter-spacing: 0.09em; text-align: center; text-transform: uppercase; white-space: pre; opacity: 0.92; transition: opacity 0.6s ease;
+}
+.open .mark { opacity: 0; }
+.struck .envelope { animation: nudge 0.7s ease 0.35s 3; }
+@keyframes nudge { 0%, 100% { rotate: 0deg; } 25% { rotate: 2.2deg; } 75% { rotate: -2.2deg; } }
+
+/* The time left. */
+.count { display: flex; justify-content: center; gap: 1.25rem; font-variant-numeric: tabular-nums; text-shadow: var(--quiet); }
+.count > span { display: flex; flex-direction: column; align-items: center; min-width: 3.25rem; }
+.count b { font: 400 2.75rem/1 var(--figures); font-variant-numeric: tabular-nums lining-nums; color: #fbf1dc; }
+.count i { margin-top: 0.25rem; font-style: normal; font-size: 0.75rem; letter-spacing: 0.04em; color: var(--cream-soft); }
+.last { display: block; font: 400 clamp(4.5rem, 26vw, 7rem)/1 var(--figures); font-variant-numeric: tabular-nums lining-nums; color: #fbf1dc; text-align: center; }
+.last[data-ten] { color: var(--gold); animation: beat 1s ease-out both; }
+.last.year { color: var(--gold); letter-spacing: 0.02em; }
+@keyframes beat { from { transform: scale(1.35); opacity: 0.35; } 35% { transform: none; opacity: 1; } to { transform: none; opacity: 1; } }
+
+.line { margin: 0; text-shadow: var(--quiet); text-align: center; font-size: 0.9375rem; line-height: 1.4; color: var(--cream-soft); text-wrap: balance; }
+.actions { width: 100%; display: flex; flex-direction: column; gap: 0.625rem; }
+.primary, .secondary {
+  display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; min-height: 3rem; padding: 0.5rem 1rem; box-sizing: border-box; border: 0; border-radius: 0.75rem; cursor: pointer;
+  font: 600 1rem/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; text-decoration: none; text-align: center; overflow-wrap: anywhere; transition: filter 0.15s ease;
+}
+.primary { background: var(--cream); color: var(--ink); }
+.secondary { background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line); color: var(--cream); font-size: 0.9375rem; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.primary:hover, .secondary:hover { filter: brightness(1.08); }
+.primary:disabled { opacity: 0.65; cursor: default; }
+.alert { padding: 0.75rem 0.875rem; border-radius: 0.75rem; background: #fdf3e3; color: #8b1d1d; font-size: 0.9375rem; font-weight: 600; line-height: 1.4; text-align: center; }
+.status { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin: 0; color: var(--cream-soft); }
+
+/* The street, and the pavement under it with the small print. */
+.street { position: relative; flex: none; height: clamp(5.5rem, 15dvh, 9rem); background: url('/holiday-cards/night/street.svg') 50% 100% / auto 100% repeat-x; }
+.pavement {
+  position: relative; flex: none; background: var(--pavement); text-align: center;
+  padding: 0.75rem max(1.25rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1.25rem, env(safe-area-inset-left, 0px));
+}
+.pavement p { max-width: 26.25rem; margin: 0 auto; font-size: 0.8125rem; line-height: 1.45; color: var(--cream-faint); overflow-wrap: anywhere; }
+.pavement p + p { margin-top: 0.375rem; }
+.pavement a, .textButton { color: var(--cream); font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
+.textButton { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
+.night a:focus-visible, .night button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 0.375rem; }
+.primary:focus-visible, .secondary:focus-visible { border-radius: 0.75rem !important; }
+@media (prefers-reduced-motion: reduce) {
+  .sky::after, .struck h1, .year, .struck .envelope, .last[data-ten] { animation: none; }
+  .sky::after { opacity: 0.6; }
+  .mark, button.envelope { transition: none; }
+}

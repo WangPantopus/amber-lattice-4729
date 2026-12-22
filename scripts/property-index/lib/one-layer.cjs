@@ -4,13 +4,14 @@
 
 const path = require('node:path');
 const { parse } = require('../../../backend/services/propertyRecords/addressKey');
-const { getJson, layerRows, cached } = require('./services.cjs');
+const { getJson, layerRows, layerAreas, cached } = require('./services.cjs');
 const { isoDate, year, zipCode, onRecord } = require('./addresses.cjs');
 const { positive, put, word } = require('./values.cjs');
 const { isHomeSale } = require('./sales.cjs');
 const { mapLot } = require('./held.cjs');
 const { condoBuildings } = require('./condos.cjs');
 const { placeRecords } = require('./address-places.cjs');
+const { zoneRecords } = require('./zip-zones.cjs');
 const { log } = require('./log.cjs');
 
 /** A count, or null when it's none or more than a home has. */
@@ -34,7 +35,8 @@ const inRange = (value, most) => {
  */
 function homeRecord(said, today) {
   const line = word(said.line)?.toUpperCase().replace(/\s+/g, ' ');
-  const address = /^[1-9]/.test(line || '') ? parse(line, word(said.unit) || '') : null;
+  // "0N456" is a number on the baseline's own mile west of Chicago; any other zero is no number at all.
+  const address = /^(?:[1-9]|0[NSEW]\d)/.test(line || '') ? parse(line, word(said.unit) || '') : null;
   if (!address?.name) return null;
   const [kind, homeType] = said.kind(address.unit);
   const home = kind === 'property' || kind === 'unit';
@@ -94,11 +96,17 @@ function homeRecord(said, today) {
  *   asOf: (description) => string                       The day the data is from, where the layer's own edit date isn't it
  *   place                                               The layer has no ZIP, so it comes from a list of addresses, by the middle of the shape: true for the
  *                                                       address registry, or `async (work) => listed` for the county's own list
+ *   pointOf: (row) => [lng, lat]|null                   Where a parcel is, for a table with no shapes
+ *   zones                                               Or from the county's own map of its ZIP codes: { layer, zip, city } (zip-zones.cjs)
+ *   areas                                               The layer states no lot, so each is worked out from its shape, in this state plane system in feet, and comes to
+ *                                                       `record` as row.area; a parcel drawn in several shapes has none
+ *   before: async (work) => void                        Reads the county's other tables, which `record` joins
  *   finish: async (records, { work, today }) => void           What else the county needs, once every record is made
+ *   notice                                              The line its license asks to be shown with every record
  *   stale_after_days, title, method, parcelShapes, facts: the fact each column gives, for the dictionary
  */
 function oneLayer(county) {
-  const { fips, state, name, publisher, dataset, source, layer, columns, key, record, least, read = {}, place = false, asOf: dated, finish, stale_after_days: stale = 450, title, method = 'county', parcelShapes, facts } = county;
+  const { fips, state, name, publisher, dataset, source, layer, columns, key, record, least, read = {}, place = false, zones = null, areas = null, pointOf, asOf: dated, before, finish, stale_after_days: stale = 450, notice, title, method = 'county', parcelShapes, facts } = county;
   async function* build({ work, today }) {
     const day = today.toISOString().slice(0, 10);
     // A layer that doesn't say when it changed is as of the day it's read.
@@ -108,7 +116,7 @@ function oneLayer(county) {
     const rows = new Map();
     const pieces = new Map();
     let total = 0;
-    for await (const row of cached(path.join(work, source, 'parcels.jsonl.gz'), () => layerRows(layer, columns, { ...read, ...(place ? { centroids: '4326' } : {}) }))) {
+    for await (const row of cached(path.join(work, source, 'parcels.jsonl.gz'), () => layerRows(layer, columns, { ...read, ...((place || zones) && !pointOf ? { centroids: '4326' } : {}) }))) {
       total += 1;
       const number = String(key(row) ?? '').trim();
       if (!number) continue;
@@ -117,21 +125,27 @@ function oneLayer(county) {
     }
     // Some counties empty and refill their layer every day: one read while that goes on is a part of it (Maui's, December 22, 2026).
     if (count > 0 && total < 0.99 * count) throw new Error(`Only ${total} of ${name}'s ${count} rows were there to read`);
+    if (before) await before(work);
+    const drawn = new Map();
+    if (areas) for await (const { OBJECTID: id, area } of cached(path.join(work, source, 'areas.jsonl.gz'), () => layerAreas(layer, areas, { pageSize: read.pageSize || 1000 }))) drawn.set(id, area);
     const records = [];
     const middles = new Map();
     for (const [number, row] of rows) {
+      if (areas && pieces.get(number) === 1) row.area = drawn.get(row.OBJECTID);
       const made = record(row, { today: day, rows, pieces: pieces.get(number) });
       if (!made) continue;
       records.push(made);
-      if (row.centroid) middles.set(made.id, row.centroid);
+      const point = pointOf ? pointOf(row) : row.centroid;
+      if (point) middles.set(made.id, point);
     }
     log(`${name}: ${records.length} of ${rows.size} parcels have an address`);
     if (records.length < least) throw new Error(`Only ${records.length} of ${name}'s parcels have an address: the layer has changed`);
     for (const building of condoBuildings(records, { fips, county: name })) records.push(building);
     if (finish) await finish(records, { work, today: day });
     if (place) placeRecords(records, ({ id }) => middles.get(id), { work, fips, state, name, listed: place === true ? null : await place(work) });
+    if (zones) await zoneRecords(records, ({ id }) => middles.get(id), { name, ...zones });
     yield {
-      fips, state, name, publisher, dataset, method, source, as_of: asOf > day ? day : asOf, stale_after_days: stale, ...(title ? { title } : {}), records,
+      fips, state, name, publisher, dataset, method, source, as_of: asOf > day ? day : asOf, stale_after_days: stale, ...(title ? { title } : {}), ...(notice ? { notice } : {}), records,
     };
   }
   return { build, ...(parcelShapes ? { parcelShapes } : {}), dictionary: { layer, facts } };
