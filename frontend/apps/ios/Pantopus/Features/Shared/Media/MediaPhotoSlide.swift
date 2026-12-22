@@ -69,22 +69,60 @@ final class MediaZoomHandle {
     fileprivate(set) weak var view: MediaZoomView?
 }
 
-/// Its content, as large as the room offered, in a scroll view that enlarges it. The content is made once.
-private struct MediaZoom<Content: View>: UIViewRepresentable {
+/// Its content, as large as the room offered, in a scroll view that enlarges it. The content sits in the screen as any
+/// part of it does: it has the screen's environment, and what it opens (a sheet) opens over the screen.
+private struct MediaZoom<Content: View>: UIViewControllerRepresentable {
     let isActive: Bool
     @Binding var isZoomed: Bool
     let content: (MediaZoomHandle) -> Content
 
-    func makeUIView(context _: Context) -> MediaZoomView {
-        let handle = MediaZoomHandle()
-        let view = MediaZoomView(content: AnyView(content(handle)))
-        handle.view = view
-        return view
+    func makeCoordinator() -> MediaZoomHandle {
+        MediaZoomHandle()
     }
 
-    func updateUIView(_ view: MediaZoomView, context _: Context) {
-        view.onZoomed = { if isZoomed != $0 { isZoomed = $0 } }
-        if !isActive { view.rest() }
+    func makeUIViewController(context: Context) -> MediaZoomController {
+        let controller = MediaZoomController(content: hosted(context))
+        context.coordinator.view = controller.zoomView
+        return controller
+    }
+
+    func updateUIViewController(_ controller: MediaZoomController, context: Context) {
+        controller.host.rootView = hosted(context)
+        controller.zoomView.onZoomed = { if isZoomed != $0 { isZoomed = $0 } }
+        if !isActive { controller.zoomView.rest() }
+    }
+
+    private func hosted(_ context: Context) -> AnyView {
+        AnyView(content(context.coordinator).environment(\.self, context.environment))
+    }
+}
+
+final class MediaZoomController: UIViewController {
+    let host: UIHostingController<AnyView>
+    let zoomView: MediaZoomView
+
+    init(content: AnyView) {
+        host = UIHostingController(rootView: content)
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        zoomView = MediaZoomView(page: host.view)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func loadView() {
+        view = zoomView
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        addChild(host)
+        zoomView.addSubview(host.view)
+        host.didMove(toParent: self)
     }
 }
 
@@ -96,15 +134,13 @@ final class MediaZoomView: UIScrollView, UIScrollViewDelegate {
 
     var onZoomed: (Bool) -> Void = { _ in }
 
-    private let host: UIHostingController<AnyView>
+    private let page: UIView
     private var laidOutFor: CGSize = .zero
     private var isEnlarged = false
 
-    init(content: AnyView) {
-        host = UIHostingController(rootView: content)
+    init(page: UIView) {
+        self.page = page
         super.init(frame: .zero)
-        host.safeAreaRegions = []
-        host.view.backgroundColor = .clear
         delegate = self
         backgroundColor = .clear
         showsVerticalScrollIndicator = false
@@ -115,7 +151,6 @@ final class MediaZoomView: UIScrollView, UIScrollViewDelegate {
         maximumZoomScale = 5
         // At rest the pages' own swipe and the pull that closes have the finger.
         panGestureRecognizer.isEnabled = false
-        addSubview(host.view)
         let twice = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
         twice.numberOfTapsRequired = 2
         addGestureRecognizer(twice)
@@ -132,7 +167,7 @@ final class MediaZoomView: UIScrollView, UIScrollViewDelegate {
         // Turned, folded or resized: whole again, in the new room.
         laidOutFor = bounds.size
         zoomScale = 1
-        host.view.frame = CGRect(origin: .zero, size: bounds.size)
+        page.frame = CGRect(origin: .zero, size: bounds.size)
         contentSize = bounds.size
         keepOffBars()
         settle()
@@ -182,13 +217,13 @@ final class MediaZoomView: UIScrollView, UIScrollViewDelegate {
             setZoomScale(1, animated: true)
             return
         }
-        let point = tap.location(in: host.view)
+        let point = tap.location(in: page)
         let size = CGSize(width: bounds.width / 2.5, height: bounds.height / 2.5)
         zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
     }
 
     func viewForZooming(in _: UIScrollView) -> UIView? {
-        host.view
+        page
     }
 
     /// From the pinch's first moment, so its fingers don't also pull the viewer closed.
