@@ -6,6 +6,8 @@
  * POST   /api/notifications/read-all     — mark all as read
  * DELETE /api/notifications/:id          — delete single
  * POST   /api/notifications/register     — register a device token (APNs/FCM/Expo)
+ * PUT    /api/notifications/live-cards   — a phone shows a live card (order or task): keep it in step
+ * DELETE /api/notifications/live-cards   — the phone took its card down
  * POST   /api/notifications/push-token   — register Expo push token (legacy)
  * DELETE /api/notifications/push-token   — unregister Expo push token (legacy)
  */
@@ -18,6 +20,8 @@ const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const { NOTIFICATION_LIST } = require('../utils/columns');
 const pushService = require('../services/pushService');
+const liveCards = require('../services/liveCards');
+const apnsClient = require('../services/push/apnsClient');
 const badgeService = require('../services/badgeService');
 const directDb = require('../config/directDb');
 const { notificationBlockFilter, blockedUserIds, blockedIdsFromRows } = require('../services/blockService');
@@ -458,11 +462,55 @@ router.post('/no-bid-nudge-mark-read', verifyToken, async (req, res) => {
  * legacy clients keep registering.
  */
 const DEVICE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function deviceIdFromRequest(req) {
   const raw = req.body?.deviceId ?? (typeof req.get === 'function' ? req.get('x-device-id') : req.headers?.['x-device-id']);
   const value = typeof raw === 'string' ? raw.trim() : '';
   return DEVICE_ID_RE.test(value) ? value.toLowerCase() : undefined;
 }
+
+/**
+ * PUT /api/notifications/live-cards
+ * A phone is showing a live card (iPhone Live Activity, Android ongoing notification) about an order or a task of
+ * theirs, or the card's token changed: from now on services/liveCards.js keeps it in step while the app is closed.
+ * Body: { kind: "order"|"task", subject_id: uuid, token: string, platform: "ios"|"android" }, header X-Device-Id.
+ * Answers { card: { over, stale_at, state } }: where things stand now. `over`: take the card down (state: its last words,
+ * null when there is nothing here for this person).
+ */
+const CARD_TOKENS = { ios: apnsClient.isCardToken, android: (token) => /^[\w:.%-]{1,4096}$/.test(token) };
+function liveCardFromRequest(req) {
+  const { kind, subject_id: subjectId } = req.body || {};
+  const deviceId = deviceIdFromRequest(req);
+  if (!liveCards.KINDS.includes(kind) || !UUID_RE.test(subjectId || '') || !deviceId) return null;
+  return { userId: req.user.id, deviceId, kind, subjectId: subjectId.toLowerCase() };
+}
+
+router.put('/live-cards', verifyToken, async (req, res) => {
+  const { token, platform } = req.body || {};
+  const card = liveCardFromRequest(req);
+  if (!card || !Object.hasOwn(CARD_TOKENS, String(platform)) || typeof token !== 'string' || !CARD_TOKENS[platform](token)) {
+    return res.status(400).json({ error: 'kind, subject_id, token, platform and a device id are required' });
+  }
+  try {
+    return res.json({ card: await liveCards.register({ ...card, token, platform }) });
+  } catch (err) {
+    logger.error('Live card registration failed', { error: err.message, kind: card.kind });
+    return res.status(500).json({ error: "Couldn't follow this card" });
+  }
+});
+
+/** DELETE /api/notifications/live-cards { kind, subject_id }: this phone took the card down (or it was swiped away). */
+router.delete('/live-cards', verifyToken, async (req, res) => {
+  const card = liveCardFromRequest(req);
+  if (!card) return res.status(400).json({ error: 'kind, subject_id and a device id are required' });
+  try {
+    await liveCards.remove(card);
+    return res.json({ ok: true });
+  } catch (err) {
+    logger.error('Live card removal failed', { error: err.message, kind: card.kind });
+    return res.status(500).json({ error: "Couldn't remove this card" });
+  }
+});
 
 /**
  * POST /api/notifications/register

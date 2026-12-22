@@ -24,6 +24,9 @@ final class HolidayCardDoors {
 
     /// Cards are open: Mail's "Send a Christmas card" row shows.
     private(set) var isOpen = false
+    /// The last read said Christmas cards are over for the year (thank-you cards may still go): a Christmas card the
+    /// assistant drafted can't be sent any more. False until something is read.
+    private(set) var christmasOver = false
     /// The way in's words: "Send a Christmas card", or the server's `thank_you.entry` once only thank-you cards are
     /// open (Wave 5).
     private(set) var entryTitle = HolidayCardDoors.christmasEntry
@@ -69,6 +72,7 @@ final class HolidayCardDoors {
             lastChecked = nil
             recipients = [:]
             if isOpen { isOpen = false }
+            if christmasOver { christmasOver = false }
             if improved { improved = false }
             return
         }
@@ -76,6 +80,7 @@ final class HolidayCardDoors {
             account = newAccount
             lastChecked = nil
             recipients = [:]
+            if christmasOver { christmasOver = false }
             let remembered = defaults.bool(forKey: Self.key(newAccount))
             if isOpen != remembered { isOpen = remembered }
             let wasImproved = defaults.bool(forKey: Self.improvedKey(newAccount))
@@ -148,6 +153,7 @@ final class HolidayCardDoors {
     private func apply(_ cards: HolidayCardsResponse, account: String) {
         let open = cards.open
         if isOpen != open { isOpen = open }
+        if christmasOver == cards.christmasOpen { christmasOver = !cards.christmasOpen }
         if !open { recipients = [:] }
         defaults.set(open, forKey: Self.key(account))
         if improved != cards.improved { improved = cards.improved }

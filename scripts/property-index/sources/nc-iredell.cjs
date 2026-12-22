@@ -3,7 +3,8 @@
 // The county's map use notice says the maps come from recorded deeds, plats and other public records, should be verified, and are used at the
 // user's own risk; it states no limit on use and asks for none of the no-resale agreement G.S. 132-10 lets a county require. Year built, heated
 // area, bedrooms, baths, style, walls, roof, heating, cooling, acres, values and last qualified sale. The owner and mailing columns are never asked
-// for. Parcels carry no site ZIP, so the county's ZIPs come from the Census. A lot with no acreage on file takes its parcel's own area.
+// for. Parcels carry no site ZIP: each is looked up by the ZIP and town of its address on the state's own list (lib/nc-addresses.cjs), beside the
+// Census's ZIPs for the county. A lot with no acreage on file takes its parcel's own area.
 
 const path = require('node:path');
 const { layerRows, layerAreas, cached } = require('../lib/services.cjs');
@@ -11,6 +12,7 @@ const { streetParts, year, isoDate, onRecord } = require('../lib/addresses.cjs')
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { addressList, fillPlaces, STATE_PLANE_FEET } = require('../lib/nc-addresses.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
@@ -95,21 +97,27 @@ function fromRow(row) {
 }
 
 async function* build({ work, today }) {
+  const addresses = addressList(work, 'iredell');
+  const places = new Map();
   const records = new Map();
   let noAddress = 0;
   let repeated = 0;
   // Areas in North Carolina State Plane (US feet).
   const areas = new Map();
   for await (const row of cached(path.join(work, 'nc-iredell', 'areas.jsonl.gz'), () => layerAreas(LAYER, '2264'))) areas.set(row.OBJECTID, row.area);
-  for await (const row of cached(path.join(work, 'nc-iredell', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS))) {
+  for await (const row of cached(path.join(work, 'nc-iredell', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { centroids: STATE_PLANE_FEET }))) {
     const record = fromRow({ ...row, area: areas.get(row.OBJECTID) });
     if (!record) noAddress += 1;
     else if (records.has(record.id)) repeated += 1;
-    else records.set(record.id, record);
+    else {
+      records.set(record.id, record);
+      places.set(record.id, addresses.placeOf(record.address, row.centroid));
+    }
   }
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} parcels, ${noAddress} without a street number, ${repeated} repeated`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  fillPlaces(list, places);
   yield {
     fips: FIPS, state: 'NC', name: COUNTY, publisher: 'Iredell County', dataset: 'tax parcels', method: 'county', source: 'nc-iredell', as_of: isoDate(today.getTime()), stale_after_days: 450, extra_zips: zipsByCounty(work, ['37']).get(FIPS) || [], records: list,
   };

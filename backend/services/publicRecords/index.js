@@ -445,6 +445,9 @@ const LICENCE_WORDS = {
   wa_doh_health: 'Washington health credential',
   wa_del_childcare: 'Washington childcare licence',
   wa_lcb_liquor: 'Washington liquor licence',
+  or_olcc_liquor: 'Oregon liquor licence',
+  co_liquor: 'Colorado liquor licence',
+  tx_mixed_bev: 'Texas mixed beverage permit',
 };
 
 const GOOD_STATUS = /^(active|open|current|licensed|issued|unconditional exemption|in good standing|good standing)$/i;

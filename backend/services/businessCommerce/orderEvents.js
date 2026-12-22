@@ -81,7 +81,9 @@ async function toQueue(order, event = 'business:order:updated') {
   }
 }
 
+/** Each step, to the buyer's open apps, and to the live card on their phone's Lock Screen while the app is closed. */
 function toBuyerSockets(order, businessName) {
+  if (order.customer_user_id) void require('../liveCards').follow('order', order.id);
   try {
     if (!io || !connectedUsers || !order.customer_user_id) return;
     const entry = connectedUsers.get(order.customer_user_id);
@@ -96,14 +98,6 @@ function toBuyerSockets(order, businessName) {
 async function businessOf(order) {
   const card = (await views.businessCards([order]).catch(() => new Map())).get(order.id);
   return card || { name: 'the business', username: null, timezone: null };
-}
-
-function clock(at, timeZone) {
-  try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: timeZone || 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
-  } catch (_) {
-    return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
-  }
 }
 
 async function customerFirstName(order) {
@@ -191,8 +185,8 @@ async function scheduledPrep(order) {
   const [first, business] = await Promise.all([customerFirstName(order), businessOf(order)]);
   const start = require('./pickupSlots').prepStartMs(order);
   await toTeam(order, { type: 'business_order_scheduled_prep', key: 'order-scheduled-prep',
-    title: `Order ${order.order_number} for ${first}: pickup at ${clock(order.scheduled_for_at, business.timezone)}`,
-    body: start > Date.now() ? `Start preparing by ${clock(start, business.timezone)}` : 'Time to start preparing it',
+    title: `Order ${order.order_number} for ${first}: pickup at ${views.clock(order.scheduled_for_at, business.timezone)}`,
+    body: start > Date.now() ? `Start preparing by ${views.clock(start, business.timezone)}` : 'Time to start preparing it',
     extra: { scheduled_for_at: views.iso(order.scheduled_for_at) } })
     .catch((err) => logger.warn('businessCommerce.team_notice_skipped', { orderId: order.id, error: err.message }));
   await toQueue(order);
@@ -224,9 +218,9 @@ async function accepted(order) {
   toBuyerSockets(order, business.name);
   const pickup = pickupText(order, business.timezone);
   await toBuyer(order, { type: 'order_accepted', title: `${business.name} accepted ${order.order_number}`,
-    body: pickup ? `Pickup ${pickup}` : order.ready_by_at ? `Ready around ${clock(order.ready_by_at, business.timezone)}` : null });
+    body: pickup ? `Pickup ${pickup}` : order.ready_by_at ? `Ready around ${views.clock(order.ready_by_at, business.timezone)}` : null });
   const ready = pickup ? ` Pick it up ${pickup}.`
-    : order.ready_by_at ? ` It should be ready around ${clock(order.ready_by_at, business.timezone)}.` : '';
+    : order.ready_by_at ? ` It should be ready around ${views.clock(order.ready_by_at, business.timezone)}.` : '';
   const { card, gift, cardText, giftText } = partsOf(order);
   const charged = [card > 0 ? `Your card was charged ${cardText}` : null, gift > 0 ? `${giftText} came off your gift card` : null].filter(Boolean).join(', and ');
   // An order no card paid for can't be saved to an account (claim_guest_purchase asks for a charged card).
