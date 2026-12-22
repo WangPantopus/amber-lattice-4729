@@ -964,7 +964,11 @@ struct HolidayCardWriteStep: View {
             }
         }
         // A photo dragged here from another app goes on the card as a picked one does.
-        .acceptsDroppedPhotos(limit: 1, enabled: takesMedia && cards.takesPhoto && !viewModel.isPhotoCard) { photos in
+        .acceptsDroppedPhotos(
+            limit: 1,
+            enabled: takesMedia && cards.takesPhoto && !viewModel.isPhotoCard,
+            isLoading: Binding { viewModel.attachments.isAddingDropped } set: { viewModel.attachments.isAddingDropped = $0 }
+        ) { photos in
             guard let photo = photos.first else { return }
             Keyboard.close()
             if needsStamp { viewModel.openStampsForMedia() } else { viewModel.attachments.add(photo.data) }

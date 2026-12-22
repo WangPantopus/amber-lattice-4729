@@ -95,6 +95,7 @@ public struct MailTaskListView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .mailWordHighlight()
             })
             .buttonStyle(.plain)
@@ -232,6 +233,7 @@ public struct MailTaskListView: View {
                 )
             }
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
             .mailRowHover()
         })
         .buttonStyle(.plain)
@@ -249,6 +251,7 @@ public struct MailTaskListView: View {
                     )
                     .mailWordHighlight(vertical: 6, cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 })
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mailTaskList_toggle_\(row.id)")

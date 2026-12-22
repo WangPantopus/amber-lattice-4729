@@ -71,6 +71,7 @@ public struct CommunityMailView: View {
             Button(action: { viewModel.tapBack() }, label: {
                 Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlight(cornerRadius: Radii.pill)
             })
             .buttonStyle(.plain)

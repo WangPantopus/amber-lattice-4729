@@ -73,6 +73,7 @@ public struct HomeRecordsView: View {
             Button(action: { viewModel.tapBack() }, label: {
                 Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlight(cornerRadius: Radii.pill)
             })
             .buttonStyle(.plain)
@@ -384,6 +385,7 @@ public struct HomeRecordsView: View {
                 Icon(.chevronRight, size: 14, color: Theme.Color.appBorderStrong)
             }
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
             .mailRowHover()
         })
         .buttonStyle(.plain)

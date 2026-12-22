@@ -56,6 +56,7 @@ public struct OtherBidsStrip: View {
                     Icon(.chevronRight, size: 12, color: Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .mailWordHighlight()
             }
             .buttonStyle(.plain)
