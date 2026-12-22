@@ -36,7 +36,9 @@ jobs:
   build:
     name: Build the index
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    # An hour as a rule. On December 4 Geofabrik was five times slower than that, and 240 minutes ended it at area 45 of 53.
+    # GitHub ends a job after 360.
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v5
 
