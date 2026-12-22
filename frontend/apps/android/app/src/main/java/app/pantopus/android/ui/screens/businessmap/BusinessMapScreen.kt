@@ -303,13 +303,10 @@ fun BusinessMapScreen(
     // Opened on a place, its card is up from the first frame, and its pin above it.
     var height by rememberSaveable { mutableStateOf(if (state.card != null) ReinventedHeight.Middle else ReinventedHeight.Map) }
     // A pin opens its card in the sheet: up from peek to half, so the card is seen. So does a search that had to look further
-    // out: the line over its rows says so. Once for each: back on this page the sheet stands where the person left it.
-    var raisedFor by rememberSaveable { mutableStateOf<String?>(null) }
-    val raises = state.card?.pin?.key ?: state.list.closest
-    LaunchedEffect(raises) {
-        if (raises != null && raises != raisedFor && height == ReinventedHeight.Map) height = ReinventedHeight.Middle
-        raisedFor = raises
-    }
+    // out: the line over its rows says so.
+    val raise = { if (height == ReinventedHeight.Map) height = ReinventedHeight.Middle }
+    OnceForEach(state.card?.pin?.key, raise)
+    OnceForEach(state.list.closest, raise)
     val focusManager = LocalFocusManager.current
     BackHandler(enabled = state.suggestOpen || state.card != null || height == ReinventedHeight.List) {
         when {
@@ -413,6 +410,19 @@ fun BusinessMapScreen(
             onSubmit = { request -> viewModel.submitMissingBusiness(request) },
             onDismiss = { suggesting = false },
         )
+    }
+}
+
+/** Runs [act] when [key] becomes another one; not again for the same one after coming back to this page. */
+@Composable
+private fun OnceForEach(
+    key: String?,
+    act: () -> Unit,
+) {
+    var done by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(key) {
+        if (key != null && key != done) act()
+        done = key
     }
 }
 

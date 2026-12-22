@@ -48,6 +48,18 @@ extension BusinessMapModel {
         fly(MKCoordinateRegion(center: region.center, span: MKCoordinateSpan(latitudeDelta: lat, longitudeDelta: lng)), seconds: 0.35)
     }
 
+    /// Where a wide view's "14 on Pantopus" pill hangs: below the largest count bubble's edge (84 pt across) with a gap,
+    /// as the design draws it. The pill's anchor is moved there rather than padded down to it: MapKit draws the more
+    /// southern annotation on top, so the pill lies over the bubble it hangs under, never beneath it.
+    func underBubble(_ coordinate: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
+        guard let region, mapSize.height > 0 else { return coordinate }
+        let points = 42 + Double(Spacing.s3)
+        return CLLocationCoordinate2D(
+            latitude: coordinate.latitude - region.span.latitudeDelta / Double(mapSize.height) * points,
+            longitude: coordinate.longitude
+        )
+    }
+
     /// "0.4 mi from home" / "0.4 mi away", when there is somewhere to measure from.
     func distanceLine(to coordinate: CLLocationCoordinate2D?) -> String? {
         guard let coordinate else { return nil }

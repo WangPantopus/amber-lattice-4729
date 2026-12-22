@@ -40,6 +40,8 @@ final class BusinessMapModel {
     var moving = false
     /// Counts the map's rests, so the list can follow the area.
     private(set) var rests = 0
+    /// Counts the times it came to a place just picked, opened or searched for, so its pin can be seen to.
+    private(set) var arrivals = 0
     /// The area of the last rest the person moved the map to (a glide to a swiped card is not one).
     private(set) var restedBox: ReinventedMapBox?
 
@@ -78,7 +80,8 @@ final class BusinessMapModel {
 
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var glidingUntil: Date?
-    /// Where the map is on its way to, close in: a business just picked, or a listing just opened. Nil once it rests.
+    /// Where the map is on its way to, close in: a business just picked, a listing just opened or an address searched for.
+    /// Nil once it rests.
     @ObservationIgnored private var spot: CLLocationCoordinate2D?
     /// Something the person tapped moved the map (a pin, a count, the rail): MapKit's `positionedByUser` is only for fingers.
     @ObservationIgnored private var flew = false
@@ -187,6 +190,7 @@ final class BusinessMapModel {
     func moved(to region: MKCoordinateRegion) {
         guard region.span.latitudeDelta > 0, region.span.longitudeDelta > 0,
               region.span.latitudeDelta.isFinite, region.span.longitudeDelta.isFinite else { return }
+        if spot != nil { arrivals += 1 }
         spot = nil
         if let last = self.region, ReinventedMapBox(last).isAbout(ReinventedMapBox(region)) { return }
         self.region = region
@@ -311,18 +315,6 @@ final class BusinessMapModel {
         zoom >= 16
     }
 
-    /// Where a wide view's "14 on Pantopus" pill hangs: below the largest count bubble's edge (84 pt across) with a gap,
-    /// as the design draws it. The pill's anchor is moved there rather than padded down to it: MapKit draws the more
-    /// southern annotation on top, so the pill lies over the bubble it hangs under, never beneath it.
-    func underBubble(_ coordinate: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
-        guard let region, mapSize.height > 0 else { return coordinate }
-        let points = 42 + Double(Spacing.s3)
-        return CLLocationCoordinate2D(
-            latitude: coordinate.latitude - region.span.latitudeDelta / Double(mapSize.height) * points,
-            longitude: coordinate.longitude
-        )
-    }
-
     /// Pantopus businesses gather when nearer than a pill's room; listings when their dots would touch. In a wide view
     /// the Pantopus businesses gather into one pill per area ("14 on Pantopus").
     private func regroup() {
@@ -440,6 +432,7 @@ extension BusinessMapModel {
         searchedAddress = address
         chosen = nil
         searchPins = nil
+        spot = address.isAddress ? address.coordinate : nil
         let span = address.isAddress ? Self.addressSpan : Self.areaSpan
         fly(MKCoordinateRegion(center: address.coordinate, span: span))
     }

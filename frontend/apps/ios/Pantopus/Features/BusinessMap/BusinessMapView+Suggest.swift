@@ -236,6 +236,33 @@ extension BusinessMapView {
         map.fly(to: closest, span: BusinessMapModel.townSpan, openTop: part.top, openBottom: part.bottom)
     }
 
+    /// Before the map's first frame: at the place it opens on, drawn in the middle of the part left open.
+    func aim(in geo: GeometryProxy, wide: Bool) {
+        map.mapSize = geo.size
+        glide(to: map.chosen?.coordinate, in: geo, wide: wide)
+        aimed = true
+    }
+
+    /// The chosen pin glides into the middle of the part of the map left open (above the sheet or the deck).
+    func glide(to point: CLLocationCoordinate2D?, in geo: GeometryProxy, wide: Bool) {
+        guard let point, geo.size.height > 0 else { return }
+        let part = openPart(in: geo, wide: wide)
+        map.glide(to: point, openTop: part.top, openBottom: part.bottom)
+    }
+
+    /// The map came to a place just picked, opened or searched for. A flight set off before the map's own first frame can
+    /// end with the pin at the sheet's edge, under the sources line: it glides on into the part left open.
+    func keepInSight(in geo: GeometryProxy, wide: Bool) {
+        let address = map.searchedAddress.flatMap { $0.isAddress ? $0.coordinate : nil }
+        guard let point = map.chosen?.coordinate ?? address, let region = map.region,
+              geo.size.height > 0, !map.position.positionedByUser else { return }
+        let part = openPart(in: geo, wide: wide)
+        let edge = (part.bottom - part.top) / 4
+        let down = 0.5 - (point.latitude - region.center.latitude) / region.span.latitudeDelta
+        guard down < Double(part.top + edge) || down > Double(part.bottom - edge) else { return }
+        map.glide(to: point, openTop: part.top, openBottom: part.bottom)
+    }
+
     /// Where a widened search's closest match is. It may have no point to show (its address is private): then the first
     /// in the same town that has one.
     var closestMatch: CLLocationCoordinate2D? {

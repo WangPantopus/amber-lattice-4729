@@ -33,6 +33,8 @@ struct BusinessMapView: View {
     @State var card: BusinessMapCardTarget?
     /// 700 pt wide or more: the panel is put away at the left edge.
     @State private var folded = false
+    /// Opened on a place, the map is drawn once it knows how much of it the sheet leaves open.
+    @State var aimed: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The map's rest count when the search was made: "Search this area" shows only once the person has moved the map
     /// since (a glide to a chosen card is not a rest of theirs, nor the flight to a widened search's closest match).
@@ -50,14 +52,17 @@ struct BusinessMapView: View {
         let place = opening?.listing
         _map = State(initialValue: BusinessMapModel(opening: place))
         _card = State(initialValue: place.map(BusinessMapCardTarget.listing))
+        _aimed = State(initialValue: place?.coordinate == nil)
     }
 
     var body: some View {
         GeometryReader { geo in
             let wide = ReinventedPulseColumns.fits(width: geo.size.width)
             ZStack(alignment: .top) {
-                BusinessMapMap(map: map, onPick: pick)
-                    .ignoresSafeArea()
+                if aimed {
+                    BusinessMapMap(map: map, onPick: pick)
+                        .ignoresSafeArea()
+                }
                 if wide {
                     BusinessMapPanel(
                         folded: $folded,
@@ -80,8 +85,12 @@ struct BusinessMapView: View {
                 }
             }
             // Opened on a place: its pin is above the sheet from the first frame.
-            .onAppear { if map.region == nil { glide(in: geo, wide: wide) } }
-            .onChange(of: map.chosen?.id) { _, _ in glide(in: geo, wide: wide) }
+            .onAppear { if !aimed { aim(in: geo, wide: wide) } }
+            .onChange(of: map.chosen?.id) { _, _ in glide(to: map.chosen?.coordinate, in: geo, wide: wide) }
+            .onChange(of: map.searchedAddress) { _, now in
+                if let now, now.isAddress { glide(to: now.coordinate, in: geo, wide: wide) }
+            }
+            .onChange(of: map.arrivals) { _, _ in keepInSight(in: geo, wide: wide) }
             .onChange(of: list.expandedNonce) { _, _ in flyToClosest(in: geo, wide: wide) }
         }
         // Typing in the search box at the top moves nothing: the sheet and the map stay where they are.
@@ -322,13 +331,6 @@ struct BusinessMapView: View {
             folded = false
             if height == .peek { height = .half }
         }
-    }
-
-    /// The chosen pin glides into the middle of the part of the map left open (above the sheet or the deck).
-    private func glide(in geo: GeometryProxy, wide: Bool) {
-        guard let item = map.chosen, geo.size.height > 0 else { return }
-        let part = openPart(in: geo, wide: wide)
-        map.glide(to: item.coordinate, openTop: part.top, openBottom: part.bottom)
     }
 
     /// The part of the map left open, above the sheet or the deck, as fractions of its height.
