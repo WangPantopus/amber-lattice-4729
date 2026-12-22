@@ -46,6 +46,8 @@ public struct UniversalSearchView: View {
             tabStrip
             phaseBody
         }
+        // On an iPad window that holds two columns the results take the window's whole width.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .toolbar(.hidden, for: .navigationBar)
@@ -149,7 +151,7 @@ public struct UniversalSearchView: View {
                     tabChip(tab)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s3)
         }
         .background(Theme.Color.appSurface)
@@ -246,6 +248,7 @@ public struct UniversalSearchView: View {
                 UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s3)
+                    .readableWidth()
             }
             EmptyState(icon: .search, headline: headline, subcopy: subcopy)
         }
@@ -271,7 +274,8 @@ public struct UniversalSearchView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
                 }
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("universalSearchShimmer")
@@ -283,10 +287,14 @@ public struct UniversalSearchView: View {
                 if viewModel.activeTab == .businesses {
                     UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                         .padding(.top, Spacing.s3)
+                        .readableWidth()
+                        .frame(maxWidth: .infinity)
                 }
                 items
                 ForEach(viewModel.failedSources, id: \.self) { kind in
                     UniversalSearchNotice(kind: kind) { await viewModel.refresh() }
+                        .readableWidth()
+                        .frame(maxWidth: .infinity)
                 }
                 if sections.count > 1 {
                     // Where the window holds two columns, the groups (Tasks, People, Businesses…) sit side by side, each
@@ -298,13 +306,13 @@ public struct UniversalSearchView: View {
                         }
                     }
                 } else {
-                    // One group (a tab page, or one kind found) keeps the page's whole width.
+                    // One group (a tab page, or one kind found): its rows run down both columns (its card).
                     ForEach(sections) { section in
-                        resultsGroup(section)
+                        resultsGroup(section, isOnly: true)
                     }
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.bottom, Spacing.s10)
             // While the field has the keyboard, a tap on the results only
             // closes it (founder request 2026-10-29); tap again to open one.
@@ -316,12 +324,12 @@ public struct UniversalSearchView: View {
     }
 
     /// A group of results: its header in All, then its card.
-    private func resultsGroup(_ section: UniversalSearchSection) -> some View {
+    private func resultsGroup(_ section: UniversalSearchSection, isOnly: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             if viewModel.showsSectionHeaders {
                 UniversalSearchSectionHeader(section: section)
             }
-            UniversalSearchResultsCard(section: section) { destination in
+            UniversalSearchResultsCard(section: section, isOnlyGroup: isOnly) { destination in
                 fieldFocused = false
                 // A business found here: its page views say Search (Wave F).
                 if case let .business(businessId) = destination {
