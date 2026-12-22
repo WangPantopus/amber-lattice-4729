@@ -148,7 +148,12 @@ function osmListingIdFromRef(ref) {
 function rememberCell(id, cell) {
   if (remembered.has(id)) remembered.delete(id);
   remembered.set(id, cell);
-  while (remembered.size > MAX_REMEMBERED) remembered.delete(remembered.keys().next().value);
+  // The oldest go ten thousand at a time: one by one, each look for the oldest steps over all those dropped before it.
+  if (remembered.size < MAX_REMEMBERED + 10_000) return;
+  for (const oldest of remembered.keys()) {
+    if (remembered.size <= MAX_REMEMBERED) break;
+    remembered.delete(oldest);
+  }
 }
 
 function metres(lat1, lng1, lat2, lng2) {
