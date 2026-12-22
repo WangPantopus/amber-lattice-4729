@@ -1,0 +1,41 @@
+'use strict';
+// New Mexico counties from their Assessors' or GIS offices' parcels on their own ArcGIS Online accounts, with no limit on use stated on them or on the counties' own pages (all read
+// December 22, 2026). New Mexico keeps sale prices private. Owner and mailing columns, exemptions and tax bills are never asked for. No bedrooms or baths.
+//   San Juan (Farmington): lot
+//   Otero (Alamogordo): the Assessor's actual values
+//   Lea (Hobbs): full values, year built and size
+//   Chaves (Roswell): lot
+
+const { severalLayers } = require('../lib/one-layer.cjs');
+const { mapped } = require('../lib/mapped-layer.cjs');
+const { censusZones } = require('../lib/zip-zones.cjs');
+
+const sum = (...columns) => ({ columns, of: (row) => columns.reduce((total, name) => total + (Number(row[name]) || 0), 0) || null });
+/** Otero's address ends with its town and ZIP, which are in columns of their own too: "123 CANAL AVE ALAMOGORDO 88310". */
+function streetOnly(row) {
+  const [whole, town] = [row.GIS_Site_Address, `${row.SiteCity ?? ''} ${row.SiteZip ?? ''}`].map((text) => String(text ?? '').replace(/\s+/g, ' ').trim());
+  return town && whole.toUpperCase().endsWith(` ${town.toUpperCase()}`) ? whole.slice(0, -town.length).trim() : whole;
+}
+
+module.exports = severalLayers('nm-counties', [
+  mapped({
+    fips: '35045', state: 'NM', name: 'San Juan County', publisher: 'San Juan County', dataset: 'parcels',
+    layer: 'https://services.arcgis.com/Iq7du96UAXAOM1at/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('874', '873', '870'), least: 26000,
+    number: 'ACCOUNTNO', line: 'LocationAddress', city: 'LocationCity', zip: 'LocationZip', areas: '2259',
+  }),
+  mapped({
+    fips: '35035', state: 'NM', name: 'Otero County', publisher: 'Otero County', dataset: 'parcels',
+    layer: 'https://services6.arcgis.com/Qzsv71UymdXsOPnR/arcgis/rest/services/Parcel_OteroNM/FeatureServer/0', read: { oid: 'ObjectId2' }, zones: () => censusZones('883', '880', '882'), least: 20000,
+    number: 'GIS_Account_Number', line: { columns: ['GIS_Site_Address', 'SiteCity', 'SiteZip'], of: streetOnly }, city: 'SiteCity', zip: 'SiteZip', market: 'GIS_Final_Actual_Value', land: 'GIS_Land_Actual_Value', building: 'GIS_Improvements_Actual_Value', valueYear: 'GIS_Tax_Year', areas: '2258',
+  }),
+  mapped({
+    fips: '35025', state: 'NM', name: 'Lea County', publisher: 'Lea County', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/haQkIWW9RWRd8Arf/arcgis/rest/services/Owner_Parcels/FeatureServer/22', read: { oid: 'OBJECTID_12_13_14_15_16' }, zones: () => censusZones('882'), least: 16000,
+    number: 'PARCELCODE', line: 'Location', year: 'GRYRB', sqft: sum('GRSQ1', 'GRSQ2'), stories: 'GRSTY', market: 'GTFULL', land: 'GTVALL', building: sum('GTVALI', 'GTVALH'), valueYear: 'GTYRC', drawnAcres: 'CALC_ACRE',
+  }),
+  mapped({
+    fips: '35005', state: 'NM', name: 'Chaves County', publisher: 'Chaves County', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/2P9mvTRBkjNHMsaa/arcgis/rest/services/Parcels/FeatureServer/90', zones: () => censusZones('882', '881'), least: 18000,
+    number: 'AccountNo', line: { columns: ['PROP_ADD'], of: (row) => String(row.PROP_ADD ?? '').split(';')[0] }, drawnAcres: 'Area_Acres',
+  }),
+]);

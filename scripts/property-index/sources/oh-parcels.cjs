@@ -3,8 +3,8 @@
 // user's own risk, as is (read December 22, 2026). Address, the state's land use code and acres; no values, year built, size, bedrooms or baths,
 // which stay with each county's auditor. A county's rows are from the day the state took them, most of them in 2023: what they say, an address, a
 // kind of home and a lot, seldom changes. ZIP and town are the state's address list's (lib/oh-addresses.cjs). The file's mailing columns are never
-// asked for. Left out: Lorain, whose own terms bar showing its data without written approval, and Meigs and Muskingum, whose rows carry no land use,
-// so nothing says which are homes.
+// asked for. Left out: Lorain, whose own terms bar showing its data without written approval. Meigs's and Muskingum's rows carry no land use, so what
+// stands on a parcel there isn't said.
 
 const path = require('node:path');
 const { layerRows, layerShapes, cached } = require('../lib/services.cjs');
@@ -20,11 +20,11 @@ const COLUMNS = ['LocalParcelID', 'StateLUC', 'SitusAddressAll', 'LandArea', 'Sh
 
 const COUNTIES = {
   39003: 'Allen', 39011: 'Auglaize', 39017: 'Butler', 39029: 'Columbiana', 39033: 'Crawford', 39043: 'Erie', 39051: 'Fulton', 39063: 'Hancock', 39065: 'Hardin', 39067: 'Harrison', 39069: 'Henry', 39081: 'Jefferson',
-  39085: 'Lake', 39115: 'Morgan', 39121: 'Noble', 39131: 'Pike', 39133: 'Portage', 39135: 'Preble', 39139: 'Richland', 39143: 'Sandusky', 39145: 'Scioto', 39155: 'Trumbull', 39163: 'Vinton', 39165: 'Warren', 39173: 'Wood',
+  39085: 'Lake', 39105: 'Meigs', 39115: 'Morgan', 39119: 'Muskingum', 39121: 'Noble', 39131: 'Pike', 39133: 'Portage', 39135: 'Preble', 39139: 'Richland', 39143: 'Sandusky', 39145: 'Scioto', 39155: 'Trumbull', 39163: 'Vinton', 39165: 'Warren', 39173: 'Wood',
   39175: 'Wyandot',
 };
 // These sent the state no addresses, or few: a parcel takes the address point standing on it, so its shape is read too.
-const NO_ADDRESSES = new Set(['39065', '39069', '39081']);
+const NO_ADDRESSES = new Set(['39065', '39069', '39081', '39105', '39119']);
 
 const SQUARE = 0.002; // about 200 meters, in degrees
 const LEAST_ACRES = 0.005;
@@ -49,7 +49,7 @@ async function parcelsOf(dir, fips, points) {
     }
     // "510: Res-Single Family"
     const [, code, words] = /^(\d{3}): *(.*)$/.exec(String(row.StateLUC ?? '').trim()) || [null, '', ''];
-    const parcel = { number, code, words, acres: row.LandArea, taken: row.CurrentTo || 0, area: positive(row.Shape__Area) || 0, id: row.OBJECTID, text: row.SitusAddressAll, home: /^5[1-6]|^40[1-3]/.test(code), condo: /^55/.test(code) };
+    const parcel = { number, code, words, acres: row.LandArea, taken: row.CurrentTo || 0, area: positive(row.Shape__Area) || 0, id: row.OBJECTID, text: row.SitusAddressAll, home: !code || /^5[1-6]|^40[1-3]/.test(code), condo: /^55/.test(code) };
     if (rings) {
       const { box } = measure(rings);
       parcel.here = pointsIn(rings, box);
@@ -64,7 +64,7 @@ async function parcelsOf(dir, fips, points) {
 
 function recordOf({ number, code, words, acres, area, place }, { fips, name }) {
   const { address } = place;
-  const [kind, homeType] = landUse(code, { unit: address.unit });
+  const [kind, homeType] = code ? landUse(code, { unit: address.unit }) : ['property', null];
   const facts = { parcel_number: number, county: name, fips };
   put(facts, 'address_on_record', place.line);
   put(facts, 'land_use', useName(code) || (/custom code/i.test(words) ? null : word(words)));

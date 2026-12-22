@@ -299,6 +299,8 @@ const HOUSE = /^(\d+[A-Z]?(?:-\d+[A-Z]?)?|[NSEW]\d+\s?[NSEW]\d+|[NSEW]\d+|\d+[NS
 // Texas's farm and ranch roads as people and maps write them, whose number would read as an apartment's: "FARM TO MARKET ROAD 917", "FARM-TO-MARKET RD 917", "FM RD 917" and "FM917" are
 // FM 917, and "RANCH TO MARKET ROAD 2222" is RM 2222.
 const MARKET_ROAD = /\b(?:(FARM|RANCH)[ -]TO[ -](?:MARKET|MKT)(?: (?:ROAD|RD|HIGHWAY|HWY))?|(FM|RM) (?:ROAD|RD|HIGHWAY|HWY)|(FM)) ?(?=\d)/;
+// "RR RD 1376" is Ranch Road 1376, as this file names it and some people write it.
+const RANCH_ROAD = /\bRR (?:ROAD|RD) (?=\d)/;
 const POST_OFFICE_BOX = /^(?:P ?O ?BOX|POST OFFICE BOX|POB|BOX|APARTADO|APDO)\s*#?\s*([A-Z0-9-]+)$/;
 const ROUTE_BOX = /^((?:RR|R R|RURAL ROUTE|RURAL RTE|RFD|R F D|RT|RTE|ROUTE|HC|HCR|H C R|HIGHWAY CONTRACT ROUTE|HIGHWAY CONTRACT|STAR ROUTE))\s*(\d+)\s+(?:BOX|BX)\s*#?\s*([A-Z0-9-]+(?:\s[A-Z])?)$/;
 // PSC 3 BOX 1234, CMR 450 BOX 123, UNIT 2050 BOX 4190, OMC 1 BOX 3, OPC 1 BOX 3 (as USPS writes some, through Google).
@@ -372,7 +374,7 @@ function parse(line, unit = '', { state = '', zip = '' } = {}) {
   if (postal) return { ...postal, ...urb, unit: unitKey(given) };
 
   const inPuertoRico = code === 'PR' || /^00[679]/.test(String(zip ?? '')) || Boolean(urbanization);
-  let text = taken.replace(MARKET_ROAD, (_, words, letters, bare) => `${words ? `${words[0]}M` : letters || bare} `);
+  let text = taken.replace(MARKET_ROAD, (_, words, letters, bare) => `${words ? `${words[0]}M` : letters || bare} `).replace(RANCH_ROAD, 'RANCH RD ');
   let secondary = given;
   // APT 4B 123 MAIN ST.
   const leading = /^(\S+)\s+(#?[A-Z0-9/-]+)\s+(\d.*)$/.exec(text);

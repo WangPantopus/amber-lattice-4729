@@ -1,12 +1,14 @@
 'use strict';
-// Alabama counties with an open parcel layer (both read December 22, 2026):
+// Alabama counties with an open parcel layer (all read December 22, 2026):
 //   Madison (Huntsville), the whole county's parcels for tax year 2026 as the City of Madison's map server gives them: no terms stated by the city; the county's website turns
 //     scripts away, and the Internet Archive's copy of it shows none either
 //   Lee (Auburn, Opelika), the County Commission's GIS office: "does not represent legally recorded maps or surveys", with no limit on use
-// Address, appraised (market) value, lot measured from the parcel map and, in Lee, the last sale. No year built, size or rooms, and what a parcel is used for isn't said: a parcel with a
+//   Elmore (Wetumpka, Millbrook) and Autauga (Prattville): the counties' parcels on the City of Prattville's account, with only disclaimers on the city's and counties' pages
+// Address, appraised (market) value in the first two, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
 // building is a property whose kind isn't known. Owner, mailing, exemption and assessed value columns are never asked for: the last says who lives in their own home.
 
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
+const { mapped } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 
 const kindOf = (building) => (building > 0 ? ['property', null] : ['parcel', null]);
@@ -41,4 +43,15 @@ module.exports = severalLayers('al-counties', [
     }, today),
     facts: { market_value: 'TOTALVALUE', market_land_value: 'TOTALLAND', market_building_value: 'TOTALBLDG', lot_acres: 'Calc_Acres', sale_price: 'SALEPRICE', sale_date: 'SALESYEAR' },
   },
+  // Both are the 2023 roll's, so their values are left out.
+  mapped({
+    fips: '01051', state: 'AL', name: 'Elmore County', publisher: 'Elmore County and the City of Prattville', dataset: 'parcels of October 2023',
+    layer: 'https://services1.arcgis.com/fWUhmUATXl9W5CJW/arcgis/rest/services/Elmore_Parcel/FeatureServer/0', zones: () => censusZones('360', '350', '351', '368'), least: 25000, slow: true,
+    number: 'ParcelNo', line: 'PropertyAddr1', year: 'YrBuilt', drawnAcres: 'CALC_ACRE',
+  }),
+  mapped({
+    fips: '01001', state: 'AL', name: 'Autauga County', publisher: 'Autauga County and the City of Prattville', dataset: 'parcels of October 2023',
+    layer: 'https://services1.arcgis.com/fWUhmUATXl9W5CJW/arcgis/rest/services/Autauga_Parcels/FeatureServer/0', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('360', '367', '351', '350'), least: 14000, slow: true,
+    number: 'PARCEL_NUMBER', line: 'PROPERTY_ADDRESS1', drawnAcres: 'CALC_ACRE',
+  }),
 ]);

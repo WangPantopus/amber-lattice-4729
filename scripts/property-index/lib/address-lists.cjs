@@ -33,15 +33,15 @@ async function addressesByParcel(file, layer, { columns, parcel, address, least,
 
 /**
  * The list's addresses that have a ZIP, as placeRecords and addressesByPlace read them. `said`: { columns, line, unit, city, zip: (row) => each; use: (row) => what
- * the list says stands there }
+ * the list says stands there }. A list with no ZIPs at all (`zip` not given) keeps every address, with its `point` for the county's ZIP map.
  */
-async function addressPoints(file, layer, { columns, line, unit = () => '', city = () => '', zip, use = null, options = {} }) {
+async function addressPoints(file, layer, { columns, line, unit = () => '', city = () => '', zip = null, use = null, options = {} }) {
   const listed = [];
   for await (const row of cachedLayer(file, layer, columns, { points: true, ...options })) {
     const text = String(line(row) || '').trim();
     const address = parse(text, String(unit(row) || ''));
-    const code = zipCode(zip(row));
-    if (address?.name && code && Number.isFinite(row._lng) && Number.isFinite(row._lat)) listed.push({ ...address, line: text, zip: code, city: word(city(row))?.toUpperCase(), x: row._lng, y: row._lat, ...(use ? { use: use(row) } : {}) });
+    const code = zip ? zipCode(zip(row)) : '';
+    if (address?.name && (code || !zip) && Number.isFinite(row._lng) && Number.isFinite(row._lat)) listed.push({ ...address, line: text, zip: code, city: word(city(row))?.toUpperCase(), x: row._lng, y: row._lat, ...(zip ? {} : { point: [row._lng, row._lat] }), ...(use ? { use: use(row) } : {}) });
   }
   return listed;
 }
