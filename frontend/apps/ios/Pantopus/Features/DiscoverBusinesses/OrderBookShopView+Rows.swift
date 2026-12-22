@@ -100,7 +100,7 @@ extension OrderBookShopView {
         case .order: Pill(label: "Order", background: Theme.Color.successBg, foreground: Theme.Color.success)
         case .soldOut: Pill(label: "Sold out", background: Theme.Color.errorBg, foreground: Theme.Color.error)
         case .book: Pill(label: "Book", background: Theme.Color.businessBg, foreground: Theme.Color.business)
-        case .askQuote: Pill(label: "Ask quote", background: Theme.Color.warningBg, foreground: Theme.Color.warningStrong)
+        case .askQuote: Pill(label: "Ask quote", background: Theme.Color.warningBg, foreground: Theme.Color.warning)
         case nil: Pill(label: "View", background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
         }
     }
@@ -170,13 +170,14 @@ extension OrderBookShopView {
     }
 
     /// "More businesses nearby" (while the business map is on): the nearest places not on Pantopus yet, each opening on
-    /// the map, and the rest of them there.
+    /// the map, and the rest of them there. "Farther away" when none matched within the distance.
     @ViewBuilder var places: some View {
         if !model.shownListings.isEmpty {
-            heading("More businesses nearby")
+            heading(model.places.areFarther ? "Farther away" : "More businesses nearby")
             ForEach(model.shownListings) { listing in listingRow(listing) }
             link(icon: .map, "See all on the map", identifier: "orderBookShop.seeAll") {
-                actions.openMap?(.nearby(words: model.searched, around: model.here))
+                // With neither words nor a chip, around home rather than where the map was left.
+                actions.openMap?(model.mapOpening(words: model.searched) ?? .nearby(words: nil, around: model.here))
             }
             Text(BusinessMapWords.sources)
                 .scaledFont(11)

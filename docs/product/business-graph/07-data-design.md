@@ -304,14 +304,14 @@ Google. Google's terms forbid us from reading that, so "no listing" means
 
    | | Before | After |
    | --- | --- | --- |
-   | Listings | 667,910 | 671,126 |
-   | Listings that show a street | 508,809 | 541,995 |
+   | Listings | 667,910 | 671,066 |
+   | Listings that show a street | 508,809 | 541,944 |
    | Most addresses in one listing | 124 | 5 |
-   | Listings holding addresses more than 1 km apart | 5,056 | 3,179 |
-   | Pairs of listings with one name and one house number, within 150 m | 1,036 | 11 |
+   | Listings holding addresses more than 1 km apart | 5,056 | 3,180 |
+   | Pairs of listings with one name and one house number, within 150 m | 1,036 | 12 |
    | BECU, branches and machines | 56 | 148 |
    | Fred Meyer, with its fuel stations and pharmacies | 117 | 172 |
-   | Safeway, the same | 326 | 369 |
+   | Safeway, the same | 326 | 371 |
    | Walmarts that show a street | 48 of 161 | 147 of 159 |
 
    Of 70 listings still holding addresses more than 1 km apart, nearly all
@@ -626,8 +626,9 @@ large enough, or on any machine with 20 GB free.
   reused. Everything outside the build (a claimed page, a saved search, a
   link) holds the Pantopus id or a source id, never a row number.
 - **`ids.parquet` is the memory.** It lists every source id ever seen
-  (Overture id, licence number, state business number) with its Pantopus id.
-  Each build starts from last month's list.
+  (Overture id, licence number, state business number) with its Pantopus id,
+  and whether it was in the last build itself (a month can have several).
+  Each build starts from the last build's list.
 - **A known source id keeps its Pantopus id.** Measured: 99.96% of
   Washington's Overture ids survived a month.
 - **A source id that disappears is not deleted.** Its business is kept and

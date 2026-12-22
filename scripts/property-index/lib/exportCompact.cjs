@@ -8,8 +8,13 @@
 // listing's street with the same function, so the two join.
 //
 // Streams normalized building/property rows per county straight to a temp NDJSON file (O(1) JS heap even for
-// 15M-address states like CA/TX) and lets DuckDB deduplicate per `(zip5, house_num, street_norm)` and write
-// sorted ZSTD Parquet with bounded memory.
+// 15M-address states like CA/TX) while build-registry.cjs merges the state, and lets DuckDB deduplicate per
+// `(zip5, house_num, street_norm)` and write sorted ZSTD Parquet with bounded memory.
+//
+// The Parquet is written afterwards, by a process of its own: the merge's memory is free again by then, and whatever goes
+// wrong here costs the catalog this file, never the registry its own release.
+//
+//   node scripts/property-index/lib/exportCompact.cjs <STATE> <work dir> <out>/registry-compact/<STATE>.parquet
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,6 +22,7 @@ const { spawnSync } = require('node:child_process');
 const { QUALITIES } = require('../../../backend/services/propertyRecords/registryFormat');
 const { zip5 } = require('../../../backend/services/propertyRecords/addressKey');
 const { keyOf } = require('../../../backend/services/propertyRecords/compactKey');
+const { log } = require('./log.cjs');
 
 const QUALITY_RANK = new Map(QUALITIES.map((q, i) => [q, i]));
 const USE_LABEL = { c: 'commercial', r: 'residential', m: 'mixed' };
@@ -29,16 +35,22 @@ function useLabel(code) {
   return USE_LABEL[code] || 'unknown';
 }
 
+/** Where a state's rows wait between the merge and the Parquet. */
+const rowsFile = (state, workDir) => path.join(workDir, `compact-${state}.ndjson`);
+/** Beside them when the merge could not set them all aside: then there is no file for the state, and the run says so. */
+const stoppedFile = (state, workDir) => path.join(workDir, `compact-${state}.stopped`);
+
 /**
  * Streaming collector for one state's building/property addresses. Appends each county's normalized rows to a
- * scratch NDJSON file (deduplicating within the single county in memory first to keep scratch I/O tiny) and
- * finalizes via DuckDB into `<out>/registry-compact/<STATE>.parquet`.
+ * scratch NDJSON file (deduplicating within the single county in memory first to keep scratch I/O tiny), which
+ * `writeParquet` turns into `<out>/registry-compact/<STATE>.parquet`.
  */
 function createCompactStateCollector(state, workDir) {
   fs.mkdirSync(workDir, { recursive: true });
-  const ndjson = path.join(workDir, `compact-${state}.ndjson`);
+  const ndjson = rowsFile(state, workDir);
   // Start fresh if a prior interrupted run left a temp file behind.
   fs.rmSync(ndjson, { force: true });
+  fs.rmSync(stoppedFile(state, workDir), { force: true });
   let writtenRaw = 0;
 
   function addRecords(records) {
@@ -89,76 +101,86 @@ function createCompactStateCollector(state, workDir) {
     }
   }
 
-  function writeParquet(outFile) {
-    fs.mkdirSync(path.dirname(outFile), { recursive: true });
-    const duckTmp = path.join(workDir, `compact-duck-${state}`);
-    fs.mkdirSync(duckTmp, { recursive: true });
-    const lit = (v) => `'${String(v).replace(/'/g, "''")}'`;
-    const qualityCase = `CASE quality ${QUALITIES.map((q, i) => `WHEN ${lit(q)} THEN ${i}`).join(' ')} ELSE ${QUALITIES.length} END`;
-    const sql = writtenRaw > 0
-      ? `
-        SET memory_limit = '6GB';
-        SET temp_directory = ${lit(duckTmp)};
-        SET threads = 2;
-        CREATE TEMP TABLE raw AS
-          SELECT state::VARCHAR AS state, zip5::VARCHAR AS zip5, house_num::VARCHAR AS house_num,
-            street_norm::VARCHAR AS street_norm, lat::DOUBLE AS lat, lng::DOUBLE AS lng,
-            quality::VARCHAR AS quality, use::VARCHAR AS use
-          FROM read_json(${lit(ndjson)}, format='newline_delimited', columns={
-            state:'VARCHAR', zip5:'VARCHAR', house_num:'VARCHAR', street_norm:'VARCHAR',
-            lat:'DOUBLE', lng:'DOUBLE', quality:'VARCHAR', use:'VARCHAR'
-          });
-        CREATE TEMP TABLE dedup AS
-          WITH grouped AS (
-            SELECT
-              any_value(state) AS state,
-              zip5,
-              house_num,
-              street_norm,
-              arg_min({lat: lat, lng: lng, quality: quality}, {q: ${qualityCase}, lat: lat, lng: lng}) AS best,
-              CASE
-                WHEN bool_or(use = 'mixed') OR (bool_or(use = 'commercial') AND bool_or(use = 'residential')) THEN 'mixed'
-                WHEN bool_or(use = 'commercial') THEN 'commercial'
-                WHEN bool_or(use = 'residential') THEN 'residential'
-                ELSE 'unknown'
-              END AS use
-            FROM raw
-            GROUP BY zip5, house_num, street_norm
-          )
-          SELECT state, zip5, house_num, street_norm, best.lat AS lat, best.lng AS lng, best.quality AS quality, use
-          FROM grouped;
-        COPY (SELECT * FROM dedup ORDER BY zip5, house_num, street_norm)
-          TO ${lit(outFile)} (FORMAT PARQUET, COMPRESSION ZSTD);
-        SELECT count(*)::BIGINT AS n FROM dedup;
-      `
-      : `
-        COPY (
-          SELECT ''::VARCHAR AS state, ''::VARCHAR AS zip5, ''::VARCHAR AS house_num,
-            ''::VARCHAR AS street_norm, 0.0::DOUBLE AS lat, 0.0::DOUBLE AS lng,
-            ''::VARCHAR AS quality, ''::VARCHAR AS use WHERE false
-        ) TO ${lit(outFile)} (FORMAT PARQUET, COMPRESSION ZSTD);
-        SELECT 0::BIGINT AS n;
-      `;
-    const duckBin = process.env.DUCKDB || 'duckdb';
-    const res = spawnSync(duckBin, ['-bail', '-json', ':memory:'], {
-      input: `${sql}\n`,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+  function stop() {
     fs.rmSync(ndjson, { force: true });
-    fs.rmSync(duckTmp, { recursive: true, force: true });
-    if (res.status !== 0) {
-      throw new Error(`DuckDB compact parquet export failed for ${state}: ${(res.stderr || '').split('\n')[0] || `exit ${res.status}`}`);
-    }
-    try {
-      const parsed = JSON.parse((res.stdout || '').trim() || '[]');
-      return Number(parsed[0]?.n || 0);
-    } catch {
-      return writtenRaw;
-    }
+    fs.writeFileSync(stoppedFile(state, workDir), '');
   }
 
-  return { addRecords, writeParquet, size: () => writtenRaw };
+  return { addRecords, stop, size: () => writtenRaw };
 }
 
-module.exports = { createCompactStateCollector, qualityRank, useLabel };
+/**
+ * Writes a state's Parquet from the rows its merge set aside, and returns how many addresses it has: 0, and no file, when
+ * there were none to set aside.
+ */
+function writeParquet(state, workDir, outFile) {
+  const ndjson = rowsFile(state, workDir);
+  if (fs.existsSync(stoppedFile(state, workDir))) throw new Error('the merge could not set its rows aside');
+  if (!fs.existsSync(ndjson)) return 0;
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  const duckTmp = path.join(workDir, `compact-duck-${state}`);
+  fs.mkdirSync(duckTmp, { recursive: true });
+  const lit = (v) => `'${String(v).replace(/'/g, "''")}'`;
+  const qualityCase = `CASE quality ${QUALITIES.map((q, i) => `WHEN ${lit(q)} THEN ${i}`).join(' ')} ELSE ${QUALITIES.length} END`;
+  const sql = `
+    SET memory_limit = '6GB';
+    SET temp_directory = ${lit(duckTmp)};
+    SET threads = 2;
+    CREATE TEMP TABLE raw AS
+      SELECT state::VARCHAR AS state, zip5::VARCHAR AS zip5, house_num::VARCHAR AS house_num,
+        street_norm::VARCHAR AS street_norm, lat::DOUBLE AS lat, lng::DOUBLE AS lng,
+        quality::VARCHAR AS quality, use::VARCHAR AS use
+      FROM read_json(${lit(ndjson)}, format='newline_delimited', columns={
+        state:'VARCHAR', zip5:'VARCHAR', house_num:'VARCHAR', street_norm:'VARCHAR',
+        lat:'DOUBLE', lng:'DOUBLE', quality:'VARCHAR', use:'VARCHAR'
+      });
+    CREATE TEMP TABLE dedup AS
+      WITH grouped AS (
+        SELECT
+          any_value(state) AS state,
+          zip5,
+          house_num,
+          street_norm,
+          arg_min({lat: lat, lng: lng, quality: quality}, {q: ${qualityCase}, lat: lat, lng: lng}) AS best,
+          CASE
+            WHEN bool_or(use = 'mixed') OR (bool_or(use = 'commercial') AND bool_or(use = 'residential')) THEN 'mixed'
+            WHEN bool_or(use = 'commercial') THEN 'commercial'
+            WHEN bool_or(use = 'residential') THEN 'residential'
+            ELSE 'unknown'
+          END AS use
+        FROM raw
+        GROUP BY zip5, house_num, street_norm
+      )
+      SELECT state, zip5, house_num, street_norm, best.lat AS lat, best.lng AS lng, best.quality AS quality, use
+      FROM grouped;
+    COPY (SELECT * FROM dedup ORDER BY zip5, house_num, street_norm)
+      TO ${lit(outFile)} (FORMAT PARQUET, COMPRESSION ZSTD);
+    SELECT count(*)::BIGINT AS n FROM dedup;
+  `;
+  const res = spawnSync(process.env.DUCKDB || 'duckdb', ['-bail', '-json', ':memory:'], {
+    input: `${sql}\n`,
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  fs.rmSync(ndjson, { force: true });
+  fs.rmSync(duckTmp, { recursive: true, force: true });
+  if (res.status !== 0) {
+    fs.rmSync(outFile, { force: true });
+    throw new Error(`DuckDB compact parquet export failed for ${state}: ${(res.stderr || '').split('\n')[0] || `exit ${res.status}`}`);
+  }
+  return Number(JSON.parse(res.stdout.trim())[0].n);
+}
+
+if (require.main === module) {
+  const [, , state, workDir, outFile] = process.argv;
+  try {
+    if (!/^[A-Z]{2}$/.test(state || '') || !workDir || !outFile) throw new Error('usage: exportCompact.cjs <STATE> <work dir> <out file>');
+    const written = writeParquet(state, workDir, outFile);
+    log(`compact ${state}: ${written} addresses${written ? ` (${(fs.statSync(outFile).size / 1e6).toFixed(1)} MB)` : ', no file'}`);
+  } catch (err) {
+    log(`compact ${state}: ${err.message}`);
+    process.exitCode = 1;
+  }
+}
+
+module.exports = { createCompactStateCollector, writeParquet, qualityRank, useLabel };

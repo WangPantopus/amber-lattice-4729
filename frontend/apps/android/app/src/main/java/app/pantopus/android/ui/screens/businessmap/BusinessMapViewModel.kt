@@ -183,6 +183,8 @@ data class BusinessMapState(
     /** The search that is on: its words, and the box it looked in. */
     val searched: String? = null,
     val searchedBox: ReinventedBox? = null,
+    /** The search is asked for beside the map's own answer, which brings the places of its businesses on Pantopus. */
+    val placesComing: Boolean = false,
     /** The map moved away from [searchedBox]: "Search this area" shows. */
     val searchHere: Boolean = false,
     val filters: BusinessMapFilters = BusinessMapFilters(),
@@ -206,9 +208,12 @@ data class BusinessMapState(
     val distanceOrigin: BusinessOrigin?
         get() = searchedAddress?.let { BusinessOrigin(it.point, home = false) } ?: origin
 
-    /** The peek deck: one card per business on the map, Pantopus businesses first, the list's order (nearest first). */
+    /**
+     * The peek deck: one card per business on the map, Pantopus businesses first, the list's order (nearest first). A
+     * search's cards wait for [placesComing], so that no card is put in before the one in front.
+     */
     val deck: List<BusinessPin>
-        get() = list.rows.filter { it.point != null }.take(DECK_MAX)
+        get() = if (searched != null && placesComing) emptyList() else list.rows.filter { it.point != null }.take(DECK_MAX)
 
     /** The pins the map draws: the search's while one is on, otherwise the map's own answer, and always the open card's. */
     val pins: List<BusinessPin>
@@ -302,6 +307,19 @@ internal fun BusinessMapMarker.asPantopus(): PantopusBusiness =
     )
 
 private fun BusinessMapMarker.asPin(): BusinessPin? = asPantopus().takeIf { it.point != null }?.let { BusinessPin.OnPantopus(it) }
+
+/** The search's answer has no places: its businesses on Pantopus still without one take it from the map's [markers]. */
+private fun List<BusinessPin>.placedBy(markers: List<BusinessMapMarker>): List<BusinessPin> {
+    val known = markers.associateBy { it.businessUserId }
+    return map { row ->
+        val onMap = (row as? BusinessPin.OnPantopus)?.takeIf { it.point == null }?.let { known[it.business.id] }?.asPantopus()
+        if (row is BusinessPin.OnPantopus && onMap != null) {
+            row.copy(business = row.business.copy(verified = onMap.verified, group = onMap.group, point = onMap.point))
+        } else {
+            row
+        }
+    }
+}
 
 private fun BusinessMapListing.asPin(): BusinessPin.Listing =
     BusinessPin.Listing(id = id, name = name, group = group, category = category, point = ReinventedPoint(lat, lng), openNow = openNow)
@@ -476,6 +494,7 @@ class BusinessMapViewModel
                     box = box,
                     zoom = zoom,
                     searchedBox = if (searchWaits) box else it.searchedBox,
+                    placesComing = searchWaits || it.placesComing,
                     searchHere = it.searched != null && it.searchedBox?.let { s -> farFrom(s, box) } == true,
                 )
             }
@@ -1102,6 +1121,9 @@ class BusinessMapViewModel
                                 it.copy(
                                     mode = mode,
                                     markers = data.markers,
+                                    // Opened on words, the search is asked for beside this answer and can come first.
+                                    list = if (it.searched != null) it.list.copy(rows = it.list.rows.placedBy(data.markers)) else it.list,
+                                    placesComing = false,
                                     listings = if (mode == BusinessMapMode.Pins) data.listings else emptyList(),
                                     cells = if (mode == BusinessMapMode.Cells) data.cells else emptyList(),
                                     listingsTotal = data.listingsTotal,
@@ -1122,7 +1144,7 @@ class BusinessMapViewModel
                                 }
                             }
                         }
-                        is NetworkResult.Failure -> _state.update { it.copy(mapReading = false, mapFailed = true) }
+                        is NetworkResult.Failure -> _state.update { it.copy(mapReading = false, mapFailed = true, placesComing = false) }
                     }
                 }
         }

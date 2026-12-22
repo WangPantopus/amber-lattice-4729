@@ -218,8 +218,13 @@ class ReinventedFiltersViewModel
         val keptHeight: ReinventedHeight
             get() = if (person?.let(store::listOpen) == true) ReinventedHeight.List else ReinventedHeight.Middle
 
+        /** A hand has moved the sheet in this visit. */
+        var movedByHand = false
+            private set
+
         /** A hand chose [height]. Lowered isn't a size to open at, so it is never kept. */
         fun keepHeight(height: ReinventedHeight) {
+            movedByHand = true
             val id = person ?: return
             if (height != ReinventedHeight.Map) store.keepListOpen(id, open = height == ReinventedHeight.List)
         }

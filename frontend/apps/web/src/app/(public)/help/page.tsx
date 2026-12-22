@@ -42,7 +42,7 @@ const HOME = linkCards(
     { href: '/guides/how-to-read-a-property-record', label: 'Read a property record' },
     { href: '/guides/how-to-check-your-homestead-exemption', label: 'Homestead exemption by state' },
     { href: '/guides/how-to-remove-your-address-from-data-brokers', label: 'Remove address from data brokers' },
-    { href: '/cards', label: 'Christmas cards' },
+    { href: '/cards', label: 'Cards to send' },
     { href: '/guides/how-to-send-a-christmas-card-online', label: 'Send a Christmas card online' },
     { href: '/guides', label: 'All guides' },
   ].filter((link) => !isLaunchCutPath(link.href)),

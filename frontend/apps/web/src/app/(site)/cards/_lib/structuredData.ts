@@ -6,7 +6,7 @@
 // ============================================================
 
 import { ORGANIZATION_ID, SITE_URL } from '@/lib/site/jsonLd';
-import type { PublicCardDesigns } from '@/lib/publicShare';
+import type { PublicCardDesigns, PublicOccasion } from '@/lib/publicShare';
 
 type Design = PublicCardDesigns['designs'][number] & { kind?: 'thank_you' };
 type Collection = NonNullable<PublicCardDesigns['collections']>[number];
@@ -41,6 +41,18 @@ export function cardListLd({ name, path, designs }: { name: string; path: string
       url: abs(`/cards/${d.slug}`),
       name: d.caption,
     })),
+  };
+}
+
+/** An ItemList of the other days there are cards for, each to its own page: /cards once Christmas cards are over. */
+export function occasionListLd(occasions: PublicOccasion[]) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: 'Cards to send online',
+    url: abs('/cards'),
+    numberOfItems: occasions.length,
+    itemListElement: occasions.map((o, i) => ({ '@type': 'ListItem', position: i + 1, url: abs(`/cards/${o.slug}`), name: o.plural.charAt(0).toUpperCase() + o.plural.slice(1) })),
   };
 }
 

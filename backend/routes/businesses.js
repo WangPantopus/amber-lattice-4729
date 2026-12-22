@@ -102,7 +102,7 @@ const {
 } = require('../services/businessClaim/internalEmail');
 const { trustFor } = require('../services/businessClaim/trust');
 const askForQuote = require('../services/quotes/askForQuote');
-const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
+const { withoutServerKeys, teamAttributes, keepServerKeys } = require('../services/businessClaim/attributes');
 const businessReviews = require('../services/businessReviews');
 const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
@@ -1426,8 +1426,10 @@ router.get('/discover', verifyToken, async (req, res) => {
 const PUBLIC_BUSINESS_USER_FIELDS = ['id', 'username', 'name', 'profile_picture_url', 'cover_photo_url', 'bio',
   'tagline', 'social_links', 'account_type', 'verified', 'city', 'state', 'average_rating', 'review_count',
   'followers_count', 'gigs_completed', 'created_at'];
-const PRIVATE_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
+// What only the server uses of a profile row: the business's own team doesn't get it either.
+const INTERNAL_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
   'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at'];
+const PRIVATE_PROFILE_FIELDS = [...INTERNAL_PROFILE_FIELDS, 'commerce_settings'];
 
 function publicBusinessUser(user) {
   const out = {};
@@ -1437,11 +1439,25 @@ function publicBusinessUser(user) {
   return out;
 }
 
+// The profile row for its team, without what only the server uses. The number its missed-order texts go to is only for
+// those who may change the ordering settings, as in businessCommerce/settings.js teamView.
+function teamProfile(profile, mayChangeSettings) {
+  if (!profile) return profile;
+  const out = { ...profile };
+  for (const field of INTERNAL_PROFILE_FIELDS) delete out[field];
+  if (out.attributes) out.attributes = teamAttributes(out.attributes);
+  if (!mayChangeSettings && out.commerce_settings) {
+    const { sms_alert_phone_e164: _number, ...settings } = out.commerce_settings;
+    out.commerce_settings = settings;
+  }
+  return out;
+}
+
 /**
  * GET /:businessId — Get business details (admin or public)
  *
- * Team members get the full rows. Anyone else gets the public view in the same shape, because the apps
- * render a crew page from it.
+ * Team members get the full rows (the profile as teamProfile has it). Anyone else gets the public view in the same
+ * shape, because the apps render a crew page from it.
  */
 router.get('/:businessId', verifyToken, async (req, res) => {
   try {
@@ -1531,9 +1547,12 @@ router.get('/:businessId', verifyToken, async (req, res) => {
     // What stands for a proven phone number on the server never leaves it.
     delete bizUser.phone_e164_hash;
 
+    // A check that fails answers false: the number stays out then too.
+    const mayChangeSettings = access.isOwner || await hasPermission(businessId, userId, 'catalog.manage');
+
     res.json({
       business: bizUser,
-      profile: profile || null,
+      profile: teamProfile(profile, mayChangeSettings) || null,
       locations: locations || [],
       access: {
         hasAccess: access.hasAccess,
@@ -1649,7 +1668,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
 
     res.json({
       business: bizUser,
-      profile,
+      profile: teamProfile(profile, can('catalog.manage')),
       locations: locations || [],
       team: teamMembers || [],
       catalog: catalogItems || [],

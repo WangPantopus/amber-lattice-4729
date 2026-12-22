@@ -11,7 +11,7 @@ import { headers } from 'next/headers';
 import { notFound, permanentRedirect, redirect } from 'next/navigation';
 import { SITE_URL, siteFaqLd } from '@/lib/site/jsonLd';
 import { tableEdge } from '@/components/mailbox/cards/cardArt';
-import { beforeDayPacific, occasionAnswers, occasionWords } from '@/components/mailbox/cards/cardOccasions';
+import { beforeDayPacific, dayWords, occasionAnswers, occasionWords, todayPacific } from '@/components/mailbox/cards/cardOccasions';
 import { OccasionCardPage } from '@/components/mailbox/cards/OccasionCards';
 import { PublicCardPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -43,8 +43,8 @@ async function sharedCardFor(slug: string, searchParams: CardPageProps['searchPa
 }
 
 /**
- * Another day's cards by their page's name (/cards/new-year), or null: made on that page and handed on by link, on the
- * table (launch key card_table). Outside its days the page goes to all the cards.
+ * Another day's cards by their page's name (/cards/new-year, /cards/birthday), or null: made on that page and handed on by
+ * link, on the table (launch key card_table). Outside its days, where it has any, the page goes to all the cards.
  */
 async function occasionFor(slug: string) {
   return launchFeatures.cardTable ? occasionBySlug((await fetchPublicCardDesigns()).data, slug) : null;
@@ -72,6 +72,8 @@ async function designFor(slug: string) {
     improved: data?.improved === true,
     mediaFreeLimit: data?.media_free_limit ?? null,
     guestSend: data?.guest_send === true,
+    // Christmas cards are over for this year: its pages show the card, and lead to the ones that can be sent.
+    closed: Boolean(design) && !thanked && data?.open === false,
     status,
   };
 }
@@ -82,7 +84,7 @@ export async function generateMetadata({ params, searchParams }: CardPageProps):
   const words = occasionWords(occasion?.kind);
   if (occasion && words) {
     const image = { url: words.picture.url, width: 1200, height: 630, alt: words.picture.alt };
-    const day = beforeDayPacific(occasion.sealed_day) ? words.before : words.after;
+    const day = dayWords(words, beforeDayPacific(occasion.sealed_day, occasion.sealed_hour));
     return {
       metadataBase: new URL(SITE_URL),
       title: { absolute: day.pageTitle },
@@ -126,18 +128,18 @@ export async function generateViewport({ params }: CardPageProps): Promise<Viewp
 
 export default async function OneCardPage({ params, searchParams }: CardPageProps) {
   const { slug } = await params;
-  const { design: listed, retired, collection, twin, shelves, year, improved, mediaFreeLimit, guestSend, status } = await designFor(slug);
+  const { design: listed, retired, collection, twin, shelves, year, improved, mediaFreeLimit, guestSend, closed, status } = await designFor(slug);
   const inviteCode = shareRefFrom((await searchParams).ref);
   const occasion = await occasionFor(slug);
   if (occasion && !occasion.open) redirect(inviteCode ? `/cards?ref=${encodeURIComponent(inviteCode)}` : '/cards');
   const words = occasionWords(occasion?.kind);
   if (occasion && words) {
-    const before = beforeDayPacific(occasion.sealed_day);
+    const before = beforeDayPacific(occasion.sealed_day, occasion.sealed_hour);
     return (
       <>
-        <OccasionCardPage occasion={occasion} inviteCode={inviteCode} before={before} />
+        <OccasionCardPage occasion={occasion} inviteCode={inviteCode} before={before} today={todayPacific()} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(siteFaqLd(occasionAnswers(words, before))) }} />
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([{ name: occasion.plural, path: `/cards/${occasion.slug}` }], 'Cards')) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([{ name: occasion.plural.charAt(0).toUpperCase() + occasion.plural.slice(1), path: `/cards/${occasion.slug}` }], 'Cards')) }} />
       </>
     );
   }
@@ -180,6 +182,7 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
         improved={improved}
         mediaFreeLimit={mediaFreeLimit}
         guestSend={guestSend}
+        closed={closed}
       />
       {/* For search engines, what this card is (data only; nothing drawn). */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardLd({ design, collection, shelves, twin })) }} />

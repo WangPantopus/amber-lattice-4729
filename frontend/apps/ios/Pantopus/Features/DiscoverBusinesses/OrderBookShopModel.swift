@@ -24,6 +24,18 @@ enum OrderBookShopIntent: String, CaseIterable, Hashable {
         case .openNow: "Open now"
         }
     }
+
+    /// The kinds of nearby place worth showing with it, as web and Android pick them: what one not on Pantopus takes
+    /// isn't known, only what it is. Every kind when there are none.
+    var placeKinds: [String] {
+        let kinds: [BusinessMapGroup] = switch self {
+        case .order: [.foodDrink, .coffee, .groceries, .shops]
+        case .book: [.beauty, .fitness, .pets, .kids]
+        case .quote: [.homeServices]
+        case .openNow: []
+        }
+        return kinds.map(\.rawValue)
+    }
 }
 
 @Observable
@@ -32,7 +44,8 @@ final class OrderBookShopModel {
     var query = ""
     var intent: OrderBookShopIntent?
     private(set) var businesses: [BusinessDiscoverySearchResponse.Item] = []
-    private(set) var listings: [BusinessMapSearchListing] = []
+    /// The places not on Pantopus yet that came back.
+    private(set) var places = Places()
     private(set) var items: [BusinessItemSearchResponse.Item] = []
     private(set) var loading = false
     private(set) var failed = false
@@ -54,6 +67,10 @@ final class OrderBookShopModel {
 
     init(api: APIClient = .shared) {
         self.api = api
+    }
+
+    var listings: [BusinessMapSearchListing] {
+        places.listings
     }
 
     /// Items matching the intent: orderable, bookable, quotable, or at a business open now.
@@ -94,11 +111,26 @@ final class OrderBookShopModel {
         }
     }
 
-    /// The nearest places not on Pantopus yet, whatever the intent: what they take isn't known, so they only open. The
-    /// first of them; "See all on the map" has the rest.
+    /// The nearest places not on Pantopus yet: what they take isn't known, so they only open. With no words typed they
+    /// are of the intent's kinds; typed words say what is wanted by themselves. The first of them; "See all on the map"
+    /// has the rest.
     var shownListings: [BusinessMapSearchListing] {
-        let fitting = intent == .openNow ? listings.filter { $0.openNow == true } : listings
+        let kinds = searched.isEmpty ? intent?.placeKinds ?? [] : []
+        let fitting = listings.filter { place in
+            if intent == .openNow { return place.openNow == true }
+            return kinds.isEmpty || place.group.map(kinds.contains) == true
+        }
         return Array(fitting.prefix(Self.mostListings))
+    }
+
+    /// What the map opens on from here: the words, and what the chip picked narrows it to. Nil with neither, which
+    /// leaves the map where it was.
+    func mapOpening(words: String) -> BusinessMapOpening? {
+        let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        var filters = BusinessMapEndpoints.Filters()
+        if typed.isEmpty { filters.groups = intent?.placeKinds ?? [] }
+        filters.openNow = intent == .openNow
+        return typed.isEmpty && filters.isEmpty ? nil : .nearby(words: typed, filters: filters, around: here)
     }
 
     private static let mostListings = 20
@@ -166,19 +198,23 @@ final class OrderBookShopModel {
         loading = true
         failed = false
         let client = api, around = here ?? Self.homePoint()
-        let withPlaces = BusinessMapFlags.shared.isOn
+        let withPlaces = BusinessMapFlags.shared.isOn, openNow = intent == .openNow
+        // Nothing typed: the places are of the intent's kinds, a read of their own (asked for with the businesses, the
+        // kinds would narrow those too).
+        let kinds = withPlaces && text.isEmpty ? intent?.placeKinds ?? [] : []
         let endpoint = BusinessDiscoveryEndpoints.search(
             q: text.isEmpty ? nil : text,
             sort: text.isEmpty ? "distance" : nil,
             pageSize: Self.pageSize,
-            openNow: intent == .openNow,
+            openNow: openNow,
             lat: around?.latitude,
             lng: around?.longitude,
-            listings: withPlaces
+            listings: withPlaces && kinds.isEmpty
         )
         async let businessRead = Self.businesses(endpoint, api: client)
         async let itemsRead = Self.items(matching: text, around: around, api: client)
-        let (found, matched) = await (businessRead, itemsRead)
+        async let placesRead = kinds.isEmpty ? nil : Self.places(ofKinds: kinds, matching: text, around: around, api: client)
+        let (found, matched, ofKinds) = await (businessRead, itemsRead, placesRead)
         // Stopped by the next letter: that letter's search answers instead.
         guard read == reads, !Task.isCancelled else { return }
         if case .nowhere = found, around == nil {
@@ -190,15 +226,20 @@ final class OrderBookShopModel {
                 return
             }
         }
-        show(found, items: matched, withPlaces: withPlaces, for: text)
+        var nearby: Places? = Places()
+        if withPlaces { nearby = kinds.isEmpty ? found.places : ofKinds }
+        show(found, items: matched, places: nearby, for: text)
         // The first look at an area can come back before its places are found: they are asked for once more, and until
         // then the page is still loading, not without businesses.
-        if withPlaces, listings.isEmpty, case .answer = found {
+        if withPlaces, listings.isEmpty, found.places != nil {
             try? await Task.sleep(for: .milliseconds(600))
             guard read == reads, !Task.isCancelled else { return }
-            let again: BusinessMapSearchResponse? = try? await client.request(endpoint)
+            let again = await Self.places(ofKinds: kinds, matching: text, around: around, openNow: openNow, api: client)
             guard read == reads, !Task.isCancelled else { return }
-            if let again { listings = again.listings }
+            if let again {
+                places = again
+                settle(unread: matched == nil)
+            }
         }
         loading = false
     }
@@ -207,7 +248,7 @@ final class OrderBookShopModel {
     private func show(
         _ found: Found,
         items matched: [BusinessItemSearchResponse.Item]?,
-        withPlaces: Bool,
+        places nearby: Places?,
         for text: String
     ) {
         let sameWords = searched == text
@@ -216,15 +257,22 @@ final class OrderBookShopModel {
         switch found {
         case let .answer(answer):
             businesses = answer.results
-            listings = withPlaces ? answer.listings : []
+            // Unread, the ones already here stay: only those of the intent's kinds show.
+            if let nearby { places = nearby }
         case .failed where sameWords:
             break
         case .nowhere, .failed:
             businesses = []
-            listings = []
+            places = Places()
         }
         needsPlace = found == .nowhere
-        failed = (found == .failed || matched == nil) && businesses.isEmpty && items.isEmpty && listings.isEmpty
+        settle(unread: found == .failed || matched == nil || nearby == nil)
+    }
+
+    /// Something couldn't be read and there is nothing to show instead. Nowhere to look is no failure: the page asks for
+    /// a place.
+    private func settle(unread: Bool) {
+        failed = unread && !needsPlace && businesses.isEmpty && items.isEmpty && shownListings.isEmpty
     }
 
     /// The default Home, for a person with several: left to itself the server looks around the one they have had longest.
@@ -256,8 +304,21 @@ final class OrderBookShopModel {
         }
     }
 
+    /// Places not on Pantopus yet.
+    struct Places: Equatable {
+        var listings: [BusinessMapSearchListing] = []
+        /// None matched within the distance: these are farther away.
+        var areFarther = false
+    }
+
     /// What the business search came to.
     private enum Found: Equatable {
+        /// The places that came with it; nil without an answer.
+        var places: Places? {
+            guard case let .answer(answer) = self else { return nil }
+            return Places(listings: answer.listings, areFarther: answer.expandedSearch)
+        }
+
         case answer(BusinessMapSearchResponse)
         /// 400: the person has no home, and the phone's place wasn't sent.
         case nowhere
@@ -272,6 +333,29 @@ final class OrderBookShopModel {
         } catch {
             return .failed
         }
+    }
+
+    /// The nearest places not on Pantopus yet, of these kinds or matching the words; nil when they can't be read. With no
+    /// kinds it is the question the businesses were asked with.
+    private static func places(
+        ofKinds kinds: [String],
+        matching text: String,
+        around: UserCoordinate?,
+        openNow: Bool = false,
+        api: APIClient
+    ) async -> Places? {
+        let endpoint = BusinessDiscoveryEndpoints.search(
+            q: text.isEmpty ? nil : text,
+            sort: text.isEmpty ? "distance" : nil,
+            pageSize: kinds.isEmpty ? pageSize : mostListings,
+            openNow: openNow,
+            lat: around?.latitude,
+            lng: around?.longitude,
+            listings: true,
+            groups: kinds
+        )
+        let answer: BusinessMapSearchResponse? = try? await api.request(endpoint)
+        return answer.map { Places(listings: $0.listings, areFarther: $0.expandedSearch) }
     }
 
     /// Items need two letters: none with fewer, or where the server has none to look through; nil when the search fails.

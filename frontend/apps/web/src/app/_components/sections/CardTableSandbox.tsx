@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { La_Belle_Aurore } from 'next/font/google';
+import Link from 'next/link';
 import type { CardOccasion, OccasionPillId, SeasonalSpotlight } from '@/app/_components/seasonalSpotlight';
 import { TABLE_ART } from '@/components/mailbox/cards/cardArt';
 import styles from './mailCards.module.css';
@@ -147,7 +148,10 @@ function reducedMotion(): boolean {
   return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 }
 
-export default function CardTableSandbox({ spotlight, mailDeliveryTime }: { spotlight: SeasonalSpotlight; mailDeliveryTime: string }) {
+/** The page to write each sample's kind of card on (/cards/<name>), while it's open; the rest start from all the cards. */
+const WRITE_ON: Partial<Record<CardKey, string>> = { new_year: 'new-year', valentine: 'valentines-day', thank_you: 'thank-you', any_day: 'birthday' };
+
+export default function CardTableSandbox({ spotlight, mailDeliveryTime, cardPages = [] }: { spotlight: SeasonalSpotlight; mailDeliveryTime: string; cardPages?: string[] }) {
   const cards = sampleCards(mailDeliveryTime);
   const [pill, setPill] = useState<OccasionPillId>('seasonal');
   const [phase, setPhase] = useState<Phase>('sealed');
@@ -405,6 +409,11 @@ export default function CardTableSandbox({ spotlight, mailDeliveryTime }: { spot
           </button>
         ) : null}
       </div>
+      {open && !busy ? (
+        <Link className={styles.writeOne} href={cardPages.includes(WRITE_ON[key] ?? '') ? `/cards/${WRITE_ON[key]}` : '/cards'} data-testid="homeWriteCard">
+          Write one like this, free
+        </Link>
+      ) : null}
 
       <p className={styles.srOnly} aria-live="polite">
         {said}

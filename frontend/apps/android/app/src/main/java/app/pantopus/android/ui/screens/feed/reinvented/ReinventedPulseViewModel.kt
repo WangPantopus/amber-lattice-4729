@@ -33,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -189,15 +190,17 @@ class ReinventedPulseViewModel
 
         /**
          * Reads on until the list holds [row], at most [pages] more pages (2026-12-21: the first row of what the map shows, as
-         * the sheet opens); how many it read. A list read a while ago is read again first: it may lack the row for its age only.
+         * the sheet opens); how many it read. A list read a while ago, or before those rows were ([since]), is read again first:
+         * it may lack the row for its age only.
          */
         suspend fun find(
             row: String,
             pages: Int,
+            since: Long,
         ): Int {
             val holds = { _state.value.items.any { it.rowKey == row } }
             reading?.join()
-            if (!holds() && SystemClock.elapsedRealtime() - readAt > OLD_MS) {
+            if (!holds() && (readAt < since || SystemClock.elapsedRealtime() - readAt > OLD_MS)) {
                 refresh()
                 reading?.join()
             }
@@ -208,6 +211,33 @@ class ReinventedPulseViewModel
                 read += 1
             }
             return read
+        }
+
+        /**
+         * Whether the list holds something of the reader's own area, for the sheet that opens (2026-12-22): by the answer for
+         * the reach and the filters of now, waited for. Nothing, and read a while ago or never, it is asked again first.
+         */
+        suspend fun holdsNear(): Boolean {
+            val onItsWay = !_state.value.answered
+            _state.first { it.answered }
+            if (!onItsWay && _state.value.nothingNear && SystemClock.elapsedRealtime() - readAt > OLD_MS) {
+                refresh()
+                _state.first { it.answered }
+            }
+            return !_state.value.nothingNear
+        }
+
+        /**
+         * The map has found the phone at [point]: read from somewhere else (the app was open on the way there), Around me and
+         * Alive right now are read again from there; whether they are. Another reach stays as it is.
+         */
+        fun readAround(point: ReinventedPoint?): Boolean {
+            if (point == null || here?.near(point) == true) return false
+            here = point
+            _state.update { it.copy(here = point) }
+            if (_state.value.reach == AROUND) refresh()
+            readStrip()
+            return true
         }
 
         /** The next page, as the end of what shows nears (in Explore, only when "Keep exploring?" is tapped). */
@@ -246,7 +276,7 @@ class ReinventedPulseViewModel
             if (byPerson && reading != null) ownNew.forget()
             filters = query
             place = ReinventedPlace.Top
-            _state.update { it.copy(chip = chip, filterKinds = kinds) }
+            _state.update { it.copy(chip = chip, filterKinds = kinds, filters = query) }
             // Before the list's first read nothing is asked again: that read carries them.
             if (reading != null) refresh()
         }
@@ -463,6 +493,7 @@ class ReinventedPulseViewModel
                     bands = if (appending) now.bands else page.bands,
                     chips = if (appending) now.chips else page.chips?.takeIf { it.isNotEmpty() } ?: listOf(ALL),
                     placeLabel = if (appending) now.placeLabel else page.place?.label,
+                    needsPlace = page.needsPlace,
                     noPlaceCount = if (appending) now.noPlaceCount else page.noPlaceCount ?: 0,
                     noPlaceCountMore = if (appending) now.noPlaceCountMore else page.noPlaceCountMore,
                     cursor = page.nextCursor,
@@ -495,6 +526,9 @@ class ReinventedPulseViewModel
 
             /** The band the server puts Explore's items under after a thin Around me (2026-11-30). */
             const val ELSEWHERE_BAND = "elsewhere"
+
+            /** The bands of what isn't near: that one, and what has no place. */
+            internal val NOT_NEAR = setOf(ELSEWHERE_BAND, "no_place")
             const val CLOSE = "close"
             const val EXPLORE = "explore"
 
@@ -520,9 +554,13 @@ data class ReinventedPulseState(
     val circleName: String? = null,
     val chip: String = ReinventedPulseViewModel.ALL,
     val filterKinds: List<String> = emptyList(),
+    /** What it is filtered by, as it is asked; null with none on. */
+    val filters: ReinventedFilterQuery? = null,
     val chips: List<String> = listOf(ReinventedPulseViewModel.ALL),
     /** The town's name, to the reader only. */
     val placeLabel: String? = null,
+    /** The last answer: the server knows no place to list around (none sent, no home, none saved). It holds while it is asked again. */
+    val needsPlace: Boolean = false,
     val items: List<ReinventedListItemDto> = emptyList(),
     /** Counts the first pages that came: another one takes these rows' place, and [place] says where the list then stands. */
     val answer: Int = 0,
@@ -555,6 +593,18 @@ data class ReinventedPulseState(
     val standsOut: String? = null,
 ) {
     fun hasKindFilter(kind: String): Boolean = chip == kind || kind in filterKinds
+
+    /**
+     * Around me's rows hold nothing of the reader's own area (2026-12-22): no place is known, or none but Explore's "Alive
+     * elsewhere" shelf and what has no place. Everything within reach says each row's distance: a notice for all of Pantopus,
+     * or their own new post in front, has none. What the map shows says it only near the reader.
+     */
+    val nothingNear: Boolean
+        get() = needsPlace || items.none { it.band !in ReinventedPulseViewModel.NOT_NEAR && (following || it.band != null) }
+
+    /** No first page is on its way: the last one asked for came, or could not be read. */
+    val answered: Boolean
+        get() = load != Load.Loading && !refreshing
 
     /** More pages come by themselves: there is a next one, Explore isn't pausing, and the last one asked for came. */
     val growing: Boolean

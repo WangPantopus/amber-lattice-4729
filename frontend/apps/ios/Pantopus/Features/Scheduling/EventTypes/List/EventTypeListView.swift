@@ -71,6 +71,7 @@ struct EventTypeListView: View {
                 if let target = viewModel.menuTarget {
                     EventTypeOverflowMenu(
                         eventType: target,
+                        canEdit: viewModel.canEdit,
                         anchor: menuAnchorRect,
                         containerSize: proxy.size,
                         onCopyLink: { viewModel.copyLink(target) },
@@ -258,7 +259,7 @@ struct EventTypeListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 if !viewModel.canEdit {
-                    GatedLockBanner()
+                    GatedLockBanner(text: "Your role can't change services. Ask the owner.")
                 }
                 Text(viewModel.sectionOverline.uppercased())
                     .font(.system(size: 9.5, weight: .bold))
@@ -488,13 +489,12 @@ private struct EventTypeRowCard: View {
                 .accessibilityIdentifier("scheduling.eventTypes.toggle.\(eventType.id)")
             if !isReordering {
                 Button(action: onMenu) {
-                    Icon(.ellipsisVertical, size: 17, color: canEdit ? Theme.Color.appTextSecondary : Theme.Color.appTextMuted)
+                    Icon(.ellipsisVertical, size: 17, color: Theme.Color.appTextSecondary)
                         .frame(width: 26, height: 26)
                         // Report this button's frame so the floating popover can
                         // position itself right-anchored below the tapped button.
                         .anchorPreference(key: OverflowAnchorKey.self, value: .bounds) { [eventType.id: $0] }
                 }
-                .disabled(!canEdit)
                 .accessibilityLabel("More")
             }
         }
@@ -508,7 +508,7 @@ private struct EventTypeRowCard: View {
         .pantopusShadow(.sm)
         .opacity(isHidden ? 0.55 : 1)
         .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
+        .onTapGesture { if canEdit { onTap() } }
         .accessibilityIdentifier("scheduling.eventTypes.row.\(eventType.id)")
     }
 }
@@ -538,13 +538,15 @@ private struct EventTypeToggle: View {
 // MARK: - Gated lock banner
 
 /// Read-only lock banner shown above the catalog when the resolved owner lacks
-/// edit rights (403 / forbidden — design `event-types-frames.jsx` FrameGated).
-/// Pairs with the disabled +, per-row toggles and overflow.
-private struct GatedLockBanner: View {
+/// edit rights (403 / forbidden — design `event-types-frames.jsx` FrameGated), and above a business's packages.
+/// Pairs with the disabled + and per-row toggles; a row's menu keeps the link to copy and to share.
+struct GatedLockBanner: View {
+    let text: String
+
     var body: some View {
         HStack(spacing: 9) {
             Icon(.lock, size: 15, strokeWidth: 2, color: Theme.Color.appTextSecondary)
-            Text("Only owners can edit this catalog.")
+            Text(text)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.Color.appTextSecondary)
             Spacer(minLength: 0)
@@ -693,6 +695,8 @@ private struct CalmEmptyState: View {
 /// separator for Delete.
 private struct EventTypeOverflowMenu: View {
     let eventType: EventTypeDTO
+    /// False: only what the person's role may still do, the link to copy and to share.
+    let canEdit: Bool
     /// Frame of the tapped overflow button in the root coordinate space.
     let anchor: CGRect
     let containerSize: CGSize
@@ -716,10 +720,13 @@ private struct EventTypeOverflowMenu: View {
     private var items: [MenuItem] {
         let toggleLabel = eventType.isActive == false ? "Make active" : "Hide"
         let toggleIcon: PantopusIcon = eventType.isActive == false ? .eye : .eyeOff
+        let copyLink = MenuItem(icon: .link, label: "Copy booking link", isDanger: false, isSeparated: false, action: onCopyLink)
+        let share = MenuItem(icon: .share2, label: "Share", isDanger: false, isSeparated: false, action: onShare)
+        guard canEdit else { return [copyLink, share] }
         return [
-            MenuItem(icon: .link, label: "Copy booking link", isDanger: false, isSeparated: false, action: onCopyLink),
+            copyLink,
             MenuItem(icon: .copy, label: "Duplicate", isDanger: false, isSeparated: false, action: onDuplicate),
-            MenuItem(icon: .share2, label: "Share", isDanger: false, isSeparated: false, action: onShare),
+            share,
             MenuItem(icon: toggleIcon, label: toggleLabel, isDanger: false, isSeparated: false, action: onToggle),
             MenuItem(icon: .trash2, label: "Delete", isDanger: true, isSeparated: true, action: onDelete)
         ]
@@ -741,7 +748,7 @@ private struct EventTypeOverflowMenu: View {
     /// Estimated card height (4pt padding top+bottom + rows).
     private var cardHeight: CGFloat {
         let rowH: CGFloat = 35 // 9pt + 10pt padding + icon height ~15
-        let separatorH: CGFloat = 7 // 1pt border + marginTop 3 + padding 3
+        let separatorH: CGFloat = items.contains(where: \.isSeparated) ? 7 : 0 // 1pt border + marginTop 3 + padding 3
         return 4 + CGFloat(items.count) * rowH + separatorH + 4
     }
 

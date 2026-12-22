@@ -198,10 +198,10 @@ async function installVenuesRelease(store, dir, current, state) {
   const mKey = String(mSpec.key || '');
   const dKey = String(dSpec.key || '');
   if (!/^[\w.-]{1,40}$/.test(release)
-    || !/^[0-9a-f]{64}$/.test(mSha) || !/^venues\/[\w.-]+\/[\w.-]+$/.test(mKey) || !(Number(mSpec.bytes) > 0)
-    || !/^[0-9a-f]{64}$/.test(dSha) || !/^venues\/[\w.-]+\/[\w.-]+$/.test(dKey)
+    || !/^[0-9a-f]{64}$/.test(mSha) || !/^search\/venues\/[\w.-]+\/[\w.-]+$/.test(mKey) || !(Number(mSpec.bytes) > 0)
+    || !/^[0-9a-f]{64}$/.test(dSha) || !/^search\/venues\/[\w.-]+\/[\w.-]+$/.test(dKey)
     || !(Number(dSpec.gz_bytes) > 0 && Number(dSpec.bytes) > 0)) {
-    throw new Error('venues/current.json names invalid release, keys, SHA-256 or sizes');
+    throw new Error('search/venues/current.json names invalid release, keys, SHA-256 or sizes');
   }
   const manifestName = `venues-manifest-${release}-${mSha.slice(0, 12)}.json`;
   const dataName = `venues-${release}-${dSha.slice(0, 12)}.bin`;
@@ -223,7 +223,7 @@ async function installVenuesRelease(store, dir, current, state) {
     try {
       const started = Date.now();
       const got = await download(await store.read(dKey, { timeoutMs: DOWNLOAD_TIMEOUT_MS }), part);
-      if (got !== dSha) throw new Error('the downloaded venues data file does not match venues/current.json SHA-256');
+      if (got !== dSha) throw new Error('the downloaded venues data file does not match search/venues/current.json SHA-256');
       const size = (await fsp.stat(part)).size;
       if (size !== Number(dSpec.bytes)) throw new Error(`venues decompressed to ${size} bytes, current.json says ${dSpec.bytes}`);
       await fsp.rename(part, dataFile);
@@ -236,7 +236,7 @@ async function installVenuesRelease(store, dir, current, state) {
     const part = path.join(dir, `${manifestName}.part-${process.pid}`);
     try {
       const got = await downloadRaw(await store.read(mKey, { timeoutMs: 60000 }), part);
-      if (got !== mSha) throw new Error('the downloaded venues manifest does not match venues/current.json SHA-256');
+      if (got !== mSha) throw new Error('the downloaded venues manifest does not match search/venues/current.json SHA-256');
       const size = (await fsp.stat(part)).size;
       if (size !== Number(mSpec.bytes)) throw new Error(`venues manifest size ${size}, current.json says ${mSpec.bytes}`);
       await fsp.rename(part, manifestFile);
@@ -279,7 +279,7 @@ async function installVenuesRelease(store, dir, current, state) {
 
 async function checkVenuesOnce(store, dir, state) {
   try {
-    const current = await readJson(store, 'venues/current.json');
+    const current = await readJson(store, 'search/venues/current.json');
     const live = state.live?.venues || null;
     const wantDataSha = String(current.data?.sha256 || '').toLowerCase();
     const wantManifestSha = String(current.manifest?.sha256 || '').toLowerCase();
@@ -293,7 +293,7 @@ async function checkVenuesOnce(store, dir, state) {
       return await installVenuesRelease(store, dir, current, state);
     }
   } catch (err) {
-    // Missing venues/current.json or transient S3 error never interrupts catalog updates (HTTPS fallback stays active).
+    // Missing search/venues/current.json or transient S3 error never interrupts catalog updates (HTTPS fallback stays active).
     logger.debug('business_catalog.venues_check_skipped', { error: err.message });
   }
   return state;
