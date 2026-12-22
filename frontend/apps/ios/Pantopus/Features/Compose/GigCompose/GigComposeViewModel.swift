@@ -151,6 +151,9 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
     /// are mirrored into `form.photoIds` so they survive restore.
     private(set) var attachments: [GigComposeAttachment] = []
 
+    /// Photos dropped from another app are still coming in: they aren't in `attachments` yet.
+    var isLoadingDrop = false
+
     /// Work item G — nearby price benchmark for the budget step
     /// ("Similar handyman tasks nearby: $40–$120 · median $60"). Fetched
     /// on entering the budget step with a category set; nil hides the
@@ -560,9 +563,6 @@ extension GigComposeViewModel {
     }
 
     // MARK: - P15.5 Photo uploads
-
-    /// Photos dropped from another app are still coming in: they aren't in `attachments` yet.
-    var isLoadingDrop = false
 
     /// True while any photo upload is still in flight — gates the
     /// Continue / Post CTAs so a half-uploaded gig can't ship.
