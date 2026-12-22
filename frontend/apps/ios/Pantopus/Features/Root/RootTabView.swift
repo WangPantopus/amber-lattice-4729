@@ -729,9 +729,11 @@ public struct RootTabView: View {
     /// than dropping the plan someone was sent.
     private func openPlans(_ route: PlansRoute?) {
         _ = router.consume()
+        let account = signedInUserID
         AppScenes.shared.handsOver {
-            await plansFlags.ready(account: signedInUserID)
-            guard plansFlags.plans else { return }
+            await plansFlags.ready(account: account)
+            // Signed out meanwhile: the plan isn't the next person's.
+            guard plansFlags.plans, signedInUserID == account else { return }
             if let route {
                 PlansNavigator.shared.pending = route
             } else {

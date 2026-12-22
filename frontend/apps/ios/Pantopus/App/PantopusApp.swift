@@ -41,21 +41,24 @@ struct PantopusApp: App {
                 .task {
                     // Once for the app, not once per window.
                     guard AppLaunchOnce.claim() else { return }
-                    #if DEBUG
-                    if !ProcessInfo.processInfo.isUITestSeededAuthSession {
+                    // In a task of its own: this window's ends with the window, and the others need the session too.
+                    Task {
+                        #if DEBUG
+                        if !ProcessInfo.processInfo.isUITestSeededAuthSession {
+                            await authManager.restoreSession()
+                        }
+                        #else
                         await authManager.restoreSession()
+                        #endif
+                        PilotEvents.shared.authChanged()
+                        if scenePhase == .active { PilotEvents.shared.enterForeground() }
+                        #if DEBUG
+                        if UITestArrivalFixture.enabled,
+                           let link = ProcessInfo.processInfo.environment["UI_TESTS_ENTRY_LINK"] {
+                            DeepLinkRouter.shared.handle(path: link)
+                        }
+                        #endif
                     }
-                    #else
-                    await authManager.restoreSession()
-                    #endif
-                    PilotEvents.shared.authChanged()
-                    if scenePhase == .active { PilotEvents.shared.enterForeground() }
-                    #if DEBUG
-                    if UITestArrivalFixture.enabled,
-                       let link = ProcessInfo.processInfo.environment["UI_TESTS_ENTRY_LINK"] {
-                        DeepLinkRouter.shared.handle(path: link)
-                    }
-                    #endif
                 }
                 // Universal links (`https://pantopus.com/…`) and custom-scheme
                 // URLs (`pantopus://…`). Both funnel into the same router the

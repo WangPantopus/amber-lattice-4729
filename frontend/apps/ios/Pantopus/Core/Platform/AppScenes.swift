@@ -173,7 +173,11 @@ final class AppScenes {
         let router = DeepLinkRouter.shared
         // A link that is there already (the push that started the app) goes first: the router holds one.
         await wait { router.pending != nil }
-        // The person signed out meanwhile.
+        // The person signed out meanwhile: the router would keep the link for whoever signs in next.
+        guard case .signedIn = AuthManager.shared.state else {
+            openings = []
+            return
+        }
         guard !openings.isEmpty else { return }
         let next = openings.removeFirst()
         // Closed meanwhile: its link goes with it.
@@ -196,7 +200,9 @@ final class AppScenes {
     /// The person signed out: what the windows were still to open goes, so the router doesn't keep it for the next one.
     func dropOpenings() {
         openings = []
-        if let link = opening?.link, DeepLinkRouter.shared.pending == link { _ = DeepLinkRouter.shared.consume() }
+        guard let link = opening?.link else { return }
+        if DeepLinkRouter.shared.pending == link { _ = DeepLinkRouter.shared.consume() }
+        if link.isPlan { PlansNavigator.shared.pending = nil }
     }
 
     /// While `isBusy`, 10 seconds at most.

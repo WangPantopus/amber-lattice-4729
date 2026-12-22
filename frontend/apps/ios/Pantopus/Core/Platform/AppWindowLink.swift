@@ -123,6 +123,8 @@ enum AppWindowLinks {
     private static var arriving: [String: AppWindowLink] = [:]
     /// What the windows that are up show, by scene id.
     private static var shown: [String: AppWindowLink] = [:]
+    /// The other windows were cleared for the sign-out that is on now.
+    private static var isCleared = false
 
     static func arrives(_ link: AppWindowLink, in scene: UIWindowScene) {
         arriving[scene.session.persistentIdentifier] = link
@@ -172,7 +174,10 @@ enum AppWindowLinks {
     /// Someone signed out just now: what the other windows, those that stay, still have of theirs goes too. A page UIKit
     /// put over one (Stripe's) doesn't go with the tabs under it, and one that is away keeps its old picture in the app
     /// switcher until iOS is asked for a new one.
+    /// Once per sign-out: a window that hears of it late would close the sign-in form open in another by then.
     static func clearOtherWindows() {
+        guard !isCleared else { return }
+        isCleared = true
         let kept = AppScenes.current
         for session in UIApplication.shared.openSessions where session.role == .windowApplication && session != kept?.session {
             let scene = session.scene as? UIWindowScene
@@ -181,6 +186,11 @@ enum AppWindowLinks {
             }
             if scene?.isOnScreen != true { UIApplication.shared.requestSceneSessionRefresh(session) }
         }
+    }
+
+    /// Nobody is signed out any more: the next sign-out clears again.
+    static func signedIn() {
+        isCleared = false
     }
 
     private static func mark(_ session: UISceneSession, with link: AppWindowLink?) {
@@ -300,7 +310,10 @@ private struct OpensWindowLink: ViewModifier {
             }
             // At the start too: a session can end while no window is up (a push the server answered with 401).
             .onChange(of: isSignedOut, initial: true) { before, signedOut in
-                guard signedOut else { return }
+                guard signedOut else {
+                    AppWindowLinks.signedIn()
+                    return
+                }
                 stored = ""
                 AppWindowLinks.signedOut()
                 if !before { AppWindowLinks.clearOtherWindows() }
