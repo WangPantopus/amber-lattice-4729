@@ -119,7 +119,7 @@ struct BusinessCatalogTabRoot: View {
         VStack(spacing: Spacing.s0) {
             if NavigationDrawerDestination.businessBookingSetup.isAvailableAtLaunch,
                NavigationDrawerDestination.businessBookingSetup.isAllowed(by: context.access) {
-                BusinessHoursRow(icon: .calendarClock, title: "Booking setup", identifier: "business.catalog.bookingSetup") {
+                BusinessHoursTabRow(icon: .calendarClock, title: "Booking setup", identifier: "business.catalog.bookingSetup") {
                     context.push(.scheduling(.hub(owner: .business(id: context.businessId))))
                 }
             }

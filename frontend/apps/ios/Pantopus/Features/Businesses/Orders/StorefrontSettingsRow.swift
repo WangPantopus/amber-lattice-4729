@@ -20,7 +20,7 @@ struct StorefrontSettingsRow: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             if settings != nil {
-                BusinessHoursRow(
+                BusinessHoursTabRow(
                     icon: .shoppingBag,
                     title: "Ordering settings",
                     identifier: "business.catalog.orderingSettings",
@@ -66,7 +66,7 @@ struct StorefrontSettingsRow: View {
 }
 
 /// A row over the hours in Catalog · Hours & booking: "Booking setup", "Ordering settings".
-struct BusinessHoursRow: View {
+struct BusinessHoursTabRow: View {
     let icon: PantopusIcon
     let title: String
     let identifier: String
