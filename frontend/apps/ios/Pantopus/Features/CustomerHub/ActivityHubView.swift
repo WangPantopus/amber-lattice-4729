@@ -150,6 +150,8 @@ struct ActivityHubView: View {
         .onChange(of: active.isQuiet) { _, quiet in
             if quiet { Task { await openOnOrdersIfOnlyPast() } }
         }
+        // An item opened beside Active: they are using it, so it stays when its last row goes.
+        .onChange(of: active.itemsOpen) { _, open in if open > 0 { chosen = true } }
     }
 
     private var signedInUserID: String? {

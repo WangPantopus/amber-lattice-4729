@@ -19,6 +19,18 @@ enum CustomerHubOpening {
     case quote(roomId: String)
 }
 
+/// What each row opened. A bill just paid leaves the rows, and its page stays open.
+@MainActor
+final class CustomerHubOpenings {
+    private var byRow: [String: CustomerHubOpening] = [:]
+
+    func opening(ofRow id: String, in viewModel: CustomerHubViewModel) -> CustomerHubOpening? {
+        guard let found = viewModel.opening(ofRow: id) else { return byRow[id] }
+        byRow[id] = found
+        return found
+    }
+}
+
 extension CustomerHubViewModel {
     /// Nil for a row that opens elsewhere, or nothing.
     func opening(ofRow id: String) -> CustomerHubOpening? {
@@ -40,10 +52,14 @@ extension CustomerHubViewModel {
 
 extension ListOfRowsView where DataSource == CustomerHubViewModel {
     /// Where there is no root to ask for its screens, the list stays as it is.
-    func opensItsItems(of viewModel: CustomerHubViewModel, beside openBeside: OpenBeside?) -> Self {
+    func opensItsItems(
+        of viewModel: CustomerHubViewModel,
+        beside openBeside: OpenBeside?,
+        keeping openings: CustomerHubOpenings
+    ) -> Self {
         guard let openBeside else { return self }
         return opensBeside { row in
-            guard let opening = viewModel.opening(ofRow: row.id) else { return nil }
+            guard let opening = openings.opening(ofRow: row.id, in: viewModel) else { return nil }
             let screen: AnyView? = switch opening {
             case let .order(id): openBeside(HubRoute.order(id: id))
             case let .request(id): openBeside(HubRoute.dispatchDetail(id: id, businessId: nil))
@@ -56,18 +72,20 @@ extension ListOfRowsView where DataSource == CustomerHubViewModel {
     }
 }
 
-/// Paid, accepted, picked up or moved in the opened item: its row follows, and the item stays open.
+/// Paid, accepted or picked up in the opened item: its row follows, and the item stays open. Only then are the rows read
+/// again: that starts over from the first page, so going from one item to the next leaves the list where it is. (A request
+/// and a booking tell the list themselves.)
 private struct MovesItsRow: ViewModifier {
     let viewModel: CustomerHubViewModel
     @Environment(\.besideList) private var besideList
 
     func body(content: Content) -> some View {
         content
-            .onBookingsChanged { besideList?.itemChanged() }
+            .onMoneyChanged { besideList?.itemChanged() }
             .onReceive(NotificationCenter.default.publisher(for: .quoteCardChanged)) { _ in besideList?.itemChanged() }
             .onReceive(NotificationCenter.default.publisher(for: .storefrontOrdersChanged)) { _ in besideList?.itemChanged() }
-            // Leaving an item reads the list again, as coming back to it does on a phone.
-            .onDisappear { Task { await viewModel.refresh() } }
+            .onAppear { viewModel.itemsOpen += 1 }
+            .onDisappear { viewModel.itemsOpen -= 1 }
     }
 }
 
@@ -77,6 +95,9 @@ private struct CustomerBookingBeside: View {
     let viewModel: CustomerHubViewModel
     @State private var token: String?
     @State private var problem: String?
+    /// The page tells its list on its first read too, when nothing has changed yet: that one isn't passed on.
+    @State private var isRead = false
+    @Environment(\.besideList) private var besideList
 
     var body: some View {
         ZStack {
@@ -85,6 +106,7 @@ private struct CustomerBookingBeside: View {
                     viewModel.onOpenScheduling($0)
                 }
                 .readableColumn()
+                .environment(\.besideList, afterFirstRead)
             } else if let problem {
                 EmptyState(
                     icon: .alertCircle,
@@ -99,6 +121,14 @@ private struct CustomerBookingBeside: View {
             }
         }
         .task { if token == nil { await read() } }
+    }
+
+    private var afterFirstRead: BesideList? {
+        besideList.map { list in
+            BesideList(close: list.close) {
+                if isRead { list.itemChanged() } else { isRead = true }
+            }
+        }
     }
 
     private func read() async {

@@ -86,6 +86,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     /// The receipt on screen.
     var paper: URL?
     var writing: BusinessReviewModel?
+    var itemsOpen = 0
 
     private var filter: CustomerHubFilter
     private(set) var items: [CustomerTransactionDTO] = []
@@ -142,8 +143,9 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         self.onOpenScheduling = onOpenScheduling
     }
 
-    /// The Active segment has nothing going on (it shows the hub's welcome instead).
+    /// The Active segment has nothing going on (it shows the hub's welcome instead), and no item is open beside it.
     var isQuiet: Bool {
+        if itemsOpen > 0 { return false }
         if case .empty = state { return true }
         if case let .loaded(sections, _) = state { return sections.allSatisfy(\.rows.isEmpty) }
         return false
