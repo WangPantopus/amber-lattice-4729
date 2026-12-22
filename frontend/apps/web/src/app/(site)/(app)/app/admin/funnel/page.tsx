@@ -55,7 +55,13 @@ function LadderHead({ first }: { first: string }) {
 
 /** The cards table's columns: a heading, what it means (the header's tooltip), and the cell. */
 const CARD_COLUMNS: { label: string; title: string; cell: (c: CardCounts) => string }[] = [
-  { label: 'Senders', title: 'People who sent at least one card', cell: (c) => num(c.senders) },
+  { label: 'Looked', title: 'Visitors who saw a public card page', cell: (c) => num(c.looked) },
+  { label: 'Wrote', title: 'Visitors who started writing on a card there', cell: (c) => num(c.wrote) },
+  { label: 'Sealed', title: 'Visitors who laid a written card on the table', cell: (c) => num(c.on_table) },
+  { label: 'No account', title: 'Cards made without an account (in Sent too)', cell: (c) => num(c.guest_sent) },
+  { label: 'Handed on', title: 'Visitors who shared or copied their card’s link', cell: (c) => num(c.handed_on) },
+  { label: 'Opened', title: 'Cards opened from a link or email without signing in (at most once a minute per card)', cell: (c) => num(c.opened) },
+  { label: 'Senders', title: 'People with an account who sent at least one card', cell: (c) => num(c.senders) },
   { label: 'Sent', title: 'Cards sent (not counting pass-ons)', cell: (c) => num(c.cards_sent) },
   { label: 'Per sender', title: 'Cards sent per sender', cell: (c) => num(c.cards_per_sender) },
   { label: 'To a person', title: 'Sent to someone on Pantopus', cell: (c) => num(c.by_via.person) },
