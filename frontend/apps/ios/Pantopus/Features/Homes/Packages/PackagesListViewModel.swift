@@ -226,24 +226,7 @@ public final class PackagesListViewModel: ListOfRowsDataSource {
             memberLookup: memberLookup
         )
         let packageId = pkg.id
-        return RowModel(
-            id: pkg.id,
-            title: projection.title,
-            subtitle: projection.subtitle,
-            template: .statusChip,
-            leading: .typeIcon(
-                projection.courier.icon,
-                background: projection.courier.background,
-                foreground: projection.courier.foreground
-            ),
-            trailing: .statusChip(
-                text: projection.chipText,
-                variant: projection.chipVariant
-            ),
-            onTap: { [onOpenPackage] in onOpenPackage(packageId) },
-            body: projection.body,
-            highlight: projection.highlight
-        )
+        return Self.rowModel(id: packageId, projection: projection) { [onOpenPackage] in onOpenPackage(packageId) }
     }
 
     /// Pure mapping from a package + viewer context to display strings.
@@ -436,6 +419,34 @@ public final class PackagesListViewModel: ListOfRowsDataSource {
         day.timeZone = TimeZone(secondsFromGMT: 0)
         day.dateFormat = "yyyy-MM-dd"
         return day.date(from: iso)
+    }
+}
+
+extension PackagesListViewModel {
+    /// A package's row, in the list and beside the form that logs one (`LogPackagePreview`).
+    static func rowModel(
+        id: String,
+        projection: PackageRowProjection,
+        onTap: @escaping @Sendable () -> Void
+    ) -> RowModel {
+        RowModel(
+            id: id,
+            title: projection.title,
+            subtitle: projection.subtitle,
+            template: .statusChip,
+            leading: .typeIcon(
+                projection.courier.icon,
+                background: projection.courier.background,
+                foreground: projection.courier.foreground
+            ),
+            trailing: .statusChip(
+                text: projection.chipText,
+                variant: projection.chipVariant
+            ),
+            onTap: onTap,
+            body: projection.body,
+            highlight: projection.highlight
+        )
     }
 }
 

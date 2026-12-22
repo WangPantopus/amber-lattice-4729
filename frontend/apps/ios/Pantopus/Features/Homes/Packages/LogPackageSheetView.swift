@@ -86,8 +86,11 @@ final class LogPackageViewModel {
 struct LogPackageSheetView: View {
     @State private var viewModel: LogPackageViewModel
     @FocusState private var focused: Field?
-    /// The page's width: two fields stand side by side on a big screen wide enough for them.
+    /// The page's width: on a big screen wide enough the package's row stands beside the form, in a narrower one two
+    /// fields stand side by side.
     @State private var width: CGFloat = 0
+    /// The Duo's fold where it runs down the page (held sideways): the form ends at it.
+    @State private var hinge: PlaceHinge?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let onClose: () -> Void
 
@@ -106,6 +109,56 @@ struct LogPackageSheetView: View {
     }
 
     var body: some View {
+        page
+            .background(Theme.Color.appBg.ignoresSafeArea())
+            .navigationTitle("Log a package")
+            .navigationBarTitleDisplayMode(.inline)
+            // Cancel is this form's way out; the stack's own Back beside it
+            // would be a second one.
+            .navigationBarBackButtonHidden(true)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel", action: onClose)
+                        .accessibilityIdentifier("logPackage_cancel")
+                }
+            }
+    }
+
+    /// The form, with the package's row beside it where the window holds both.
+    @ViewBuilder private var page: some View {
+        // Picked by device, which a fold doesn't change.
+        if WideLayout.mayBeBigScreen {
+            let layout = layout
+            HStack(spacing: Spacing.s0) {
+                form
+                    .frame(width: layout.preview > 0 ? layout.step : nil)
+                    .frame(maxWidth: .infinity)
+                if layout.preview > 0 {
+                    LivePreviewColumn(layout: layout, identifier: "logPackageLivePreview") {
+                        AnyView(LogPackagePreview(viewModel: viewModel))
+                    }
+                }
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .readsPlaceHinge($hinge)
+            // The two take the screen's whole width, not the reading column's.
+            .readableColumnWidens(from: isWideAllowed ? WizardWideLayout.minimumScreenWidth : .infinity)
+        } else {
+            form
+        }
+    }
+
+    private var isWideAllowed: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+    }
+
+    /// The form's width and the row's, as in every form with a preview (`FormShell.livePreview`).
+    private var layout: WizardWideLayout {
+        WizardWideLayout(width: isWideAllowed ? width : 0, hinge: hinge, hasRail: false, hasPreview: true)
+    }
+
+    private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 Text("Track an incoming delivery so the household can see what's arriving and where to leave it.")
@@ -169,26 +222,13 @@ struct LogPackageSheetView: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s10)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .background(Theme.Color.appBg.ignoresSafeArea())
-        .navigationTitle("Log a package")
-        .navigationBarTitleDisplayMode(.inline)
-        // Cancel is this form's way out; the stack's own Back beside it
-        // would be a second one.
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Cancel", action: onClose)
-                    .accessibilityIdentifier("logPackage_cancel")
-            }
-        }
         .accessibilityIdentifier("logPackageSheet")
     }
 
-    /// Two fields side by side where the page is wide enough on a big screen, else one under the other. The fields keep
-    /// what is typed when the layout changes.
+    /// Two fields side by side where the page is wide enough on a big screen and has no row beside the form, else one
+    /// under the other. The fields keep what is typed when the layout changes.
     private func pair(@ViewBuilder _ fields: () -> some View) -> some View {
-        let across = WideLayout.isBigScreen && width >= 600 && !dynamicTypeSize.isAccessibilitySize
+        let across = isWideAllowed && width >= 600 && layout.preview == 0
         let layout = across
             ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s4))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s4))
