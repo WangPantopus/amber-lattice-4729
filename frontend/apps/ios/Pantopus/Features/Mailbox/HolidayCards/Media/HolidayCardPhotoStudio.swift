@@ -81,7 +81,7 @@ struct HolidayCardPhotoStudio: View {
                 WideColumns {
                     card(width: shownCardWidth)
                         .padding(.top, Spacing.s2)
-                        .frame(maxWidth: .infinity)
+                        .frame(minWidth: 0, maxWidth: .infinity)
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardColumn = $0 }
                         .placeColumn(.leading, order: 0)
                     VStack(spacing: Spacing.s5) {
@@ -113,9 +113,9 @@ struct HolidayCardPhotoStudio: View {
                 // split): on the larger side of the fold, not across it. Two columns already sit either side of it.
                 .padding(.leading, foldInsets.leading)
                 .padding(.trailing, foldInsets.trailing)
-                .readsActiveFold($fold)
             }
         }
+        .readsActiveFold($fold)
         .scrollDismissesKeyboard(.interactively)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         // Turned or resized into a card of another size: the crop keeps showing the same part of the photo.

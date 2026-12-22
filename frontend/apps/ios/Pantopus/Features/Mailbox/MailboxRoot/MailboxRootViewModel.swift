@@ -265,6 +265,9 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// How far the Mailbox is scrolled, for the Mailbox a new layout draws
     /// (folding, unfolding or turning the open Duo). Not drawn from here.
     @ObservationIgnored var keptScrollOffset: CGFloat = 0
+    /// The mail from the first piece in view on, when the person last scrolled there, for a layout with other columns.
+    /// The next one has the place of a piece that has left the list since.
+    @ObservationIgnored var keptPieceIds: [String] = []
 
     /// The vacation hold in effect or coming (the banner on the Mailbox).
     private(set) var vacationHold: DrawerListResponse.MailVacationHold?
@@ -339,6 +342,11 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// The Home drawer is a closed box: every Home here waits for proof.
     var showsClosedHome: Bool {
         selectedDrawer == .home && !homes.isEmpty && homes.allSatisfy { !$0.isOpen }
+    }
+
+    /// The Home whose proof the closed box asks for, while it stands where the mail would be.
+    var closedHome: DrawerListResponse.MailboxHome? {
+        isLive && !showsSent && showsClosedHome ? homesWaitingForProof.first : nil
     }
 
     public var mailTabs: [MailboxTab] {
