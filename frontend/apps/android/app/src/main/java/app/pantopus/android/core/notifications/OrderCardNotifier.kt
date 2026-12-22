@@ -82,9 +82,11 @@ class OrderCardNotifier
             }
         }
 
-        /** The app is open again: cards put up before are followed again, and catch up. */
+        /** The app is open again: cards put up before are followed again, and catch up. One that had its last word goes. */
         fun resume() {
-            active().filter { it.isOngoing && it.tag?.startsWith(TAG) == true }.forEach { register(it.tag.removePrefix(TAG)) }
+            active().filter { it.tag?.startsWith(TAG) == true }.forEach {
+                if (it.isOngoing) register(it.tag.removePrefix(TAG)) else manager.cancel(it.tag, it.id)
+            }
         }
 
         /** Sign-out: nothing of the last account's stays on the phone. */

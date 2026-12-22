@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.notifications.LiveCardDto
 import app.pantopus.android.data.api.models.notifications.LiveCardKind
 import app.pantopus.android.data.api.models.notifications.LiveCardStateDto
 import app.pantopus.android.data.auth.TokenStorage
+import app.pantopus.android.data.chats.ActiveChatThread
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -24,6 +25,7 @@ class LiveCards
         private val tasks: GigActiveNotifierImpl,
         private val link: LiveCardLink,
         private val tokens: TokenStorage,
+        private val screen: ActiveChatThread,
         moshi: Moshi,
     ) {
         private val states = moshi.adapter(LiveCardStateDto::class.java)
@@ -34,11 +36,14 @@ class LiveCards
             // One can arrive after a sign-out or an account change, when it was already on its way.
             val mine = runCatching { runBlocking { tokens.userId() } }.getOrNull()
             if (mine == null || !mine.equals(data["recipient_user_id"], ignoreCase = true)) return
+            val over = data["event"] == "end"
             val state =
                 runCatching { data["state"]?.let(states::fromJson) }
                     .onFailure { Timber.w(it, "Unreadable live card") }
                     .getOrNull()
-            val card = LiveCardDto(over = data["event"] == "end", staleAt = data["stale_at"], state = state)
+                    // The last word, while the app is open and says it itself: the card just goes.
+                    .takeUnless { over && screen.isForeground }
+            val card = LiveCardDto(over = over, staleAt = data["stale_at"], state = state)
             val at = data["at"]?.toLongOrNull()
             when (data["kind"]) {
                 LiveCardKind.ORDER.key -> orders.receive(subject, card, at)
