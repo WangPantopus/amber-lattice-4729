@@ -4,7 +4,8 @@
 //
 //  The screen of front and back together (`MomentsStudioFrontBack.swift`): the big picture, the small one inside it,
 //  the shutter, swap and close. Full screen on a phone; on a wide screen (an iPad window, the open Duo held sideways)
-//  the shot is framed on the left with the controls on the right, as the Studio's camera is.
+//  the shot is framed on the left with the controls on the right, as the Studio's camera is; on the Duo standing on a
+//  table it is framed on the half that stands, with the controls on the flat one.
 //
 
 import AVFoundation
@@ -35,10 +36,14 @@ struct MomentsFrontBackScreen: View {
     var body: some View {
         GeometryReader { geo in
             // On a wide screen (an iPad window, the open Duo held sideways) the shot is framed in the Moment's tall shape
-            // on the left half with the controls on the right, as the camera's is; elsewhere it fills the screen.
+            // on the left half with the controls on the right, as the camera's is; standing on a table, on the half that
+            // stands (`tableFrame`); elsewhere it fills the screen.
             let wide = duo.pose.isWide
-            let frame = wide ? duo.leftCard : CGRect(origin: .zero, size: geo.size)
-            let inset = wide ? MomentsFrontBack.smallFrame(inFrame: frame.width) : MomentsFrontBack.smallFrame(safeTop: safe.top)
+            let framed = wide ? duo.leftCard : duo.tableFrame
+            let frame = framed ?? CGRect(origin: .zero, size: geo.size)
+            let inset = framed == nil
+                ? MomentsFrontBack.smallFrame(safeTop: safe.top)
+                : MomentsFrontBack.smallFrame(inFrame: frame.width)
             ZStack(alignment: .topLeading) {
                 Color.black
                 ZStack {
@@ -53,8 +58,8 @@ struct MomentsFrontBackScreen: View {
                 .frame(width: frame.width, height: frame.height)
                 .clipShape(RoundedRectangle(cornerRadius: wide ? 28 : 0, style: .continuous))
                 .offset(x: frame.minX, y: frame.minY)
-                if wide {
-                    wideControls(shot: frame.size, inset: inset)
+                if framed != nil {
+                    halfControls(in: wide ? duo.card : duo.flatHalf, shot: frame.size, inset: inset)
                 } else {
                     controls(screen: geo.size, inset: inset)
                         .padding(.top, safe.top)
@@ -123,10 +128,10 @@ struct MomentsFrontBackScreen: View {
         }
     }
 
-    /// A wide screen: the right half, in the places the camera's own controls have there (board O7), over plain black.
-    private func wideControls(shot: CGSize, inset: CGRect) -> some View {
-        let column = duo.card
-        return VStack(spacing: 0) {
+    /// The half without the picture, over plain black: a wide screen's right half, in the places the camera's own controls
+    /// have there (board O7), or the flat half on a table, the shutter and the swap as near each other as on the right one.
+    private func halfControls(in column: CGRect, shot: CGSize, inset: CGRect) -> some View {
+        VStack(spacing: 0) {
             HStack {
                 close(fill: Color.white.opacity(0.14))
                 Spacer(minLength: 0)
@@ -143,6 +148,7 @@ struct MomentsFrontBackScreen: View {
                     .frame(width: 50)
             }
             .padding(.horizontal, 30)
+            .frame(maxWidth: duo.pose.isWide ? .infinity : 420)
             title
                 .padding(.top, Spacing.s6)
             if ready == false, !MomentsFrontBackStandIn.isOn {
