@@ -111,7 +111,7 @@ struct MomentsViewer: View {
     }
 
     var body: some View {
-        menuDialogs(on: layout, active: !isCard)
+        menuDialogs(on: layout.modifier(MomentsViewerSheets(model: model)), active: !isCard)
             // A card's black and shadow are a plain card behind it (not the playing picture's), and move with it.
             .background {
                 if isCard {

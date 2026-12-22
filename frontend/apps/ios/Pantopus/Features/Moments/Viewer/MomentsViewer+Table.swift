@@ -176,13 +176,23 @@ extension MomentsViewer {
                     .opacity(session.showsReactions ? 0 : 1)
                     .allowsHitTesting(!session.showsReactions)
                     .accessibilityHidden(session.showsReactions)
-                tableUpNext
-                    .padding(.top, 30)
+                // The Moment waits for its answer, so who is next waits too: the two don't both fit.
+                if model.keepWaits {
+                    MomentKeepCard(model: model)
+                        .padding(.horizontal, Spacing.s5)
+                        .padding(.top, Spacing.s5)
+                } else {
+                    tableUpNext
+                        .padding(.top, 30)
+                }
                 Spacer(minLength: 0)
                 if let toast = model.toast {
                     MomentsToastView(toast: toast) { model.runToastAction() }
                         .padding(.bottom, Spacing.s3)
                         .transition(.opacity)
+                } else {
+                    MomentsTableChips(model: model)
+                        .padding(.bottom, Spacing.s3)
                 }
                 Color.clear.frame(height: 23 + 48)
             }

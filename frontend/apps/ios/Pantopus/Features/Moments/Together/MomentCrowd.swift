@@ -95,7 +95,6 @@ final class MomentCrowdStore {
 /// In the viewer's chip row: "Seen from 4 phones" when others caught the same scene.
 struct MomentCrowdChip: View {
     let model: MomentsViewerModel
-    @State private var prompt = MomentCrowdPrompt.shared
 
     var body: some View {
         Group { chip }
@@ -107,7 +106,7 @@ struct MomentCrowdChip: View {
 
     @ViewBuilder private var chip: some View {
         if let moment = model.moment, let scene = MomentCrowdStore.shared.scene(for: moment) {
-            Button { prompt.scenes[ObjectIdentifier(model)] = moment.id } label: {
+            Button { model.over = .crowd(moment.id) } label: {
                 HStack(spacing: 6) {
                     Icon(.users, size: 15, strokeWidth: 2.2, color: .white)
                     Text("Seen from \(scene.moments.count) phones")
@@ -124,34 +123,12 @@ struct MomentCrowdChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the scene from every phone")
             .accessibilityIdentifier("moments.viewer.crowd")
-            .sheet(item: Binding(
-                get: { prompt.scenes[ObjectIdentifier(model)].map(CrowdOpen.init) },
-                set: { prompt.scenes[ObjectIdentifier(model)] = $0?.id }
-            )) { opened in
-                MomentCrowdView(id: opened.id)
-                    .presentationSizingPageOnIPad()
-                    .presentationDragIndicator(.visible)
-            }
         }
     }
 }
 
 struct CrowdOpen: Identifiable, Equatable {
     let id: String
-}
-
-/// The Moment whose scene is open, by the viewer it is open over, which holds still meanwhile: more than one only with
-/// several windows. Not the chip's own: a fold or a turn draws the chip anew, and the scene closed. It goes with its
-/// Moment, or with the viewer (`MomentTogetherSheets.left`).
-@Observable
-@MainActor
-final class MomentCrowdPrompt {
-    static let shared = MomentCrowdPrompt()
-    var scenes: [ObjectIdentifier: String] = [:]
-
-    func close(over model: MomentsViewerModel) {
-        if scenes[ObjectIdentifier(model)] != nil { scenes[ObjectIdentifier(model)] = nil }
-    }
 }
 
 /// The scene from every phone: one picture at a time, one slider around it.
@@ -280,12 +257,5 @@ extension MomentCrowdView {
         } else {
             words.padding(Spacing.s2).accessibilityHidden(true)
         }
-    }
-}
-
-extension MomentsViewerModel {
-    /// The viewer holds still while the scene is open over it. With the switch off its chip isn't drawn, nor its sheet.
-    var crowdOpen: Bool {
-        PulseReinventedFlags.shared.isOn && MomentCrowdPrompt.shared.scenes[ObjectIdentifier(self)] != nil
     }
 }

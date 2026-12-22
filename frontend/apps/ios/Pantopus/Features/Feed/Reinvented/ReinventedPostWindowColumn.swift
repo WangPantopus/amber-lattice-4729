@@ -77,6 +77,8 @@ struct ReinventedPostWindowColumn: View {
         }
         if replies?.momentId == moment.id { return }
         let next = UnsentReplies.shared.replies(toMoment: moment.id, by: session.writer)
+        // A model that waited with a draft still has the count its Moment answered then.
+        next.answered = moment.together.replies?.count
         replies = next
         await next.load()
     }
