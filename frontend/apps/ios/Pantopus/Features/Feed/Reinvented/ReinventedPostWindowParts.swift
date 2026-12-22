@@ -51,6 +51,11 @@ extension ReinventedPostWindowModel {
     func momentMakesWay() {
         if watching != nil { close() }
     }
+
+    /// One's own kept Moment, from My Atlas: in the window as anybody else's, or in a sheet on the phone's shape.
+    func open(own moment: MomentDTO, in atlas: ReinventedAtlasModel, orIn sheet: Binding<MomentDTO?>) {
+        if !open(kept: moment, in: atlas) { sheet.wrappedValue = moment }
+    }
 }
 
 /// The window's rounded frame, shadow, the top bar's handle over it, and its name for VoiceOver and the tools.
@@ -142,6 +147,25 @@ extension ReinventedPostWindowHost {
             beside: beside,
             column: beside ? 0 : below
         )
+    }
+
+    /// A kept Moment: anybody else's, or one's own from My Atlas.
+    @ViewBuilder
+    func keptCard(_ moment: MomentDTO) -> some View {
+        if let atlas = model.atlas {
+            ReinventedAtlasItem(moment: moment, model: atlas, inWindow: true, laid: keptLayout) {
+                // Deleted once another was opened from the list beside it: that one stays.
+                if model.kept?.id == moment.id { model.close() }
+            }
+        } else {
+            ReinventedKeptItem(
+                moment: moment,
+                onClose: { model.close() },
+                onAuthor: keptAuthor(moment),
+                inWindow: true,
+                laid: keptLayout
+            )
+        }
     }
 
     /// A kept Moment's name in the window: the window closes and the profile opens on the Pulse tab's stack, as a post's

@@ -297,6 +297,11 @@ extension ReinventedMapModel {
     var searched: ReinventedSearchedPlace {
         inWindow.searched
     }
+
+    /// What this window's map was asked (`ReinventedMapAsk`).
+    var ask: ReinventedMapAsk {
+        inWindow.living.ask
+    }
 }
 
 /// Tells the map which app window it is in, and opens the composer in the window Post was chosen in.

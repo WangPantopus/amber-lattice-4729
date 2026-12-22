@@ -171,8 +171,8 @@ struct ReinventedPinGroup: Identifiable, Equatable {
 
     /// The pin in the group that matches what the map was asked, if any (I-M5): a group is lit by any of its pins.
     /// Judged by its lead alone, a group holding the match was dimmed with everything that didn't match.
-    @MainActor var litAs: String? {
-        count > 1 ? members.first { ReinventedMapAsk.shared.words($0.id) != nil }?.id : nil
+    @MainActor func litAs(_ asked: ReinventedMapAsk) -> String? {
+        count > 1 ? members.first { asked.words($0.id) != nil }?.id : nil
     }
 
     private struct GridCell: Hashable {
@@ -487,12 +487,12 @@ struct ReinventedPinCount: View {
 extension ReinventedMapPin {
     /// A group's lead, lit by any pin of the group (`ReinventedPinGroup.litAs`).
     @MainActor
-    init(lead group: ReinventedPinGroup, focused: Bool, pictures: Bool) {
+    init(lead group: ReinventedPinGroup, asked: ReinventedMapAsk, focused: Bool, pictures: Bool) {
         self.init(
             item: group.lead,
             focused: focused,
             pictures: pictures,
-            litAs: group.litAs,
+            litAs: group.litAs(asked),
             clustered: group.count > 1,
             showElevation: group.closeZoom
         )

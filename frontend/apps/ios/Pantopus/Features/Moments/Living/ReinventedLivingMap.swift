@@ -128,6 +128,9 @@ final class ReinventedLivingMap {
     /// Live beams in the box, where the map holds every Moment still live: Live and All time (the default since 2026-12-03).
     private(set) var beams: [ReinventedBeamDTO] = []
 
+    /// What this map was asked, and the pins it lit.
+    let ask = ReinventedMapAsk()
+
     /// The box and the time of the map's last answer (Ask the map asks for that box).
     @ObservationIgnored private(set) var region: MKCoordinateRegion?
     @ObservationIgnored private(set) var time = ReinventedMapModel.defaultTime
@@ -151,6 +154,7 @@ final class ReinventedLivingMap {
     }
 
     private func clear() {
+        ask.clear()
         beamsRead?.cancel()
         floats = false
         sun = nil
@@ -162,7 +166,7 @@ final class ReinventedLivingMap {
 
     /// The map's answer came (a 200): what it says about floating (`on`), the sun over the box's middle, and the beams.
     func answered(floats on: Bool, region: MKCoordinateRegion, time: String) {
-        if time != self.time { ReinventedMapAsk.shared.timeChanged(on: self) }
+        if time != self.time { ask.clear() }
         self.region = region
         self.time = time
         if floats != on { floats = on }

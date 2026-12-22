@@ -282,7 +282,8 @@ struct ReinventedAtlasView: View {
                         .padding(5)
                 }
                 .contentShape(Rectangle())
-                .reinventedKeyRing(keys, row: moment.id, cornerRadius: 10)
+                .modifier(ReinventedOpenTrait())
+                .reinventedKeyRing(keys, row: moment.id, shows: "moment-\(moment.id)", cornerRadius: 10)
                 .pointerLift(cornerRadius: 10)
         }
         .buttonStyle(.plain)
@@ -335,6 +336,10 @@ struct ReinventedAtlasPicture: View {
 struct ReinventedAtlasItem: View {
     let moment: MomentDTO
     let model: ReinventedAtlasModel
+    /// In the window over the map, where anybody else's kept Moment opens too, laid out as theirs (`ReinventedKeptWindow`);
+    /// else in a sheet.
+    var inWindow = false
+    var laid: ReinventedPostWindowHost.Layout?
     let onClose: () -> Void
     @State private var asking = false
     @State private var busy = false
@@ -343,57 +348,73 @@ struct ReinventedAtlasItem: View {
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The picture's width beside the details: what a phone-wide column for them leaves of the sheet (the open Duo's, a page
-    /// sheet on an iPad). nil on phones, in a narrower sheet, and at accessibility text sizes: the picture is on top.
-    private var besideWidth: CGFloat? {
-        guard WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize else { return nil }
-        let room = width - 2 * Spacing.s4 - WideLayout.gap - WideLayout.minimumColumn
-        // A text card holds its words in so many lines: beside the details only where it is as wide as on a phone.
-        let narrowest = moment.kind == .text ? Self.narrowestCard : Self.narrowestPicture
-        return room >= narrowest ? min(room, (width - 2 * Spacing.s4 - WideLayout.gap) / 2) : nil
+    var body: some View {
+        Group {
+            if inWindow { ReinventedKeptWindow(moment: moment, laid: laid) { details } } else { card }
+        }
+        .background(Theme.Color.appBg)
+        .accessibilityIdentifier("reinventedAtlas.item")
     }
 
-    private static let narrowestPicture: CGFloat = 220
-    private static let narrowestCard: CGFloat = 340
-
-    var body: some View {
-        let beside = besideWidth
+    private var card: some View {
+        let beside = ReinventedKeptPicture.size(of: moment, inPage: width, textSize: dynamicTypeSize)
         // One tree either way, so a fold keeps "Delete for good" where it was.
         let layout = beside == nil
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s3))
             : AnyLayout(HStackLayout(alignment: .top, spacing: WideLayout.gap))
-        layout {
-            ReinventedAtlasPicture(moment: moment, large: true)
-                .frame(minWidth: beside, maxWidth: beside ?? .infinity)
-                .frame(height: beside == nil ? 300 : 420)
+        return layout {
+            picture(beside: beside)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .layoutPriority(1)
             details
         }
         .padding(Spacing.s4)
         .frame(maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
-        .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { width = $0 } }
-        .accessibilityIdentifier("reinventedAtlas.item")
+    }
+
+    /// Whole on a big screen, where it gives way to the details in a low window; on a phone as it was.
+    @ViewBuilder
+    private func picture(beside: CGSize?) -> some View {
+        if WideLayout.isBigScreen {
+            let height = beside?.height ?? ReinventedKeptPicture.height(across: width)
+            ReinventedKeptPicture(moment: moment)
+                .frame(minWidth: beside?.width, maxWidth: beside?.width ?? .infinity)
+                .frame(minHeight: 200, idealHeight: height, maxHeight: height)
+        } else {
+            ReinventedAtlasPicture(moment: moment, large: true)
+                .frame(maxWidth: .infinity)
+                .frame(height: 300)
+        }
     }
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
+        // On a phone the card doesn't scroll: a long caption is cut there, as it was, and leaves the buttons their room.
+        let whole = WideLayout.isBigScreen
+        return VStack(alignment: .leading, spacing: Spacing.s3) {
             Text(ReinventedAtlasModel.dayWords(moment.createdAtDate))
                 .pulseFont(17, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: whole)
             Text([ReinventedAtlasModel.timeWords(moment.createdAtDate), moment.placeLabel].filter { !$0.isEmpty }.joined(separator: " · "))
                 .pulseFont(14)
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: whole)
             if let caption = moment.caption, !caption.isEmpty {
-                Text(caption).pulseFont(15).foregroundStyle(Theme.Color.appText)
+                Text(caption)
+                    .pulseFont(15)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: whole)
             }
             Text("Only you see your Atlas.")
                 .pulseFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: whole)
             if let error {
                 Text(error)
                     .pulseFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: whole)
                     .accessibilityIdentifier("reinventedAtlas.error")
             }
             Spacer(minLength: 0)

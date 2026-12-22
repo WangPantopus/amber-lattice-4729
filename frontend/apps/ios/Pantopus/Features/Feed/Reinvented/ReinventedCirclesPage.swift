@@ -38,7 +38,6 @@ struct ReinventedCirclesPage: View {
         } placeholder: {
             BesideListNote(
                 icon: .users,
-                title: "Your circles",
                 line: "Pick a circle to see who's in it and read its magazine.",
                 identifier: "reinventedCircles.besidePlaceholder"
             )
