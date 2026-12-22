@@ -1306,6 +1306,25 @@ function listedSpelling(category, listed) {
 }
 
 /**
+ * The home a person endorses for: the first active home they're verified at. Endorsing, "mine" and taking back all ask
+ * here, so what one of them saves the others find, whatever other homes the person has.
+ *   first      that home, even where they're a guest: endorsing refuses a guest there.
+ *   household  the first where they aren't a guest, for "mine" and taking back: the same home for anyone who may
+ *              endorse, and never one whose endorsements a guest's access would show or remove.
+ */
+async function getEndorserHome(userId) {
+  const { data, error } = await supabaseAdmin
+    .from('HomeOccupancy')
+    .select('home_id, role, role_base, verified_at')
+    .eq('user_id', userId)
+    .eq('is_active', true)
+    .eq('verification_status', 'verified')
+    .order('created_at', { ascending: true });
+  const homes = data || [];
+  return { first: homes[0], household: homes.find((occ) => resolveHomeRole(occ) !== 'guest'), error };
+}
+
+/**
  * GET /:businessId/endorsements
  *
  * Returns endorsement count and breakdown by category for a business.
@@ -1402,7 +1421,7 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
     let occupancy;
     let occErr;
     try {
-      const [userRead, membership, seat, occupancyRead] = await Promise.all([
+      const [userRead, membership, seat, endorserHome] = await Promise.all([
         supabaseAdmin
           .from('User')
           .select('id, account_type')
@@ -1411,19 +1430,11 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
           .maybeSingle(),
         getActiveMembership(businessId, userId, { throwOnError: true }),
         getSeatForUser(businessId, userId),
-        supabaseAdmin
-          .from('HomeOccupancy')
-          .select('home_id, role_base, verified_at')
-          .eq('user_id', userId)
-          .eq('is_active', true)
-          .eq('verification_status', 'verified')
-          .order('created_at', { ascending: true })
-          .limit(1)
-          .maybeSingle(),
+        getEndorserHome(userId),
       ]);
       businessUser = userRead.data;
       onTeam = Boolean(membership || seat);
-      ({ data: occupancy, error: occErr } = occupancyRead);
+      ({ first: occupancy, error: occErr } = endorserHome);
     } catch (readErr) {
       logger.warn('create endorsement: team check unavailable', { error: readErr.message });
       return res.status(503).json({ error: 'Could not check this endorsement right now. Please try again.' });
@@ -1524,17 +1535,11 @@ router.delete('/:businessId/endorsements/:category', verifyToken, async (req, re
     const { businessId, category } = req.params;
     const userId = req.user.id;
 
-    // Find the endorser's home: the first one they are part of the household of. A guest or service provider
-    // there doesn't speak for the household, so their access never removes its endorsement.
-    const { data: occupancies } = await supabaseAdmin
-      .from('HomeOccupancy')
-      .select('home_id, role, role_base')
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .order('created_at', { ascending: true });
-    const occupancy = (occupancies || []).find((occ) => !NON_RESIDENT_ROLES.has(resolveHomeRole(occ)));
+    // The home they endorse for. A guest or service provider there doesn't speak for the household, so their access
+    // never removes its endorsement.
+    const { household: occupancy } = await getEndorserHome(userId);
 
-    if (!occupancy) {
+    if (!occupancy || NON_RESIDENT_ROLES.has(resolveHomeRole(occupancy))) {
       return res.status(404).json({ error: 'No active home found' });
     }
 
@@ -1586,14 +1591,7 @@ router.get('/:businessId/endorsements/mine', verifyToken, async (req, res) => {
     const { businessId } = req.params;
     const userId = req.user.id;
 
-    const { data: occupancy } = await supabaseAdmin
-      .from('HomeOccupancy')
-      .select('home_id')
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
+    const { household: occupancy } = await getEndorserHome(userId);
 
     if (!occupancy) {
       return res.json({ endorsed_categories: [] });
