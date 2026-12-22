@@ -73,11 +73,12 @@ struct AddHouseholdTaskPreview: View {
 }
 
 /// The household around the task in the form, as the form read it.
+@MainActor
 struct HouseholdTaskSurroundings {
     /// The open tasks in the list's order, from the read that allows adding one. None for an edit, which reads only its
     /// own task.
     var openTasks: [HomeTaskDTO] = [] {
-        didSet { dueDates = openTasks.map { $0.dueAt.flatMap(HouseholdTasksListViewModel.parseDate) } }
+        didSet { dueDates = openTasks.map { $0.dueAt.flatMap { HouseholdTasksListViewModel.parseDate($0) } } }
     }
 
     /// When each of them is due, read once rather than at every letter typed.

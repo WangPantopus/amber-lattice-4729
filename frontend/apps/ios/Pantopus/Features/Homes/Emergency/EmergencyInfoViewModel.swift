@@ -106,11 +106,11 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
     var homeSubtitle: String?
 
     var topBarAction: TopBarAction? {
-        guard emergencies?.isEmpty == false || isClosingShareList else { return nil }
+        guard emergencies?.isEmpty == false else { return nil }
         return TopBarAction(
             icon: .share,
             accessibilityLabel: "Share emergency info",
-            dialogs: shareList
+            dialogs: shareList(of: { [weak self] in self?.shareText }, close: { [weak self] in self?.shareText = nil })
         ) { [weak self] in
             Task { @MainActor in
                 self?.shareText = self?.shareSummaryText()
@@ -118,27 +118,30 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
         }
     }
 
-    /// The share list on an iPad, pointing at the Share button; nil where `EmergencyInfoView` opens it as a sheet.
-    private var shareList: (@MainActor @Sendable () -> AnyView)? {
+    /// The share list of what `shared` gives on an iPad, pointing at the button it is drawn behind and gone with it; nil
+    /// where `EmergencyInfoView` opens it as a sheet.
+    private func shareList(
+        of shared: @escaping @MainActor @Sendable () -> (some Sendable)?,
+        close: @escaping @MainActor @Sendable () -> Void
+    ) -> (@MainActor @Sendable () -> AnyView)? {
         guard WideLayout.isPad else { return nil }
-        return { [weak self] in
+        return {
             // Read here, so the button is drawn again once there is something to share.
-            let text = self?.shareText
+            let item = shared()
             return AnyView(Color.clear.systemShareSheet(isPresented: Binding(
-                get: { self?.shareText != nil },
-                set: { if !$0 { self?.shareText = nil } }
-            )) { text.map { [$0] } ?? [] })
+                get: { shared() != nil },
+                set: { if !$0 { close() } }
+            )) { item.map { [$0] } ?? [] })
         }
     }
 
     /// What the top-bar share action shares, while its share list is open.
     var shareText: String?
-    /// On an iPad, the rows went while the share list was open: its Share button stays until the next read, because only
-    /// the button it points at can close it.
-    private var isClosingShareList = false
     /// Set by the banner's "Print card" CTA; `EmergencyInfoView` observes
-    /// this to render + present the emergency-card PDF, then clears it.
+    /// this to render the emergency-card PDF, then clears it.
     var printRequested = false
+    /// The card "Print card" made, while its share list is open.
+    var printedCard: URL?
 
     /// Phone number the user just asked to dial — either the standing
     /// "Emergency? Call 911" banner or a stored contact's tap-to-dial
@@ -233,7 +236,8 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
                 label: "Print card",
                 icon: .printer,
                 accessibilityLabel: "Print emergency card",
-                tint: .home
+                tint: .home,
+                dialogs: shareList(of: { [weak self] in self?.printedCard }, close: { [weak self] in self?.printedCard = nil })
             ) { [weak self] in
                 Task { @MainActor in
                     self?.printRequested = true
@@ -325,10 +329,10 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
         state = .loading
     }
 
-    /// Takes the rows away, and the share list with them.
+    /// Takes the rows away, and what is shared of them.
     private func clearRows() {
-        isClosingShareList = WideLayout.isPad && shareText != nil
         shareText = nil
+        printedCard = nil
         emergencies = nil
     }
 
@@ -344,7 +348,6 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
                 HomesEndpoints.emergencies(homeId: homeId)
             )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
-            isClosingShareList = false
             emergencies = response.emergencies
             canManage = response.canManage == true
             rebuildState()
