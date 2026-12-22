@@ -15,11 +15,21 @@ public struct ContentDetailTopBarAction: Sendable {
     public let accessibilityLabel: String
     public let text: String?
     public let handler: @Sendable () -> Void
+    /// The dialogs this button opens, on a clear view drawn behind it: on a big screen a dialog is a bubble pointing at
+    /// the view it is attached to. Nil draws nothing.
+    public let dialogs: (@MainActor () -> AnyView)?
 
-    public init(icon: PantopusIcon, accessibilityLabel: String, text: String? = nil, handler: @escaping @Sendable () -> Void) {
+    public init(
+        icon: PantopusIcon,
+        accessibilityLabel: String,
+        text: String? = nil,
+        dialogs: (@MainActor () -> AnyView)? = nil,
+        handler: @escaping @Sendable () -> Void
+    ) {
         self.icon = icon
         self.accessibilityLabel = accessibilityLabel
         self.text = text
+        self.dialogs = dialogs
         self.handler = handler
     }
 }
@@ -317,6 +327,7 @@ public struct ContentDetailTopBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(secondaryAction.accessibilityLabel)
+                .background { secondaryAction.dialogs?() }
             }
             if let action {
                 Button(action: action.handler) {
@@ -326,6 +337,7 @@ public struct ContentDetailTopBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(action.accessibilityLabel)
+                .background { action.dialogs?() }
             } else {
                 Spacer().frame(width: 44, height: 44)
             }
@@ -401,6 +413,7 @@ public struct ContentDetailTopBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(action.accessibilityLabel)
+        .background { action.dialogs?() }
     }
 }
 
