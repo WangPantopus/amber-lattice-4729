@@ -130,6 +130,9 @@ jobs:
     runs-on: ubuntu-24.04
     # GitHub ends a job after six hours. The whole country took four on December 22, without the address checks.
     timeout-minutes: 350
+    # The address registry's settings (PROPERTY_INDEX_*) are in this environment, which only master may use. A rehearsal on
+    # another branch runs without it, so without address checks and permit pins.
+    environment: ${{ github.ref == 'refs/heads/master' && 'property-index' || '' }}
     env:
       # Only master publishes: staging and production servers follow the same bucket.
       BUSINESS_CATALOG_BUCKET: ${{ github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || inputs.publish) && vars.BUSINESS_CATALOG_BUCKET || '' }}
@@ -140,7 +143,8 @@ jobs:
       # Florida's public SFTP login (dos.fl.gov publishes it); read only once the source's terms are cleared.
       FL_SUNBIZ_SFTP_USER: ${{ secrets.FL_SUNBIZ_SFTP_USER }}
       FL_SUNBIZ_SFTP_PASSWORD: ${{ secrets.FL_SUNBIZ_SFTP_PASSWORD }}
-      # Optional compact Address Registry Parquet for build-time NAD validation (Step 4); skips cleanly if unset.
+      # The compact Address Registry Parquet for build-time NAD validation (Step 4), which the Address Registry workflow
+      # writes; a state without its file is skipped cleanly.
       PROPERTY_INDEX_BUCKET: ${{ vars.PROPERTY_INDEX_BUCKET }}
       PROPERTY_INDEX_REGION: ${{ vars.PROPERTY_INDEX_REGION }}
       PROPERTY_INDEX_AWS_ACCESS_KEY_ID: ${{ secrets.PROPERTY_INDEX_AWS_ACCESS_KEY_ID }}
