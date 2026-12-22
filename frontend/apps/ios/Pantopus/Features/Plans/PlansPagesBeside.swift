@@ -75,7 +75,8 @@ final class PlansPagesBeside {
         let ofPlan = stack.filter { $0.plan == plan }
         let before = again ? nil : ofPlan.first { $0.route == route }
         var page = before ?? newPage(route, of: plan)
-        page.over = []
+        // One of your posts being edited over it stays, too.
+        if !isEditingPost(over: page) { page.over = [] }
         stack = ofPlan.filter { $0.route != route && isUnsaved($0) } + [page]
     }
 
@@ -117,7 +118,11 @@ final class PlansPagesBeside {
 
     /// The page said so, or one of your posts is being edited over it.
     private func isUnsaved(_ page: Page) -> Bool {
-        unsaved.contains(page.id) || page.over.contains { route in
+        unsaved.contains(page.id) || isEditingPost(over: page)
+    }
+
+    private func isEditingPost(over page: Page) -> Bool {
+        page.over.contains { route in
             if case .editPost = route { true } else { false }
         }
     }
@@ -154,7 +159,7 @@ private extension PlansPagesBeside {
     }
 }
 
-/// What is in the column beside a plan's page.
+/// What is in the column beside a plan's page, or under one that covers the list.
 enum PlanPageNextTo {
     case itsPlan, theList
 }
@@ -255,8 +260,9 @@ struct PlansPageBeside: View {
         .accessibilityHidden(pages.isUnder(page.id))
     }
 
+    /// Covering the list (the Duo folded) it still says whose page it is, as beside the list.
     private var nextTo: PlanPageNextTo? {
-        guard beside else { return nil }
+        guard beside || pages.columnPlan != page.plan else { return nil }
         return pages.columnPlan == page.plan ? .itsPlan : .theList
     }
 

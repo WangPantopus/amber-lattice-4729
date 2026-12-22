@@ -360,6 +360,8 @@ public struct PlansTabRoot: View {
         actions.ask = { askTopic = .plans() }
         actions.hostPrivate = { hostRequest = PlansHostRequest(start: nil, isPrivate: true) }
         actions.openChange = { planId in
+            // A tap on a card while another plan is still sliding in over it: that plan has the column now.
+            guard plansPath.isEmpty || !pages.hasRoom else { return }
             let route = PlansRoute.change(planId: planId)
             leavingChanges(for: plansPath, keeping: planId) {
                 if pages.hasRoom { pages.open(route, beside: plansPath) } else { plansPath.append(route) }

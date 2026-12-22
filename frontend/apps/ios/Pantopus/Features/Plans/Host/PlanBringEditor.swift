@@ -4,9 +4,9 @@
 //
 //  Plans for the holidays, board 19 (Bring): the host's bring list while it is
 //  being edited. On the host form it is a draft that goes with the new plan;
-//  on a posted plan "Done" saves the whole list (`PUT /api/plans/:id/bring`),
-//  and someone else's change in between reloads it with a sentence saying so.
-//  The server checks every item again (planBring.js).
+//  on a posted plan "Done" saves the whole list (`PUT /api/plans/:id/bring`).
+//  The server keeps only what is sent, so what a guest added since the list was
+//  read is sent along. The server checks every item again (planBring.js).
 //
 
 import Foundation
@@ -52,6 +52,8 @@ final class PlanBringEditor {
     private(set) var planTitle: String?
     /// The list as the plan has it; nil until it is read.
     private var saved: PlanBringBody?
+    /// Every thing read here, by the server's id: one that isn't among them came since.
+    @ObservationIgnored private var known: Set<String> = []
 
     private let api: APIClient
 
@@ -127,6 +129,9 @@ final class PlanBringEditor {
         // The thing the host switches to theirs with this save (the last one when several).
         let claimed = items.last { $0.mine && !$0.wasMine }?.label
         do {
+            // What came since the list was read (a guest's own thing) goes along: what isn't sent is gone from the plan.
+            let now = try await PlansStoreReads.detail(id: planId).card.bring?.items ?? []
+            items += now.filter { known.insert($0.id).inserted }.map { Self.item($0) }
             let reply: PlanBringResponse = try await api.request(PlansEndpoints.putBring(planId: planId, body))
             if let bring = reply.bring { take(bring) } else { items = [] }
             saved = body
@@ -144,34 +149,39 @@ final class PlanBringEditor {
         }
     }
 
-    /// Once: coming back to the list (from a page over it, or another tab) keeps what was changed in it. Someone else's
-    /// change since then is said when it is saved.
-    func readOnce() async {
-        if saved == nil { await reload() }
+    /// Coming back to the list (from a page over it, or another tab) reads it again, unless something was changed in it:
+    /// that stays, and what came since goes along when it is saved.
+    func reloadUnlessChanged() async {
+        if saved == nil || !hasChanges { await reload(overChanges: false) }
     }
 
-    /// The list as the plan has it now.
-    func reload() async {
+    /// The list as the plan has it now. `overChanges`: also in place of what was changed here while it was being read.
+    func reload(overChanges: Bool = true) async {
         guard let planId, let detail = try? await PlansStoreReads.detail(id: planId) else { return }
         planTitle = detail.card.title
-        items = []
-        if let bring = detail.card.bring { take(bring) }
+        guard overChanges || saved == nil || !hasChanges else { return }
+        if let bring = detail.card.bring { take(bring) } else { items = [] }
         saved = body
     }
 
     private func take(_ bring: PlanBringDTO) {
         guestsCanAdd = bring.guestsCanAdd
-        items = bring.items.map { item in
-            Item(
-                id: UUID(),
-                serverId: item.id,
-                label: item.label,
-                note: item.note ?? "",
-                claimName: item.claim.flatMap { $0.mine ? nil : $0.name },
-                mine: item.claim?.mine == true,
-                wasMine: item.claim?.mine == true
-            )
-        }
+        // A thing read again keeps its row, and the sheet open on it.
+        let rows = Dictionary(items.compactMap { item in item.serverId.map { ($0, item.id) } }) { first, _ in first }
+        items = bring.items.map { Self.item($0, row: rows[$0.id]) }
+        known.formUnion(bring.items.map(\.id))
+    }
+
+    private static func item(_ item: PlanBringItemDTO, row: UUID? = nil) -> Item {
+        Item(
+            id: row ?? UUID(),
+            serverId: item.id,
+            label: item.label,
+            note: item.note ?? "",
+            claimName: item.claim.flatMap { $0.mine ? nil : $0.name },
+            mine: item.claim?.mine == true,
+            wasMine: item.claim?.mine == true
+        )
     }
 }
 
