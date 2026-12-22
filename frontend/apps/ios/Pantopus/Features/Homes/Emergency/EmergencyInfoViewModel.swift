@@ -131,7 +131,9 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
             return AnyView(Color.clear.systemShareSheet(isPresented: Binding(
                 get: { shared() != nil },
                 set: { if !$0 { close() } }
-            )) { item.map { [$0] } ?? [] })
+            )) { item.map { [$0] } ?? [] }
+                // Gone with the button, so it doesn't open again by itself when the button is back.
+                .onDisappear { close() })
         }
     }
 
