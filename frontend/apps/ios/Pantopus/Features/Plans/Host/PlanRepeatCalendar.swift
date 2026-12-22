@@ -83,6 +83,7 @@ struct PlanRepeatCalendar: View {
             Icon(icon, size: 18, color: isOn ? Theme.Color.appText : Theme.Color.appTextMuted)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .disabled(!isOn)

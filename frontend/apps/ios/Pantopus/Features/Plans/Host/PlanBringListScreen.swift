@@ -7,7 +7,8 @@
 //  card. The items with who is bringing each; an X that removes one; "Add
 //  something"; tap a name to change it, add a short note, or bring it
 //  yourself; "Guests can add their own"; "Done". On a big screen the list is
-//  on one side and "Add something" stays beside it.
+//  on one side and "Add something" stays beside it, with the tapped thing's
+//  name and note over it, where a phone opens a sheet.
 //
 
 import SwiftUI
@@ -18,11 +19,12 @@ struct PlanBringListScreen: View {
     let onDone: () -> Void
     let onBack: () -> Void
 
-    @State private var editing: PlanBringEditor.Item?
     @State private var confirmRemove: PlanBringEditor.Item?
     @FocusState private var addFocused: Bool
     /// The row just added, to bring into view on a big screen.
     @State private var added: PlanBringEditor.Item.ID?
+    /// Two: a tapped thing is changed beside the list.
+    @State private var columns = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -35,11 +37,14 @@ struct PlanBringListScreen: View {
             }
             footer
         }
+        .readsPlanPageColumns($columns)
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(item: $editing) { item in
-            PlanBringItemEditor(item: item) { editor.update($0) }
+        .sheet(item: inSheet) { item in
+            PlanBringItemEditor(item: item, onChange: type) { editor.keepChanging() }
         }
+        // Left without Save (Back, a swipe): what was typed beside the list is in it.
+        .onDisappear { editor.keepChanging() }
         .alert(
             "Remove \(confirmRemove?.label ?? "")?",
             isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }),
@@ -62,10 +67,11 @@ struct PlanBringListScreen: View {
                         .planFont(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !editor.items.isEmpty { items }
+                    if !editor.items.isEmpty { items } else if columns > 1 { nothingYet }
                 }
                 .planPageSection(.leading, order: 0)
                 Group {
+                    if columns > 1, let changing = editor.changing { changeBeside(changing) }
                     addField
                     PlanSwitchRow(
                         title: "Guests can add their own",
@@ -91,6 +97,47 @@ struct PlanBringListScreen: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
+    /// One column: the thing being changed is in a sheet. It keeps what is typed when the page gets wider or narrower.
+    private var inSheet: Binding<PlanBringEditor.Item?> {
+        Binding(get: { columns > 1 ? nil : editor.changing }, set: { if columns == 1 { editor.changing = $0 } })
+    }
+
+    /// Typed in the thing being changed. A field that ends after it was saved or closed changes nothing.
+    private func type(_ item: PlanBringEditor.Item) {
+        if editor.changing?.id == item.id { editor.changing = item }
+    }
+
+    private func change(_ item: PlanBringEditor.Item) {
+        guard editor.changing?.id != item.id else { return }
+        // Another one open beside the list: what was typed there stays.
+        editor.keepChanging()
+        editor.changing = editor.items.first { $0.id == item.id }
+    }
+
+    private func changeBeside(_ item: PlanBringEditor.Item) -> some View {
+        PlanCardBox(padding: Spacing.s4) {
+            PlanBringItemFields(
+                item: Binding(get: { editor.changing ?? item }, set: { type($0) }),
+                onClose: { editor.changing = nil },
+                onSave: { editor.keepChanging() }
+            )
+        }
+        .id(item.id)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("planBringItemBeside")
+    }
+
+    private var nothingYet: some View {
+        Text("Nothing on the list yet. What you add shows here.")
+            .planFont(.body)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .padding(Spacing.s4)
+            .frame(maxWidth: .infinity, minHeight: 120)
+            .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Theme.Color.appSurfaceSunken))
+            .accessibilityIdentifier("planBringNothingYet")
+    }
+
     private func add() {
         let count = editor.items.count
         editor.add()
@@ -112,7 +159,7 @@ struct PlanBringListScreen: View {
             ForEach(Array(editor.items.enumerated()), id: \.element.id) { index, item in
                 if index > 0 { Divider().overlay(Theme.Color.appBorder) }
                 HStack(spacing: Spacing.s3) {
-                    Button { editing = item } label: {
+                    Button { change(item) } label: {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(item.label).planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
                             Text(item.line)
@@ -123,9 +170,11 @@ struct PlanBringListScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
+                        .planRowInCard(isOpen: columns > 1 && editor.changing?.id == item.id)
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(columns > 1 && editor.changing?.id == item.id ? .isSelected : [])
                     .accessibilityHint("Change it or add a note")
                     .accessibilityIdentifier("planBringItem")
                     Button {
@@ -134,6 +183,7 @@ struct PlanBringListScreen: View {
                         Icon(.x, size: 18, color: Theme.Color.appText)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(item.label)")
@@ -167,6 +217,7 @@ struct PlanBringListScreen: View {
                     Icon(.plus, size: 20, color: Theme.Color.appTextInverse)
                         .frame(width: 48, height: 48)
                         .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.primarySolid))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(!editor.canAdd)
@@ -204,26 +255,41 @@ struct PlanBringListScreen: View {
     }
 }
 
-/// Tapping an item: its name and a short note to change, and "I'm bringing this".
+/// Tapping an item in one column: its fields in a sheet.
 struct PlanBringItemEditor: View {
     @State var item: PlanBringEditor.Item
-    let onSave: (PlanBringEditor.Item) -> Void
+    /// Told all that is typed, so it goes on beside the list when the page gets wide enough.
+    let onChange: (PlanBringEditor.Item) -> Void
+    let onSave: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         // Scrolls, and opens full height at the largest text sizes, so the title and the switch's words fit.
         ScrollView {
-            fields
+            PlanBringItemFields(item: $item, onClose: { dismiss() }, onSave: {
+                onSave()
+                dismiss()
+            })
+            .padding(Spacing.s4)
+            .padding(.top, Spacing.s2)
         }
+        .onChange(of: item) { _, item in onChange(item) }
         .presentationDetentsFittingContentOnIPad(
             typeSize.isAccessibilitySize ? [.large] : [.medium, .large],
             dragIndicator: .visible
         )
         .presentationBackground(Theme.Color.appSurface)
     }
+}
 
-    private var fields: some View {
+/// An item's name and a short note to change, and "I'm bringing this".
+struct PlanBringItemFields: View {
+    @Binding var item: PlanBringEditor.Item
+    let onClose: () -> Void
+    let onSave: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             HStack {
                 Text("Change it")
@@ -231,7 +297,7 @@ struct PlanBringItemEditor: View {
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button { dismiss() } label: {
+                Button(action: onClose) {
                     Icon(.x, size: 16, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
                         .background(Circle().fill(Theme.Color.appSurfaceSunken))
@@ -239,7 +305,7 @@ struct PlanBringItemEditor: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
-                .closesOnEscape { dismiss() }
+                .closesOnEscape(perform: onClose)
             }
             PlanFormField(label: "Name") {
                 PlanTextInput(
@@ -265,18 +331,13 @@ struct PlanBringItemEditor: View {
                 isOn: $item.mine
             )
             .accessibilityIdentifier("planBringItemMine")
-            Button {
-                onSave(item)
-                dismiss()
-            } label: {
+            Button(action: onSave) {
                 PlanButtonLabel(title: "Save", kind: .primary)
             }
             .planButton(.primary)
             .disabled(item.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier("planBringItemSave")
         }
-        .padding(Spacing.s4)
-        .padding(.top, Spacing.s2)
     }
 }
 

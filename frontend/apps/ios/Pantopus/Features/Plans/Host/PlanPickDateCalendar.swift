@@ -77,6 +77,7 @@ struct PlanPickDateCalendar: View {
             }
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .top)
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

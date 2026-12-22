@@ -46,6 +46,8 @@ final class PlanBringEditor {
     var guestsCanAdd: Bool
     /// "Add something".
     var newLabel = ""
+    /// The thing being changed, as typed so far: in a sheet, or beside the list on a big screen.
+    var changing: Item?
     private(set) var isSaving = false
     var error: String?
     /// The posted plan's name, once its list is read.
@@ -86,6 +88,14 @@ final class PlanBringEditor {
 
     func remove(_ item: Item) {
         items.removeAll { $0.id == item.id }
+        if changing?.id == item.id { changing = nil }
+    }
+
+    /// What is typed for the thing being changed goes into the list. Without a name it stays as it was.
+    func keepChanging() {
+        guard let typed = changing else { return }
+        changing = nil
+        update(typed)
     }
 
     func update(_ item: Item) {
@@ -115,13 +125,19 @@ final class PlanBringEditor {
         )
     }
 
-    /// A posted plan's list was changed here, or something is typed to add, and "Done" wasn't tapped.
+    /// A posted plan's list was changed here, or something is typed to add or to change, and "Done" wasn't tapped.
     var hasChanges: Bool {
-        saved.map { $0 != body || canAdd } ?? false
+        saved.map { $0 != body || canAdd || isTypingChange } ?? false
+    }
+
+    private var isTypingChange: Bool {
+        guard let changing, let item = items.first(where: { $0.id == changing.id }) else { return false }
+        return changing.label != item.label || changing.note != item.note || changing.mine != item.mine
     }
 
     /// "Done" on a posted plan: saves the whole list. True when it went through.
     func save() async -> Bool {
+        keepChanging()
         guard let planId, !isSaving else { return planId == nil }
         isSaving = true
         error = nil
