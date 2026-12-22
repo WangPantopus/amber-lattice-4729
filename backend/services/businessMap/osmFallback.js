@@ -13,7 +13,8 @@
  *   - Shows only what the catalog doesn't have: a storefront the whole catalog knows near its place under an agreeing
  *     name (osmTwins.js) is left out, whatever the map or a list happens to be showing. So a listing that closed, that a
  *     report took down, that a business claimed and keeps private, or that serves an area from a home never comes back
- *     as its OpenStreetMap copy. A cell that hasn't been compared yet is not shown.
+ *     as its OpenStreetMap copy. A cell that hasn't been compared yet is not shown. The name OpenStreetMap has for one of
+ *     ours still finds our listing.
  *   - Enforces a hard 100 ms read deadline + 2-minute circuit breaker so OSM latency or outages NEVER slow down or
  *     error the business map: past the deadline the cells that are ready answer, and the rest are ready for the next ask.
  *     Only a search that found nothing waits longer (reads.js, FIRST_LOOK_MS), and a search has just the cells compared
@@ -353,8 +354,11 @@ async function compareNext() {
   const [{ cell, stores, resolve, reject }] = line.splice(line.reduce((best, item, i) => (isSooner(item, line[best]) ? i : best), 0), 1);
   try {
     // eslint-disable-next-line global-require -- reads.js holds the reading threads and adds these storefronts to its lists
-    const has = new Set(await require('./reads').catalogHas(cell, stores));
-    resolve(stores.filter((store) => !has.has(store.id)));
+    const { had, renamed } = await require('./reads').catalogHas(cell, stores);
+    const gone = new Set(had);
+    const listings = new Map(renamed);
+    resolve(stores.filter((store) => !gone.has(store.id))
+      .map((store) => (listings.has(store.id) ? { ...store, listing: listings.get(store.id) } : store)));
   } catch (err) {
     reject(err);
   } finally {
@@ -372,8 +376,9 @@ function compare(cell, stores, { look, away }) {
 }
 
 /**
- * One map cell's storefronts that the catalog doesn't have (osmTwins.js), compared once and kept. Null when the cell
- * can't be read. Throws when it couldn't be compared.
+ * One map cell's storefronts that the catalog doesn't have (osmTwins.js), compared once and kept; and, with `listing`, our
+ * listing's id, those it has under a name that OpenStreetMap's doesn't find. Null when the cell can't be read. Throws when
+ * it couldn't be compared.
  * `wanted`: what a search could show; a cell with none of those needs no comparing for it. `look` and `away`: whose turn
  * it is (compareNext). `onRead` is called once the index gave the cell. `turn`: the look's slices.
  */
@@ -457,7 +462,7 @@ function cellsOf(view, center) {
 }
 
 /**
- * The storefronts in a view that the catalog doesn't have, within the 100 ms deadline (or `waitMs`, when that is longer)
+ * The storefronts in a view that newStorefrontsIn gives, within the 100 ms deadline (or `waitMs`, when that is longer)
  * and behind the 2-minute circuit breaker. Never throws. `complete` is false when some cells weren't ready; `pending` says
  * that those are being read now, for the next ask.
  * @param {{ center?: object, wanted?: (store) => boolean, waitMs?: number, turn?: () => Promise<void> }} [how]
@@ -525,6 +530,8 @@ function applyOverrideToOsm(listing, ov) {
   };
 }
 
+const inView = ({ lat, lng }, view) => lat >= view.south && lat <= view.north && lng >= view.west && lng <= view.east;
+
 /** The listings around `view` that are claimed, hidden or moved away: OpenStreetMap's copy must not bring one back. */
 function takenNear(ex, view) {
   return (ex?.taken || []).filter((place) => place.lat > view.south - GRID_DEG && place.lat < view.north + GRID_DEG
@@ -549,6 +556,16 @@ function addedSince(ex, store) {
     && namesAgree(store.name, other.name));
 }
 
+const isNew = (store) => !store.listing;
+
+/** Our listing that a storefront is, as the lists have it; null when it isn't to be shown. */
+function ourListing(id, ex) {
+  const found = catalog.rawById(id);
+  if (!found || !found.group || found.row.open_status === 'closed' || !catalog.onMap(found.handle, found.row)
+    || exclusions.hides(ex, id)) return null;
+  return { row: exclusions.applyOverrideToRow(found.row, ex?.overrides?.get(id)), group: found.group };
+}
+
 /** The storefronts of a view as they are to be shown: hidden ones left out, corrected ones as corrected. */
 async function shown(stores, { view, groups: wantedGroups, ex, keep = null, turn }) {
   const taken = buildSpatialIndex(takenNear(ex, view));
@@ -558,7 +575,7 @@ async function shown(stores, { view, groups: wantedGroups, ex, keep = null, turn
     if (ex && [store.id, ...store.same].some((id) => exclusions.hides(ex, id))) return;
     const ov = ex?.overrides?.get(store.id) || null;
     const effective = ov ? applyOverrideToOsm(store, ov) : store;
-    if (effective.lat < view.south || effective.lat > view.north || effective.lng < view.west || effective.lng > view.east) return;
+    if (!inView(effective, view)) return;
     if (wantedGroups && !wantedGroups.includes(effective.group)) return;
     if (keep && !keep(effective)) return;
     const own = ov ? { name: effective.name, ...effective.at } : store;
@@ -580,7 +597,7 @@ async function fallbackPinsForMap({
   const { stores, pending } = await readBounded(view, 'pins', { turn });
   const grid = buildSpatialIndex(markers);
   const out = [];
-  await someInTurn(await shown(stores, { view, groups: wantedGroups, ex, turn }), turn, (store) => {
+  await someInTurn(await shown(stores.filter(isNew), { view, groups: wantedGroups, ex, turn }), turn, (store) => {
     if (store.serves_area || sameInGrid(grid, store)) return false;
     const open = store.hours ? openState(store.hours, store.lat, store.lng, now).open_now : null;
     if (openNow && open !== true) return false;
@@ -601,7 +618,7 @@ async function fallbackPinsForMap({
 
 /**
  * The storefronts in `view` that hold the typed words, as the rows the lists are made of (search.js), for reads.js to put
- * among the catalog's own.
+ * among the catalog's own; for one that is ours under another name, our own row, which may be among those already.
  * @param {{ view, center, terms: string[][], street?: boolean, groups?: string[]|null, ex, waitMs?: number }} want
  *   `terms`: searchWords; `waitMs`: readBounded
  * @returns {Promise<{ rows: Array<{ row: object, group: string }>, complete: boolean, pending: boolean }>}  readBounded
@@ -616,7 +633,11 @@ async function rowsForLists({ view, center = null, terms = [], street = false, g
   const turn = slices();
   const { stores, complete, pending } = await readBounded(view, 'search', { center, wanted, waitMs, turn });
   const rows = [];
-  await someInTurn(await shown(stores, { view, groups: wantedGroups, ex, keep, turn }), turn, (store) => {
+  for (const store of keep ? stores : []) {
+    const ours = store.listing && keep(store) ? ourListing(store.listing, ex) : null;
+    if (ours && inView(ours.row, view) && (!wantedGroups || wantedGroups.includes(ours.group))) rows.push(ours);
+  }
+  await someInTurn(await shown(stores.filter(isNew), { view, groups: wantedGroups, ex, keep, turn }), turn, (store) => {
     rows.push({
       row: {
         pantopus_id: store.id,
@@ -663,7 +684,7 @@ async function getOsmListing(id, near = null) {
     ? cellsAround(encodeGeohash(near.lat, near.lng, CELL_PRECISION)) : [];
   for (const at of cells) {
     try {
-      const found = (await newStorefrontsIn(at) || []).find((store) => store.id === parsed.canonicalId);
+      const found = (await newStorefrontsIn(at) || []).find((store) => store.id === parsed.canonicalId && isNew(store));
       if (found) return found;
     } catch (err) {
       logger.warn('business_map.osm_listing_unread', { error: err.message });

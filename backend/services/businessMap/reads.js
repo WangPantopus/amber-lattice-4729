@@ -403,9 +403,9 @@ const listingsMatching = (params) => (params.center ? listingsNear(params) : sea
 // Nobody waits for this one: whoever asked was answered with the cells that were ready.
 const COMPARE_MS = 30000;
 
-/** The ids of a map cell's OpenStreetMap storefronts that the catalog has (osmTwins.js), off the main thread. */
+/** Which of a map cell's OpenStreetMap storefronts the catalog has (osmTwins.js), off the main thread. */
 function catalogHas(cell, stores) {
-  const asked = stores.map(({ id, name, lat, lng, street, zipcode }) => ({ id, name, lat, lng, street, zipcode }));
+  const asked = stores.map(({ id, name, group, lat, lng, street, city, zipcode }) => ({ id, name, group, lat, lng, street, city, zipcode }));
   return askPool('osm_twins', catalog.mapHandle().handle.file, { cell, stores: asked }, null, Date.now() + COMPARE_MS);
 }
 
