@@ -40,10 +40,13 @@ struct NeighborMessageComposeView: View {
             switch viewModel.state {
             case .loading:
                 ComposeSkeleton()
+                    .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
             case let .error(message):
                 ErrorState(message: message) { await viewModel.load() }
             case .loaded:
                 composer
+                    // Two columns take the window: a side of the open Duo's fold each.
+                    .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
             }
         }
     }
@@ -416,6 +419,7 @@ private struct SendBar: View {
             .buttonStyle(.plain)
             .disabled(!enabled)
             .sendsOnCommandReturn(enabled: enabled, perform: onSend)
+            .padBottomActionWidth()
             HStack(spacing: 6) {
                 Icon(.eyeOff, size: 13, strokeWidth: 2, color: Theme.Color.appTextMuted)
                 Text("Sent anonymously · a few messages a week")
@@ -423,6 +427,7 @@ private struct SendBar: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
             }
         }
+        .besideFold()
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 8)
@@ -476,25 +481,5 @@ private struct SentConfirmation: View {
             .padding(.top, 24)
             Spacer(minLength: 0)
         }
-    }
-}
-
-// MARK: - Compose skeleton
-
-private struct ComposeSkeleton: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            PlaceSkeleton(height: 64, radius: 16)
-            PlaceSkeleton(height: 48, radius: 12)
-            VStack(spacing: 10) {
-                ForEach(0..<4, id: \.self) { _ in
-                    PlaceSkeleton(height: 64, radius: 16)
-                }
-            }
-            .padding(.top, 12)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
     }
 }

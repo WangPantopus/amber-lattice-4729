@@ -138,6 +138,7 @@ private struct PlanChangeDealSheet: View {
                     .disabled(isSaving || (draft.scope != .none && draft.preview?.ok == false))
                     .accessibilityIdentifier("planChangeDealSave")
             }
+            .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)

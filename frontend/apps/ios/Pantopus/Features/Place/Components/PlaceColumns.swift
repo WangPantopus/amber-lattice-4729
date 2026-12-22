@@ -74,6 +74,8 @@ struct PlaceColumns<Content: View>: View {
         PlaceColumnsLayout(splits: splits, hinge: hinge, balanced: balanced, oneColumnWhenOneSided: oneColumnWhenOneSided) {
             content()
         }
+        // The sections' reading order stays among themselves: a bar above and a button below keep their places.
+        .accessibilityElement(children: .contain)
         .environment(\.placeColumnsSplit, splits && PlaceColumnsSplit(width: width, hinge: hinge) != nil)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)

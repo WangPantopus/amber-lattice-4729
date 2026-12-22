@@ -357,6 +357,7 @@ struct PlanPastPeopleScreen: View {
                 .sendsOnCommandReturn(enabled: model.chosenCount > 0 && !model.isSending) { Task { await model.send(onSent: onSent) } }
             }
         }
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)

@@ -29,6 +29,7 @@ struct PlanSamePeopleFooter: View {
                 }
                 .planButton(.secondary)
                 .accessibilityIdentifier("planSamePeople")
+                .padBottomActionWidth()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s2)

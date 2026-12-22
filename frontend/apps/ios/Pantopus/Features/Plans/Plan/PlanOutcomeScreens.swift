@@ -144,6 +144,8 @@ struct PlanVerifyScreen: View {
                 Button("See other plans", action: onClose)
                     .planButton(.text, size: .extraSmall)
             }
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)
