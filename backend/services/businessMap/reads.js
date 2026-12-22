@@ -53,7 +53,7 @@ const pool = poolFor(path.join(__dirname, 'readsWorker.js'), {
 });
 
 function buildSync(ex) {
-  return Number.isFinite(ex?.version) && ex.version > 0
+  return ex?.version
     ? { version: ex.version, message: { type: 'sync_ex', version: ex.version, ex } }
     : null;
 }
@@ -90,11 +90,9 @@ async function pinsFromCellCache(map, restParams, ex, deadline) {
     }
   }
   if (missing) {
-    const fetched = await Promise.all(missing.map(({ cell, key }) => cache.flights.pins.run(key, async () => {
-      const fresh = await askPool('cell5', map.handle.file, { cell, groups }, ex, deadline);
-      cache.pins.set(key, fresh, { weight: Math.max(1, fresh.totalRows || 0) });
-      return fresh;
-    }, { onCoalesced: () => cache.pins.noteCoalesced() })));
+    const fetched = await Promise.all(missing.map(({ cell, key }) => cache.fill(
+      'pins', key, () => askPool('cell5', map.handle.file, { cell, groups }, ex, deadline),
+    )));
     for (let j = 0; j < missing.length; j += 1) cellResults[missing[j].i] = fetched[j];
   }
 
@@ -161,11 +159,7 @@ async function searchFromCellsCache(map, restParams, extra, ex, deadline) {
   const key = cache.searchCellsKey(map.release, ex.version, street ? ['@street', ...stems] : stems, cells5, groups);
   let res = cache.search.get(key);
   if (res === undefined) {
-    res = await cache.flights.search.run(key, async () => {
-      const fresh = await askPool('search_cells', map.handle.file, { cells: cells5, stems, street, groups }, ex, deadline);
-      cache.search.set(key, fresh, { weight: Math.max(1, fresh.entries.length) });
-      return fresh;
-    }, { onCoalesced: () => cache.search.noteCoalesced() });
+    res = await cache.fill('search', key, () => askPool('search_cells', map.handle.file, { cells: cells5, stems, street, groups }, ex, deadline));
   }
   if (res.overflow) return null;
   return searchMod.finishSearchFromEntries(res.entries, { view, center, page, pageSize, now, extra: await extra });
@@ -210,12 +204,10 @@ async function read(kind, params) {
         const key = cache.cellsKey(map.release, ex.version, precision, plan.prefixes, restParams.groups || null);
         let adjusted = cache.cells.get(key);
         if (adjusted === undefined) {
-          adjusted = await cache.flights.cells.run(key, () => catalog.withReader(map.handle, () => {
+          adjusted = await catalog.withReader(map.handle, () => cache.fill('cells', key, () => {
             const raw = catalog.countsInPrefixes(map.handle, plan.prefixes, plan.stored, precision, { groups: restParams.groups || null });
-            const computed = mapMod.adjustCells(raw, plan.prefixes, precision, restParams.groups || null, ex);
-            cache.cells.set(key, computed);
-            return computed;
-          }), { onCoalesced: () => cache.cells.noteCoalesced() });
+            return mapMod.adjustCells(raw, plan.prefixes, precision, restParams.groups || null, ex);
+          }));
         }
         answer = mapMod.cellsAnswerFromAdjusted(adjusted, restParams.view, map.release);
       } else {

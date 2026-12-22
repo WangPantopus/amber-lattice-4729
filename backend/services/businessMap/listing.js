@@ -177,7 +177,7 @@ async function listingCardWithMeta(id, near = null) {
       }
 
       const flightKey = `${key}:${overrideUpdatedAt || '0'}:${claimedBusinessId || '0'}`;
-      const entry = await cache.flights.card.run(flightKey, async () => {
+      const entry = await cache.fill('card', key, async () => {
         const { claimedBy, addressPrivate } = await claimedByOf(ex, liveId);
         const servesArea = ov?.serves_area === true || addressPrivate;
         const effectiveLat = ov?.lat != null ? ov.lat : osm.lat;
@@ -207,7 +207,7 @@ async function listingCardWithMeta(id, near = null) {
           claim_candidate_id: ex.claimed.has(liveId) ? null : osm.claimCandidateId,
           claimed_by: claimedBy,
         };
-        const built = {
+        return {
           baseListing,
           hours: osm.hours,
           openLat: effectiveLat,
@@ -216,9 +216,7 @@ async function listingCardWithMeta(id, near = null) {
           claimedBusinessId,
           etag: buildEtag('osm', liveId, overrideUpdatedAt, claimedBusinessId),
         };
-        cache.cards.set(key, built);
-        return built;
-      }, { onCoalesced: () => cache.cards.noteCoalesced() });
+      }, flightKey);
 
       const result = materializeCard(entry);
       metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
@@ -244,7 +242,7 @@ async function listingCardWithMeta(id, near = null) {
       }
 
       const flightKey = `${key}:${overrideUpdatedAt || '0'}:${claimedBusinessId || '0'}`;
-      const entry = await cache.flights.card.run(flightKey, async () => {
+      const entry = await cache.fill('card', key, async () => {
         const place = submissions.submissionToCatalogPlace(sub);
         const effective = exclusions.applyOverrideToPlace(place, ov);
         const { claimedBy, addressPrivate } = await claimedByOf(ex, liveId);
@@ -273,7 +271,7 @@ async function listingCardWithMeta(id, near = null) {
           claim_candidate_id: ex.claimed.has(liveId) ? null : `cat:${liveId}`,
           claimed_by: claimedBy,
         };
-        const built = {
+        return {
           baseListing,
           hours: null,
           openLat: effective.lat,
@@ -282,9 +280,7 @@ async function listingCardWithMeta(id, near = null) {
           claimedBusinessId,
           etag: buildEtag('sub', liveId, overrideUpdatedAt, claimedBusinessId),
         };
-        cache.cards.set(key, built);
-        return built;
-      }, { onCoalesced: () => cache.cards.noteCoalesced() });
+      }, flightKey);
 
       const result = materializeCard(entry);
       metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);
@@ -309,7 +305,7 @@ async function listingCardWithMeta(id, near = null) {
     }
 
     const flightKey = `${key}:${overrideUpdatedAt || '0'}:${claimedBusinessId || '0'}`;
-    const entry = await cache.flights.card.run(flightKey, async () => {
+    const entry = await cache.fill('card', key, async () => {
       const effective = exclusions.applyOverrideToPlace(place, ov);
       const { claimedBy, addressPrivate } = await claimedByOf(ex, liveId);
       const servesArea = Boolean(effective.home_like) || addressPrivate;
@@ -342,7 +338,7 @@ async function listingCardWithMeta(id, near = null) {
         claim_candidate_id: ex.claimed.has(liveId) ? null : `cat:${liveId}`,
         claimed_by: claimedBy,
       };
-      const built = {
+      return {
         baseListing,
         hours,
         openLat: effective.lat,
@@ -351,9 +347,7 @@ async function listingCardWithMeta(id, near = null) {
         claimedBusinessId,
         etag: buildEtag(release, liveId, overrideUpdatedAt, claimedBusinessId),
       };
-      cache.cards.set(key, built);
-      return built;
-    }, { onCoalesced: () => cache.cards.noteCoalesced() });
+    }, flightKey);
 
     const result = materializeCard(entry);
     metrics.observeBusinessMap('card', 'card', 'ok', (performance.now() - started) / 1000);

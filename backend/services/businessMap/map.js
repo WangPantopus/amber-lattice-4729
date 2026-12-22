@@ -448,12 +448,10 @@ async function listingsFrom(map, { view, zoom, groups = null, openNow = false, o
       const key = cache.cellsKey(release, ex.version, precision, plan.prefixes, groups);
       let adjusted = cache.cells.get(key);
       if (adjusted === undefined) {
-        adjusted = await cache.flights.cells.run(key, () => {
+        adjusted = await cache.fill('cells', key, () => {
           const raw = catalog.countsInPrefixes(handle, plan.prefixes, plan.stored, precision, { groups });
-          const computed = adjustCells(raw, plan.prefixes, precision, groups, ex);
-          cache.cells.set(key, computed);
-          return computed;
-        }, { onCoalesced: () => cache.cells.noteCoalesced() });
+          return adjustCells(raw, plan.prefixes, precision, groups, ex);
+        });
       }
       cells = adjusted.filter((c) => inView(c.lat, c.lng, view));
     } else {
