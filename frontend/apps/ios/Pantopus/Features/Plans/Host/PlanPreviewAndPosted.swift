@@ -233,24 +233,17 @@ struct PlanPostedScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            if WideLayout.isBigScreen {
-                floating(in: geo.size)
-            } else {
-                ZStack(alignment: .bottom) {
-                    if hasNoPin {
-                        PlanOnlineHero(kind: plan.card.kind, height: geo.size.height * 0.47)
-                            .frame(maxHeight: .infinity, alignment: .top)
-                            .background(plan.card.kind.tint.ignoresSafeArea())
-                    } else {
-                        // The middle of the map is under the sheet's edge: the pin drops above it.
-                        map(centeredSouthBy: 0.006)
-                    }
-                    sheet
-                        .frame(height: max(geo.size.height * 0.53, 420))
-                }
-                .ignoresSafeArea(edges: .bottom)
+            let stands = stands(in: geo.size)
+            // One card however the page is held, over the map: a turn or a fold moves it, and what was opened from it (the
+            // share window) stays open.
+            ZStack(alignment: stands == .side ? .leading : .bottom) {
+                backdrop(stands, in: geo.size)
+                card(stands, in: geo.size)
             }
+            .ignoresSafeArea(edges: stands == .sheet ? .bottom : [])
         }
+        // The invite sheet's keyboard takes no room from the page under it: upright, the card would go to the side.
+        .ignoresSafeArea(.keyboard, edges: WideLayout.isBigScreen ? .bottom : [])
         .sensoryFeedback(.success, trigger: landed)
         .onAppear(perform: drop)
         // The guidance card "Your plan is posted" follows on Plans once this closes, after the first plan.
@@ -268,24 +261,50 @@ struct PlanPostedScreen: View {
         plan.card.isOnline || (plan.place?.coordinate == nil && plan.card.area.coordinate == nil)
     }
 
-    /// A big screen: the map fills it and the card floats over it, as tall as what it says. It stands at the side where
-    /// Plans has its list, clear of the iPhone Duo's fold, or at the bottom of a page taller than wide; the pin drops in
-    /// the middle of the map it leaves free.
-    @ViewBuilder private func floating(in size: CGSize) -> some View {
-        let column = SideBySideColumnWidth.nearby
-        if size.width > size.height, column.fitsBeside(in: size.width) {
-            backdrop.safeAreaInset(edge: .leading, spacing: 0) {
-                card.frame(width: column.ideal).padding(.leading, Spacing.s5).padding(.vertical, Spacing.s5)
-            }
-        } else {
-            backdrop.safeAreaInset(edge: .bottom, spacing: 0) {
-                // As wide as a big screen's bottom button makes it.
-                card.frame(maxWidth: 592).padding(.horizontal, Spacing.s5).padding(.bottom, Spacing.s5)
+    /// Where the card stands over the map.
+    private enum Stands {
+        /// A phone's sheet, along the whole bottom edge.
+        case sheet
+        /// A big screen wider than tall: at the side where Plans has its list, clear of the iPhone Duo's fold.
+        case side
+        /// A big screen taller than wide: at the bottom, as wide as a bottom button makes it there.
+        case bottom
+
+        var width: CGFloat {
+            switch self {
+            case .sheet: .infinity
+            case .side: SideBySideColumnWidth.nearby.ideal
+            case .bottom: 592
             }
         }
     }
 
-    @ViewBuilder private var backdrop: some View {
+    private func stands(in size: CGSize) -> Stands {
+        guard WideLayout.isBigScreen else { return .sheet }
+        return size.width > size.height && SideBySideColumnWidth.nearby.fitsBeside(in: size.width) ? .side : .bottom
+    }
+
+    /// Behind the card. On a big screen it fills the page, and the pin drops in the middle of the map the card leaves free.
+    @ViewBuilder private func backdrop(_ stands: Stands, in size: CGSize) -> some View {
+        switch stands {
+        case .sheet:
+            if hasNoPin {
+                PlanOnlineHero(kind: plan.card.kind, height: size.height * 0.47)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(plan.card.kind.tint.ignoresSafeArea())
+            } else {
+                // The middle of the map is under the sheet's edge: the pin drops above it.
+                map(centeredSouthBy: 0.006)
+            }
+        case .side:
+            ground.safeAreaPadding(.leading, Spacing.s5 + stands.width)
+        case .bottom:
+            // An unseen copy of the card keeps its room, so the pin is in its place from the start.
+            ground.safeAreaInset(edge: .bottom, spacing: 0) { card(stands, in: size).hidden() }
+        }
+    }
+
+    @ViewBuilder private var ground: some View {
         if hasNoPin {
             PlanOnlineHero(kind: plan.card.kind)
                 .frame(maxHeight: .infinity)
@@ -295,17 +314,37 @@ struct PlanPostedScreen: View {
         }
     }
 
-    /// Scrolls only where the text is so large that the card is taller than the page.
-    private var card: some View {
-        ViewThatFits(in: .vertical) {
-            news.padding(Spacing.s4)
-            ScrollView { news.padding(Spacing.s4) }
+    /// A phone's sheet or, on a big screen, a card as tall as what it says.
+    private func card(_ stands: Stands, in size: CGSize) -> some View {
+        let isSheet = stands == .sheet
+        let sheetHeight = isSheet ? max(size.height * 0.53, 420) : nil
+        let low = isSheet ? 0 : Radii.xl3
+        return Group {
+            if WideLayout.mayBeBigScreen {
+                // It scrolls only where the text is so large that the card is taller than the page.
+                ScrollView { news(isSheet: isSheet).frame(minHeight: sheetHeight, alignment: .top) }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: isSheet ? nil : max(0, size.height - 2 * Spacing.s5))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                news(isSheet: isSheet)
+            }
         }
         .background(
-            RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous)
-                .fill(Theme.Color.appSurface)
-                .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 4)
+            UnevenRoundedRectangle(
+                topLeadingRadius: Radii.xl3,
+                bottomLeadingRadius: low,
+                bottomTrailingRadius: low,
+                topTrailingRadius: Radii.xl3,
+                style: .continuous
+            )
+            .fill(Theme.Color.appSurface)
+            .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: isSheet ? -6 : 4)
+            .ignoresSafeArea(edges: isSheet ? .bottom : [])
         )
+        .frame(height: sheetHeight)
+        .frame(maxWidth: stands.width)
+        .padding(isSheet ? 0 : Spacing.s5)
     }
 
     private var point: CLLocationCoordinate2D {
@@ -346,25 +385,12 @@ struct PlanPostedScreen: View {
         .accessibilityLabel("Your plan's pin on the map")
     }
 
-    private var sheet: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Capsule().fill(Theme.Color.appBorderStrong).frame(width: 36, height: 5).frame(maxWidth: .infinity).padding(.top, Spacing.s2)
-            news
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Spacing.s4)
-        .padding(.bottom, Spacing.s6)
-        .background(
-            UnevenRoundedRectangle(topLeadingRadius: Radii.xl3, topTrailingRadius: Radii.xl3, style: .continuous)
-                .fill(Theme.Color.appSurface)
-                .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: -6)
-                .ignoresSafeArea(edges: .bottom)
-        )
-    }
-
     /// That it is posted, inviting friends to it, and where to go from here.
-    private var news: some View {
+    private func news(isSheet: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
+            if isSheet {
+                Capsule().fill(Theme.Color.appBorderStrong).frame(width: 36, height: 5).frame(maxWidth: .infinity).padding(.top, Spacing.s2)
+            }
             VStack(alignment: .leading, spacing: 6) {
                 Text(plan.card.isPrivate || plan.card.isOnline ? "Your plan is posted" : "Your plan is on the map")
                     .planFont(.h2)
@@ -428,7 +454,11 @@ struct PlanPostedScreen: View {
                 .planButton(.text, size: .extraSmall)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("planPostedDone")
+            if isSheet { Spacer(minLength: 0) }
         }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.top, isSheet ? 0 : Spacing.s4)
+        .padding(.bottom, isSheet ? Spacing.s6 : Spacing.s4)
     }
 
     /// What inviting does: people invited are in when they say yes; the open link shows the card and the area.
