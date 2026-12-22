@@ -209,9 +209,17 @@ private struct GigsSectionGrid<Content: View>: View {
     /// Told how many to draw.
     @ViewBuilder let content: (Int) -> Content
 
+    @State private var across = 1
+
     var body: some View {
-        FoldClearGrid(phone: 1, minimum: 280, spacing: Spacing.s2) { across in
-            content(min(available, across == 1 ? inOneColumn : across == 2 ? 4 : across))
+        FoldClearGrid(phone: 1, minimum: 280, spacing: Spacing.s2, cardsAcross: $across) { content(shown) }
+    }
+
+    private var shown: Int {
+        switch across {
+        case ...1: min(available, inOneColumn)
+        case 2: min(available, 4)
+        default: min(available, across)
         }
     }
 }

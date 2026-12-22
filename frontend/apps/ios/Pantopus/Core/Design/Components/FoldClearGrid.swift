@@ -20,8 +20,9 @@ struct FoldClearGrid<Content: View>: View {
     let spacing: CGFloat
     var rowSpacing: CGFloat?
     var alignment: Alignment = .top
-    /// Told how many cards stand across, for a section that shows whole lines only; 1 until the grid is measured.
-    @ViewBuilder let content: (Int) -> Content
+    /// Told how many cards lie across, for the arrow keys (`listKeys(_:across:)`).
+    var cardsAcross: Binding<Int>?
+    @ViewBuilder let content: () -> Content
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var width: CGFloat = 0
@@ -29,11 +30,14 @@ struct FoldClearGrid<Content: View>: View {
     @State private var hinge: PlaceHinge?
 
     var body: some View {
-        let columns = columns
-        LazyVGrid(columns: columns, alignment: .leading, spacing: rowSpacing ?? spacing) { content(columns.count) }
+        LazyVGrid(columns: columns, alignment: .leading, spacing: rowSpacing ?? spacing, content: content)
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .readsPlaceHinge($hinge)
+            // Until it is measured the phone's count stands: the grid's own sum is a single, adaptive column.
+            .onChange(of: width > 0 ? columns.count : phone, initial: true) { _, count in
+                if let cardsAcross, cardsAcross.wrappedValue != count { cardsAcross.wrappedValue = count }
+            }
     }
 
     private var columns: [GridItem] {
@@ -65,19 +69,5 @@ struct FoldClearGrid<Content: View>: View {
         let count = onlyThose ? least : max(least, across(room))
         let card = ((room - CGFloat(count - 1) * spacing) / CGFloat(count)).rounded(.down)
         return (1...count).map { GridItem(.fixed(card), spacing: $0 == count ? gap : spacing, alignment: alignment) }
-    }
-}
-
-extension FoldClearGrid {
-    /// Every card there is, however many stand across.
-    init(
-        phone: Int,
-        minimum: CGFloat,
-        spacing: CGFloat,
-        rowSpacing: CGFloat? = nil,
-        alignment: Alignment = .top,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.init(phone: phone, minimum: minimum, spacing: spacing, rowSpacing: rowSpacing, alignment: alignment) { _ in content() }
     }
 }
