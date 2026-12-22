@@ -3,11 +3,12 @@ package app.pantopus.android.ui.screens.feed.reinvented
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
@@ -132,10 +133,45 @@ internal fun KeepListPlace(
     }
 }
 
+/**
+ * Which of Around me's two lists an open sheet draws ([rememberWholeListDrawn]): what the map shows, until everything within
+ * reach has taken its place, or for as long as it is open when that has nothing near.
+ */
+@Stable
+internal class ReinventedOpening(
+    whole: Boolean = false,
+    kept: String? = null,
+) {
+    /** Everything within reach has taken the place of what the map shows. */
+    var whole by mutableStateOf(whole)
+
+    /** What the map shows stays: everything within reach has nothing near, for this [ReinventedTwoLists.within]. */
+    var kept by mutableStateOf(kept)
+
+    fun lowered() {
+        whole = false
+        kept = null
+    }
+
+    companion object {
+        val Saver =
+            listSaver<ReinventedOpening, Any?>(
+                save = { listOf(it.whole, it.kept) },
+                restore = { ReinventedOpening(it[0] as Boolean, it[1] as String?) },
+            )
+    }
+}
+
 /** Around me's two lists, for [rememberWholeListDrawn]. */
 internal class ReinventedTwoLists(
     /** What the map shows, as it is drawn. */
     val small: LazyListState,
+    /** The reach and the reader's place everything within reach is read for: for another one it is judged anew. */
+    val within: String,
+    /** Everything within reach, once it has answered for now, holds something of the reader's own area. */
+    val holdsNear: suspend () -> Boolean,
+    /** So does what the map shows. */
+    val smallHolds: suspend () -> Boolean,
     /** Reads up to so many more pages of everything within reach until it holds a row; how many it read. */
     val find: suspend (row: String, pages: Int) -> Int,
     /** The small list has no more pages. */
@@ -148,26 +184,42 @@ internal class ReinventedTwoLists(
  * Whether everything within reach is drawn rather than what the map shows. Once the sheet is open the small list goes on
  * until its first row is found in the whole one (up to [MORE_PAGES] more pages), no finger is down and the list rests, or
  * has run out; then the whole one takes its place once, with that row where it was. One it doesn't hold (a connection's
- * post for connections only) leaves its place to the next on screen; holding none, the whole one starts at its top. Lowered, the small list is back at once at its own place. A sheet that opens at that size, a panel, and a reach
- * with one list ([lists] null) draw the whole one at once.
+ * post for connections only) leaves its place to the next on screen; holding none, the whole one starts at its top. Lowered,
+ * the small list is back at once at its own place. A panel, and a reach with one list ([lists] null), draw the whole one at
+ * once.
+ *
+ * Opening never empties the list (2026-12-22): when the whole one holds nothing of the reader's own area (no place of theirs
+ * is known, or nothing is within reach) and the small one does, they don't change places while the sheet is open. Judged at
+ * each opening, with the answer for the filters and the When of then, and forgotten once the sheet is lowered.
  */
 @Composable
 internal fun rememberWholeListDrawn(
     open: Boolean,
     lists: ReinventedTwoLists?,
+    opening: ReinventedOpening,
 ): Boolean {
     val raise = LocalReinventedSheetRaise.current ?: return open
-    var drawn by rememberSaveable { mutableStateOf(open) }
     val now by rememberUpdatedState(lists)
-    LaunchedEffect(open) {
-        if (open && !drawn) now?.takeSmallPlace(raise)
-        drawn = open
+    LaunchedEffect(open, lists?.within) {
+        val two = now
+        when {
+            !open -> opening.lowered()
+            // What the map shows, kept before, is there again on the way back to Around me.
+            two == null -> opening.whole = opening.kept == null
+            opening.whole || opening.kept == two.within -> Unit
+            two.takeSmallPlace(raise) -> opening.whole = true
+            else -> opening.kept = two.within
+        }
     }
-    return open && drawn
+    return open && (opening.whole || lists == null)
 }
 
-/** Brings the whole list to where the small one is, once it holds the small one's first row (see [rememberWholeListDrawn]). */
-private suspend fun ReinventedTwoLists.takeSmallPlace(raise: ReinventedSheetRaise) {
+/**
+ * Brings the whole list to where the small one is, once it holds the small one's first row (see [rememberWholeListDrawn]);
+ * false when it has nothing near to put in the place of the small one's rows.
+ */
+private suspend fun ReinventedTwoLists.takeSmallPlace(raise: ReinventedSheetRaise): Boolean {
+    if (!holdsNear() && smallHolds()) return false
     var pages = MORE_PAGES
     var row: ReinventedRowOnScreen?
     do {
@@ -180,6 +232,7 @@ private suspend fun ReinventedTwoLists.takeSmallPlace(raise: ReinventedSheetRais
         // Scrolled on while it was looked for: the row that is first now is the one to find.
     } while (pages > 0 && small.firstRow()?.row != row?.row)
     stand(small.rowsOnScreen())
+    return true
 }
 
 /** How many more pages are read for a row: a pin's, or the first one on screen as the sheet opens. */

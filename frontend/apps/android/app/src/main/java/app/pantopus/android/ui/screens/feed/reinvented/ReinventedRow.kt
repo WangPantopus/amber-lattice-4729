@@ -187,6 +187,8 @@ data class ReinventedListActions(
     val onOpenMoment: (MomentDto) -> Unit,
     val onRefresh: () -> Unit,
     val onLoadMore: () -> Unit,
+    /** "Show my circle instead", where Around me has no place. */
+    val onShowCircle: () -> Unit,
     /** The end line's "Keep exploring?": Explore. */
     val onExplore: () -> Unit = {},
     /** Explore's pause: its next page. */

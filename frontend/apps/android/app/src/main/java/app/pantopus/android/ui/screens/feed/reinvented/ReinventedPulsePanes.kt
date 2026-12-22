@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,13 +40,14 @@ import timber.log.Timber
  * once the sheet is open, and what their taps, a pull and a pin on the map do to them.
  */
 
-/** The place in each of Around me's two lists, and the pin whose row the small one is to show. */
+/** The place in each of Around me's two lists, which of them an open sheet draws, and the pin whose row the small one is to show. */
 internal class ReinventedPlaces(
     /** What the map shows (PHASE-6 B). */
     val small: LazyListState,
     /** Everything within reach. */
     val whole: LazyListState,
     val pin: MutableState<ReinventedMapItem?>,
+    val opening: ReinventedOpening,
 ) {
     fun toTop() {
         small.requestScrollToItem(0)
@@ -79,7 +81,8 @@ internal fun rememberReinventedPlaces(
     val small = rememberLazyListState()
     val whole = rememberLazyListState()
     val pin = remember { mutableStateOf<ReinventedMapItem?>(null) }
-    val places = remember(small, whole, pin) { ReinventedPlaces(small, whole, pin) }
+    val opening = rememberSaveable(saver = ReinventedOpening.Saver) { ReinventedOpening() }
+    val places = remember(small, whole, pin, opening) { ReinventedPlaces(small, whole, pin, opening) }
     val top by rememberUpdatedState(onTop)
     LaunchedEffect(scrollToTop) {
         scrollToTop?.collect {
@@ -123,8 +126,11 @@ internal fun ReinventedListPane(
 ) {
     val state by pane.viewModel.state.collectAsStateWithLifecycle()
     val around = state.reach == ReinventedPulseViewModel.AROUND
-    val whole = rememberWholeListDrawn(open && !keepsArea, twoLists(pane, places).takeIf { around }) || !around
+    val lists = twoLists(pane, places, within = "${state.miles} ${state.here} ${state.needsPlace}").takeIf { around }
+    val whole = rememberWholeListDrawn(open && !keepsArea, lists, places.opening) || !around
     val shown = if (whole) wholeList(pane, places) else smallList(pane, places, dims = !open)
+    // Under a sheet that has just opened the small list is still laid out as at half, until it is known which one stays.
+    val stays = whole || keepsArea || places.opening.kept != null || shown.state.load != ReinventedPulseState.Load.Loaded
     if (!whole) ShowPinsRow(pane, places)
     DisposableEffect(pane.follow, places) {
         pane.follow.standing = { places.small.firstRow()?.row }
@@ -143,8 +149,7 @@ internal fun ReinventedListPane(
                 shown.actions,
                 modifier = Modifier.alpha(dim).testTag(if (whole) "reinventedPulse.list" else "reinventedPulse.follow"),
                 top = shown.top,
-                // Under a sheet that has just opened the small list is still laid out as at half, until the whole one is drawn.
-                below = reinventedBelow(open = open && (whole || keepsArea)),
+                below = reinventedBelow(open = open && stays),
             )
             PullRefreshIndicator(shown.state.refreshing, pull, Modifier.align(Alignment.TopCenter))
         }
@@ -152,15 +157,13 @@ internal fun ReinventedListPane(
 }
 
 /**
- * "Back to where I am" (2026-12-04) stays over the open list when it is here because the map was left away from the
- * person's own place: not for a place searched (✕ leads back), nor with no place of theirs known (there is none to go to).
+ * "Back to where I am" (2026-12-04) stays over the open list: the map is covered and no place is searched, so the list is
+ * here only because the map was left away from the person's own place.
  */
 @Composable
 private fun OwnPlaceChip(pane: ReinventedPane) {
     val searched by pane.follow.searched.collectAsStateWithLifecycle()
-    val state by pane.viewModel.state.collectAsStateWithLifecycle()
-    val away = rememberAwayFromOwnPlace(state.here, pane.mapModel, pane.follow)
-    if (searched == null && away) ReinventedOwnPlaceChip(pane.onClearPlace)
+    if (searched == null) ReinventedOwnPlaceChip(pane.onClearPlace)
 }
 
 /** Alive right now over the rows; none of it in Explore (it is local), and none while nothing is. */
@@ -178,14 +181,29 @@ private fun aliveNow(pane: ReinventedPane): (@Composable () -> Unit)? {
 private fun twoLists(
     pane: ReinventedPane,
     places: ReinventedPlaces,
+    within: String,
 ): ReinventedTwoLists {
     val single = reinventedSingleRows()
     return ReinventedTwoLists(
         small = places.small,
+        within = within,
+        holdsNear = pane.viewModel::holdsNear,
+        smallHolds = { pane.smallHolds() },
         find = pane.viewModel::find,
         smallEnds = { pane.follow.state.value.list.cursor == null },
         stand = { rows -> places.whole.standAt(rows, pane.viewModel.state.value, pane.viewModel.cards.cards.value, single) },
     )
+}
+
+/**
+ * What the map shows has rows of its own. Opened in the first second its answer is still to come: it is waited for, though not
+ * for long (a map may never say what it shows), nor when everything within reach couldn't be read, which then says so.
+ */
+private suspend fun ReinventedPane.smallHolds(): Boolean {
+    if (viewModel.state.value.load !is ReinventedPulseState.Load.Failed) {
+        withTimeoutOrNull(MAP_COMES_MS) { follow.state.first { it.list.answered } }
+    }
+    return !follow.state.value.list.nothingNear
 }
 
 /** What is on the map now (PHASE-6 B). */
@@ -268,11 +286,13 @@ private fun paneActions(
         onOpenMoment = { moment -> pane.open(mapModel.state.value.pinForMoment(moment.id)) { pane.watch.moment(moment) } },
         onRefresh = onRefresh,
         onLoadMore = onLoadMore,
+        onShowCircle = { pane.viewModel.pickReach(ReinventedPulseViewModel.CLOSE, pane.viewModel.state.value.miles) },
         onShowOnMap = { point ->
             mapModel.flyTo(point)
             pane.onToMiddle()
         },
         onNearMe = { point ->
+            pane.follow.headFor(point)
             mapModel.nearMe(point)
             pane.onToMiddle()
         },
@@ -387,6 +407,9 @@ private fun nextWiderTime(current: String): Pair<String, String>? =
 
 /** The rows while they are the last area's. */
 private const val DIMMED = 0.6f
+
+/** The first answer for what the map shows is waited for this long, the phone's place included (the map gives that 3 seconds). */
+private const val MAP_COMES_MS = 5_000L
 
 /** No new answer for this long, with the map at rest and nothing on its way: what the map shows is listed. */
 private const val MAP_RESTS_MS = 600L

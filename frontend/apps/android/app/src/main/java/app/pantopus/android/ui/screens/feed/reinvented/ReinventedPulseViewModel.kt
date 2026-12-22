@@ -33,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -208,6 +209,33 @@ class ReinventedPulseViewModel
                 read += 1
             }
             return read
+        }
+
+        /**
+         * Whether the list holds something of the reader's own area, for the sheet that opens (2026-12-22): by the answer for
+         * the reach and the filters of now, waited for. Nothing, and read a while ago or never, it is asked again first.
+         */
+        suspend fun holdsNear(): Boolean {
+            val onItsWay = !_state.value.answered
+            _state.first { it.answered }
+            if (!onItsWay && _state.value.nothingNear && SystemClock.elapsedRealtime() - readAt > OLD_MS) {
+                refresh()
+                _state.first { it.answered }
+            }
+            return !_state.value.nothingNear
+        }
+
+        /**
+         * The map has found the phone at [point]: read from somewhere else (the app was open on the way there), Around me and
+         * Alive right now are read again from there; whether they are. Another reach stays as it is.
+         */
+        fun readAround(point: ReinventedPoint?): Boolean {
+            if (point == null || here?.near(point) == true) return false
+            here = point
+            _state.update { it.copy(here = point) }
+            if (_state.value.reach == AROUND) refresh()
+            readStrip()
+            return true
         }
 
         /** The next page, as the end of what shows nears (in Explore, only when "Keep exploring?" is tapped). */
@@ -463,7 +491,7 @@ class ReinventedPulseViewModel
                     bands = if (appending) now.bands else page.bands,
                     chips = if (appending) now.chips else page.chips?.takeIf { it.isNotEmpty() } ?: listOf(ALL),
                     placeLabel = if (appending) now.placeLabel else page.place?.label,
-                    needsPlace = if (appending || now.reach != AROUND) now.needsPlace else page.needsPlace,
+                    needsPlace = page.needsPlace,
                     noPlaceCount = if (appending) now.noPlaceCount else page.noPlaceCount ?: 0,
                     noPlaceCountMore = if (appending) now.noPlaceCountMore else page.noPlaceCountMore,
                     cursor = page.nextCursor,
@@ -473,7 +501,12 @@ class ReinventedPulseViewModel
                     loadingMore = false,
                     refreshing = false,
                     moreFailed = false,
-                    load = ReinventedPulseState.Load.Loaded,
+                    load =
+                        if (page.needsPlace && items.isEmpty()) {
+                            ReinventedPulseState.Load.NeedsPlace
+                        } else {
+                            ReinventedPulseState.Load.Loaded
+                        },
                 )
             }
             cards.show(items.mapNotNull { it.post }, readRevision = revision)
@@ -491,6 +524,9 @@ class ReinventedPulseViewModel
 
             /** The band the server puts Explore's items under after a thin Around me (2026-11-30). */
             const val ELSEWHERE_BAND = "elsewhere"
+
+            /** The bands of what isn't near: that one, and what has no place. */
+            internal val NOT_NEAR = setOf(ELSEWHERE_BAND, "no_place")
             const val CLOSE = "close"
             const val EXPLORE = "explore"
 
@@ -519,10 +555,7 @@ data class ReinventedPulseState(
     val chips: List<String> = listOf(ReinventedPulseViewModel.ALL),
     /** The town's name, to the reader only. */
     val placeLabel: String? = null,
-    /**
-     * Around me's last answer: no place of the reader's is known (no home, no location shared), so nothing is within reach
-     * and the list is what the map shows, at every size (2026-12-22). It holds while that is asked again.
-     */
+    /** The last answer: the server knows no place to list around (none sent, no home, none saved). It holds while it is asked again. */
     val needsPlace: Boolean = false,
     val items: List<ReinventedListItemDto> = emptyList(),
     /** Counts the first pages that came: another one takes these rows' place, and [place] says where the list then stands. */
@@ -557,9 +590,17 @@ data class ReinventedPulseState(
 ) {
     fun hasKindFilter(kind: String): Boolean = chip == kind || kind in filterKinds
 
-    /** Nothing of the reader's own area: no item, or only Explore's "Alive elsewhere" shelf after it (2026-11-30). */
+    /**
+     * Around me's rows hold nothing of the reader's own area (2026-12-22): no place is known, or none but Explore's "Alive
+     * elsewhere" shelf and what has no place. Everything within reach says each row's distance: a notice for all of Pantopus,
+     * or their own new post in front, has none. What the map shows says it only near the reader.
+     */
     val nothingNear: Boolean
-        get() = items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }
+        get() = needsPlace || items.none { it.band !in ReinventedPulseViewModel.NOT_NEAR && (following || it.band != null) }
+
+    /** No first page is on its way: the last one asked for came, or could not be read. */
+    val answered: Boolean
+        get() = load != Load.Loading && !refreshing
 
     /** More pages come by themselves: there is a next one, Explore isn't pausing, and the last one asked for came. */
     val growing: Boolean
@@ -575,6 +616,9 @@ data class ReinventedPulseState(
         data object Loading : Load
 
         data object Loaded : Load
+
+        /** Around me with no place at all: ask for one, as today's Pulse does. */
+        data object NeedsPlace : Load
 
         data class Failed(
             val message: String,

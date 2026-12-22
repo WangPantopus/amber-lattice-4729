@@ -114,6 +114,15 @@ internal fun ReinventedPulseList(
                 onCta = actions.onRefresh,
                 modifier = still.padding(top = Spacing.s5),
             )
+        ReinventedPulseState.Load.NeedsPlace ->
+            EmptyState(
+                icon = PantopusIcon.MapPin,
+                headline = "Where should Pulse look?",
+                subcopy = "Turn on location for Pantopus in Settings, or add your home in Place, to see what's around you.",
+                ctaTitle = "Show my circle instead",
+                onCta = actions.onShowCircle,
+                modifier = still.padding(top = Spacing.s5),
+            )
         ReinventedPulseState.Load.Loaded -> LoadedRows(state, cards, nowMs, listState, actions, modifier, top, below)
     }
 }
@@ -227,7 +236,7 @@ internal enum class ReinventedSection(
     /** Windows (phase 4, `feed/living/LivingWindows.kt`), at the top of Close circle only. */
     Windows("windows"),
 
-    /** Nothing of the reader's own area ([ReinventedPulseState.nothingNear]). */
+    /** Nothing of the reader's own area: no item, or only Explore's "Alive elsewhere" shelf after it (2026-11-30). */
     Empty("empty"),
 }
 
@@ -242,7 +251,7 @@ internal fun ReinventedPulseState.sections(): List<ReinventedSection> {
             ReinventedSection.YourDay, ReinventedSection.TownFilm -> around && chip == ReinventedPulseViewModel.ALL
             ReinventedSection.Followed -> reach == ReinventedPulseViewModel.EXPLORE
             ReinventedSection.Windows -> reach == ReinventedPulseViewModel.CLOSE
-            ReinventedSection.Empty -> nothingNear
+            ReinventedSection.Empty -> items.all { it.band == ReinventedPulseViewModel.ELSEWHERE_BAND }
         }
     }
 }

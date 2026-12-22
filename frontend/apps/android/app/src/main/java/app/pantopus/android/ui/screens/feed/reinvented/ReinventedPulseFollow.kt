@@ -71,9 +71,9 @@ import kotlin.math.roundToLong
  * after 2 seconds without an answer, or on a failure, they stop being dimmed and the sheet's header offers "Couldn't
  * refresh · Try again" (PHASE-6 H). The last answer for each of the last 20 areas is kept for the visit: an area seen
  * before shows its kept rows at once and refreshes quietly behind them. At full the list is the reach's whole list, as
- * before, unless the map was left away from the person's own place ([rememberAwayFromOwnPlace]) or none is known
- * ([ReinventedPulseState.needsPlace], 2026-12-22: the whole list has nothing then, and opening never empties the list).
- * Without a place, opened from the row at the list's end, adds what has no location (11b; 2026-11-29).
+ * before, unless the map was left away from the person's own place ([rememberAwayFromOwnPlace]) or the whole list has nothing
+ * near ([ReinventedOpening], 2026-12-22). Without a place, opened from the row at the list's end, adds what has no location
+ * (11b; 2026-11-29).
  */
 
 /** What the following list shows: the rows as the list draws them, how many the map holds there, and whether it is old. */
@@ -163,6 +163,9 @@ class ReinventedFollowViewModel
 
         /** Where the list stands once the first page asked for now has come. */
         private var place = ReinventedPlace.Top
+
+        /** Where "See what's near me" is taking the map: the list there starts at its top. */
+        private var headed: ReinventedPoint? = null
         private var chip: String = ReinventedPulseViewModel.ALL
         private var filters: ReinventedFilterQuery? = null
         private var on = false
@@ -220,6 +223,11 @@ class ReinventedFollowViewModel
             if (on) readSoon(waitMs = 0L)
         }
 
+        /** "See what's near me" found the phone at [point], and the map goes there. */
+        fun headFor(point: ReinventedPoint) {
+            headed = point
+        }
+
         /** The map came to rest on [next], its part not under the top line or the sheet. */
         fun moved(next: ReinventedBox) {
             // The place searched: kept while in view; once the person pans it out of view, it goes.
@@ -234,7 +242,9 @@ class ReinventedFollowViewModel
             // The first area is read at once: nothing is on screen to settle.
             val first = box == null
             box = next
-            if (place != ReinventedPlace.Top) place = ReinventedPlace.Row
+            val arrived = headed?.let(next::holds) == true
+            if (arrived) headed = null
+            place = if (arrived || place == ReinventedPlace.Top) ReinventedPlace.Top else ReinventedPlace.Row
             restedAt = SystemClock.elapsedRealtime()
             readSoon(waitMs = if (first) 0L else SETTLE_MS)
         }
@@ -532,6 +542,9 @@ internal class ReinventedFollowArea(
     private var right = 0f
     private var bottom = 0f
 
+    /** The whole list has nothing near: opened before the first area was read, the list needs what half would show (2026-12-22). */
+    var needed: Boolean = false
+
     /** The sheet is at full, over all of the map: the part known is the one it leaves at half. */
     private var covered = false
 
@@ -558,8 +571,14 @@ internal class ReinventedFollowArea(
     val openPart: android.graphics.RectF?
         get() = if (mapShows && !covered) android.graphics.RectF(left, top, right, bottom) else null
 
-    /** Enough of the map is uncovered to follow it. */
-    private val mapShows: Boolean get() = bottom - top >= MIN_OPEN_PX && right - left >= MIN_OPEN_PX
+    /**
+     * Enough of the map is uncovered to follow it. The sheet at full leaves none: the list keeps the last area (a place
+     * searched, 2026-11-29), and reads what half would show only when it is [needed] and none was read yet.
+     */
+    private val mapShows: Boolean
+        get() = bottom - top >= MIN_OPEN_PX && right - left >= MIN_OPEN_PX && (!covered || (needed && !model.followed))
+
+    private val rests: Boolean get() = opened && !camera.isMoving
 
     /** The map came to rest where it opens, or somewhere else since. */
     fun rested() {
@@ -569,10 +588,7 @@ internal class ReinventedFollowArea(
 
     /** Following began, or the map or the sheet rested: ask for what the map shows uncovered. */
     fun read() {
-        if (!on || !opened || camera.isMoving) return
-        // The sheet at full leaves no map to follow: the list keeps the last area (a place searched, 2026-11-29). One opened
-        // before it had any lists what half would show (2026-12-22: no place of the person's is known).
-        if (!mapShows || (covered && model.followed)) return
+        if (!on || !rests || !mapShows) return
         // Every pin whose picture shows: down by a pin's height (its spot may sit under the sheet's edge), half a pin to
         // each side.
         val half = pinPx / 2
@@ -585,14 +601,16 @@ internal fun rememberFollowArea(
     camera: CameraPositionState,
     model: ReinventedFollowViewModel,
     on: Boolean,
+    needed: Boolean,
 ): ReinventedFollowArea {
     val area = remember(camera, model) { ReinventedFollowArea(camera, model) }
     val pinPx = with(LocalDensity.current) { PIN_REACH.toPx() }
     SideEffect {
         area.on = on
+        area.needed = needed
         area.pinPx = pinPx
     }
-    LaunchedEffect(on) { if (on) area.read() }
+    LaunchedEffect(on, needed) { if (on) area.read() }
     return area
 }
 

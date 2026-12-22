@@ -86,6 +86,8 @@ sealed interface ReinventedMapItem {
 data class ReinventedMapState(
     /** Where the map opens: the phone's place, else the person's home; null until known. */
     val center: ReinventedPoint? = null,
+    /** Where the phone was when the map was last taken to it (the chip, "Show my place", location just allowed); null before. */
+    val phone: ReinventedPoint? = null,
     /**
      * Neither is coming (2026-11-30): no place from the phone and no home, as for a newcomer. The map then follows from
      * where it opened, far out, instead of waiting for a place ([ReinventedPulseMap]); "See what's near me" asks for one.
@@ -482,7 +484,7 @@ class ReinventedMapViewModel
         /** The map has been taken to the phone's place: it is the map's place now. */
         private fun took(point: ReinventedPoint) {
             withoutLocation = false
-            _state.update { it.copy(center = point, placeless = false) }
+            _state.update { it.copy(center = point, phone = point, placeless = false) }
         }
 
         private fun readSoon(waitMs: Long) {
@@ -549,7 +551,7 @@ class ReinventedMapViewModel
 private fun UserCoordinate.asPoint() = ReinventedPoint(latitude, longitude)
 
 /** Within about a hundred metres: the map is already there. */
-private fun ReinventedPoint.near(other: ReinventedPoint): Boolean =
+internal fun ReinventedPoint.near(other: ReinventedPoint): Boolean =
     abs(latitude - other.latitude) + abs(longitude - other.longitude) < NEAR_DEGREES
 
 private const val NEAR_DEGREES = 0.001
