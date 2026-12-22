@@ -4200,10 +4200,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val openBusiness: (NavigationDrawerSwitchTarget) -> Unit = { target -> openBusinessTab(target, BusinessTab.Home, null, null) }
     val bizContext = switcherState.context as? NavigationDrawerContext.Business
     val bizAccess = switcherState.contextAccess
+    // A cold launch reopens Business Mode only once the existing access read says the person still may (R6); while
+    // it loads, or on any failure, the app is Personal. A link that is opening goes first.
+    var bizReopened by rememberSaveable { mutableStateOf(false) }
     // What the person may open there decides the tabs; read whenever a business is picked or kept from last time, and
     // again once the phone is back online if that read failed.
     LaunchedEffect(bizContext?.id) { if (bizContext != null) switcher.loadAccess() }
     LaunchedEffect(online) { if (online && bizContext != null && switcherState.contextAccessFailed) switcher.loadAccess() }
+    // That later read brings the tabs up to date; it never opens the business over what the person does by then.
+    LaunchedEffect(switcherState.contextAccessFailed) { if (bizContext != null && switcherState.contextAccessFailed) bizReopened = true }
     // No longer on that business's team: back to Personal.
     LaunchedEffect(bizContext?.id, bizAccess) {
         if (bizContext != null && bizAccess != null && !bizAccess.hasAccess) {
@@ -4213,9 +4218,6 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     }
     val onBizTabs = navController.isOnBackStack(ChildRoutes.BIZ_HOME)
     val inBusinessMode = bizContext != null && onBizTabs
-    // A cold launch reopens Business Mode only once the existing access read says the person still may (R6); while
-    // it loads, or on any failure, the app is Personal. A link that is opening goes first.
-    var bizReopened by rememberSaveable { mutableStateOf(false) }
     // A personal link or push opened before the kept business was read again: that business comes back as Personal.
     var personalLinkFirst by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(switcherState.businessesLoaded, bizContext?.id) {

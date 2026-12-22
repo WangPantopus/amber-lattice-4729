@@ -6,7 +6,8 @@ import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
 // What a row of "Order, book & shop" leads with, and which of the page's intents it fits (nav simplification spec 2.1b,
 // founder 2026-12-20: never "View" while something better is known). Read only from what the search already says: the
 // items the words matched, the kinds of its featured items, its categories, and whether it takes jobs. Web's
-// `doorwayIntents.ts` and iOS go by the same words; here "deli" is a whole word, so "Delivery & errands" has no menu.
+// `doorwayIntents.ts` and iOS go by the same words. "deli" and "market" are whole words: "Delivery & errands", "Marketing"
+// and "Remodeling" have no menu.
 
 /** What the person came to do. One at a time, and a second tap shows everything again; "Open now" is a filter beside them. */
 enum class ShopIntent(
@@ -31,7 +32,7 @@ enum class ShopAction(val words: String) {
 private val ORDER_KINDS = setOf("menu_item", "product")
 private val BOOK_KINDS = setOf("service", "class", "membership")
 private val ORDER_WORDS =
-    Regex("food|baker|cafe|café|coffee|restaurant|grocery|catering|\\bdeli\\b|pizza|market|goods|retail|shop|store")
+    Regex("food|baker|cafe|café|coffee|restaurant|grocery|catering|\\bdeli\\b|pizza|\\b(?:super)?markets?\\b|goods|retail|shop|store")
 private val BOOK_WORDS =
     Regex(
         "beauty|salon|barber|hair|nail|fitness|gym|yoga|massage|spa|tutor|lesson|photograph|pet|groom|child|clean|personal",

@@ -43,12 +43,15 @@ data class ActivitySummary(
     /** Everything open: the hub's Active segment is chosen first while this is above zero. */
     val activeTotal: Int get() = pickups.size + upcomingBookings.size + toDo + requestsWaiting
 
-    /** Bookings that start on [day] in [zone]. */
+    /** The bookings the business said yes to: one only asked for, still to pay or with a new time is no appointment yet. */
+    val appointments: List<TransactionDto> get() = upcomingBookings.filter { it.status == "confirmed" }
+
+    /** The [appointments] on [day] in [zone]. */
     fun bookingsOn(
         day: java.time.LocalDate,
         zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     ): List<TransactionDto> =
-        upcomingBookings.filter { booking ->
+        appointments.filter { booking ->
             val start = booking.startsAt?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() } ?: return@filter false
             start.atZone(zone).toLocalDate() == day
         }

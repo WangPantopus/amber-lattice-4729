@@ -129,7 +129,7 @@ private fun appointmentRow(
 ): NeedsYouLiveRow? {
     val (booking, start) =
         summary
-            ?.upcomingBookings
+            ?.appointments
             .orEmpty()
             .mapNotNull { booking -> booking.startIn(now)?.let { booking to it } }
             .filter { (_, start) -> !start.isBefore(now) && start.toLocalDate() <= now.toLocalDate().plusDays(1) }
