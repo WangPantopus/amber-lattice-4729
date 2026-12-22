@@ -3023,8 +3023,12 @@ private struct ChatConversationHeader: View {
         } else {
             switch counterparty {
             case let .person(_, initials, _, verified, online):
-                ChatPersonAvatar(initials: initials, verified: verified, online: online, size: 36, imageURL: avatarURL)
-                    .momentsRing(of: momentsUserId)
+                // Its two rings reach up to 58 pt around a photo of 36, and the bar is 56: the open Duo held sideways has
+                // no status bar above it, so they stood at the glass. On a big screen the photo is a little smaller and
+                // the Moments ring finer, clear of both edges; the name stays level with the list's title.
+                let isBig = WideLayout.isBigScreen
+                ChatPersonAvatar(initials: initials, verified: verified, online: online, size: isBig ? 32 : 36, imageURL: avatarURL)
+                    .momentsRing(of: momentsUserId, lineWidth: isBig ? 1.5 : 2, gap: isBig ? 1.5 : 2)
             case let .group(name, _):
                 ChatPersonAvatar(initials: groupInitials(name), verified: false, online: false, size: 36)
             case .ai:
