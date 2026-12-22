@@ -41,7 +41,7 @@ final class BookingDetailViewModel {
     private var teamWasRead = false
     private var mayWrite = false
     private var generation = 0
-
+    private var quietReads = 0
     private var didLoad = false
     private var loadedActor: String?
 
@@ -220,7 +220,9 @@ final class BookingDetailViewModel {
         guard phase == .ready, loadedActor == actorId else { return await load() }
         let requestGeneration = generation
         let requestActor = actorId
-        guard let response = try? await actions.detail(id: bookingId), !Task.isCancelled,
+        quietReads += 1
+        let read = quietReads
+        guard let response = try? await actions.detail(id: bookingId), !Task.isCancelled, read == quietReads,
               generation == requestGeneration, actorId == requestActor, response != detail else { return }
         detail = response
     }

@@ -64,6 +64,7 @@ final class BookingsInboxViewModel {
         guard let access else { return }
         mayManage = access.business("bookings.manage")
         accessIsKnown = true
+        openFirstRequest()
     }
 
     var accent: Color {
@@ -214,6 +215,7 @@ final class BookingsInboxViewModel {
     private func fetchOthers() async {
         await fetch()
         if let shown = opened, phase == .ready, !bookings.contains(where: { $0.id == shown.id }) { opened = nil }
+        openFirstRequest()
     }
 
     private func fetch(quietly: Bool = false) async {
@@ -235,8 +237,11 @@ final class BookingsInboxViewModel {
                 result = result.filter { $0.status == "no_show" }
             }
             guard generation == fetchGeneration else { return }
+            let before = bookings
             bookings = result
             phase = .ready
+            besideFacts = factsBeside()
+            keepsQueueGoing(after: before)
         } catch let error as SchedulingError {
             guard generation == fetchGeneration, !quietly else { return }
             phase = .error(message: error.userMessage ?? "Couldn't load bookings.")
@@ -276,7 +281,7 @@ final class BookingsInboxViewModel {
         if pendingCount > 0 { pendingCount -= 1 }
         do {
             _ = try await actions.approve(id: booking.id)
-            rowChanged(booking)
+            if opened?.id != booking.id || !openNextRequest(after: snapshot) { rowChanged(booking) }
         } catch {
             await loadSummary()
             actionError = approveErrorMessage(error, verb: "approve")
@@ -305,9 +310,26 @@ final class BookingsInboxViewModel {
     }
 
     /// Nil while none is open beside the list.
-    var opened: OpenedBooking?
+    var opened: OpenedBooking? {
+        didSet {
+            if opened != oldValue { openedReads = 0 }
+            guard opened?.id != oldValue?.id else { return }
+            openedByItself = false
+            answeredId = nil
+        }
+    }
+
     /// Set by the screen while a booking opens beside the list (a big screen) instead of being pushed.
     @ObservationIgnored var opensBeside = false
+    /// The open request was opened by the list (`openFirstRequest`), and nobody has touched it yet.
+    @ObservationIgnored var openedByItself = false
+    /// How often the open booking told the list what it read (`openedChanged`).
+    @ObservationIgnored var openedReads = 0
+    /// The booking that was answered, moved or cancelled while it was open: once it waits no more, the next one opens.
+    @ObservationIgnored var answeredId: String?
+    /// What the side beside the list says while nothing is open: of the list last read, so it stays while another is
+    /// read. Nil before the first.
+    private(set) var besideFacts: BesideFacts?
 
     /// A row's tap and "View details".
     func openDetail(_ booking: BookingDTO) {
@@ -316,11 +338,14 @@ final class BookingsInboxViewModel {
             return
         }
         if opened?.id != booking.id { opened = OpenedBooking(id: booking.id) }
+        openedByItself = false
     }
 
     /// Something done from the open booking's own row changed it: the open booking is read again.
     func rowChanged(_ booking: BookingDTO) {
-        if opened?.id == booking.id { opened?.changes += 1 }
+        guard opened?.id == booking.id else { return }
+        opened?.changes += 1
+        answeredId = booking.id
     }
 
     /// Pushes `route` onto the tab's stack: what the booking open beside the list opens goes over both.

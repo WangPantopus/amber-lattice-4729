@@ -13,7 +13,7 @@
 import SwiftUI
 
 struct BookingsInboxView: View {
-    @State private var viewModel: BookingsInboxViewModel
+    @State var viewModel: BookingsInboxViewModel
     @Environment(\.dismiss) private var dismiss
     /// The search box has the keyboard: a tap on the bookings only closes it
     /// (founder request 2026-10-29).
@@ -38,10 +38,10 @@ struct BookingsInboxView: View {
         return ListBesideDetail(
             opened: $viewModel.opened,
             hasRows: viewModel.mayHaveRows,
-            onItemChanged: { Task { await viewModel.reread() } },
+            onItemChanged: { Task { await viewModel.openedChanged() } },
             list: { beside in
                 inbox
-                    .onChange(of: beside, initial: true) { _, isBeside in viewModel.opensBeside = isBeside }
+                    .onChange(of: beside, initial: true) { _, isBeside in viewModel.showsBeside(isBeside) }
                     // Not while a booking covers the list (its window was made narrow): the box would open unseen.
                     .offersKeys(search: beside || viewModel.opened == nil ? searchKey : nil)
             },
@@ -51,8 +51,12 @@ struct BookingsInboxView: View {
                     owner: viewModel.owner
                 ) { viewModel.open($0) }
                     .readableColumn()
+                    // A request that opened by itself is the person's own from their first tap in it.
+                    .simultaneousGesture(TapGesture().onEnded { viewModel.openedByItself = false })
             },
-            placeholder: { SchedulingPickNote(icon: .calendarCheck, text: "Pick a booking") }
+            placeholder: {
+                if let facts = viewModel.besideFacts { besideNote(facts) }
+            }
         )
         .accessibilityIdentifier("scheduling.bookingsInbox")
     }

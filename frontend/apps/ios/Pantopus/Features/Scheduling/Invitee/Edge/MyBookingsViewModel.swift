@@ -170,6 +170,21 @@ final class MyBookingsViewModel {
         }
     }
 
+    /// No list and nothing to switch between: before the first booking, or when they couldn't be read.
+    var hasOnlyWords: Bool {
+        switch state {
+        case .empty, .error: true
+        case .loading, .loaded: false
+        }
+    }
+
+    /// The soonest booking that is on; none that waits for a yes, to be paid, or was called off.
+    var nextUp: BookingDTO? {
+        upcomingGroups.flatMap(\.bookings)
+            .filter { [.confirmed, .active].contains(SchedulingPillStatus(backend: $0.status)) }
+            .min { (startDate($0) ?? .distantFuture) < (startDate($1) ?? .distantFuture) }
+    }
+
     /// Whether the list on screen has this booking: To pay, then Upcoming's or Past's.
     private func isListed(_ bookingId: String) -> Bool {
         let groups = segment == .upcoming ? upcomingGroups : pastGroups
