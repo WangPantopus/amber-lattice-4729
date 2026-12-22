@@ -1150,6 +1150,7 @@ private struct FloatingControls: View {
     var body: some View {
         HStack {
             control(.chevronLeft, label: "Back", action: onBack)
+                .backHiddenBesideList()
             Spacer()
             HStack(spacing: Spacing.s2) {
                 if showsSave {

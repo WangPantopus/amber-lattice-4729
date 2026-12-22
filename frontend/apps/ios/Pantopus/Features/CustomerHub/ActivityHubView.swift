@@ -99,14 +99,16 @@ struct ActivityHubView: View {
             onOpenLink: actions.openLink,
             onOpenBooking: actions.openBooking,
             onOpenPackages: actions.openPackages,
-            onOpenOrder: actions.openOrder
+            onOpenOrder: actions.openOrder,
+            onOpenScheduling: actions.openScheduling
         ))
         _receipts = State(initialValue: CustomerHubViewModel(
             scope: .everything(start: receiptsStart),
             inHub: true,
             onOpenLink: actions.openLink,
             onOpenBooking: actions.openBooking,
-            onOpenPackages: actions.openPackages
+            onOpenPackages: actions.openPackages,
+            onOpenScheduling: actions.openScheduling
         ))
         _bookings = State(initialValue: MyBookingsViewModel(push: actions.openScheduling, client: SchedulingClient.shared))
         self.actions = actions
@@ -132,6 +134,8 @@ struct ActivityHubView: View {
                         .opacity(segment == selected ? 1 : 0)
                         .allowsHitTesting(segment == selected)
                         .accessibilityHidden(segment != selected)
+                        // A conversation open beside a segment's list is left while another segment shows.
+                        .environment(\.isHiddenSubTab, segment != selected)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
