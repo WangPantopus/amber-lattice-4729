@@ -753,6 +753,7 @@ private struct VacationDatePickerSheet: View {
             PrimaryButton(title: "Done") {
                 await MainActor.run { onDone(VacationDay.day(fromLocal: selection)) }
             }
+            .mailPadBarWidth()
             .padding(.horizontal, Spacing.s4)
         }
         .padding(.bottom, Spacing.s4)
