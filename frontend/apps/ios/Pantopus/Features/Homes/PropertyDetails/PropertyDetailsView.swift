@@ -612,6 +612,10 @@ private struct StickyCorrectionBar: View {
                 .pantopusShadow(.primary)
             }
             .buttonStyle(.plain)
+            // On a big screen a button's width in the middle of the bar, and half folded like a book on one side of the
+            // iPhone Duo's fold; the bar itself runs the page's width. Phones keep the full-width button.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s2)

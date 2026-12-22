@@ -801,13 +801,17 @@ public struct ManageTrainView: View {
                         .ignoresSafeArea()
                         .onTapGesture { viewModel.hideCloseSheet() }
                         .accessibilityIdentifier("manageTrainCloseSheetScrim")
-                    closeTrainSheet(content)
-                        .frame(maxWidth: Self.closeCardWidth)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
-                        .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
-                        .padding(Spacing.s6)
-                        .centeredClearOfFold()
-                        .transition(.scale(scale: 0.96).combined(with: .opacity))
+                    CloseCardRoom {
+                        closeTrainSheet(content)
+                            .frame(maxWidth: Self.closeCardWidth)
+                            .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
+                            .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
+                            .padding(Spacing.s6)
+                    }
+                    .centeredClearOfFold()
+                    // Half folded like a book it stays on its side of the crease with the keyboard up too.
+                    .besideFold()
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
                 }
                 .transition(.opacity)
                 .accessibilityIdentifier("manageTrainCloseSheetContainer")
