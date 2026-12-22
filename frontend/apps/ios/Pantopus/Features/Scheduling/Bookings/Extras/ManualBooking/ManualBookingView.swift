@@ -108,13 +108,13 @@ struct ManualBookingView: View {
         stepTitle("Pick an event type")
         switch viewModel.eventTypesPhase {
         case .loading:
-            VStack(spacing: Spacing.s2 + 1) {
+            choiceGrid(spacing: Spacing.s2 + 1) {
                 ForEach(0..<4, id: \.self) { _ in Shimmer(height: 62, cornerRadius: Radii.lg + 2) }
             }
         case let .error(message):
             retryBlock(message) { await viewModel.load() }
         case .loaded:
-            LazyVGrid(columns: choiceColumns(spacing: Spacing.s2 + 1), spacing: Spacing.s2 + 1) {
+            choiceGrid(spacing: Spacing.s2 + 1) {
                 ForEach(viewModel.eventTypes) { eventType in
                     eventTypeTile(eventType)
                 }
@@ -122,12 +122,16 @@ struct ManualBookingView: View {
         }
     }
 
-    /// One choice under another on phones and at the accessibility text sizes; on a big screen as many side by side as
-    /// the step holds.
-    private func choiceColumns(spacing: CGFloat) -> [GridItem] {
-        dynamicTypeSize.isAccessibilitySize
-            ? [GridItem(.flexible(), spacing: spacing)]
-            : WideLayout.gridColumns(phone: 1, minimum: 240, spacing: spacing)
+    /// A step's choices, or their places while they load: one under another on phones and at the accessibility text
+    /// sizes; on a big screen as many side by side as the step holds.
+    private func choiceGrid(spacing: CGFloat, @ViewBuilder choices: () -> some View) -> some View {
+        LazyVGrid(
+            columns: dynamicTypeSize.isAccessibilitySize
+                ? [GridItem(.flexible(), spacing: spacing)]
+                : WideLayout.gridColumns(phone: 1, minimum: 240, spacing: spacing),
+            spacing: spacing,
+            content: choices
+        )
     }
 
     private func eventTypeTile(_ eventType: EventTypeDTO) -> some View {
@@ -180,7 +184,7 @@ struct ManualBookingView: View {
             HStack(spacing: Spacing.s2) {
                 ForEach(0..<5, id: \.self) { _ in Shimmer(width: 48, height: 58, cornerRadius: Radii.lg) }
             }
-            VStack(spacing: Spacing.s2) {
+            choiceGrid(spacing: Spacing.s2) {
                 ForEach(0..<4, id: \.self) { _ in Shimmer(height: 46, cornerRadius: Radii.lg) }
             }
         case let .error(message):
@@ -208,7 +212,7 @@ struct ManualBookingView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.vertical, Spacing.s4)
             } else {
-                LazyVGrid(columns: choiceColumns(spacing: Spacing.s2), spacing: Spacing.s2) {
+                choiceGrid(spacing: Spacing.s2) {
                     ForEach(slots, id: \.start) { slot in
                         SchedulingSlotRow(
                             time: viewModel.slotTimeLabel(slot),
