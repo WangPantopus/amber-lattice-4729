@@ -25,6 +25,8 @@ final class ProfileHandshakeModel {
     let withUserId: String?
     private(set) var phase: Phase = .starting
     private(set) var working = false
+    /// "Undo" went through. Kept here, not by the sheet: a window that turns narrow or wide draws the sheet anew.
+    private(set) var undone = false
     var problem: String?
     /// The camera is open over the code.
     var scanning = false
@@ -60,6 +62,7 @@ final class ProfileHandshakeModel {
     func start() async {
         phase = .starting
         problem = nil
+        undone = false
         do {
             let offer: ProfileHandshakeOfferDTO = try await APIClient.shared.request(
                 ProfilePageEndpoints.startHandshake(withUserId: withUserId)
@@ -136,18 +139,17 @@ final class ProfileHandshakeModel {
     }
 
     /// "Undo" within 24 hours of it being made: gone with no trace for either person.
-    func undo() async -> Bool {
-        guard let offer, let met = offer.met else { return false }
+    func undo() async {
+        guard let offer, let met = offer.met else { return }
         working = true
         problem = nil
         defer { working = false }
         do {
             _ = try await APIClient.shared.request(ProfilePageEndpoints.deleteHandshake(id: met.id), as: EmptyResponse.self)
             ProfilePageChange.post()
-            return true
+            undone = true
         } catch {
             problem = Self.sentence(error, otherwise: "Couldn't undo it. Try again.")
-            return false
         }
     }
 

@@ -20,8 +20,9 @@ struct ProfileHandshakeSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The large code, asked for on a phone that can be held to another one.
     @State private var wantsLarge = false
-    /// The card's height on an iPad: one for every step, so it doesn't jump while two people are shaking hands.
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 620
+    /// The card's height on an iPad: one for every step, so it doesn't jump while two people are shaking hands, and tall
+    /// enough for "Scan their code" under the large code where all of it is one column (an iPad mini held upright).
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
 
     var body: some View {
         NavigationStack {
@@ -311,11 +312,9 @@ struct ProfileMetView: View {
     let model: ProfileHandshakeModel
     let onDone: () -> Void
 
-    @State private var undone = false
-
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            if undone {
+            if model.undone {
                 Text("Undone. Nothing of it is kept, for either of you.")
                     .scaledFont(17)
                     .foregroundStyle(Theme.Color.appText)
@@ -376,7 +375,7 @@ struct ProfileMetView: View {
         }
         if met.canUndo {
             GhostButton(title: "Undo", isLoading: model.working) {
-                if await model.undo() { undone = true }
+                await model.undo()
             }
             .accessibilityIdentifier("profileHandshakeUndo")
         }
