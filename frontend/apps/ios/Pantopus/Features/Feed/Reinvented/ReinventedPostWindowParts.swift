@@ -34,6 +34,10 @@ struct ReinventedPostWindowViewer: View, Equatable {
         )
         // Another Moment opened in the window is a viewer of its own, started from its beginning.
         .id(session.id)
+        // + over the window: the Moment under the Studio waits, and plays on when it closes.
+        .onChange(of: ReinventedStudioPresenter.shared.composing == nil, initial: true) { _, closed in
+            session.isUnderStudio = !closed && !ReinventedStudioPresenter.shared.isInAnotherWindow
+        }
     }
 }
 
