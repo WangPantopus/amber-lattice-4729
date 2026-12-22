@@ -72,11 +72,12 @@ private struct ListArrowKeyButtons: View {
     let open: @MainActor (String) -> Void
     @Binding var row: String?
     @Environment(\.listTakesArrowKeys) private var takesKeys
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         ZStack {
             // While anything is typed (a message beside the list, the list's own search) the keys are the text's.
-            if takesKeys, !TextEditingState.shared.isEditing {
+            if takesKeys, !TextEditingState.shared.isEditing(in: sceneID) {
                 Color.clear
                     .arrowKeysMove(
                         selection: Binding(get: { row ?? openRow }, set: { row = $0 }),

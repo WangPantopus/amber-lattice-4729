@@ -5189,6 +5189,7 @@ private struct ChatComposer<AttachActions: View>: View {
     var onStop: @MainActor () -> Void = {}
     /// The keyboard's Send, held only weakly by the field's `.onSubmit`.
     @State private var returnKey = ChatComposerReturnKey()
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         // A15 `.composer` — [+ disc] → [input pill with trailing smile]
@@ -5264,7 +5265,7 @@ private struct ChatComposer<AttachActions: View>: View {
 
     /// Not while another box is typed in: beside a post, the reply's is up with the Ask panel's, and either may have words.
     private var takesCommandReturn: Bool {
-        composerFocused.wrappedValue || !TextEditingState.shared.isEditing
+        composerFocused.wrappedValue || !TextEditingState.shared.isEditing(in: sceneID)
     }
 
     private var sendButton: some View {
@@ -5511,8 +5512,8 @@ private struct ChatWindowInput: ViewModifier {
                 isAdding: $isAddingDrops,
                 add: add
             )
-            .closesOnEscape(escape?.title ?? "Done", enabled: escape != nil || TextEditingState.shared.isEditing) {
-                if let escape, escape.whileTyping || !TextEditingState.shared.isEditing {
+            .closesOnEscape(escape?.title ?? "Done", enabled: escape != nil || TextEditingState.shared.isEditing(in: sceneID)) {
+                if let escape, escape.whileTyping || !TextEditingState.shared.isEditing(in: sceneID) {
                     escape.perform()
                 } else {
                     Keyboard.close()
