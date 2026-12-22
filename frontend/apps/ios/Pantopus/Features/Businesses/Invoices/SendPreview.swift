@@ -33,7 +33,8 @@ struct SendColumns<Fields: View, Result: View>: View {
 /// A QR with what can be done with its link: beside it on a wide sheet, under it on a phone.
 @MainActor
 struct SendQRColumns<Actions: View>: View {
-    let url: String
+    /// Nil while it is read.
+    let url: String?
     /// The QR's size in one column.
     let side: CGFloat
     @ViewBuilder let actions: () -> Actions
@@ -52,13 +53,20 @@ struct SendQRColumns<Actions: View>: View {
 
 /// As big as a column holds beside the actions.
 private struct SendQR: View {
-    let url: String
+    let url: String?
     let side: CGFloat
     @Environment(\.wideColumnsSplit) private var isBeside
 
     var body: some View {
-        MoneyQRCode(url: url, side: isBeside ? 340 : side)
-            .frame(maxWidth: .infinity)
+        let side = isBeside ? 340 : side
+        Group {
+            if let url {
+                MoneyQRCode(url: url, side: side)
+            } else {
+                Shimmer(width: side, height: side, cornerRadius: Radii.md)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 

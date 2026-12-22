@@ -824,6 +824,7 @@ extension EditBusinessPageLoadedView {
                             .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("editBusinessPage.unpublish")
@@ -852,6 +853,7 @@ private extension EditBusinessPageLoadedView {
                         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                             .strokeBorder(Theme.Color.errorLight, lineWidth: 1)
                     )
+                    .pointerHighlight(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("editBusinessPage.closeBusiness")
@@ -1195,6 +1197,7 @@ private struct PromptBlock: View {
                         style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

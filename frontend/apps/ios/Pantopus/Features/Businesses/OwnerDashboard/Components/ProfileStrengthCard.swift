@@ -80,6 +80,7 @@ struct ProfileStrengthCard: View {
                         if isFolded { foldedLine } else { header }
                     }
                     .contentShape(Rectangle())
+                    .pointerRowHover(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)

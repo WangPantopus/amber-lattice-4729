@@ -16,6 +16,8 @@ struct RewardsView: View {
     @State private var opened: String?
     /// The card it was opened from: a business can have two.
     @State private var openedCard: String?
+    /// The height the page has, for the middle of it while there is no card.
+    @State private var height: CGFloat = 0
     @Environment(\.openBeside) private var openBeside
     let onBack: @MainActor () -> Void
     let onOpenBusiness: @MainActor (String) -> Void
@@ -139,7 +141,9 @@ struct RewardsView: View {
                 if model.hasNothing { ActivityHubStartButtons().padding(.top, Spacing.s2) }
             }
             .padding(Spacing.s4)
+            .modifier(RewardsWithoutCard(isOn: shownCards.isEmpty && shownGifts.isEmpty, height: height))
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.load() }
         .accessibilityIdentifier("rewards.list")
@@ -296,5 +300,22 @@ struct RewardsView: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .accessibilityAddTraits(.isHeader)
             .padding(.top, Spacing.s1)
+    }
+}
+
+/// No card yet: one short column in the middle of a big screen. A phone's page stays as wide as the page, from its top.
+private struct RewardsWithoutCard: ViewModifier {
+    let isOn: Bool
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        if isOn, WideLayout.mayBeBigScreen {
+            // By value, so a code being typed stays as the Duo is closed.
+            content
+                .frame(maxWidth: WideLayout.isBigScreen ? 560 : .infinity)
+                .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? height : 0)
+        } else {
+            content
+        }
     }
 }

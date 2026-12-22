@@ -145,6 +145,10 @@ struct CounterQRPanel: View {
                 }
             } else if let url = viewModel.counterURL {
                 ready(url)
+            } else if WideLayout.isBigScreen {
+                SendQRColumns(url: nil, side: 260) {
+                    ForEach(0..<3, id: \.self) { _ in Shimmer(height: 44, cornerRadius: Radii.lg) }
+                }
             } else {
                 Shimmer(width: 260, height: 260, cornerRadius: Radii.md)
             }

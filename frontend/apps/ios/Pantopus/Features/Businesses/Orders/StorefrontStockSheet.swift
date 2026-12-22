@@ -163,6 +163,7 @@ struct StorefrontStockSheet: View {
                     if let error = model.error { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
                     if model.items.count > 12 {
                         PantopusTextField("Find an item", text: $words, placeholder: "Sourdough", identifier: "businessOrders.stock.search")
+                            .frame(maxWidth: WideLayout.isBigScreen ? 480 : .infinity)
                     }
                     if wide, shown.count > 1 {
                         // A wide sheet: each item its own card, side by side, so a long menu is seen at a glance.

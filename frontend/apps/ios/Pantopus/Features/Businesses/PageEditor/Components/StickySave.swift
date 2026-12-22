@@ -66,6 +66,7 @@ public struct EditBusinessStickySave: View {
                             .foregroundStyle(Theme.Color.appTextStrong)
                             .frame(minHeight: 42)
                             .padding(.horizontal, Spacing.s3)
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("editBusinessPage.discard")
@@ -84,6 +85,7 @@ public struct EditBusinessStickySave: View {
                         .background(Theme.Color.businessSolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .pantopusShadow(WizardIdentity.business.ctaShadow)
+                        .pointerLift()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("editBusinessPage.save")
@@ -101,6 +103,7 @@ public struct EditBusinessStickySave: View {
                         }
                         .padding(.horizontal, Spacing.s3)
                         .frame(minHeight: 42)
+                        .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("editBusinessPage.saveDraft")
@@ -112,6 +115,7 @@ public struct EditBusinessStickySave: View {
                         if remaining == 0 { onPublish() }
                     } label: {
                         publishLabel(remaining: remaining)
+                            .pointerLift()
                     }
                     .buttonStyle(.plain)
                     .disabled(remaining > 0 || !canPublish)

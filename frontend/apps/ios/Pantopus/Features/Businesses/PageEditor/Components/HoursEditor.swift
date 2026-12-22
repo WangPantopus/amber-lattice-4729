@@ -105,6 +105,7 @@ public struct EditBusinessHoursEditor: View {
                     icon: .calendarClock,
                     tint: .violet
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(onApplyWeekdays == nil)

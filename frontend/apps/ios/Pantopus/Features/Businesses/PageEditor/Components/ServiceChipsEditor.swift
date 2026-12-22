@@ -25,7 +25,7 @@ public struct EditBusinessServiceChipsEditor: View {
                 EditServiceChip(chip: chip)
             }
             if let onManage {
-                Button(action: onManage) { AddServiceChip() }
+                Button(action: onManage) { AddServiceChip().pointerHighlight(cornerRadius: Radii.pill) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("editBusinessPage.manageServices")
             }

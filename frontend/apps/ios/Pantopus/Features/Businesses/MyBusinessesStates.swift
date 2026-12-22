@@ -14,6 +14,8 @@ import SwiftUI
 struct MyBusinessesEmptyView: View {
     let onCreate: @Sendable () -> Void
     let onClaim: @Sendable () -> Void
+    /// The page's height: on a big screen the few lines stand in its middle.
+    @State private var height: CGFloat = 0
 
     private struct Proof: Identifiable {
         var id: String {
@@ -55,7 +57,9 @@ struct MyBusinessesEmptyView: View {
             // Half folded like a book, the page keeps to the larger side of the fold instead of centering its
             // Create button on the crease.
             .besideFold()
+            .frame(minHeight: WideLayout.isBigScreen ? height : nil)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .accessibilityIdentifier("myBusinessesEmpty")
     }
 
