@@ -17,6 +17,8 @@ struct MyBookingsView: View {
     @State private var bill: InvoiceSheetItem?
     /// The row the arrow keys are on.
     @State private var keyedRow: String?
+    /// A booking opens beside the list (a big screen).
+    @State private var isBeside = false
     /// Drawn as the Bookings segment of "Orders, bookings & rewards" (`ActivityHubView`): the title is the hub's.
     private let embedded: Bool
     /// The hub's "Session packages" row, while there are sessions left; nil outside the hub.
@@ -38,7 +40,10 @@ struct MyBookingsView: View {
             onItemChanged: { Task { await viewModel.reread() } },
             list: { beside in
                 bookings
-                    .onChange(of: beside, initial: true) { _, isBeside in viewModel.opensBeside = isBeside }
+                    .onChange(of: beside, initial: true) { _, isBeside in
+                        self.isBeside = isBeside
+                        viewModel.opensBeside = isBeside
+                    }
             },
             detail: { booking in
                 SchedulingRouter.destination(for: .inviteeManageBooking(token: booking.token), owner: .personal) {
@@ -46,8 +51,16 @@ struct MyBookingsView: View {
                 }
                 .readableColumn()
             },
-            placeholder: { SchedulingPickNote(icon: .calendarCheck, text: "Pick a booking") }
+            placeholder: { besideNote }
         )
+        .accessibilityHidden(wordsTakeTheScreen)
+        .overlay {
+            if wordsTakeTheScreen {
+                words
+                    .background(Theme.Color.appBg)
+                    .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+            }
+        }
         .navigationTitle(embedded ? ActivityHubView.title : "My bookings")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("scheduling.myBookings")
@@ -77,23 +90,63 @@ struct MyBookingsView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
 
+    /// Before the first booking, or when they couldn't be read, there is no row to pick and no segment to keep in
+    /// place: on a big screen the words stand in the middle of it, off the Duo's fold, not in the list's column.
+    private var wordsTakeTheScreen: Bool {
+        isBeside && viewModel.hasOnlyWords && viewModel.opened == nil
+    }
+
     @ViewBuilder
     private var content: some View {
         switch viewModel.state {
         case .loading:
             loading
-        case .empty:
-            emptyState
-        case let .error(message):
+        case .empty, .error:
+            if wordsTakeTheScreen { Color.clear } else { words }
+        case .loaded:
+            loaded
+        }
+    }
+
+    @ViewBuilder
+    private var words: some View {
+        if case let .error(message) = viewModel.state {
             EmptyState(
                 icon: .calendar,
                 headline: "We couldn't load your bookings",
                 subcopy: message,
                 cta: .init(title: "Try again") { await viewModel.refresh() }
             )
-        case .loaded:
-            loaded
+        } else {
+            emptyState
         }
+    }
+
+    /// Beside the list while nothing is open: what waits to be paid, else what comes next, with a button that opens it.
+    private var besideNote: BesideListNote {
+        if let toPay = viewModel.toPay.first {
+            return note("To pay", icon: .creditCard, of: toPay, last: toPay.money?.text)
+        }
+        if viewModel.segment == .upcoming, let next = viewModel.nextUp {
+            return note("Up next", icon: .calendarClock, of: next, last: next.whereText)
+        }
+        return BesideListNote(icon: .calendarCheck, title: "My bookings", line: "Pick one to see it here.")
+    }
+
+    private func note(_ title: String, icon: PantopusIcon, of booking: BookingDTO, last: String?) -> BesideListNote {
+        let tz = booking.inviteeTimezone ?? SchedulingTime.deviceTimeZoneIdentifier
+        let lines = [
+            booking.serviceName ?? booking.withName ?? titleLabel(booking.ownerType),
+            EdgeFormat.dayTime(booking.startAt, tz: tz) ?? "Time to be confirmed",
+            booking.serviceName == nil ? nil : booking.withName.map { "with \($0)" },
+            last
+        ]
+        return BesideListNote(
+            icon: icon,
+            title: title,
+            line: lines.compactMap { $0 }.joined(separator: "\n"),
+            action: BesideListNote.Action(title: "Open booking", identifier: "scheduling.myBookings.openNext") { open(booking) }
+        )
     }
 
     // MARK: - Loaded
