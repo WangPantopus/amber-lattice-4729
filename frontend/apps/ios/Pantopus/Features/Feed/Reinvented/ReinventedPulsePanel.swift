@@ -87,6 +87,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     @State private var awayRight = false
     /// Made with the panel, so it hears the keyboard's first show.
     private let keyboard = ReinventedPulseKeyboard.shared
+    @Environment(\.appSceneID) private var sceneID
 
     private var area: ReinventedPulseWindowArea {
         ReinventedPulseWindowArea(size: size, top: top, hinge: fold)
@@ -184,8 +185,10 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
             : CGRect(origin: origin, size: CGSize(width: area.width, height: height))
         // A turn later, as the keyboard's shorter room can be laid out before it is announced: while it is up the window
         // rests where it was, so the list beside it keeps its place; when it goes, the room and the frame are as before.
-        Task { @MainActor [place, keyboard] in
-            if !keyboard.up { place.rested(frame) }
+        // Typing in another of the app's windows is no keyboard here.
+        Task { @MainActor [place, keyboard, sceneID] in
+            let elsewhere = AppScenes.windowScenes.count > 1 && !TextEditingState.shared.isEditing(in: sceneID)
+            if !keyboard.up || elsewhere { place.rested(frame) }
         }
     }
 

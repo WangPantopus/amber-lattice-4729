@@ -137,7 +137,7 @@ final class RetakePrompt {
     var fromList: Open?
     var inViewer: Open?
     /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
-    @ObservationIgnored var viewer: ObjectIdentifier?
+    var viewer: ObjectIdentifier?
 
     /// A Moment of a Retake opens the Retake (switch on); anything else opens as before.
     func opens(_ moment: MomentDTO) -> Bool {
@@ -410,6 +410,6 @@ struct MomentRetakeChip: View {
 extension MomentsViewerModel {
     /// The viewer holds still while a Retake is open over it.
     var retakeOpen: Bool {
-        RetakePrompt.shared.inViewer != nil
+        RetakePrompt.shared.inViewer != nil && RetakePrompt.shared.viewer == ObjectIdentifier(self)
     }
 }

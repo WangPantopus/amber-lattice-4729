@@ -197,7 +197,8 @@ struct ReinventedStudioCover: ViewModifier {
                             // and pins stayed until something else made it read again.
                             onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
                             onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
-                            onClose: { viewer.close() }
+                            // Only its own: one opened in another window took its place while this one slides away.
+                            onClose: { if viewer.watching?.id == session.id { viewer.close() } }
                         )
                     }
             }

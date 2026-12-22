@@ -35,11 +35,17 @@ struct MomentAnswersBeside: ViewModifier {
         let beside = isCard ? windowHasColumn : holdsColumn
         content
             .environment(\.momentAnswersBeside, beside)
-            .onChange(of: momentId) { _, _ in MomentPlayStore.shared.answersOf = nil }
-            .onChange(of: session.showsSeenBy) { _, shows in if shows { MomentPlayStore.shared.answersOf = nil } }
+            .onChange(of: momentId) { was, _ in closeAnswers(on: was) }
+            .onChange(of: session.showsSeenBy) { _, shows in if shows { closeAnswers(on: momentId) } }
             .onChange(of: MomentPlayStore.shared.answered(on: momentId)?.id) { _, item in
                 if item != nil, beside { session.showsSeenBy = false }
             }
+    }
+
+    /// With several windows, the answers open in another one stay.
+    private func closeAnswers(on momentId: String?) {
+        let store = MomentPlayStore.shared
+        if AppScenes.windowScenes.count < 2 || store.answersOf?.moment == momentId { store.answersOf = nil }
     }
 }
 
