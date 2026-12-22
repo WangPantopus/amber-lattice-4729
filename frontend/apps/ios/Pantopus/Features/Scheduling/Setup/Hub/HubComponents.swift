@@ -81,7 +81,11 @@ struct HubLinkCard: View {
     /// The next open start times for the preview; nil when unknown.
     var previewTimes: [String]?
     let onCopy: () -> Void
-    let onShare: () -> Void
+    /// What Share and the QR button share; each opens the share sheet from itself (on an iPad a popover pointing at
+    /// the button). Without it they do nothing.
+    let shareURL: URL?
+    @State private var sharingFromQR = false
+    @State private var sharing = false
 
     private var theme: SchedulingIdentityTheme {
         owner.theme
@@ -124,7 +128,7 @@ struct HubLinkCard: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: onShare) {
+            Button(action: shareFromQR) {
                 Icon(.qrCode, size: 15, color: Theme.Color.appTextStrong)
                     .frame(width: 30, height: 30)
                     .background(Theme.Color.appSurface)
@@ -132,6 +136,7 @@ struct HubLinkCard: View {
                     .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             }
             .accessibilityLabel("Show QR code")
+            .systemShareSheet(isPresented: $sharingFromQR) { shareItems }
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 9)
@@ -145,10 +150,23 @@ struct HubLinkCard: View {
             ghost(title: "Copy link", icon: .copy, action: onCopy)
                 .accessibilityIdentifier("schedulingHubCopyLink")
             if !readOnly {
-                ghost(title: "Share", icon: .share, action: onShare)
+                ghost(title: "Share", icon: .share, action: share)
                     .accessibilityIdentifier("schedulingHubShare")
+                    .systemShareSheet(isPresented: $sharing) { shareItems }
             }
         }
+    }
+
+    private var shareItems: [Any] {
+        shareURL.map { [$0] } ?? []
+    }
+
+    private func shareFromQR() {
+        if shareURL != nil { sharingFromQR = true }
+    }
+
+    private func share() {
+        if shareURL != nil { sharing = true }
     }
 
     private func ghost(title: String, icon: PantopusIcon, action: @escaping () -> Void) -> some View {
@@ -666,7 +684,11 @@ struct HubEmptyState: View {
 struct HubFooterCTA: View {
     let owner: SchedulingOwner
     let isPaused: Bool
-    let action: () -> Void
+    /// What "Share booking link" shares, from the button (on an iPad a popover pointing at it); without it the button
+    /// does nothing.
+    let shareURL: URL?
+    let onResume: () -> Void
+    @State private var sharing = false
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -677,8 +699,9 @@ struct HubFooterCTA: View {
                 iconTrailing: false,
                 owner: owner,
                 height: 48,
-                action: action
+                action: tapped
             )
+            .systemShareSheet(isPresented: $sharing) { shareURL.map { [$0] } ?? [] }
             // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
             .padBottomActionWidth()
             .besideFold()
@@ -688,5 +711,13 @@ struct HubFooterCTA: View {
         }
         .background(Theme.Color.appSurface.opacity(0.94))
         .background(.ultraThinMaterial)
+    }
+
+    private func tapped() {
+        if isPaused {
+            onResume()
+        } else if shareURL != nil {
+            sharing = true
+        }
     }
 }

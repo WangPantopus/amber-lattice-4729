@@ -63,7 +63,6 @@ struct PlacePreviewBody: View {
                     }
                 }
             ) { reading = nil }
-                .presentationDetents([.large])
                 // A reading that grows as it streams: page-sized on an iPad.
                 .presentationSizingPageOnIPad()
         }
@@ -185,7 +184,6 @@ struct PlacePreviewContent: View {
                 governments: sheet.governments,
                 address: address.components(separatedBy: ",").first ?? address
             ) { ballotGovernments = nil }
-                .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)
                 // The governments' story is long and animated: page-sized on an iPad, not a tall narrow form.
                 .presentationSizingPageOnIPad()

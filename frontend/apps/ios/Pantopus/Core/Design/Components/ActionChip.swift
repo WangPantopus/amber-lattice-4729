@@ -51,6 +51,7 @@ public struct ActionChip: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(isActive ? .primary : .sm)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .frame(minWidth: 44, minHeight: 44)

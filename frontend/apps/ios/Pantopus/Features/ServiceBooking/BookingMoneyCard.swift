@@ -184,8 +184,6 @@ struct BookingHostMoney: View {
                 onSent: { _ in linkForm = nil },
                 onDismiss: { linkForm = nil }
             )
-            // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
-            .presentationSizingPageOnIPad()
         }
     }
 

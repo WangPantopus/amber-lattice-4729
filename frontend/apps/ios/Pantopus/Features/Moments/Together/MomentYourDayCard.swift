@@ -63,6 +63,14 @@ struct YourDayCard: View {
                 picked = []
                 Task { await model.pick(items) }
             }
+            .acceptsDroppedPhotos(limit: max(1, model.room), enabled: takesDrops) { dropped in
+                Task { await model.drop(dropped) }
+            }
+    }
+
+    /// As the card's own picker: before anything is picked, and while there is room for more.
+    private var takesDrops: Bool {
+        model.phase == .invites || (model.phase == .ready && model.room > 0)
     }
 
     @ViewBuilder private var content: some View {

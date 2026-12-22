@@ -277,6 +277,7 @@ struct MomentsReplyBar: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .sendsOnCommandReturn(enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, perform: onSend)
                 .accessibilityLabel("Send")
                 .accessibilityIdentifier("moments.viewer.send")
             } else if showsReact {

@@ -369,7 +369,12 @@ struct ReinventedPostLayersEditor: View {
     let image: UIImage
     let onDone: () -> Void
     @State private var sheet: PulseComposeLayerTool?
+    /// The tool last opened, shown while its sheet or panel goes away.
+    @State private var shownTool: PulseComposeLayerTool = .stamp
     @State private var opened = false
+    /// How the screen is held: on the open Duo sideways and a wide iPad window a tool opens as a panel beside the photo
+    /// (`studioToolSheet`), as in the Studio, and the photo keeps the other half.
+    @State private var duo = MomentsDuoScreen()
 
     var body: some View {
         ZStack {
@@ -381,20 +386,21 @@ struct ReinventedPostLayersEditor: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 tools
             }
+            .padding(.trailing, besidePanel)
+            .animation(.easeOut(duration: 0.22), value: besidePanel)
         }
         .environment(\.colorScheme, .dark)
-        .sheet(item: $sheet) { tool in
-            Group {
-                if tool == .dots {
-                    MomentsStudioIlluminate(model: model) { sheet = nil }
-                } else {
-                    MomentsStudioTray(model: model, stamps: layers.stamps) { sheet = nil }
-                }
+        // A sheet from the bottom on phones, as before; a panel beside the photo on big screens.
+        .studioToolSheet(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } })) {
+            if (sheet ?? shownTool) == .dots {
+                MomentsStudioIlluminate(model: model) { sheet = nil }
+            } else {
+                MomentsStudioTray(model: model, stamps: layers.stamps) { sheet = nil }
             }
-            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
-            .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-            .environment(\.colorScheme, .dark)
         }
+        .onChange(of: sheet) { _, tool in if let tool { shownTool = tool } }
+        .environment(\.momentsDuoScreen, duo)
+        .readsMomentsDuoScreen($duo)
         // The button pressed in the composer opens its own sheet, once.
         .task {
             guard !opened else { return }
@@ -403,6 +409,12 @@ struct ReinventedPostLayersEditor: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composePulseLayers.editor")
+    }
+
+    /// While a tool's panel is open beside the photo: the room it takes on the right, up to the middle or the fold.
+    private var besidePanel: CGFloat {
+        guard sheet != nil, MomentsStudioToolPanelRect.of(duo) != nil, let divide = duo.divide else { return 0 }
+        return max(duo.size.width - duo.insets.trailing - divide.minX, 0)
     }
 
     private var header: some View {

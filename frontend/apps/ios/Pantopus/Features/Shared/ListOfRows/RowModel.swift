@@ -386,6 +386,9 @@ public struct RowFooterAction: Sendable {
     /// Optional `accessibilityIdentifier` for the rendered button —
     /// Android-parity test tags (e.g. `myBids.counter_<id>.accept`).
     public let identifier: String?
+    /// The button opens what a tap on the row opens ("Review claim"): it does what the tap does, so on a big screen the
+    /// page opens beside the list too (`ListOfRowsView.opensBeside(_:)`).
+    public let opensRow: Bool
     public let handler: @Sendable () -> Void
 
     public init(
@@ -394,6 +397,7 @@ public struct RowFooterAction: Sendable {
         variant: CompactButtonVariant = .primary,
         flex: Int = 1,
         identifier: String? = nil,
+        opensRow: Bool = false,
         handler: @escaping @Sendable () -> Void
     ) {
         self.title = title
@@ -401,6 +405,7 @@ public struct RowFooterAction: Sendable {
         self.variant = variant
         self.flex = flex
         self.identifier = identifier
+        self.opensRow = opensRow
         self.handler = handler
     }
 }
@@ -564,6 +569,8 @@ public struct RowModel: Identifiable, Sendable {
     public internal(set) var onTap: @Sendable () -> Void
     /// Invoked when the kebab menu is tapped (if any).
     public let onSecondary: (@Sendable () -> Void)?
+    /// The kebab opens what a tap on the row opens, as a footer button's `opensRow`.
+    public let secondaryOpensRow: Bool
 
     // MARK: T5 additions
 
@@ -691,7 +698,8 @@ public struct RowModel: Identifiable, Sendable {
         destructiveAction: RowDestructiveAction? = nil,
         titleLineLimit: Int? = 2,
         momentsUserId: String? = nil,
-        bodyText: AttributedString? = nil
+        bodyText: AttributedString? = nil,
+        secondaryOpensRow: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -722,6 +730,7 @@ public struct RowModel: Identifiable, Sendable {
         self.destructiveAction = destructiveAction
         self.momentsUserId = momentsUserId
         self.bodyText = bodyText
+        self.secondaryOpensRow = secondaryOpensRow
     }
 }
 

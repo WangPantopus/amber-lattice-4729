@@ -67,9 +67,16 @@ struct MyBusinessesView: View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 BusinessesIntroCard(count: cards.count)
-                ForEach(cards) { card in
-                    BusinessCardView(model: card) {
-                        viewModel.onOpenBusiness(card.id)
+                // One card a row on every iPhone (none is two 280 pt cards wide); side by side on an iPad and the open
+                // Duo.
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
+                    spacing: Spacing.s3
+                ) {
+                    ForEach(cards) { card in
+                        BusinessCardView(model: card) {
+                            viewModel.onOpenBusiness(card.id)
+                        }
                     }
                 }
             }

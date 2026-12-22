@@ -45,6 +45,8 @@ struct ProfileBlockContext {
 struct ProfileBlockList: View {
     let blocks: [ProfilePageBlockDTO]
     let context: ProfileBlockContext
+    /// The page whose opened month goes beside the Record chart (two columns); nil opens it in a card.
+    var monthBeside: ProfilePageModel?
 
     private enum Group: Identifiable {
         case single(ProfilePageBlockDTO)
@@ -65,6 +67,10 @@ struct ProfileBlockList: View {
             switch group {
             case let .single(block):
                 ProfileBlockView(block: block, context: context, inSharedCard: false)
+                if case .recordChart = block.content, let monthBeside, monthBeside.openedMonth != nil {
+                    ProfileMonthPanel(model: monthBeside, onOpenLink: context.openLink)
+                        .besideBlockBefore()
+                }
             case let .saysAndKnownFor(says, knownFor):
                 ProfileBlockCard {
                     ProfileBlockView(block: says, context: context, inSharedCard: true)

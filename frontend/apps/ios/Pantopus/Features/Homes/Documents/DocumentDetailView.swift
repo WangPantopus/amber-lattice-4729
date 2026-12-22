@@ -298,9 +298,10 @@ public struct DocumentDetailView: View {
         documentId: String,
         seedDocument: HomeDocumentDTO? = nil,
         onBack: @escaping () -> Void = {},
-        onOpenExternally: @escaping (HomeDocumentDTO) -> Void = { _ in }
+        onOpenExternally: @escaping (HomeDocumentDTO) -> Void = { _ in },
+        onChanged: @escaping @Sendable () -> Void = {}
     ) {
-        let vm = DocumentDetailViewModel(homeId: homeId, documentId: documentId)
+        let vm = DocumentDetailViewModel(homeId: homeId, documentId: documentId, onChanged: onChanged)
         if let seedDocument {
             vm.seed(seedDocument)
         }
@@ -443,7 +444,7 @@ private struct ErrorShell: View {
                     subcopy: message,
                     cta: EmptyState.CTA(title: "Try again") { onRetry() }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }

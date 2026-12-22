@@ -6,7 +6,8 @@
 //  items (description · dollars · quantity), an optional sales tax and
 //  "Accept tips" (while the business's tips switch is on), a due date from
 //  the native date picker, and a memo. Dollars stay text here; the view-model
-//  parses them into integer cents when it sends.
+//  parses them into integer cents when it sends. What the money comes to
+//  (`SendDraftMoney`) follows them, or stands beside them on a wide sheet.
 //
 
 import SwiftUI
@@ -36,14 +37,6 @@ struct SendDraftFields: View {
                 placeholder: "Note to recipient…",
                 identifier: "createInvoice.memo"
             )
-            if let quote = viewModel.quote {
-                SendQuoteBlock(quote: quote)
-            } else if let error = viewModel.quoteError {
-                Text(error)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .accessibilityIdentifier("createInvoice.feesError")
-            }
         }
         .onChange(of: viewModel.quoteInput, initial: true) { _, _ in viewModel.scheduleQuote() }
         .onChange(of: viewModel.tab) { _, _ in viewModel.scheduleQuote() }
@@ -178,6 +171,23 @@ struct SendDraftFields: View {
             .tracking(0.8)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// What the draft as typed comes to: the server's quote, or why there is none.
+@MainActor
+struct SendDraftMoney: View {
+    let viewModel: BusinessSendViewModel
+
+    var body: some View {
+        if let quote = viewModel.quote {
+            SendQuoteBlock(quote: quote)
+        } else if let error = viewModel.quoteError {
+            Text(error)
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityIdentifier("createInvoice.feesError")
+        }
     }
 }
 

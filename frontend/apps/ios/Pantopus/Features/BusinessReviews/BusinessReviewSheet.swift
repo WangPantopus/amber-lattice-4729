@@ -15,6 +15,9 @@ struct BusinessReviewSheet: View {
     /// Closed without posting; a sentence when it can't be posted.
     let onClose: @MainActor (String?) -> Void
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 600
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -83,7 +86,8 @@ struct BusinessReviewSheet: View {
             }
         }
         .interactiveDismissDisabled(model.isPosting || model.posted != nil)
-        .presentationDragIndicator(.visible)
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("reviewSheet")
     }
 }

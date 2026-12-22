@@ -132,7 +132,9 @@ struct ReinventedPulseView: View {
         .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
-                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+                // Page-sized on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns).
+                .presentationSizingPageOnIPad()
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: $atlasItem) { moment in
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
@@ -457,6 +459,13 @@ extension ReinventedPulseView {
             )
             .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
                 if headline != nil, height == .peek { setHeight(.half) }
+            }
+            // On a big screen every answer brings the list back, one under the last one's headline too: it is drawn at
+            // the list's top.
+            .onChange(of: ReinventedMapAsk.shared.answers) { _, _ in
+                guard WideLayout.isBigScreen else { return }
+                if height == .peek { setHeight(.half) }
+                if folded { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded = false } }
             }
         }
     }

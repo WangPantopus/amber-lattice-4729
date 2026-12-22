@@ -153,8 +153,7 @@ struct GroupRosterView: View {
                     accent: theme.accent
                 )
                 .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s3)
-                .schedulingSection(.leading, order: 0, spacing: Spacing.s0, alignment: .center)
+                .schedulingSection(.leading, order: 0, alignment: .center)
 
                 if !viewModel.seated.isEmpty {
                     section("Seated · \(viewModel.filled)") {
@@ -170,7 +169,7 @@ struct GroupRosterView: View {
                             ) { showNudge = true }
                         }
                     }
-                    .schedulingSection(.leading, order: 1, spacing: Spacing.s0, alignment: .center)
+                    .schedulingSection(.leading, order: 1, alignment: .center)
                 }
 
                 if !viewModel.waitlist.isEmpty {
@@ -190,18 +189,18 @@ struct GroupRosterView: View {
                             )
                         }
                     }
-                    .schedulingSection(.trailing, order: 2, spacing: Spacing.s0, alignment: .center)
+                    .schedulingSection(.trailing, order: 2, alignment: .center)
                 }
 
-                hostControls.schedulingSection(.trailing, order: 3, spacing: Spacing.s0, alignment: .center)
+                hostControls.schedulingSection(.trailing, order: 3, spacing: Spacing.s4 - 1, alignment: .center)
 
                 if let actionError = viewModel.actionError {
                     ExtrasInlineError(message: actionError)
                         .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s3)
-                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s0, alignment: .center)
+                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
                 }
             }
+            .padding(.top, Spacing.s3)
             .padding(.bottom, 96)
         }
         .overlay(alignment: .bottomTrailing) { messageAllFAB }
@@ -253,7 +252,6 @@ struct GroupRosterView: View {
             }
         }
         .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s4 - 1)
     }
 
     private func iconTile(_ icon: PantopusIcon, background: Color, foreground: Color) -> some View {
@@ -367,6 +365,5 @@ private extension GroupRosterView {
             VStack(spacing: Spacing.s2 + 1) { rows() }
                 .padding(.horizontal, Spacing.s4)
         }
-        .padding(.top, Spacing.s4)
     }
 }

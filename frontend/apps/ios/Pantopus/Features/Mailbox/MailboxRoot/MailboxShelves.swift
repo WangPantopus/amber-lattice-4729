@@ -141,13 +141,10 @@ struct MailVaultShelf: View {
     /// The search box has the keyboard: a tap on the shelf below only closes it.
     @FocusState private var searchFocused: Bool
 
-    /// The folders two across on a phone; on an iPad as many across as fit at a phone folder's width, instead of two
-    /// stretched folders across a big window.
+    /// The folders two across on a phone; on a big screen as many across as fit at a phone folder's width, instead of
+    /// two stretched folders.
     private static var folderColumns: [GridItem] {
-        if WideLayout.isPad {
-            return [GridItem(.adaptive(minimum: 170), spacing: Spacing.s3)]
-        }
-        return [GridItem(.flexible(), spacing: Spacing.s3), GridItem(.flexible(), spacing: Spacing.s3)]
+        WideLayout.gridColumns(phone: 2, minimum: 170, spacing: Spacing.s3)
     }
 
     var body: some View {

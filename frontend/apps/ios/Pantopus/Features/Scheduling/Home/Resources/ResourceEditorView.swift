@@ -214,6 +214,8 @@ struct ResourceEditorView: View {
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .padding(.horizontal, Spacing.s4)
+        // One of the form's groups like the others, so it takes its place in the form's two columns on a big screen.
+        .formColumnGroup()
     }
 
     private var hoursGroup: some View {

@@ -154,51 +154,16 @@ struct BuyPackageView: View {
     }
 
     private var summaryCard: some View {
-        let sessions = model.package?.sessionsCount ?? 0
-        return PkgCard {
-            Text(model.package?.name ?? "Package")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(Theme.Color.appText)
-            line(label: "\(sessions) session\(sessions == 1 ? "" : "s") × \(model.perSessionLabel)", value: model.totalLabel)
-            line(label: "Per session", value: model.perSessionLabel)
-            Divider()
-                .background(Theme.Color.appBorder)
-                .padding(.vertical, 3)
-            line(label: "Total", value: model.totalLabel, strong: true)
-        }
-    }
-
-    private func line(label: String, value: String, strong: Bool = false) -> some View {
-        HStack {
-            Text(label)
-                .font(.system(size: strong ? 13.5 : 12.5, weight: strong ? .bold : .medium))
-                .foregroundStyle(strong ? Theme.Color.appText : Theme.Color.appTextStrong)
-            Spacer()
-            Text(value)
-                .font(.system(size: strong ? 16 : 13, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(Theme.Color.appText)
-        }
+        PackageSummaryCard(
+            name: model.package?.name ?? "Package",
+            sessions: model.package?.sessionsCount ?? 0,
+            perSession: model.perSessionLabel,
+            total: model.totalLabel
+        )
     }
 
     private var eligibleRow: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Icon(.ticketCheck, size: 16, color: model.accent)
-                .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Use credits on")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text(model.serviceLabel)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.Color.appTextStrong)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 11)
-        .background(model.theme.accentBg)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        PackageEligibleRow(service: model.serviceLabel, accent: model.accent, accentBg: model.theme.accentBg)
     }
 
     /// Where the card is chosen: on the payment sheet that Pay opens.

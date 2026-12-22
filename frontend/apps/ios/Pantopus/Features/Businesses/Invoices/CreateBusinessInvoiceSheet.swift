@@ -12,6 +12,8 @@
 //  Line items, an optional sales tax, "Accept tips", a native due date and a
 //  memo. The client never computes a total — the server derives subtotal /
 //  fee / total from the line items (`backend/routes/businessMoney.js:417`).
+//  On a wide sheet (page-sized on an iPad) the form keeps the left side; what
+//  the customer gets, the fees and Send are on the right.
 //
 //  Mirrors RN `InvoicesTab.tsx`'s create modal and Android
 //  `CreateInvoiceSheet` in `BusinessInvoicesScreen.kt`.
@@ -28,7 +30,6 @@ struct CreateBusinessInvoiceSheet: View {
     /// "Set up payouts first" opens the Payouts (Stripe Connect) screen.
     var onOpenPayouts: (@MainActor () -> Void)?
 
-    @State private var shareItem: MoneyShareItem?
     @State private var toast: ToastMessage?
 
     var body: some View {
@@ -80,12 +81,11 @@ struct CreateBusinessInvoiceSheet: View {
             .overlay(alignment: .bottom) { toastOverlay }
         }
         .interactiveDismissDisabled(viewModel.isSending)
+        // A long form: a page-sized sheet on an iPad, whoever opens it; phones keep their sheet.
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("createInvoice.sheet")
         .task { await viewModel.load() }
         .onChange(of: viewModel.recipientQuery) { _, _ in viewModel.searchRecipients() }
-        .sheet(item: $shareItem) { item in
-            SystemShareSheet(items: item.items)
-        }
     }
 
     @ViewBuilder private var tabContent: some View {
@@ -96,15 +96,10 @@ struct CreateBusinessInvoiceSheet: View {
             SendPayLinkTab(
                 viewModel: viewModel,
                 onDone: { onSent("Pay-link made.") },
-                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) },
-                onShare: { shareItem = $0 }
+                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) }
             )
         case .counterQR:
-            CounterQRPanel(
-                viewModel: viewModel,
-                onCopied: { toast = ToastMessage(text: "Link copied.", kind: .success) },
-                onShare: { shareItem = $0 }
-            )
+            CounterQRPanel(viewModel: viewModel) { toast = ToastMessage(text: "Link copied.", kind: .success) }
         }
     }
 
@@ -151,9 +146,12 @@ struct CreateBusinessInvoiceSheet: View {
     // MARK: - Named customer
 
     private var namedTab: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        SendColumns {
             recipientSection
             SendDraftFields(viewModel: viewModel)
+        } result: {
+            SendPreview(viewModel: viewModel)
+            SendDraftMoney(viewModel: viewModel)
             if let error = viewModel.sendError {
                 Text(error)
                     .font(.system(size: 13, weight: .semibold))

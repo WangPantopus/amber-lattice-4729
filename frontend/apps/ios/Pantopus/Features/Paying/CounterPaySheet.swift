@@ -73,6 +73,9 @@ struct CounterPaySheet: View {
         .dismissesKeyboardOnTapOutside()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("counterPay")
+        // As a sheet (business page, local offer): page-sized on an iPad, not a fitted card (its reading column measures
+        // the space it is given, so a card sized to the content would come out short); phones keep their sheet.
+        .presentationSizingPageOnIPad()
     }
 
     /// The payer closed it themselves, so a receipt on it has been seen. One that goes any other way is shown again the

@@ -78,9 +78,10 @@ struct ReinventedMomentPicture: View {
 
     /// Width over height.
     static let shape: CGFloat = 3.0 / 4.0
+    static let radius = Radii.xl
 
     private var outline: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+        RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
     }
 
     var body: some View {
@@ -268,6 +269,7 @@ struct ReinventedMomentTile: View {
             Button(action: onOpen) {
                 ReinventedMomentPicture(moment: moment, stackCount: cell.count)
                     .contentShape(Rectangle())
+                    .pointerCardHover(cornerRadius: ReinventedMomentPicture.radius)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: false, stackCount: cell.count))
@@ -341,6 +343,7 @@ struct ReinventedMomentLead: View {
                     ReinventedMomentPicture(moment: moment, stackCount: kept ? 1 : cell.count)
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
+                        .pointerCardHover(cornerRadius: ReinventedMomentPicture.radius)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: kept, stackCount: kept ? 1 : cell.count, distance: distance))
