@@ -225,7 +225,7 @@ extension OrderBookShopView {
             whereText = BusinessMapWords.distance(meters: away)
         }
         let open = listing.openNow == true ? "Open now" : nil
-        return Button { actions.openMap?(.place(listing)) } label: {
+        return Button { actions.openMap?(.place(listing, around: model.here)) } label: {
             row(
                 title: listing.name,
                 subtitle: [listing.category.map(BusinessMapWords.kindLabel), whereText, open]

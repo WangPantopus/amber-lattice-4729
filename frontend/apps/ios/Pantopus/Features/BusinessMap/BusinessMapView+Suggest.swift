@@ -8,6 +8,12 @@
 import MapKit
 import SwiftUI
 
+private extension UserCoordinate {
+    var point: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+}
+
 extension BusinessMapView {
     /// The map starts, on what the door that opened it asked for.
     func openAsAsked() async {
@@ -17,20 +23,19 @@ extension BusinessMapView {
         }
         openedAsAsked = true
         switch opening {
-        case let .place(found):
-            let ref = BusinessMapListingRef(found)
-            if let pin = BusinessMapListing(found) {
-                let item = BusinessMapItem.listing(pin)
-                map.chosen = item
-                map.openAt(item.coordinate)
+        case let .place(found, around):
+            let pin = BusinessMapListing(found).map(BusinessMapItem.listing)
+            if let pin {
+                map.chosen = pin
+                map.openAt(pin.coordinate)
             }
-            card = .listing(ref)
+            card = .listing(BusinessMapListingRef(found))
             await map.start()
+            if pin == nil { _ = map.fly(around: around?.point, wide: false) }
         case let .nearby(words, around):
             await map.start()
             let words = words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let place = around.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-            let target = map.fly(around: place, wide: !words.isEmpty)
+            let target = map.fly(around: around?.point, wide: !words.isEmpty)
             guard !words.isEmpty else { return }
             list.text = words
             // With no place known there is nowhere to go: the words wait in the box until the map is on a town.
