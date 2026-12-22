@@ -77,6 +77,7 @@ struct StorefrontItemSheet: View {
             pageHeight: fillsAPage ? height + barHeight : nil
         ))
         .dismissesKeyboardOnTapOutside()
+        .keepsTypedWords(!note.isEmpty)
         .accessibilityIdentifier("storefront.itemSheet")
     }
 

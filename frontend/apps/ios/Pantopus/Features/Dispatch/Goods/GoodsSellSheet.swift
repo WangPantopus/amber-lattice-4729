@@ -54,9 +54,15 @@ struct GoodsSellSheet: View {
         .quoteCardHeight(height)
         // Page-wide on an iPad and only as tall as the step. Phones keep their sheet.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
-        .keepsTypedWords(!model.photos.photos.isEmpty || !model.title.isEmpty || !model.details.isEmpty, isBusy: model.isWorking)
+        .keepsTypedWords(holdsUnlisted, isBusy: model.isWorking)
         .accessibilityIdentifier("goods.sell")
         .task { await model.loadOptions() }
+    }
+
+    /// Photos or words of a thing that isn't up yet.
+    private var holdsUnlisted: Bool {
+        if case .done = model.step { return false }
+        return !model.photos.photos.isEmpty || !model.title.isEmpty || !model.details.isEmpty
     }
 
     private var modePicker: some View {
