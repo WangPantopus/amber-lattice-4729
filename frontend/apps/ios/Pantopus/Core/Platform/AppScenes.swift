@@ -282,7 +282,7 @@ private extension DeepLinkRouter.Destination {
     }
 }
 
-private extension UIWindowScene {
+extension UIWindowScene {
     /// Up in front of the person, or about to be.
     var isOnScreen: Bool {
         activationState == .foregroundActive || activationState == .foregroundInactive
