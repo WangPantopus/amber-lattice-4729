@@ -6,9 +6,13 @@ was built. The founder's own spec, prototype and session briefs stay outside the
 
 Built on the web, iPhone and Android, in `dev` from December 20 (pull requests below). A second round, December 21 and 22,
 compared every screen with the spec and the prototype again, on production's switches, and closed the gaps. No schema or
-shared-package change, and no new switch. The server changed in two ways only: what the assistant knows about the menus, and
-how the business map reads a wide view. Every new count reads an endpoint the apps already call; where an older server does
-not have it, that part hides instead of breaking.
+shared-package change, and no new switch. On the server only words changed (what the assistant knows about the menus, and
+where a gift card's message says the cards are) and how the business map reads a wide view. Every new count reads an
+endpoint the apps already call; where an older server does not have it, that part hides instead of breaking.
+
+**When a row, tab or button moves, change `backend/services/ai/appGuide.js` in the same pull request.** It is what the
+assistant tells people about where things are; both phone apps and the web say which menu they have, so older apps keep
+their own directions.
 
 ## The Personal side menu (☰), action first
 
@@ -25,35 +29,37 @@ Top to bottom, the same on all three apps (web: the desktop sidebar's lower part
 - **DO:** Order, book & shop · Post or ask · Pay & Wallet (badge for bills to pay).
 - **ACTIVITY:** Orders, bookings & rewards.
 - **MY PLACES:** My Homes (`Add your home` with none) · My Businesses (`List your business` with none) · Connections.
-- **More** (collapsed): every older row the spec did not name, under its own gate (Search, My Pulse, Support Trains,
-  Beacon, listings, tasks and bids where those launch cuts are on, web Scheduling and Audience).
+- **More** (collapsed): every older row the spec did not name, under its own gate. On the phones Search, My Pulse and
+  Support Trains (under Activity while one is going on), and Beacon, Discover people, listings, tasks and bids where those
+  launch cuts are on; on the web Scheduling, Audience, My Beacon, My posts and Profiles & Privacy.
 - **`Settings | Help`** on one line. Help stays one tap from ☰ (Android keeps Google Play's child-safety "Send feedback"
   one tap inside Help).
 
-Mailbox and Profile & Privacy left the phone menus (both are bottom tabs; Privacy is also in Settings); My Pulse is in More (and Profile → Posts).
-The desktop web sidebar keeps Place, Today, Pulse, Moments, Plans, Mail, Messages in their order; Scheduling, Audience and
-My Beacon are in More, as in the phone menu, and inside a business the person's own rows fold into one Personal group. The
-narrow icon menu keeps every row where it was when it opens under the pointer.
+Mailbox and Profile & Privacy left the phone apps' menus (both are bottom tabs; Privacy is also in Settings), and Profile →
+Posts opens My Pulse too. The desktop web sidebar keeps Place, Today, Pulse, Moments, Plans, Mail, Messages in their order;
+inside a business the person's own rows fold into one Personal group. The narrow icon menu keeps every row where it was when
+it opens under the pointer.
 
 ## Two unified screens
 
 - **Orders, bookings & rewards** (web `/app/activity?tab=active|orders|bookings|receipts|rewards`): Active (Pickup orders,
-  then Your requests, then Waiting for you with bills and quotes, then Coming up), Orders (with Order again), Bookings (with Session packages), Receipts (with
-  "Claim a guest receipt"), Rewards (punch cards, and gift cards while they are on). A warm card with "Explore local
-  shops & services" and "Pay or request money" instead of an empty list, in every segment. A pickup order's receipt is on
-  the order itself, under Orders. It took over To pay, My orders, Orders &
+  then Your requests, then Waiting for you with bills and quotes, then Coming up), Orders (with Order again), Bookings
+  (with Session packages), Receipts (with "Claim a guest receipt"), Rewards (punch cards, and gift cards while they are
+  on). A warm card with "Explore local shops & services" and "Pay or request money" instead of an empty list, in every
+  segment. A pickup order's receipt is on the order itself, under Orders. It took over To pay, My orders, Orders &
   receipts, My bookings and Rewards.
 - **Pay & Wallet** (web `/app/wallet`): Pay · Request · Scan QR at the top (always), To pay when there is something,
-  balance, rows for payment methods and receipts, payouts, recent money. It took over Wallet & Payments (the apps keep the device-passcode
-  step).
+  balance, rows for payment methods and receipts, payouts, recent money. It took over Wallet & Payments (the apps keep the
+  device-passcode step).
 
 Old addresses keep working: `/app/invoices` (and its `?view=`), `/app/orders`, `/app/rewards`,
 `/app/scheduling/my-bookings` open the matching segment; order, invoice and booking detail links are unchanged.
 
 ## Today and Pulse
 
-- **🔍 · + · 💬** top right on Today and today's Pulse. 🔍 opens **Order, book & shop** (next section). **+** opens **Create or ask**: Post to Pulse · Post a Moment · Start a Plan · Find help or quotes (each only while
-  its feature is on), and "Posting for <Business>? Switch to Business" for owners.
+- **🔍 · + · 💬** top right on Today and today's Pulse. 🔍 opens **Order, book & shop** (next section). **+** opens
+  **Create or ask**: Post to Pulse · Post a Moment · Start a Plan · Find help or quotes (each only while its feature is
+  on), and "Posting for <Business>? Switch to Business" for owners.
 - **Today, At home:** a quick strip under the house (Ask Pantopus · Order & Book · Pay · Post), then Needs you, above the
   hours: ready orders, bills, waiting quotes, today's appointments and, for a business's team, new orders come first, and
   the reminders it already had follow. "Nothing needs you today." is said only once everything has answered, never while it
@@ -87,9 +93,10 @@ The Personal bottom bar is unchanged (AGENTS.md rules from October 13 to Decembe
   - Home: what waits comes first, a line each into its own list (new orders, booking requests, quotes asked), each only for
     someone who may open it; then four quick actions that open the thing itself (Take payment · Mark sold out · Send invoice
     or quote · Post a Moment); the existing dashboard below. The setup list folds to one line and stays folded.
-  - Orders: Orders · Bookings · Quotes · Inbox, with counts of what waits. Catalog: Items & stock · Hours & booking · Registers, titled
-    "Menu & Hours" for food businesses and "Catalog & Services" otherwise. Money: Counter QR · Pay link · Send invoice first, then
-    the existing Money hub (Invoices and Payments where the Money switches are off). Customers: Customers · Reviews · Loyalty & Offers · Insights.
+  - Orders: Orders · Bookings · Quotes · Inbox, with counts of what waits. Catalog: Items & stock · Hours & booking ·
+    Registers, titled "Menu & Hours" for food businesses and "Catalog & Services" otherwise. Money: Counter QR · Pay link ·
+    Send invoice first, then the existing Money hub (Invoices and Payments where the Money switches are off). Customers:
+    Customers · Reviews · Loyalty & Offers · Insights.
   - The business ☰ is `← Back to Personal` and six setup rows: Public page & profile, Locations & hours, Licenses &
     business file, Team & permissions, Activity & legal, Business settings (and Post a task where gigs are on). Under the
     name: "Open for orders" or "Orders paused" while people can order, and "Live page ↗", or only "Not published".
@@ -110,4 +117,10 @@ The Personal bottom bar is unchanged (AGENTS.md rules from October 13 to Decembe
 Web [6269](https://github.com/WangPantopus/amber-lattice-4729/pull/6269), [6271](https://github.com/WangPantopus/amber-lattice-4729/pull/6271), [6273](https://github.com/WangPantopus/amber-lattice-4729/pull/6273), [6274](https://github.com/WangPantopus/amber-lattice-4729/pull/6274), [6275](https://github.com/WangPantopus/amber-lattice-4729/pull/6275);
 iPhone [6272](https://github.com/WangPantopus/amber-lattice-4729/pull/6272), [6276](https://github.com/WangPantopus/amber-lattice-4729/pull/6276), [6278](https://github.com/WangPantopus/amber-lattice-4729/pull/6278), [6280](https://github.com/WangPantopus/amber-lattice-4729/pull/6280), [6283](https://github.com/WangPantopus/amber-lattice-4729/pull/6283), [6403](https://github.com/WangPantopus/amber-lattice-4729/pull/6403);
 Android [6270](https://github.com/WangPantopus/amber-lattice-4729/pull/6270), [6277](https://github.com/WangPantopus/amber-lattice-4729/pull/6277), [6279](https://github.com/WangPantopus/amber-lattice-4729/pull/6279), [6281](https://github.com/WangPantopus/amber-lattice-4729/pull/6281), [6294](https://github.com/WangPantopus/amber-lattice-4729/pull/6294);
-polish from the final walk [6282](https://github.com/WangPantopus/amber-lattice-4729/pull/6282). Each body has its old → new table: where every moved row, tab or button lives now.
+polish from the final walk [6282](https://github.com/WangPantopus/amber-lattice-4729/pull/6282).
+
+Second round: web [6464](https://github.com/WangPantopus/amber-lattice-4729/pull/6464), [6546](https://github.com/WangPantopus/amber-lattice-4729/pull/6546), [6611](https://github.com/WangPantopus/amber-lattice-4729/pull/6611), [6634](https://github.com/WangPantopus/amber-lattice-4729/pull/6634), [6650](https://github.com/WangPantopus/amber-lattice-4729/pull/6650) [?web-10]; iPhone [6539](https://github.com/WangPantopus/amber-lattice-4729/pull/6539) [?iPhone 8]; Android [6513](https://github.com/WangPantopus/amber-lattice-4729/pull/6513) [?Android 7]; the
+Activity log in words on all three [6488](https://github.com/WangPantopus/amber-lattice-4729/pull/6488); on the server the assistant's words [6449](https://github.com/WangPantopus/amber-lattice-4729/pull/6449), [6463](https://github.com/WangPantopus/amber-lattice-4729/pull/6463) and the business map's wide
+view [6544](https://github.com/WangPantopus/amber-lattice-4729/pull/6544).
+
+Each body has its old → new table: where every moved row, tab or button lives now.
