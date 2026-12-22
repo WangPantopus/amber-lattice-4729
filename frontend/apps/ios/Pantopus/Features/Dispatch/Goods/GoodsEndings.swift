@@ -197,6 +197,8 @@ struct GoodsEndingsPanel: View {
     let actions: GoodsItemActions
     @State private var keptText = ""
     @State private var notes = ""
+    /// Both as they were last asked. They stay in their boxes after that, with nothing left to ask.
+    @State private var asked = ["", ""]
 
     private var can: GoodsActionsDTO? {
         dispatch.goods?.actions
@@ -227,6 +229,7 @@ struct GoodsEndingsPanel: View {
                 .accessibilityIdentifier("goods.resolveGiveBack")
             }
         }
+        .hasUnsavedChanges(can?.proposeDeposit == true && !(keptText + notes).isEmpty && [keptText, notes] != asked)
     }
 
     @ViewBuilder private var proposeRows: some View {
@@ -259,7 +262,10 @@ struct GoodsEndingsPanel: View {
             cents >= 100 && cents <= (deposit?.cents ?? Int.max) ? cents : nil
         }
         PrimaryButton(title: "Ask to keep it", isLoading: actions.working == "deposit", isEnabled: cents != nil) {
-            if let cents { await actions.proposeDeposit(keptCents: cents, notes: notes) }
+            guard let cents else { return }
+            let words = [keptText, notes]
+            await actions.proposeDeposit(keptCents: cents, notes: notes)
+            if actions.problem == nil { asked = words }
         }
         .accessibilityIdentifier("goods.depositPropose")
     }
