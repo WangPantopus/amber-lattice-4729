@@ -108,6 +108,8 @@ export default function ProfileToggle({
   const [open, setOpen] = useState(false);
   const [Menu, setMenu] = useState<MenuComponent | null>(null);
   const toggleOpen = () => {
+    // Its first opening waits for the list's script, then opens by itself: a second press doesn't take that back.
+    if (open && !Menu) return;
     if (!open) {
       setHomeOpenedAt(Date.now());
       if (!showsMyHomesCopy(homesQuery.data)) void homesQuery.refetch();
