@@ -148,6 +148,7 @@ public struct VacationHoldView: View {
                     label: {
                         Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                             .frame(width: 44, height: 44)
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                 )
                 .accessibilityLabel("Back")
@@ -160,6 +161,7 @@ public struct VacationHoldView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(viewModel.trailingActionTint)
                             .frame(minWidth: 60, minHeight: 44)
+                            .pointerHighlight()
                     }
                 )
                 .disabled(!viewModel.trailingActionEnabled)
@@ -517,6 +519,7 @@ private struct VacationDateRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -638,6 +641,7 @@ private struct VacationChevronRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -681,6 +685,7 @@ private struct VacationDestructiveRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

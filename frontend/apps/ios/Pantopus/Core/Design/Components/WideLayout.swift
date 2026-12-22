@@ -85,6 +85,12 @@ enum WideLayout {
         isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= sidebarMinimumWidth
     }
 
+    /// How many columns `gridColumns` makes in a grid this wide, for what goes by its lines (the arrow keys). Not for a
+    /// layout: the grid does the same sum by itself.
+    static func gridColumnCount(width: CGFloat, phone: Int, minimum: CGFloat, spacing: CGFloat) -> Int {
+        max(1, isBigScreen ? Int((width + spacing) / (minimum + spacing)) : phone)
+    }
+
     /// A grid's columns: on phones and the closed Duo, `phone` equal columns, exactly as a fixed grid; on a big screen
     /// as many as fit at `minimum` wide (pass about a phone tile's width, so there are never fewer than on a phone), so
     /// the grid grows with the iPad window or the open Duo instead of stretching its tiles. Read in a view's body.
@@ -139,14 +145,16 @@ struct WideColumns<Content: View>: View {
         // One column, in the written order, when one side would have nothing in it (a card list with one card, a page
         // whose right-hand cards are all absent), not half the screen beside a blank half: as wide as the screen's one
         // column is in the reading column (its width less a phone's margins), centred, since the screen took the
-        // window's width for two.
+        // window's width for two; on one side of the fold while the Duo is half folded like a book.
         PlaceColumnsLayout(
             splits: allowed,
             hinge: hinge,
             gap: WideLayout.gap,
             minimumColumn: WideLayout.columnMinimum(hinge: hinge),
             oneColumnWhenOneSided: true,
-            oneSidedWidth: columnWidth - 2 * Spacing.s4
+            oneSidedWidth: columnWidth - 2 * Spacing.s4,
+            oneSidedMargins: 2 * Spacing.s4,
+            oneSidedKeepsOffFold: true
         ) {
             content()
         }

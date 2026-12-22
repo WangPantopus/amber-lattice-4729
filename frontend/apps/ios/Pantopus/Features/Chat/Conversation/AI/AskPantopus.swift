@@ -92,40 +92,6 @@ public struct AIAskTopic: Identifiable, Hashable, Sendable {
     }
 }
 
-// MARK: - Opening app links from the thread
-
-/// How the assistant thread opens a screen in the app (a link button, a
-/// card's Open): through the deep-link router, after closing the Ask sheet
-/// when the thread is in one.
-struct PantopusLinkOpener {
-    let open: @MainActor (URL) -> Void
-
-    @MainActor
-    func callAsFunction(_ url: URL) {
-        open(url)
-    }
-
-    /// Only links the router can open: an unknown link gets no button.
-    @MainActor
-    static func url(_ raw: String) -> URL? {
-        guard DeepLinkRouter.shared.canResolve(path: raw) else { return nil }
-        return URL(string: DeepLinkRouter.normalizeIncoming(raw))
-    }
-}
-
-private struct PantopusLinkOpenerKey: EnvironmentKey {
-    static var defaultValue: PantopusLinkOpener {
-        PantopusLinkOpener { url in DeepLinkRouter.shared.handle(url: url) }
-    }
-}
-
-extension EnvironmentValues {
-    var openPantopusLink: PantopusLinkOpener {
-        get { self[PantopusLinkOpenerKey.self] }
-        set { self[PantopusLinkOpenerKey.self] = newValue }
-    }
-}
-
 // MARK: - The thread over a screen
 
 extension View {
@@ -139,65 +105,120 @@ extension View {
 
 private struct AskPantopusPresenter: ViewModifier {
     @Binding var topic: AIAskTopic?
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     /// The last topic shown, so its thread stays drawn while the sheet closes.
     @State private var shown: AIAskTopic?
+    @State private var threads = AskPantopusThreads()
+    /// The draft whose button was tapped in the sheet: its composer opens in its own tab once the sheet has closed.
+    @State private var opening: AIComposerDraft?
 
     func body(content: Content) -> some View {
         content
             .panelBesideOrSheet(
                 isPresented: Binding(get: { topic != nil }, set: { if !$0 { topic = nil } }),
-                idealWidth: 400
-            ) { inPanel in
-                if let thread = topic ?? shown {
-                    AskPantopusThread(topic: thread, inPanel: inPanel) { topic = nil }
-                        .id(thread.id)
-                        // Closed and gone, not only covered (a composer, another tab): the thread is let go.
-                        .onDisappear {
-                            guard topic == nil else { return }
-                            shown = nil
-                            AskPantopusThreads.forget()
+                idealWidth: 400,
+                onSheetDismiss: {
+                    guard let draft = opening else { return }
+                    opening = nil
+                    rootTabs?.assistantDraft = draft
+                },
+                panel: { inPanel in
+                    if let thread = topic ?? shown {
+                        AskPantopusThread(
+                            topic: thread,
+                            threads: threads,
+                            inPanel: inPanel,
+                            openInItsTab: { draft in
+                                // A panel lies over nothing, so the composer can open at once; a sheet goes first.
+                                if inPanel { rootTabs?.assistantDraft = draft } else { opening = draft }
+                                topic = nil
+                            },
+                            dismiss: { topic = nil }
+                        )
+                        // Ask tapped again beside the open panel is about the same screen: the thread stays.
+                        .id(thread.context)
+                        .onAppear {
+                            threads.onScreen += 1
+                            if inPanel { threads.keepListening() }
                         }
+                        .onDisappear {
+                            threads.onScreen -= 1
+                            letGoOnceClosed()
+                        }
+                    }
                 }
+            )
+            .onChange(of: topic?.id) {
+                if let topic { shown = topic } else { letGoOnceClosed() }
             }
-            .onChange(of: topic?.id) { if let topic { shown = topic } }
+    }
+
+    /// Closed and gone, not only covered (a composer, a page opened from the screen, another tab): the thread is let
+    /// go. A swiped sheet can leave before it says that it is closed, or after.
+    private func letGoOnceClosed() {
+        guard topic == nil, threads.onScreen == 0 else { return }
+        shown = nil
+        threads.forget()
     }
 }
 
-/// The sheet's thread, kept while the sheet is up. A tab gives its sheets new
+/// The screen's thread, kept while its sheet or panel is up. A tab gives its sheets new
 /// content whenever the app is interrupted (the notification shade, the Face ID
 /// or passcode sheet), and a thread made by the view started over each time:
 /// a reply on its way, or the answer after "Verify it's me", went to a thread
 /// nobody could see. `InboxTabRoot` keeps its thread the same way.
 @MainActor
-private enum AskPantopusThreads {
+private final class AskPantopusThreads {
     private struct Kept {
-        let topic: UUID
+        let context: AIChatContext
         let userId: String
         let model: ChatConversationViewModel
     }
 
-    private static var kept: Kept?
+    private var kept: Kept?
+    private var listening: ChatConversationViewModel?
+    /// How many views draw the thread: two for a moment while a tab gives its sheet new content.
+    var onScreen = 0
 
-    static func model(for topic: AIAskTopic, userId: String) -> ChatConversationViewModel {
-        if let kept, kept.topic == topic.id, kept.userId == userId { return kept.model }
+    func model(for topic: AIAskTopic, userId: String) -> ChatConversationViewModel {
+        if let kept, kept.context == topic.context, kept.userId == userId { return kept.model }
         let model = ChatConversationViewModel(
             mode: .ai,
             counterparty: .ai(name: "Pantopus AI"),
             currentUserId: userId,
             aiTopic: topic
         )
-        kept = Kept(topic: topic.id, userId: userId, model: model)
+        kept = Kept(context: topic.context, userId: userId, model: model)
         return model
     }
 
-    static func forget() {
+    /// The screen stays in use beside a panel, so a page opened from it, or another tab, can cover the thread while an
+    /// answer is on its way. The panel counts as one more screen showing it: the answer still comes in.
+    func keepListening() {
+        guard let model = kept?.model, model !== listening else { return }
+        listening?.presentationDidDisappear()
+        listening = model
+        model.presentationDidAppear()
+    }
+
+    func forget() {
+        listening?.presentationDidDisappear()
+        listening = nil
         kept = nil
+    }
+
+    /// The screen went away with its panel open.
+    deinit {
+        guard let listening else { return }
+        Task { @MainActor in listening.presentationDidDisappear() }
     }
 }
 
 private enum AskPantopusRoute: Hashable, Identifiable {
     case post(PulseComposeDraft)
     case supportTrain(story: String)
+    /// A Moment, a letter or a Christmas card: its composer opens in its own tab, never over the thread.
+    case inItsTab(AIComposerDraft)
 
     var id: Self {
         self
@@ -208,10 +229,16 @@ private enum AskPantopusRoute: Hashable, Identifiable {
 /// is part of the screen and so has no stack of its own, they open over both.
 private struct AskPantopusThread: View {
     let topic: AIAskTopic
+    let threads: AskPantopusThreads
     let inPanel: Bool
+    /// Closes the sheet or the panel and opens the draft in the tab its composer lives in.
+    let openInItsTab: @MainActor (AIComposerDraft) -> Void
     /// Closes the sheet or the panel.
     let dismiss: @MainActor () -> Void
     @State private var path: [AskPantopusRoute] = []
+    /// The composer to open over the panel once the keyboard has gone.
+    @State private var waiting: AskPantopusRoute?
+    @State private var keyboardIsUp = false
 
     var body: some View {
         Group {
@@ -221,6 +248,20 @@ private struct AskPantopusThread: View {
                         destination(route)
                             .readableColumn()
                     }
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                        keyboardIsUp = true
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                        keyboardIsUp = false
+                        openWaiting()
+                    }
+                    .task(id: waiting) {
+                        // Another text box took the keyboard over, so it doesn't go: the composer opens all the same.
+                        guard waiting != nil, await (try? Task.sleep(for: .seconds(1))) != nil else { return }
+                        openWaiting()
+                    }
+                    // A page or another tab covered the panel first: the composer doesn't open over it, nor on the way back.
+                    .onDisappear { waiting = nil }
                     // The identifier below names the panel, and what is in it keeps its own, as in the sheet's stack.
                     .accessibilityElement(children: .contain)
             } else {
@@ -245,14 +286,36 @@ private struct AskPantopusThread: View {
 
     private var conversation: some View {
         ChatConversationView(
-            viewModel: AskPantopusThreads.model(for: topic, userId: currentUserId),
+            viewModel: threads.model(for: topic, userId: currentUserId),
             mode: .aiAssistant,
             onUseAIDraft: { draft in
                 guard let route = Self.route(for: draft) else { return }
-                if inPanel { path = [route] } else { path.append(route) }
+                if inPanel, keyboardIsUp {
+                    // "Use draft" has just put it away. A cover opened while it still goes down keeps its room: on an
+                    // iPad held sideways the lower third of the composer stayed empty.
+                    waiting = route
+                } else {
+                    open(route)
+                }
             },
             onBack: { dismiss() }
         )
+    }
+
+    private func openWaiting() {
+        guard let route = waiting else { return }
+        waiting = nil
+        open(route)
+    }
+
+    private func open(_ route: AskPantopusRoute) {
+        if case let .inItsTab(draft) = route {
+            openInItsTab(draft)
+        } else if inPanel {
+            path = [route]
+        } else {
+            path.append(route)
+        }
     }
 
     private var currentUserId: String {
@@ -280,13 +343,16 @@ private struct AskPantopusThread: View {
                     DeepLinkRouter.shared.handle(path: "/support-trains/\(trainId)")
                 }
             )
+        case .inItsTab:
+            EmptyView()
         }
     }
 
-    /// Posts and Support Trains open their composers with the draft; other
-    /// drafts (tasks and listings are launch cuts) open nothing here.
+    /// Posts and Support Trains open their composers with the draft; a Moment, a letter and a Christmas card theirs in
+    /// their own tabs; other drafts (tasks and listings are launch cuts) open nothing here.
     private static func route(for draft: ChatAIDraftCard) -> AskPantopusRoute? {
-        switch draft.type {
+        if let composer = draft.opens { return .inItsTab(composer) }
+        return switch draft.type {
         case "post": .post(draft.prefill?.postDraft ?? PulseComposeDraft(postType: "ask_local", body: ""))
         case "support_train": .supportTrain(story: draft.prefill?.body ?? "")
         default: nil
@@ -409,7 +475,8 @@ struct AIAboutStrip: View {
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s2)
-        .background(Theme.Color.magicBgSoft)
+        // It ends with its line, not under the open Duo's side strip.
+        .background(Theme.Color.magicBgSoft, ignoresSafeAreaEdges: [])
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }

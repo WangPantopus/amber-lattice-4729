@@ -23,7 +23,6 @@ public struct UniversalSearchView: View {
     private let onBack: @MainActor () -> Void
 
     @FocusState private var fieldFocused: Bool
-    @Environment(\.readableColumnWidth) private var columnWidth
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The field takes the keyboard when search opens, not again on the way
     /// back from a result (founder report 2026-10-29).
@@ -48,6 +47,8 @@ public struct UniversalSearchView: View {
             tabStrip
             phaseBody
         }
+        // On an iPad window that holds two columns the results take the window's whole width.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .toolbar(.hidden, for: .navigationBar)
@@ -75,9 +76,8 @@ public struct UniversalSearchView: View {
                 .accessibilityIdentifier("universalSearchBack")
 
                 searchField
-                    // On an iPad the field keeps its place over the results while the header spans the window, and
-                    // under "Items" the results do too.
-                    .modifier(KeepsColumnWidth(width: columnWidth - 3 * Spacing.s2 - 44))
+                    // On an iPad the field keeps its place over the results while the header spans the window.
+                    .keepsColumnWidthInSpanningBar(besides: 3 * Spacing.s2 + 44)
             }
             if let hint = viewModel.thresholdHint {
                 Text(hint)
@@ -85,7 +85,7 @@ public struct UniversalSearchView: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .padding(.leading, Spacing.s12 + Spacing.s3)
                     // Under the field, where it was.
-                    .modifier(KeepsColumnWidth(width: columnWidth - 2 * Spacing.s2))
+                    .keepsColumnWidthInSpanningBar(besides: 2 * Spacing.s2, alignment: .leading)
                     .accessibilityIdentifier("universalSearchHint")
             }
         }
@@ -152,10 +152,9 @@ public struct UniversalSearchView: View {
                     tabChip(tab)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s3)
         }
-        .modifier(KeepsColumnWidth(width: columnWidth))
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("universalSearchTabs")
     }
@@ -250,6 +249,7 @@ public struct UniversalSearchView: View {
                 UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s3)
+                    .readableWidth()
             }
             EmptyState(icon: .search, headline: headline, subcopy: subcopy)
         }
@@ -268,10 +268,14 @@ public struct UniversalSearchView: View {
                 if viewModel.activeTab == .businesses {
                     UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                         .padding(.top, Spacing.s3)
+                        .readableWidth()
+                        .frame(maxWidth: .infinity)
                 }
                 items
                 ForEach(viewModel.failedSources, id: \.self) { kind in
                     UniversalSearchNotice(kind: kind) { await viewModel.refresh() }
+                        .readableWidth()
+                        .frame(maxWidth: .infinity)
                 }
                 if sections.count > 1 {
                     // Where the window holds two columns, the groups (Tasks, People, Businesses…) sit side by side, each
@@ -283,13 +287,13 @@ public struct UniversalSearchView: View {
                         }
                     }
                 } else {
-                    // One group (a tab page, or one kind found) keeps the page's whole width.
+                    // One group (a tab page, or one kind found): its rows run down both columns (its card).
                     ForEach(sections) { section in
-                        resultsGroup(section)
+                        resultsGroup(section, isOnly: true)
                     }
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.bottom, Spacing.s10)
             // While the field has the keyboard, a tap on the results only
             // closes it (founder request 2026-10-29); tap again to open one.
@@ -302,12 +306,12 @@ public struct UniversalSearchView: View {
     }
 
     /// A group of results: its header in All, then its card.
-    private func resultsGroup(_ section: UniversalSearchSection) -> some View {
+    private func resultsGroup(_ section: UniversalSearchSection, isOnly: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             if viewModel.showsSectionHeaders {
                 UniversalSearchSectionHeader(section: section)
             }
-            UniversalSearchResultsCard(section: section) { destination in
+            UniversalSearchResultsCard(section: section, isOnlyGroup: isOnly) { destination in
                 fieldFocused = false
                 // A business found here: its page views say Search (Wave F).
                 if case let .business(businessId) = destination {
@@ -360,7 +364,8 @@ private extension UniversalSearchView {
                     shimmerRows
                 }
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
         .readableColumnWidens(from: showsItemCards ? WideLayout.minimumScreenWidth : .infinity)
         .background(Theme.Color.appBg)
@@ -384,19 +389,6 @@ private extension UniversalSearchView {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             }
         }
-    }
-}
-
-/// No wider than in the reading column, and where it is there, when the bar around it, or the page, takes the window's
-/// width. A phone is narrower than the column, so nothing changes there.
-private struct KeepsColumnWidth: ViewModifier {
-    let width: CGFloat
-
-    func body(content: Content) -> some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(maxWidth: max(0, width))
-            .frame(maxWidth: .infinity)
     }
 }
 

@@ -21,30 +21,22 @@ struct PlanPrivatePreviewScreen: View {
         VStack(spacing: 0) {
             PlanNavBar(title: "Preview", leading: .back, trailing: step, onLeading: onBack)
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Text.planOverline("What the people you invite see")
-                    PlanPrivatePreviewCard(model: model)
-                    inviteHeader.padding(.top, Spacing.s1)
-                    inviteList
-                    HStack(spacing: 10) {
-                        sheetButton(title: "Text a link", icon: .messageCircle, identifier: "planTextLink")
-                        sheetButton(title: "Email", icon: .mail, identifier: "planEmailInvite")
+                // The card they get; who to invite under it, or beside it where two columns fit.
+                PlaceColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Text.planOverline("What the people you invite see")
+                        PlanPrivatePreviewCard(model: model)
                     }
-                    PlanScopeLine(text: PlanPrivateCopy.previewScope)
-                    if model.whereKind == .home { PlanScopeLine(text: PlanPrivateCopy.homeScope, icon: .home) }
-                    if model.isOnline { PlanScopeLine(text: PlanOnlineCopy.linkScope) }
-                    if let error = model.postError {
-                        Text(error)
-                            .planFont(.small)
-                            .foregroundStyle(Theme.Color.error)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("planPostError")
-                    }
+                    .placeColumn(.leading, order: 0)
+                    invite
+                        .modifier(PlaceColumnGap(oneColumn: Spacing.s4 + Spacing.s1, twoColumns: 0))
+                        .placeColumn(.trailing, order: 1)
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
+            .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
             footer
         }
         .background(Theme.Color.appBg)
@@ -55,6 +47,27 @@ struct PlanPrivatePreviewScreen: View {
     }
 
     // MARK: - Invite
+
+    private var invite: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            inviteHeader
+            inviteList
+            HStack(spacing: 10) {
+                sheetButton(title: "Text a link", icon: .messageCircle, identifier: "planTextLink")
+                sheetButton(title: "Email", icon: .mail, identifier: "planEmailInvite")
+            }
+            PlanScopeLine(text: PlanPrivateCopy.previewScope)
+            if model.whereKind == .home { PlanScopeLine(text: PlanPrivateCopy.homeScope, icon: .home) }
+            if model.isOnline { PlanScopeLine(text: PlanOnlineCopy.linkScope) }
+            if let error = model.postError {
+                Text(error)
+                    .planFont(.small)
+                    .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("planPostError")
+            }
+        }
+    }
 
     private var inviteHeader: some View {
         HStack {
@@ -155,6 +168,7 @@ struct PlanPrivatePreviewScreen: View {
             .planButton(.primary)
             .disabled(model.isPosting)
             .accessibilityIdentifier("planPostAndInvite")
+            .padBottomActionWidth()
             Text("You can invite more people later")
                 .planFont(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)

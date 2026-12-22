@@ -40,6 +40,7 @@ struct CardTablePassOnPage: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        .mailClosesOnEscape("Back to the card", dropsWords: !(model.message.isEmpty && model.email.isEmpty)) { onClose(false) }
         .task { await model.load() }
         .onAppear { model.done = { onClose(true) } }
         .sheet(isPresented: $model.asksTown) {
@@ -171,6 +172,7 @@ private struct CardPassOnSheet: View {
             HolidayCardWaxButton(title: "Send it on", isLoading: model.checking, isEnabled: model.canSend) {
                 Task { await model.sendItOn() }
             }
+            .sendsOnCommandReturn("Send it on", enabled: model.canSend) { Task { await model.sendItOn() } }
             .padding(.top, Spacing.s4)
             .accessibilityIdentifier("cardPassOnSend")
             Text(model.freeLine)
@@ -273,6 +275,7 @@ private struct CardPassOnPicker: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(MailPaper.cardLink)
                 .frame(minHeight: 44)
+                .mailWordHighlight()
                 .accessibilityLabel("Change who gets it next")
                 .accessibilityIdentifier("cardPassOnChange")
         }
@@ -371,6 +374,7 @@ private struct CardPassOnPicker: View {
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("cardPassOnPerson.\(person.userId)")
@@ -430,69 +434,9 @@ private struct CardPassOnPicker: View {
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
+            .mailRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
-    }
-}
-
-/// The table while the passed-on card is sealed by hand, and Take it back's question over it.
-private struct CardPassOnSealPage: View {
-    let model: CardTablePassOnModel
-    let table: CardTableModel
-    let onClose: (_ sent: Bool) -> Void
-
-    var body: some View {
-        CardTableScreen(model: table, menuItems: [], isSender: true, closeLabel: closeLabel, canShare: false, onClose: close)
-            .sheet(isPresented: Binding(get: { table.linkShareText != nil }, set: { if !$0 { table.linkShareText = nil } })) {
-                SystemShareSheet(items: [table.linkShareText ?? ""])
-            }
-            .confirmationDialog(
-                "Take it back?",
-                isPresented: Binding(get: { table.asksTakeBack }, set: { table.asksTakeBack = $0 }),
-                titleVisibility: .visible
-            ) {
-                Button("Take it back", role: .destructive) {
-                    Task {
-                        if let refusal = await model.takeBack() {
-                            table.showToast(refusal)
-                        } else {
-                            onClose(true)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("cardPassOnTakeBackConfirm")
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(takeBackMessage)
-            }
-    }
-
-    /// As a card's take-back says it.
-    private var takeBackMessage: String {
-        switch model.pick {
-        case .link: "Your link will say you took it back."
-        case .email: "The link in their email will say you took it back."
-        default: "It won’t go out with the morning mail."
-        }
-    }
-
-    private var closeLabel: String {
-        switch table.sending {
-        case .addressing, .gone: "Done"
-        default: "Back to Pass it on"
-        }
-    }
-
-    /// ✕: before the seal, back to the sheet with nothing sent; once it's sent, the same as Done.
-    private func close() {
-        switch table.sending {
-        case .sealing:
-            break
-        case .addressing, .gone:
-            onClose(true)
-        default:
-            model.sealing = nil
-        }
     }
 }

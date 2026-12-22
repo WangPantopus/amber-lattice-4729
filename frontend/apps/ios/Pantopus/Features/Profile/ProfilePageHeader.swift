@@ -463,6 +463,7 @@ struct ProfileTopBar: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(leading == .back ? "Back" : "Close")
                 .accessibilityIdentifier("publicProfileBack")
+                .backHiddenBesideList(when: leading == .back)
             }
             Spacer(minLength: Spacing.s0)
             if let title {

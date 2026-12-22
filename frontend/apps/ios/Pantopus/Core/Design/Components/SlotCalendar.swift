@@ -141,7 +141,7 @@ public struct SlotCalendar: View {
         .accessibilityAddTraits(tappable ? .isButton : [])
 
         if tappable {
-            Button { onSelectDate(day.date) } label: { cellView }
+            Button { onSelectDate(day.date) } label: { cellView.pointerLift(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
         } else {
             cellView

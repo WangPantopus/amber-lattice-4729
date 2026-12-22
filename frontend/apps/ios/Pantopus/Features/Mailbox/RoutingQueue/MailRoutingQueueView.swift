@@ -258,6 +258,7 @@ struct MailRoutingQueueView: View {
                     )
             )
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)

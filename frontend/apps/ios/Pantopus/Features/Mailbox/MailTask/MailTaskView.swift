@@ -70,6 +70,7 @@ public struct MailTaskView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .mailWordHighlight()
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailTask_back")
@@ -370,6 +371,7 @@ public struct MailTaskView: View {
                         .stroke(Theme.Color.primary200, lineWidth: 1.5)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .pointerLift(cornerRadius: 14)
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailTask_reopen")
@@ -395,6 +397,7 @@ public struct MailTaskView: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .pantopusShadow(.primary)
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
     }
@@ -417,6 +420,7 @@ public struct MailTaskView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

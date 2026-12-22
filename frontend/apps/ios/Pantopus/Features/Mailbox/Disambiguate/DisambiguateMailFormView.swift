@@ -153,6 +153,7 @@ struct DisambiguateMailFormView: View {
                     .foregroundStyle(Theme.Color.primaryInk)
             }
             .frame(minHeight: 44)
+            .mailWordHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("disambiguateAddNewPerson")

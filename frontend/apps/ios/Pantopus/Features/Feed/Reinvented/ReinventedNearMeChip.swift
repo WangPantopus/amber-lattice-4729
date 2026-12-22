@@ -149,10 +149,12 @@ extension ReinventedMapModel {
 /// The chip's own alert, for the rail's "Back to where I am" and ✕ on a searched place.
 struct ReinventedLocationOffAlert: ViewModifier {
     @State private var off = ReinventedLocationOff.shared
+    @Environment(\.appSceneID) private var sceneID
     @Environment(\.openURL) private var openURL
 
     func body(content: Content) -> some View {
-        content.alert("Location is off for Pantopus", isPresented: $off.said) {
+        let said = AppScenes.shared.oneWindow($off.said, "pulse.locationOff", in: sceneID)
+        content.alert("Location is off for Pantopus", isPresented: said) {
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
             }

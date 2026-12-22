@@ -269,6 +269,14 @@ struct GuidanceScreenEntry {
     let screen: GuidanceScreen
     var ready: Bool
     var variants: GuidanceVariants
+    /// The window it is in (`\.appSceneID`), nil before that is known.
+    var sceneID: String?
+
+    /// It is in the window the person is using: always, with one window.
+    @MainActor var isInWindowInUse: Bool {
+        guard let sceneID, AppScenes.windowScenes.count > 1 else { return true }
+        return AppScenes.current?.session.persistentIdentifier == sceneID
+    }
 }
 
 /// What is on screen now.

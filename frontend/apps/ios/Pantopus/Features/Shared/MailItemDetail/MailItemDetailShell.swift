@@ -415,6 +415,7 @@ public struct MailItemDetailTopBar: View {
                 .padding(.horizontal, Spacing.s1)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mail")
@@ -456,6 +457,7 @@ public struct MailItemDetailTopBar: View {
                             trailing.isActive ? Theme.Color.primary100 : Theme.Color.appSurfaceSunken
                         )
                     )
+                    .pointerLift(cornerRadius: Radii.pill)
                     .hitArea(horizontal: 5, vertical: 5)
                 }
                 .buttonStyle(.plain)
@@ -475,6 +477,7 @@ public struct MailItemDetailTopBar: View {
                     Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextStrong)
                         .frame(width: 34, height: 34)
                         .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                        .pointerLift(cornerRadius: Radii.pill)
                         // A Menu's button is as big as its label's frame: a real 44 pt frame around the 34 pt circle.
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -530,6 +533,7 @@ public struct AIElfStripView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Theme.Color.primaryInkStrong)
                         }
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("mailItemDetail_aiElfRedo")
@@ -665,6 +669,7 @@ private struct AttachmentRow: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailItemDetail_attachment_\(item.id)")
