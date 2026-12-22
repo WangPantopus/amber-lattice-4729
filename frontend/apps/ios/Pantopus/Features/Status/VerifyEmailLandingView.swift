@@ -222,7 +222,6 @@ struct VerifyEmailLandingView: View {
         }
         .padding(.horizontal, Spacing.s6)
         .frame(maxWidth: .infinity)
-        .fillsRoomBesideAuthBrand(centred: false)
         .accessibilityIdentifier(stateID)
     }
 
