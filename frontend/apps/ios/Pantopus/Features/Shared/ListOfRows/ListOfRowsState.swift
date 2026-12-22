@@ -150,6 +150,8 @@ public struct BannerCTA: Sendable {
     /// tone (resolved by the shell) — pass an explicit tint to force a
     /// home / business / personal pill regardless of context.
     public let tint: BannerCTATint
+    /// The dialogs or share list this button opens, on a clear view drawn behind it, as `TopBarAction.dialogs`.
+    public let dialogs: (@MainActor @Sendable () -> AnyView)?
     public let handler: @Sendable () -> Void
 
     public init(
@@ -157,12 +159,14 @@ public struct BannerCTA: Sendable {
         icon: PantopusIcon? = nil,
         accessibilityLabel: String? = nil,
         tint: BannerCTATint = .primary,
+        dialogs: (@MainActor @Sendable () -> AnyView)? = nil,
         handler: @escaping @Sendable () -> Void
     ) {
         self.label = label
         self.icon = icon
         self.accessibilityLabel = accessibilityLabel ?? label
         self.tint = tint
+        self.dialogs = dialogs
         self.handler = handler
     }
 }
