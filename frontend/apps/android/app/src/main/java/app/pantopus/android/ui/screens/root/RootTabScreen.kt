@@ -7661,7 +7661,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             if (draft.opens != null) bizLinks.leave?.invoke()
                             navController.openAIDraft(draft, if (pulseReinvented) PantopusRoute.momentsOffTab else PantopusRoute.Moments)
                         },
-                        momentsOn = momentsOn || pulseReinvented,
+                        momentsOn = momentsOn,
                         // A saved pickup-days card opens Today, where the days now show.
                         onOpenToday = { navController.navigateToRootTab(PantopusRoute.Today) },
                         onOpenGig = { gigId -> navController.navigate(ChildRoutes.gigDetail(gigId)) },
