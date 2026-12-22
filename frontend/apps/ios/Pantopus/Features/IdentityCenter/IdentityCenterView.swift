@@ -46,6 +46,7 @@ public struct IdentityCenterView: View {
                     onSelect: { _ in switcherVisible = false },
                     onClose: { switcherVisible = false }
                 )
+                .dismissesOnEscape()
                 .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
         }
@@ -56,6 +57,8 @@ public struct IdentityCenterView: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -71,6 +74,8 @@ public struct IdentityCenterView: View {
             } label: {
                 Icon(.menu, size: 20, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open identity switcher")
@@ -232,6 +237,7 @@ public struct IdentityCenterView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .pointerCardHover(cornerRadius: Radii.xl)
     }
 
     private func bridgesCard(_ rows: [IdentityBridgeRow]) -> some View {
@@ -350,6 +356,7 @@ public struct IdentityCenterView: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, 14)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("\(idPrefix)Row_\(row.id)")
@@ -401,6 +408,7 @@ public struct IdentityCenterView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("identityCenterRetry")

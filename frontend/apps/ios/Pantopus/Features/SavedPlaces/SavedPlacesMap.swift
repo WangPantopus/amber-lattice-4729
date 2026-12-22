@@ -75,6 +75,7 @@ private struct SavedPlacesMap: View {
                             .frame(width: 34, height: 34)
                             .background(Theme.Color.primarySolid, in: Circle())
                             .overlay(Circle().stroke(Theme.Color.appSurface, lineWidth: 2))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Open \(row.label) on the map")

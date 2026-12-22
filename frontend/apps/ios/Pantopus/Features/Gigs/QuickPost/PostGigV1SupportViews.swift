@@ -469,6 +469,7 @@ struct PostGigV1ItemsField: View {
                 } label: {
                     Icon(.x, size: 14, strokeWidth: 2.4, color: Theme.Color.error)
                         .frame(width: 28, height: 28)
+                        .pointerClickArea()
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
@@ -624,10 +625,11 @@ struct PostGigV1FatalErrorView: View {
                 .pantopusTextStyle(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
-            Button("Retry", action: onRetry)
-                .foregroundStyle(Theme.Color.primaryInk)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("postGigV1_retry")
+            Button(action: onRetry) {
+                Text("Retry").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+            }
+            .foregroundStyle(Theme.Color.primaryInk)
+            .accessibilityIdentifier("postGigV1_retry")
         }
         .frame(maxWidth: .infinity)
         .padding(Spacing.s6)

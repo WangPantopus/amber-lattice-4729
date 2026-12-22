@@ -232,6 +232,7 @@ public struct ManageTrainView: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -333,6 +334,7 @@ public struct ManageTrainView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("manageTrainRetry")
@@ -376,6 +378,14 @@ public struct ManageTrainView: View {
             }
         }
         .accessibilityIdentifier("manageTrainScroll")
+        // The close card is drawn over the page rather than in a sheet, and the reminder and the fund have boxes of their own.
+        .sendsOnCommandReturn(
+            "Send Update",
+            enabled: viewModel.canSendUpdate && viewModel.sheetMode == .hidden && focusedCardField == nil,
+            isSending: viewModel.isSubmitting
+        ) {
+            Task { await viewModel.sendUpdate() }
+        }
         .modifier(ManageReminderKeyboardReveal(isEditing: focusedCardField == .reminder, sectionFrame: nudgeSectionFrame))
     }
 
@@ -452,8 +462,10 @@ public struct ManageTrainView: View {
                 Text("Organizer details need to be checked again.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                Button("Retry organizer details") { Task { await viewModel.refresh() } }
-                    .accessibilityIdentifier("manageTrainRetryDetails")
+                Button { Task { await viewModel.refresh() } } label: {
+                    Text("Retry organizer details").pointerHighlight(outset: Spacing.s2)
+                }
+                .accessibilityIdentifier("manageTrainRetryDetails")
             }
         }
     }
@@ -689,6 +701,10 @@ public struct ManageTrainView: View {
         )
     }
 
+    private var hasReminder: Bool {
+        viewModel.nudgeDraft?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
     private func nudgeSection(_ content: ManageTrainContent) -> some View {
         ManageNudgeSection(
             openSlotCount: content.slotsOpen,
@@ -703,6 +719,13 @@ public struct ManageTrainView: View {
         )
         .id(ManageReminderKeyboardReveal.nudgeSectionID)
         .focused($focusedCardField, equals: .reminder)
+        .sendsOnCommandReturn(
+            "Send to Chat",
+            enabled: focusedCardField == .reminder && hasReminder && viewModel.sheetMode == .hidden,
+            isSending: viewModel.isSubmitting
+        ) {
+            Task { await viewModel.sendNudge() }
+        }
         // Kept only when the height changes: scrolling moves the frame on every frame.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             if frame.height != nudgeSectionFrame.height { nudgeSectionFrame = frame }
@@ -789,6 +812,7 @@ public struct ManageTrainView: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .fill(viewModel.canSendUpdate ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
             )
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(!viewModel.canSendUpdate)

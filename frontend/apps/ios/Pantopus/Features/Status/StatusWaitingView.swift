@@ -108,6 +108,7 @@ public struct StatusWaitingView: View {
                         .background(primary.isDisabled ? Theme.Color.appBorderStrong : Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 9, x: 0, y: 8)
+                        .pointerLift()
                     }
                     .buttonStyle(.plain)
                     .disabled(primary.isDisabled)
@@ -118,6 +119,7 @@ public struct StatusWaitingView: View {
                         Text(secondary.label)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.Color.appTextSecondary)
+                            .pointerHighlight(outset: Spacing.s2)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
                     }
@@ -285,6 +287,7 @@ public struct StatusWaitingBodyView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .pointerCardHover()
     }
 
     private var explainerBlock: some View {

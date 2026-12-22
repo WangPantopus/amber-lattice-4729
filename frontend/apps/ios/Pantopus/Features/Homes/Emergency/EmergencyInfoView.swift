@@ -113,6 +113,7 @@ struct EmergencyCall911Banner: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.errorSolid)
+            .pointerRowHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -250,6 +250,7 @@ private struct HomeRecordLinkButton: View {
                         .strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1)
                 }
             }
+            .pointerLift()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -576,9 +577,10 @@ struct HomeRecordPromiseBlock: View {
                         .font(.system(size: 13))
                         .lineSpacing(5)
                         .multilineTextAlignment(.center)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 32)
-                        .contentShape(Rectangle())
+                        .hitArea(horizontal: WideLayout.isPad ? Spacing.s2 : Spacing.s0)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeRecord.promise.alt")
@@ -827,6 +829,7 @@ struct HomeRecordPhotoYearsBlock: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(isOn ? Theme.Color.primaryInk : Theme.Color.appBorder, lineWidth: 2)
                 )
+                .pointerLift(cornerRadius: 10)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
