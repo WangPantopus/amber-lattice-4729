@@ -61,12 +61,14 @@ import app.pantopus.android.data.api.models.businesses.BusinessCustomerDto
 import app.pantopus.android.data.api.models.businesses.BusinessCustomerHistoryItemDto
 import app.pantopus.android.data.api.models.businesses.InvoiceRecipientDto
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.components.actionAccent
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
@@ -462,16 +464,23 @@ private fun FilterChip(
     tag: String,
     onClick: () -> Unit,
 ) {
+    val lit = actionAccent()
     Text(
         text = label,
-        color = if (selected) PantopusColors.primary600 else PantopusColors.appText,
+        color = if (selected) lit else PantopusColors.appText,
         fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
         modifier =
             Modifier
                 .clip(RoundedCornerShape(Radii.pill))
-                .background(if (selected) PantopusColors.infoBg else Color.Transparent)
-                .border(1.dp, if (selected) PantopusColors.primary600 else PantopusColors.appTextSecondary, RoundedCornerShape(Radii.pill))
+                .background(
+                    when {
+                        !selected -> Color.Transparent
+                        LocalHostedInTab.current -> PantopusColors.businessBg
+                        else -> PantopusColors.infoBg
+                    },
+                )
+                .border(1.dp, if (selected) lit else PantopusColors.appTextSecondary, RoundedCornerShape(Radii.pill))
                 .clickable(onClick = onClick)
                 .padding(horizontal = Spacing.s4, vertical = Spacing.s2)
                 .testTag(tag),
