@@ -42,6 +42,8 @@ struct BusinessHomeRoot<Home: View>: View {
                         .dismissToast(after: toast) { self.toast = nil }
                 }
             }
+            // The sheets' main buttons are violet, as the same sheets are in the tabs.
+            .environment(\.mainButtonKind, .business)
     }
 
     @ViewBuilder
@@ -137,6 +139,7 @@ private struct BusinessInvoiceOrQuoteSheet: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s6)
         .padding(.bottom, Spacing.s4)
+        .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
