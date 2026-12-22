@@ -58,6 +58,29 @@ struct FeedBesidePost<Page: View>: View {
             }
         }
         .onChange(of: mapPicked) { _, picked in mapCoversPost = picked && openedPostId != nil }
+        .onChange(of: openCard) { before, now in cardChanged(from: before, to: now) }
+    }
+
+    /// The open post's card in the list.
+    private var openCard: OpenCard {
+        OpenCard(postId: openedPostId, actions: openedPostId.map { feed.cardActions(on: $0) } ?? PulseCardActions())
+    }
+
+    /// The person can use the card while its post is open: a post deleted, closed, hidden or muted there closes, and one
+    /// reacted to, saved, reposted or solved there reads itself again, so its buttons match the card's.
+    private func cardChanged(from before: OpenCard, to now: OpenCard) {
+        guard let postId = now.postId, postId == before.postId else { return }
+        if now.actions.isTakenOff {
+            if !before.actions.isTakenOff { openedPostId = nil }
+        } else if (before.actions.isSending && !now.actions.isSending)
+            || before.actions.isSolved != now.actions.isSolved
+            || before.actions.isKeptOpen != now.actions.isKeptOpen {
+            NotificationCenter.default.post(
+                name: .screenStoreChanged,
+                object: nil,
+                userInfo: ["topics": Set([ScreenTopic.post(postId)])]
+            )
+        }
     }
 
     private var isCovered: Bool {
@@ -84,4 +107,9 @@ struct FeedBesidePost<Page: View>: View {
             dismiss()
         }
     }
+}
+
+private struct OpenCard: Equatable {
+    let postId: String?
+    let actions: PulseCardActions
 }

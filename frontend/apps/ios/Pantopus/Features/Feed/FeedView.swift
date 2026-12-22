@@ -728,16 +728,20 @@ public struct FeedView: View {
             }
             askButton
             searchButton
-            Button {
-                showsIntentPicker = true
-            } label: {
-                Icon(.filter, size: 18, color: Theme.Color.appText)
-                    .frame(width: 36, height: 36)
-                    .hitArea(horizontal: 4, vertical: 4)
+            // Beside a post the row is narrower than a phone's: the title needs this button's room, and the chips below
+            // offer the same list.
+            if !(mapBeside && viewModel.surface.supportsMapMode) {
+                Button {
+                    showsIntentPicker = true
+                } label: {
+                    Icon(.filter, size: 18, color: Theme.Color.appText)
+                        .frame(width: 36, height: 36)
+                        .hitArea(horizontal: 4, vertical: 4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Filter posts")
+                .accessibilityIdentifier("pulseFilterButton")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Filter posts")
-            .accessibilityIdentifier("pulseFilterButton")
             preferencesButton
         }
         .padding(.horizontal, Spacing.s4)
