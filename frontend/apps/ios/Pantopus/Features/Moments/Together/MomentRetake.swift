@@ -124,7 +124,7 @@ enum RetakeEndpoints {
     }
 }
 
-/// The Retake open, from Pulse's list (`fromList`) or from the viewer, one at a time.
+/// The Retake open from Pulse's list; the viewer has its own (`MomentsViewerSheets`).
 @Observable
 @MainActor
 final class RetakePrompt {
@@ -135,9 +135,6 @@ final class RetakePrompt {
     }
 
     var fromList: Open?
-    var inViewer: Open?
-    /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
-    var viewer: ObjectIdentifier?
 
     /// A Moment of a Retake opens the Retake (switch on); anything else opens as before.
     func opens(_ moment: MomentDTO) -> Bool {
@@ -150,7 +147,6 @@ final class RetakePrompt {
     /// front of it has closed.
     func addFrame(to retake: RetakeDTO) {
         fromList = nil
-        inViewer = nil
         Task {
             try? await Task.sleep(for: .milliseconds(600))
             ReinventedStudioPresenter.shared.open(
@@ -366,15 +362,10 @@ private struct MomentRetakeCompareFrame: View {
 /// In the viewer's chip row: "Retake · 4 frames", opening the Retake over the viewer.
 struct MomentRetakeChip: View {
     let model: MomentsViewerModel
-    @State private var prompt = RetakePrompt.shared
-    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let retake = model.moment?.together.retake {
-            Button {
-                prompt.viewer = ObjectIdentifier(model)
-                prompt.inViewer = .init(id: retake.startId)
-            } label: {
+            Button { model.over = .retake(retake.startId) } label: {
                 HStack(spacing: 6) {
                     Icon(.history, size: 15, strokeWidth: 2.2, color: .white)
                     Text(retake.tag)
@@ -391,24 +382,6 @@ struct MomentRetakeChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the Retake's frames")
             .accessibilityIdentifier("moments.viewer.retake")
-            .sheet(item: model.own($prompt.inViewer) { prompt.viewer }) { open in
-                MomentRetakeView(id: open.id) { retake in
-                    model.close()
-                    // The Pulse tab presents the Studio: from a viewer over another tab (a profile's ring, a chat)
-                    // nothing opened, and the Studio came up by itself the next time Pulse was opened.
-                    if rootTabs?.selected != RootTab.pulseHome { rootTabs?.selected = RootTab.pulseHome }
-                    prompt.addFrame(to: retake)
-                }
-                .presentationSizingPageOnIPad()
-                .presentationDragIndicator(.visible)
-            }
         }
-    }
-}
-
-extension MomentsViewerModel {
-    /// The viewer holds still while a Retake is open over it.
-    var retakeOpen: Bool {
-        RetakePrompt.shared.inViewer != nil && RetakePrompt.shared.viewer == ObjectIdentifier(self)
     }
 }

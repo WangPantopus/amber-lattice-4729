@@ -14,6 +14,8 @@ import SwiftUI
 @MainActor
 final class MomentRepliesModel {
     let momentId: String
+    /// How many replies its Moment answered when the sheet opened.
+    @ObservationIgnored var answered: Int?
     /// Non-nil when the signed-in team manager may answer as the Business Moment's verified business.
     let businessAuthorId: String?
     let businessAuthorName: String?
@@ -115,8 +117,7 @@ final class MomentRepliesModel {
 
     /// The chip's count follows what the reader just did.
     private func bump(_ by: Int) {
-        let prompt = MomentRepliesPrompt.shared
-        prompt.bump(momentId, by: by, answered: prompt.open?.together.replies?.count ?? replies.count - by)
+        MomentRepliesPrompt.shared.bump(momentId, by: by, answered: answered ?? replies.count - by)
     }
 
     private func fail(_ failure: any Error) {
@@ -137,7 +138,9 @@ struct MomentRepliesSheet: View {
         let bizId = moment.author.kind == .business && moment.viewerCount != nil
             ? (moment.business?.id ?? moment.author.id) : nil
         let bizName = bizId != nil ? moment.author.name : nil
-        _model = State(initialValue: UnsentReplies.shared.replies(toMoment: moment.id, businessId: bizId, businessName: bizName))
+        let replies = UnsentReplies.shared.replies(toMoment: moment.id, businessId: bizId, businessName: bizName)
+        replies.answered = moment.together.replies?.count
+        _model = State(initialValue: replies)
     }
 
     var body: some View {
