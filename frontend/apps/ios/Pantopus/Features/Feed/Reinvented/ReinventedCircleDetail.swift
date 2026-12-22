@@ -69,9 +69,9 @@ struct ReinventedCircleDetail: View {
 
     private func page(_ circle: ReinventedCircleDTO) -> some View {
         ScrollView {
-            // Where the sheet holds two phone-wide columns: the magazine and who's in it on the left, one's own choices and
-            // the maker's controls on the right. Elsewhere one column, as before.
-            WideColumns {
+            // Where the sheet has two halves (the open Duo's does): the magazine and who's in it on the left, one's own
+            // choices and the maker's controls on the right. Elsewhere one column, as before.
+            MomentSheetSides {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     if isBeside { ReinventedCircleTitle(circle.name) }
                     magazineButton(circle)
