@@ -139,7 +139,7 @@ extension View {
 
 private struct AskPantopusPresenter: ViewModifier {
     @Binding var topic: AIAskTopic?
-    /// The last topic shown, so its thread stays drawn while the panel or sheet closes.
+    /// The last topic shown, so its thread stays drawn while the sheet closes.
     @State private var shown: AIAskTopic?
 
     func body(content: Content) -> some View {
@@ -147,18 +147,19 @@ private struct AskPantopusPresenter: ViewModifier {
             .panelBesideOrSheet(
                 isPresented: Binding(get: { topic != nil }, set: { if !$0 { topic = nil } }),
                 idealWidth: 400
-            ) { _ in
+            ) { inPanel in
                 if let thread = topic ?? shown {
-                    AskPantopusThread(topic: thread) { topic = nil }
+                    AskPantopusThread(topic: thread, inPanel: inPanel) { topic = nil }
                         .id(thread.id)
-                        .inspectorColumnWidth(min: 340, ideal: 400, max: 480)
+                        // Closed and gone, not only covered (a composer, another tab): the thread is let go.
+                        .onDisappear {
+                            guard topic == nil else { return }
+                            shown = nil
+                            AskPantopusThreads.forget()
+                        }
                 }
             }
-            .onChange(of: topic?.id) { _, id in
-                if let topic { shown = topic }
-                // Closed: the thread is let go, as the sheet's dismissal did. The last one stays drawn as it goes.
-                if id == nil { AskPantopusThreads.forget() }
-            }
+            .onChange(of: topic?.id) { if let topic { shown = topic } }
     }
 }
 
@@ -194,34 +195,44 @@ private enum AskPantopusThreads {
     }
 }
 
-private enum AskPantopusRoute: Hashable {
+private enum AskPantopusRoute: Hashable, Identifiable {
     case post(PulseComposeDraft)
     case supportTrain(story: String)
+
+    var id: Self {
+        self
+    }
 }
 
-/// The existing assistant thread in a sheet (a panel beside the screen on an iPad), with its own stack for the
-/// composers a draft card opens.
+/// The existing assistant thread in a sheet, with its own stack for the composers a draft card opens. In a panel, which
+/// is part of the screen and so has no stack of its own, they open over both.
 private struct AskPantopusThread: View {
     let topic: AIAskTopic
+    let inPanel: Bool
     /// Closes the sheet or the panel.
     let dismiss: @MainActor () -> Void
     @State private var path: [AskPantopusRoute] = []
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ChatConversationView(
-                viewModel: AskPantopusThreads.model(for: topic, userId: currentUserId),
-                mode: .aiAssistant,
-                onUseAIDraft: { draft in
-                    if let route = Self.route(for: draft) { path.append(route) }
-                },
-                onBack: { dismiss() }
-            )
-            .toolbar(.hidden, for: .navigationBar)
-            .swipesBackFromEdge()
-            .navigationDestination(for: AskPantopusRoute.self) { route in
-                destination(route)
-                    .toolbar(.hidden, for: .navigationBar)
+        Group {
+            if inPanel {
+                conversation
+                    .fullScreenCover(item: Binding(get: { path.first }, set: { if $0 == nil { path = [] } })) { route in
+                        destination(route)
+                            .readableColumn()
+                    }
+                    // The identifier below names the panel, and what is in it keeps its own, as in the sheet's stack.
+                    .accessibilityElement(children: .contain)
+            } else {
+                NavigationStack(path: $path) {
+                    conversation
+                        .toolbar(.hidden, for: .navigationBar)
+                        .swipesBackFromEdge()
+                        .navigationDestination(for: AskPantopusRoute.self) { route in
+                            destination(route)
+                                .toolbar(.hidden, for: .navigationBar)
+                        }
+                }
             }
         }
         // A screen opens where it lives in the app, with the sheet out of the way.
@@ -230,6 +241,18 @@ private struct AskPantopusThread: View {
             DeepLinkRouter.shared.handle(url: url)
         })
         .accessibilityIdentifier("askPantopusThread")
+    }
+
+    private var conversation: some View {
+        ChatConversationView(
+            viewModel: AskPantopusThreads.model(for: topic, userId: currentUserId),
+            mode: .aiAssistant,
+            onUseAIDraft: { draft in
+                guard let route = Self.route(for: draft) else { return }
+                if inPanel { path = [route] } else { path.append(route) }
+            },
+            onBack: { dismiss() }
+        )
     }
 
     private var currentUserId: String {
@@ -252,6 +275,7 @@ private struct AskPantopusThread: View {
                 viewModel: StartSupportTrainWizardViewModel(prefillReason: story),
                 onDismiss: { if !path.isEmpty { path.removeLast() } },
                 onOpenTrain: { trainId in
+                    if inPanel { path = [] }
                     dismiss()
                     DeepLinkRouter.shared.handle(path: "/support-trains/\(trainId)")
                 }

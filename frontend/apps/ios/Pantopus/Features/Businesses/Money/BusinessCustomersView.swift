@@ -14,7 +14,10 @@ import SwiftUI
 
 public struct BusinessCustomersView: View {
     @State private var viewModel: BusinessCustomersViewModel
+    /// The person whose history is open as a sheet (phones, narrow windows).
     @State private var selected: BusinessCustomerDTO?
+    /// The person whose history is open beside the list (a big screen).
+    @State private var opened: BusinessCustomerDTO?
     private let onOpenPayouts: (@MainActor () -> Void)?
     /// Opens a chat as the business from a person's history (Wave F); nil hides Message and Send quote.
     private let onOpenChat: (@MainActor (InboxConversationDestination) -> Void)?
@@ -31,20 +34,19 @@ public struct BusinessCustomersView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                intro
-                searchField
-                chips
-                tagChips
-                stateBody
-                lockNote
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s10)
+        // On a big screen a person's history opens beside the list; elsewhere it opens as a sheet, as before.
+        ListBesideDetail(opened: $opened) { beside in
+            list(beside: beside)
+        } detail: { customer in
+            history(customer, asSheet: false)
+        } placeholder: {
+            Text("Pick someone to see what they bought, booked and joined.")
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
+                .padding(Spacing.s6)
+                .accessibilityIdentifier("customers.besidePlaceholder")
         }
-        .scrollDismissesKeyboard(.interactively)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
         .navigationTitle("People you know")
@@ -52,30 +54,53 @@ public struct BusinessCustomersView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("customers.screen")
         .task { await viewModel.load() }
+        .sheet(item: $selected) { customer in
+            history(customer, asSheet: true)
+        }
+    }
+
+    private func list(beside: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                intro
+                searchField
+                chips
+                tagChips
+                stateBody(beside: beside)
+                lockNote
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s10)
+        }
+        .scrollDismissesKeyboard(.interactively)
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await viewModel.refresh() }.value }
-        .sheet(item: $selected) { customer in
-            BusinessCustomerHistorySheet(
-                businessId: viewModel.businessId,
-                customer: customer,
-                access: viewModel.access,
-                canEditMeta: viewModel.canEditMeta,
-                onOpenPayouts: onOpenPayouts.map { open in
-                    {
-                        selected = nil
-                        open()
-                    }
-                },
-                onOpenChat: onOpenChat.map { open in
-                    { destination in
-                        selected = nil
-                        open(destination)
-                    }
-                },
-                onUpdated: { viewModel.replace($0) },
-                onGone: { viewModel.remove(userId: $0) }
-            )
-        }
+    }
+
+    /// One person's history: as a sheet it closes before a chat or Payouts opens; beside the list it stays, and what
+    /// it opens is pushed over both.
+    private func history(_ customer: BusinessCustomerDTO, asSheet: Bool) -> some View {
+        BusinessCustomerHistorySheet(
+            businessId: viewModel.businessId,
+            customer: customer,
+            access: viewModel.access,
+            canEditMeta: viewModel.canEditMeta,
+            onOpenPayouts: onOpenPayouts.map { open in
+                {
+                    if asSheet { selected = nil }
+                    open()
+                }
+            },
+            onOpenChat: onOpenChat.map { open in
+                { destination in
+                    if asSheet { selected = nil }
+                    open(destination)
+                }
+            },
+            onUpdated: { viewModel.replace($0) },
+            onGone: { viewModel.remove(userId: $0) }
+        )
     }
 
     private var intro: some View {
@@ -172,7 +197,7 @@ public struct BusinessCustomersView: View {
         }
     }
 
-    @ViewBuilder private var stateBody: some View {
+    @ViewBuilder private func stateBody(beside: Bool) -> some View {
         switch viewModel.state {
         case .loading:
             VStack(spacing: Spacing.s3) {
@@ -206,12 +231,19 @@ public struct BusinessCustomersView: View {
                     if index > 0 {
                         Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
                     }
-                    CustomerRow(customer: customer, index: index, showsMoney: viewModel.canSeeMoney) { selected = customer }
-                        .onAppear {
-                            if customer.id == customers.last?.id {
-                                Task { await viewModel.loadMoreIfNeeded() }
-                            }
+                    CustomerRow(
+                        customer: customer,
+                        index: index,
+                        showsMoney: viewModel.canSeeMoney,
+                        isOpened: beside && opened?.id == customer.id
+                    ) {
+                        if beside { opened = customer } else { selected = customer }
+                    }
+                    .onAppear {
+                        if customer.id == customers.last?.id {
+                            Task { await viewModel.loadMoreIfNeeded() }
                         }
+                    }
                 }
             }
             .background(Theme.Color.appSurface)
@@ -255,6 +287,8 @@ struct CustomerRow: View {
     let index: Int
     /// The person's dollar total, with `finance.view` only.
     var showsMoney = false
+    /// Open beside the list (a big screen): the row is tinted.
+    var isOpened = false
     let onOpen: @MainActor () -> Void
 
     /// "$45.00 in all", with `finance.view` and once something was paid.
@@ -333,11 +367,12 @@ struct CustomerRow: View {
                 Spacer(minLength: Spacing.s0)
             }
             .padding(Spacing.s4)
+            .background(isOpened ? Theme.Color.businessBg : Color.clear, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(isOpened ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("customers.row.\(customer.userId)")
     }
 }

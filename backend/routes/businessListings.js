@@ -22,6 +22,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const { listingCardWithMeta, showableRow } = require('../services/businessMap/listing');
 const { createSubmission } = require('../services/businessMap/submissions');
 const { getOwnerPromptState } = require('../services/businessMap/ownerPrompt');
+const { notifyListingToReview } = require('../services/adminAlerts');
 
 const router = express.Router();
 const mapOn = requireFeatureFlag('business_map');
@@ -41,9 +42,27 @@ const REPORT_COLUMNS = 'id, pantopus_id, kind, status, created_at';
 
 const notFound = (res) => res.status(404).json({ error: 'Not found' });
 
+const QUEUES = {
+  report: 'BusinessListingReport',
+  submission: 'BusinessListingSubmission',
+};
+
+/** Tells the admins something waits, unless something of that kind sent in the last day still does. Never throws. */
+async function tellAdmins(kind) {
+  try {
+    const { count, error } = await supabaseAdmin.from(QUEUES[kind]).select('id', { count: 'exact', head: true })
+      .eq('status', 'open').gte('created_at', new Date(Date.now() - 24 * 60 * 60_000).toISOString());
+    if (error) throw error;
+    if (count === 1) await notifyListingToReview({ kind });
+  } catch (err) {
+    logger.warn('business_map.review_alert_failed', { kind, error: err.message });
+  }
+}
+
 router.post('/listings/submissions', verifyToken, mapOn, submissionLimiter, async (req, res) => {
   try {
     const result = await createSubmission({ userId: req.user.id, body: req.body });
+    if (result.status === 201) tellAdmins('submission');
     return res.status(result.status).json(result.body);
   } catch (err) {
     logger.error('business_map.submission_failed', { error: err.message });
@@ -106,6 +125,7 @@ router.post('/listings/:id/reports', verifyToken, mapOn, reportLimiter, async (r
       }
       throw error;
     }
+    tellAdmins('report');
     return res.status(201).json({ report: created });
   } catch (err) {
     logger.error('business_map.report_failed', { error: err.message });

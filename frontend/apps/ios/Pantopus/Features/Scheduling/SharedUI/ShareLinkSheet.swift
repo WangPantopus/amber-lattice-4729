@@ -47,6 +47,22 @@ public struct ShareLinkSheet: View {
     /// Transient Save-to-Photos outcome toast (success and failure).
     @State private var saveFeedback: SaveFeedback?
     @State private var saveFeedbackTask: Task<Void, Never>?
+    /// The full-screen QR's room and the Duo's fold through it, for its place and size on a big screen.
+    @State private var qrScreen: CGSize = .zero
+    @State private var qrHinge: PlaceHinge?
+    @State private var qrFold: CGRect?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Where the full-screen QR and its words go.
+    private enum QRPlacing {
+        /// One under the other, as on a phone.
+        case stacked
+        /// A big screen held sideways: the code on the left, its words beside it, each on its own side of the Duo's
+        /// fold.
+        case sideBySide(PlaceColumnsSplit)
+        /// The Duo half folded like a laptop: the code stands in the upper half, its words lie in the lower one.
+        case standing(CGRect)
+    }
 
     private struct SaveFeedback {
         let text: String
@@ -385,69 +401,51 @@ public struct ShareLinkSheet: View {
 
     private var qrFullScreen: some View {
         VStack(spacing: 0) {
-            HStack {
+            switch qrPlacing {
+            case .stacked:
+                qrDoneRow
                 Spacer()
-                Button("Done") { showQR = false }
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-            }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.vertical, Spacing.s2)
-
-            Spacer()
-
-            VStack(spacing: 0) {
-                overline
-                Spacer().frame(height: 18)
-                qrImage
-                    .frame(width: 184, height: 184)
-                    .padding(18)
-                    .background(Color.white)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous)
-                            .stroke(Theme.Color.appBorder, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous))
-                    .pantopusShadow(PantopusShadow.xl)
-                Text(url)
-                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 22)
-                Text("Point a camera here to open the booking page.")
-                    .font(.system(size: 11.5, weight: .regular))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 200)
-                    .padding(.top, 14)
-            }
-            .padding(.horizontal, Spacing.s6)
-
-            Spacer()
-
-            Button(action: saveQRToPhotos) {
-                HStack(spacing: 7) {
-                    Icon(.download, size: 15, color: Theme.Color.appTextStrong)
-                    Text("Save to Photos")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.Color.appTextStrong)
+                VStack(spacing: 0) {
+                    overline
+                    Spacer().frame(height: 18)
+                    qrTile
+                    qrWords
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, 10)
-                .background(Theme.Color.appSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .pantopusShadow(PantopusShadow.sm)
+                .padding(.horizontal, Spacing.s6)
+                Spacer()
+                saveToPhotos
+                    .padding(.bottom, Spacing.s6)
+            case let .sideBySide(sides):
+                qrDoneRow
+                Spacer(minLength: 0)
+                HStack(spacing: sides.trailingX - sides.leadingWidth) {
+                    qrTile
+                        .frame(width: sides.leadingWidth)
+                    qrWordsAndSave
+                        .frame(width: sides.trailingWidth)
+                }
+                Spacer(minLength: 0)
+            case let .standing(fold):
+                VStack(spacing: 0) {
+                    qrDoneRow
+                    Spacer(minLength: 0)
+                    qrTile
+                    Spacer(minLength: 0)
+                }
+                .frame(height: fold.minY)
+                qrWordsAndSave
+                    .frame(maxHeight: .infinity)
+                    .padding(.top, fold.height)
             }
-            .buttonStyle(.plain)
-            .padding(.bottom, Spacing.s6)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Zero, not the halves' fixed widths, is the least it can be: `qrScreen` is the room given, so the page follows
+        // a window that gets narrower (an iPad turned upright).
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { qrScreen = $0 }
+        .readsPlaceHinge($qrHinge)
+        .readsActiveFold($qrFold)
         .background(Theme.Color.appSurface)
-        .overlay(alignment: .bottom) { saveFeedbackToast }
+        .overlay(alignment: .bottom) { saveFeedbackToast.besideFold() }
         .alert("Allow access to save", isPresented: $showSaveDenied) {
             Button("Open Settings") {
                 if let settings = URL(string: UIApplication.openSettingsURLString) {
@@ -458,6 +456,117 @@ public struct ShareLinkSheet: View {
         } message: {
             Text("Photos access is off for Pantopus. Turn on \"Add Photos Only\" in Settings to save the QR code.")
         }
+    }
+
+    private var qrPlacing: QRPlacing {
+        guard WideLayout.isBigScreen else { return .stacked }
+        if let qrFold, qrFold.width > qrFold.height, qrFold.minY >= 300, qrScreen.height - qrFold.maxY >= 220 {
+            return .standing(qrFold)
+        }
+        if qrScreen.width > qrScreen.height,
+           WideLayout.splits(width: qrScreen.width, dynamicTypeSize: dynamicTypeSize),
+           let sides = WideLayout.columns(width: qrScreen.width, hinge: qrHinge) {
+            return .sideBySide(sides)
+        }
+        return .stacked
+    }
+
+    /// The code's edge: 184 pt on a phone; on a big screen as large as its place allows, so it scans from across a
+    /// counter.
+    private var qrEdge: CGFloat {
+        let phone: CGFloat = 184
+        guard WideLayout.isBigScreen else { return phone }
+        // Above the code, Done's row; around it, the screen's margins and the tile's border, a tenth of the code a side.
+        let doneRow: CGFloat = 40
+        let margins = 2 * Spacing.s6
+        let room: CGFloat = switch qrPlacing {
+        case .stacked:
+            // Done, the title, the link, the hint and Save take about 234 pt of a short window.
+            min(min(qrScreen.width, qrScreen.height) * 0.55, (qrScreen.height - 234) / 1.2)
+        case let .sideBySide(sides):
+            (min(sides.leadingWidth, qrScreen.height - doneRow) - margins) / 1.2
+        case let .standing(fold):
+            (min(qrScreen.width, fold.minY - doneRow) - margins) / 1.2
+        }
+        return min(max(phone, room), 600)
+    }
+
+    /// The white around the code, which a scanner needs to find it: it grows with a large code.
+    private var qrBorder: CGFloat {
+        WideLayout.isBigScreen ? max(18, qrEdge / 10) : 18
+    }
+
+    private var qrDoneRow: some View {
+        HStack {
+            Spacer()
+            Button("Done") { showQR = false }
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.Color.primaryInk)
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, Spacing.s2)
+    }
+
+    private var qrTile: some View {
+        qrImage
+            .frame(width: qrEdge, height: qrEdge)
+            .padding(qrBorder)
+            .background(Color.white)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous))
+            .pantopusShadow(PantopusShadow.xl)
+    }
+
+    /// The link and what to do with the code, a little larger on a big screen, where they are read from further away.
+    @ViewBuilder
+    private var qrWords: some View {
+        let isBig = WideLayout.isBigScreen
+        Text(url)
+            .font(.system(size: isBig ? 17 : 12.5, weight: .semibold, design: .monospaced))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .padding(.top, 22)
+        Text("Point a camera here to open the booking page.")
+            .font(.system(size: isBig ? 15 : 11.5, weight: .regular))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: isBig ? 260 : 200)
+            .padding(.top, 14)
+    }
+
+    /// What goes beside or under the code where it has a place of its own.
+    private var qrWordsAndSave: some View {
+        VStack(spacing: 0) {
+            overline
+            qrWords
+            saveToPhotos
+                .padding(.top, Spacing.s6)
+        }
+        .padding(.horizontal, Spacing.s6)
+    }
+
+    private var saveToPhotos: some View {
+        Button(action: saveQRToPhotos) {
+            HStack(spacing: 7) {
+                Icon(.download, size: 15, color: Theme.Color.appTextStrong)
+                Text("Save to Photos")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.Color.appTextStrong)
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, 10)
+            .background(Theme.Color.appSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .pantopusShadow(PantopusShadow.sm)
+        }
+        .buttonStyle(.plain)
     }
 
     /// Transient Save-to-Photos outcome pill (success and failure), floating

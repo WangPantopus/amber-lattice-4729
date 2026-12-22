@@ -98,6 +98,8 @@ public struct EditBusinessPageView: View {
             onDismiss: { Task { await viewModel.refreshServices() } },
             content: {
                 BusinessCatalogView(businessId: businessId) { viewModel.showsCatalog = false }
+                    // A whole section in a sheet: page-sized on an iPad; phones keep their sheet.
+                    .presentationSizingPageOnIPad()
             }
         )
         .alert(

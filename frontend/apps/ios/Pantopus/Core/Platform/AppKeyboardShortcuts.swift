@@ -124,6 +124,8 @@ private enum AppKeys {
     static func run(_ action: AppCommandAction) {
         guard !AppLockManager.shared.isLocked else { return }
         let scene = action.sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
+        // A key pressed in a window is using it, as a touch is.
+        AppScenes.shared.use(scene)
         if let presented = scene?.keyWindow?.rootViewController?.presentedViewController, !presented.isBeingDismissed {
             return
         }
@@ -132,8 +134,9 @@ private enum AppKeys {
 }
 
 /// The three go on the window's tab bar view (`RootTabView`), nowhere else: each tab's screens live in a hosting
-/// controller of their own (`RootTabContainer`), and what is offered inside one never reaches the menus. That view
-/// knows the selected tab, so it offers what that tab has, and asks the tab to do it through the tab bar's model.
+/// controller of their own (`RootTabContainer`), and what is offered inside one stays in the menus after the person has
+/// left that page or tab, over what the tab they are in now offers. The tab bar's view knows the selected tab, so it
+/// offers what that tab has, and asks the tab to do it through the tab bar's model. A page's own keys: `offersKeys`.
 extension View {
     /// The tab bar's tabs, in its order, for ⌘1–⌘9.
     func appTabCommands(_ tabs: [AppTabCommand]) -> some View {
@@ -195,7 +198,7 @@ extension View {
 
     /// A key that does `action` with no button to show: an unseen button, so it does not show or speak (the visible
     /// controls do the same for touch and VoiceOver). It shows in the list held ⌘ shows under `title`. It rests while
-    /// the app is locked, while its screen isn't showing, and while a sheet or cover is up over it.
+    /// the app is locked, while its screen isn't showing, and while a sheet, a cover or the side menu is over it.
     func unseenShortcut(
         _ title: String,
         _ shortcut: KeyboardShortcut,
@@ -212,6 +215,7 @@ private struct UnseenShortcut: ViewModifier {
     let enabled: Bool
     let action: @MainActor (KeyPlace) -> Void
     @State private var place = KeyPlace()
+    @Environment(RootTabModel.self) private var tabs: RootTabModel?
 
     func body(content: Content) -> some View {
         content.background {
@@ -219,7 +223,9 @@ private struct UnseenShortcut: ViewModifier {
                 KeyPlaceProbe(place: place)
                 Button(title) {
                     // The key may have been pressed just as the app locked.
-                    if place.isInUse, !AppLockManager.shared.isLocked { action(place) }
+                    guard place.isInUse, !place.isUnderMenu(of: tabs), !AppLockManager.shared.isLocked else { return }
+                    AppScenes.shared.use(place.view?.window?.windowScene)
+                    action(place)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(enabled && !AppLockManager.shared.isLocked ? shortcut : nil)
@@ -291,6 +297,11 @@ private final class KeyPlace {
         // Something presented by this view's controller or one above it covers the screen.
         if let presented = controller?.presentedViewController, !presented.isBeingDismissed { return false }
         return true
+    }
+
+    /// The side menu is slid over the page. It is a layer over the window's tabs, not a sheet, and a sheet is above it.
+    func isUnderMenu(of tabs: RootTabModel?) -> Bool {
+        tabs?.showsNavigationMenu == true && view?.window?.rootViewController?.presentedViewController == nil
     }
 
     /// The sheet the view is in may close on a swipe now, asked the two ways UIKit asks: the controller it presents, and

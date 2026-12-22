@@ -79,7 +79,9 @@ struct StorefrontItemSheet: View {
         // Over a Moment ("Order now") it opens whole: at half height assistive tools found only the Moment behind it.
         .modifier(ItemSheetSize(
             sizesItself: sizesItself,
-            detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large]
+            detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large],
+            groups: item.options.count,
+            choices: item.options.reduce(0) { $0 + $1.options.count }
         ))
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefront.itemSheet")
@@ -289,10 +291,19 @@ struct StorefrontQuantity: View {
 private struct ItemSheetSize: ViewModifier {
     let sizesItself: Bool
     let detents: Set<PresentationDetent>
+    let groups: Int
+    let choices: Int
+    /// The iPad card's height at the default text size: the picture, a note, how many and the button, and a title for
+    /// each group of choices with a row for each choice.
+    @ScaledMetric(relativeTo: .body) private var plainHeight: CGFloat = 440
+    @ScaledMetric(relativeTo: .body) private var groupHeight: CGFloat = 46
+    @ScaledMetric(relativeTo: .body) private var choiceHeight: CGFloat = 54
 
     func body(content: Content) -> some View {
         if sizesItself {
-            content.presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
+            content
+                .frame(idealHeight: plainHeight + groupHeight * CGFloat(groups) + choiceHeight * CGFloat(choices))
+                .presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
         } else {
             content.presentationDragIndicator(.visible)
         }

@@ -3,9 +3,9 @@
 //  Pantopus
 //
 //  What a hardware keyboard's ⌘1–⌘9, ⌘F and ⌘N do in a window's tabs (the menus and the list held ⌘ shows are
-//  `AppCommands`). They are offered here, above the tabs: what is offered inside a tab never reaches the menus, because
-//  each tab has a hosting controller of its own (`RootTabContainer`). A tab that acts on its own stack takes it as a
-//  request, as it takes the side menu's.
+//  `AppCommands`). They are offered here, above the tabs: each tab has a hosting controller of its own
+//  (`RootTabContainer`), and what is offered inside one stays in the menus after the person has left it. A tab that acts
+//  on its own stack takes it as a request, as it takes the side menu's.
 //
 
 import SwiftUI
@@ -33,11 +33,20 @@ extension RootTabView {
         func body(content: Content) -> some View {
             content
                 .appTabCommands(onBar.map { tab in AppTabCommand(title: tab.label) { choose(tab) } })
-                .appSearchCommand(pageSearch?.title ?? "Search", perform: pageSearch?.perform ?? search)
+                .appSearchCommand(pageSearch?.title ?? "Search", perform: closingMenu(pageSearch?.perform ?? search))
                 .appNewPostCommand(
                     pageCreate?.title ?? (model.selected == .messages ? "New Message" : "Create or Ask…"),
-                    perform: pageCreate?.perform ?? create
+                    perform: closingMenu(pageCreate?.perform ?? create)
                 )
+        }
+
+        /// A side menu slid over the page closes first: what the key does would happen beneath it.
+        private func closingMenu(_ action: (@MainActor () -> Void)?) -> (@MainActor () -> Void)? {
+            guard let action else { return nil }
+            return {
+                model.showsNavigationMenu = false
+                action()
+            }
         }
 
         /// The page that is showing says what the key does there.
@@ -68,7 +77,6 @@ extension RootTabView {
                 case .messages: model.messagesRequest = .search
                 case .mail: model.pendingMailRequest = .search
                 default:
-                    model.showsNavigationMenu = false
                     model.pendingMenuAction = .open(.search)
                     model.selected = .place
                 }
@@ -79,10 +87,7 @@ extension RootTabView {
         private var create: (@MainActor () -> Void)? {
             if model.selected.isBusinessTab { return nil }
             if model.selected == .messages { return { model.messagesRequest = .newMessage } }
-            return {
-                model.showsNavigationMenu = false
-                model.showsCreateSheet = true
-            }
+            return { model.showsCreateSheet = true }
         }
     }
 }
@@ -91,7 +96,7 @@ extension RootTabView {
 
 extension View {
     /// What ⌘F and ⌘N do while this page of a tab shows, in place of what the tab does; nil leaves that key alone. A
-    /// page says it here, not with `appSearchCommand`: what is offered inside a tab doesn't reach the menus.
+    /// page says it here, not with `appSearchCommand`, which would stay in the menus after the person has left the page.
     func offersKeys(search: AppCommandAction? = nil, create: AppCommandAction? = nil) -> some View {
         modifier(OffersPageKeys(search: search, create: create))
     }

@@ -359,6 +359,9 @@ struct OrderBookShopView: View {
 
     // MARK: Results
 
+    /// One result a row on every iPhone (none is two 280 pt rows wide); side by side on an iPad and the open Duo.
+    private static let resultColumns = [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)]
+
     @ViewBuilder private var results: some View {
         if model.loading, model.businesses.isEmpty, model.items.isEmpty, model.listings.isEmpty {
             ForEach(0..<3, id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
@@ -372,15 +375,21 @@ struct OrderBookShopView: View {
         } else {
             if !model.shownItems.isEmpty {
                 heading("Items")
-                ForEach(model.shownItems) { item in itemRow(item) }
+                LazyVGrid(columns: Self.resultColumns, alignment: .leading, spacing: Spacing.s3) {
+                    ForEach(model.shownItems) { item in itemRow(item) }
+                }
             }
             if !model.shownBusinesses.isEmpty {
                 heading(model.searched.isEmpty ? "Businesses near you" : "Businesses on Pantopus")
-                ForEach(model.shownBusinesses) { business in businessRow(business) }
+                LazyVGrid(columns: Self.resultColumns, alignment: .leading, spacing: Spacing.s3) {
+                    ForEach(model.shownBusinesses) { business in businessRow(business) }
+                }
             }
             if !model.shownListings.isEmpty {
                 heading("More nearby businesses")
-                ForEach(model.shownListings) { listing in listingRow(listing) }
+                LazyVGrid(columns: Self.resultColumns, alignment: .leading, spacing: Spacing.s3) {
+                    ForEach(model.shownListings) { listing in listingRow(listing) }
+                }
             }
             if model.shownItems.isEmpty, model.shownBusinesses.isEmpty, model.shownListings.isEmpty, !model.loading {
                 Text(model.searched.isEmpty

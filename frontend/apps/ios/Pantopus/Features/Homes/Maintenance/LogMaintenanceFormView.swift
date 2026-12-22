@@ -457,10 +457,7 @@ private struct PhotosGroup: View {
                 Text("Photos aren't saved here yet. To keep an image with this entry, attach it as the receipt below.")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                LazyVGrid(columns: [
-                    GridItem(.flexible(), spacing: Spacing.s2),
-                    GridItem(.flexible(), spacing: Spacing.s2)
-                ], spacing: Spacing.s2) {
+                LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2), spacing: Spacing.s2) {
                     ForEach(viewModel.photoSlots) { slot in
                         PhotoTile(
                             slot: slot,

@@ -326,7 +326,7 @@ enum MomentPlayAuthor {
 
 extension MomentPlayStore {
     /// Whether the author's list of answers is open over this Moment.
-    func answers(to id: String) -> Binding<Bool> {
-        Binding(get: { self.answersOf?.moment == id }, set: { if !$0 { self.answersOf = nil } })
+    func answers(to id: String, beside: Bool) -> Binding<Bool> {
+        Binding(get: { !beside && self.answersOf?.moment == id }, set: { if !$0, !beside { self.answersOf = nil } })
     }
 }

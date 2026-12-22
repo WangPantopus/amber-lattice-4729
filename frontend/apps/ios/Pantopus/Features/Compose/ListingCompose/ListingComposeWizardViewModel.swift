@@ -592,3 +592,14 @@ final class ListingComposeWizardViewModel: WizardModel {
         }
     }
 }
+
+// MARK: - Steps listed beside the wizard on a big screen
+
+extension ListingComposeWizardViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    var stepNames: [String] {
+        Self.stepNameList
+    }
+
+    private static let stepNameList = ["Photos", "Title and category", "Condition", "Price", "Location", "Review"]
+}

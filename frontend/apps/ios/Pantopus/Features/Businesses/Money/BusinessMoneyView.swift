@@ -19,7 +19,6 @@ public struct BusinessMoneyView: View {
     @State private var sendModel: BusinessSendViewModel?
     @State private var paymentTarget: MoneyPaymentTarget?
     @State private var voidTarget: BusinessInvoiceRow?
-    @State private var shareItem: MoneyShareItem?
 
     private let onOpenInvoices: @MainActor () -> Void
     private let onOpenStatement: @MainActor () -> Void
@@ -68,8 +67,6 @@ public struct BusinessMoneyView: View {
                         onOpenPayouts()
                     }
                 )
-                // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
-                .presentationSizingPageOnIPad()
             }
             .sheet(item: $paymentTarget) { target in
                 BusinessPaymentDetailSheet(
@@ -77,9 +74,6 @@ public struct BusinessMoneyView: View {
                     paymentId: target.id,
                     canRefund: viewModel.canRefund
                 ) { Task { await viewModel.refresh() } }
-            }
-            .sheet(item: $shareItem) { item in
-                SystemShareSheet(items: item.items)
             }
             .confirmationDialog(
                 voidTarget?.voidWords.title ?? "Void invoice?",
@@ -248,10 +242,8 @@ public struct BusinessMoneyView: View {
                             showsPayLinks: viewModel.showsPayLinks,
                             showsExtras: true,
                             onVoid: voidAction,
-                            onOpenPayment: openPaymentAction,
-                            onCopied: { viewModel.toast = ToastMessage(text: "Link copied.", kind: .success) },
-                            onShare: { shareItem = $0 }
-                        )
+                            onOpenPayment: openPaymentAction
+                        ) { viewModel.toast = ToastMessage(text: "Link copied.", kind: .success) }
                     }
                 }
             }

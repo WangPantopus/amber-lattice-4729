@@ -31,6 +31,16 @@ struct EmergencyInfoView: View {
         ListOfRowsView(dataSource: viewModel) {
             EmergencyCall911Banner { viewModel.dialEmergencyNumber() }
         }
+        .opensBeside(placeholder: "Pick an item to see it here.") { row in
+            AnyView(OpenedBesideList { list in
+                EmergencyInfoDetailView(
+                    homeId: viewModel.homeId,
+                    emergencyId: row.id,
+                    onBack: { Task { @MainActor in list.close() } },
+                    onChanged: { Task { @MainActor in list.itemChanged() } }
+                )
+            })
+        }
         .accessibilityIdentifier("emergencyInfoList")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .onAppear {

@@ -135,7 +135,6 @@ struct PlaceTodayDetailContent: View {
                 }
                 .sheet(item: $governments) { sheet in
                     BallotGovernmentsView(governments: sheet.governments, address: intel.place.line1) { governments = nil }
-                        .presentationDetents([.large])
                         .presentationDragIndicator(.hidden)
                         .presentationSizingPageOnIPad()
                 }

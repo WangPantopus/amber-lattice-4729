@@ -71,7 +71,7 @@ public struct PulsePostDetailView: View {
 
     public var body: some View {
         @Bindable var bindable = viewModel
-        return commentReportDialog(replyDialogs)
+        return commentReportDialog(replyDialogs(baseContent, at: .screen))
             .confirmationDialog(
                 "Post options",
                 isPresented: $bindable.showsOverflowMenu,
@@ -225,11 +225,12 @@ public struct PulsePostDetailView: View {
         }
     }
 
-    private var replyDialogs: some View {
-        baseContent
+    /// A reply's options and its report reasons: over the page on phones, from the reply's own ⋯ on a big screen.
+    private func replyDialogs(_ view: some View, at place: DialogPlace) -> some View {
+        view
             .confirmationDialog(
                 "Reply options",
-                isPresented: Binding(get: { replyMenu != nil }, set: { if !$0 { replyMenu = nil } }),
+                isPresented: place.isPresented($replyMenu),
                 titleVisibility: .hidden,
                 presenting: replyMenu
             ) { reply in
@@ -247,7 +248,7 @@ public struct PulsePostDetailView: View {
             }
             .confirmationDialog(
                 "Why are you reporting this reply?",
-                isPresented: Binding(get: { replyPendingReport != nil }, set: { if !$0 { replyPendingReport = nil } }),
+                isPresented: place.isPresented($replyPendingReport),
                 titleVisibility: .visible,
                 presenting: replyPendingReport
             ) { reply in
@@ -271,6 +272,9 @@ public struct PulsePostDetailView: View {
                 onBack: onBack,
                 onOpenProfile: onOpenProfile,
                 onMenu: { replyMenu = $0 },
+                menuDialogs: WideLayout.mayBeBigScreen
+                    ? { reply in AnyView(replyDialogs(Color.clear, at: .button(reply.id))) }
+                    : nil,
                 onOfferRequests: { showsOfferRequests = true },
                 onPrivateMessage: {
                     Task {

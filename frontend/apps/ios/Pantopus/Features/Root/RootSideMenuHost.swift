@@ -75,28 +75,51 @@ extension RootTabModel {
     }
 }
 
-/// A pick in the sidebar waiting for "Discard changes?".
+/// A pick in the menu, or a second tap on a tab, waiting for "Discard changes?".
 struct HeldSidebarPick {
     let run: @MainActor () -> Void
 }
 
+/// The screens of a tab that something is about to take away.
+enum RootTabLoss {
+    /// Those pushed on its stacks; each stack's first screen stays.
+    case pushed
+    /// What was opened from its first screen. In a tab of two halves (Mail) the second half starts with the first screen
+    /// opened, so there the first ones go too.
+    case opened
+    /// The tab itself, its first screen with it: on a big screen a form can sit on that one, beside its list (Business
+    /// Mode's Items and Hours).
+    case all
+}
+
 extension RootTabModel {
     /// A screen on one of these tabs' stacks holds something unfinished: typing not saved, a wizard part of the way.
-    func holdsUnfinishedScreen(in tabs: [RootTab]) -> Bool {
-        container?.holdsUnfinishedScreen(in: tabs) ?? false
+    func holdsUnfinishedScreen(in tabs: [RootTab], losing: RootTabLoss = .opened) -> Bool {
+        container?.holdsUnfinishedScreen(in: tabs, losing: losing) ?? false
     }
 
-    /// A pick in the sidebar that takes screens off a stack: at once, or after the person agrees to lose what is
-    /// unfinished there. Their own Back would have asked.
-    func pickInSidebar(_ clearing: NavigationDrawerClearing, _ pick: @escaping @MainActor () -> Void) {
-        let tabs: [RootTab] = switch clearing {
-        case .place: [.place]
-        case .mail: [.mail]
-        case .businessTab: [barSelection.isBusinessTab ? barSelection : .businessHome]
-        case .business: RootTab.businessTabs
-        case .businessAndPlace: RootTab.businessTabs + [.place]
+    /// A pick in the menu that takes screens off a stack: at once, or after the person agrees to lose what is unfinished
+    /// there. Their own Back would have asked. A phone's menu picks at once, as it always has.
+    func pickInMenu(_ clearing: NavigationDrawerClearing, _ pick: @escaping @MainActor () -> Void) {
+        run(pick) {
+            switch clearing {
+            case .place: holdsUnfinishedScreen(in: [.place])
+            case .mail: holdsUnfinishedScreen(in: [.mail])
+            case .businessTab: holdsUnfinishedScreen(in: [barSelection.isBusinessTab ? barSelection : .businessHome])
+            case .business: holdsUnfinishedScreen(in: RootTab.businessTabs, losing: .all)
+            case .businessAndPlace:
+                holdsUnfinishedScreen(in: RootTab.businessTabs, losing: .all) || holdsUnfinishedScreen(in: [.place])
+            }
         }
-        if holdsUnfinishedScreen(in: tabs) {
+    }
+
+    /// The tab on screen tapped again, which takes its stacks back to their first screens: the same question before that.
+    func tapAgain(_ tab: RootTab, _ tap: @escaping @MainActor () -> Void) {
+        run(tap) { holdsUnfinishedScreen(in: [tab], losing: .pushed) }
+    }
+
+    private func run(_ pick: @escaping @MainActor () -> Void, askingIf loses: () -> Bool) {
+        if WideLayout.isBigScreen, loses() {
             heldSidebarPick = HeldSidebarPick(run: pick)
         } else {
             pick()
@@ -157,14 +180,10 @@ struct RootSideMenuHost<Sidebar: View, Menu: View>: ViewModifier {
                     let isDue = old.tab == new.tab ? old.opened != nil : Date().timeIntervalSince(lastRead) > 60
                     if shows, isDue { read() }
                 }
-                .alert("Discard changes?", isPresented: asksToDiscard, presenting: model.heldSidebarPick) { held in
-                    Button("Discard", role: .destructive) { held.run() }
-                    Button("Keep editing", role: .cancel) {}
-                } message: { _ in
-                    Text("You'll lose any unsaved edits.")
-                }
+                .modifier(RootDiscardQuestion(model: model))
         } else {
             content.overlay { menu() }
+                .modifier(RootDiscardQuestion(model: model))
         }
     }
 
@@ -173,14 +192,34 @@ struct RootSideMenuHost<Sidebar: View, Menu: View>: ViewModifier {
         readSidebar()
     }
 
-    private var asksToDiscard: Binding<Bool> {
-        Binding(get: { model.heldSidebarPick != nil }, set: { if !$0 { model.heldSidebarPick = nil } })
-    }
-
     /// The narrowest window with the sidebar in it; nil while it is folded away, and at the text sizes without one.
     private var minimumWidth: CGFloat? {
         let widest = WideLayout.showsSidebar(width: .greatestFiniteMagnitude, dynamicTypeSize: dynamicTypeSize)
         return widest && !model.sidebarFolded ? WideLayout.sidebarMinimumWidth : nil
+    }
+}
+
+/// "Discard changes?" for `RootTabModel.heldSidebarPick`. "Keep editing" goes back to the screen: a menu that slid over it
+/// closes.
+private struct RootDiscardQuestion: ViewModifier {
+    let model: RootTabModel
+
+    func body(content: Content) -> some View {
+        content.background {
+            Color.clear
+                .alert("Discard changes?", isPresented: asks, presenting: model.heldSidebarPick) { held in
+                    Button("Discard", role: .destructive) { held.run() }
+                    Button("Keep editing", role: .cancel) { model.showsNavigationMenu = false }
+                } message: { _ in
+                    Text("You'll lose any unsaved edits.")
+                }
+                // The menu sits outside the tabs' tint, and so would the question's buttons.
+                .tint(Theme.Color.primaryTint)
+        }
+    }
+
+    private var asks: Binding<Bool> {
+        Binding(get: { model.heldSidebarPick != nil }, set: { if !$0 { model.heldSidebarPick = nil } })
     }
 }
 

@@ -21,6 +21,8 @@ struct BusinessCustomerHistorySheet: View {
     @State private var paymentTarget: MoneyPaymentTarget?
     @State private var toast: ToastMessage?
     @Environment(\.dismiss) private var dismiss
+    /// Open beside the customer list on a big screen (`ListBesideDetail`): no sheet of its own to close.
+    @Environment(\.isOpenedBesideList) private var isBesideList
     private let access: BusinessMoneyAccessDTO?
     private let canEditMeta: Bool
     private let onOpenPayouts: (@MainActor () -> Void)?
@@ -57,8 +59,12 @@ struct BusinessCustomerHistorySheet: View {
         access?.canView == true
     }
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
+
     var body: some View {
         page
+            .frame(idealHeight: cardHeight)
             .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .accessibilityIdentifier("customerHistory.sheet")
             .task { await viewModel.load() }
@@ -81,8 +87,6 @@ struct BusinessCustomerHistorySheet: View {
                         }
                     }
                 )
-                // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
-                .presentationSizingPageOnIPad()
             }
             .sheet(item: $quoteModel) { model in
                 QuoteSendSheet(
@@ -108,40 +112,56 @@ struct BusinessCustomerHistorySheet: View {
             }
     }
 
-    private var page: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    header
-                    if viewModel.isGone {
-                        goneNote
-                    } else {
-                        actions
-                        BusinessCustomerMetaEditor(viewModel: viewModel, canEdit: canEditMeta) { saved in
-                            onUpdated(saved)
-                            toast = ToastMessage(text: "Saved for your team.", kind: .success)
+    /// As a sheet: in its own stack with the person's name and Done. Beside the list: the same page under the name,
+    /// in the screen's own stack.
+    @ViewBuilder private var page: some View {
+        if isBesideList {
+            content
+        } else {
+            NavigationStack {
+                content
+                    .navigationTitle(viewModel.customer.firstName)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") { dismiss() }
+                                .accessibilityIdentifier("customerHistory.done")
                         }
-                        history
                     }
-                }
-                .padding(Spacing.s4)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg)
-            .navigationTitle(viewModel.customer.firstName)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("customerHistory.done")
+        }
+    }
+
+    private var content: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                if isBesideList {
+                    Text(viewModel.customer.firstName)
+                        .scaledFont(22, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                header
+                if viewModel.isGone {
+                    goneNote
+                } else {
+                    actions
+                    BusinessCustomerMetaEditor(viewModel: viewModel, canEdit: canEditMeta) { saved in
+                        onUpdated(saved)
+                        toast = ToastMessage(text: "Saved for your team.", kind: .success)
+                    }
+                    history
                 }
             }
-            .overlay(alignment: .bottom) {
-                if let toast {
-                    ToastView(message: toast)
-                        .padding(.bottom, Spacing.s8)
-                        .dismissToast(after: toast, minimum: 2.5) { self.toast = nil }
-                }
+            .padding(Spacing.s4)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Theme.Color.appBg)
+        .overlay(alignment: .bottom) {
+            if let toast {
+                ToastView(message: toast)
+                    .padding(.bottom, Spacing.s8)
+                    .dismissToast(after: toast, minimum: 2.5) { self.toast = nil }
             }
         }
     }
@@ -218,7 +238,8 @@ extension BusinessCustomerHistorySheet {
         guard let onOpenChat else { return }
         switch await viewModel.chatDestination(roomId: roomId) {
         case let .success(destination):
-            dismiss()
+            // Beside the list there is no sheet to close: `dismiss` there would leave the list's own screen.
+            if !isBesideList { dismiss() }
             onOpenChat(destination)
         case let .failure(failure):
             if let message = failure.message { toast = ToastMessage(text: message, kind: .error) }

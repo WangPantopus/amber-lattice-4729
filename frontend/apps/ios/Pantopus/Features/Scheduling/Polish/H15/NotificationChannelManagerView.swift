@@ -51,11 +51,13 @@ struct NotificationChannelManagerView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s5) {
-                headerSection
-                channelsSection
-                moreChannelsSection
-                legend
+            // Where the screen holds two phone-wide columns: the header and your channels on the left, more
+            // channels and the legend on the right; elsewhere one column in this order.
+            WideColumns {
+                headerSection.schedulingSection(.leading, order: 0, spacing: Spacing.s5)
+                channelsSection.schedulingSection(.leading, order: 1, spacing: Spacing.s5)
+                moreChannelsSection.schedulingSection(.trailing, order: 2, spacing: Spacing.s5)
+                legend.schedulingSection(.trailing, order: 3, spacing: Spacing.s5)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s5)

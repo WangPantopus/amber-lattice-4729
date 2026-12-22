@@ -76,6 +76,8 @@ public struct OwnersListView: View {
                         viewModel.handleInviteCompleted()
                     }
                 }
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
             }
             .alert(
                 "Remove owner?",

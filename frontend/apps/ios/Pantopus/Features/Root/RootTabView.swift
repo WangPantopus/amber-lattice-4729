@@ -272,7 +272,7 @@ public final class RootTabModel {
         didSet { UserDefaults.standard.set(sidebarFolded, forKey: "navSidebar.folded") }
     }
 
-    /// A pick in the sidebar that would take an unfinished screen away, while the person is asked.
+    /// A pick in the menu, or a second tap on a tab, that would take an unfinished screen away, while the person is asked.
     var heldSidebarPick: HeldSidebarPick?
     /// The tabs' container, for what their stacks hold (`RootTabContainerController` sets it).
     @ObservationIgnored weak var container: RootTabContainerController?
@@ -284,7 +284,13 @@ public final class RootTabModel {
     /// it above every tab (spec 2.1, 2026-12-20).
     public var showsCreateSheet = false
     /// Business Mode (spec 3.1, R6): the business the bar's five tabs act for; nil in Personal.
-    public var businessMode: BusinessModeState?
+    public var businessMode: BusinessModeState? {
+        didSet {
+            // The sidebar's sub-tabs go with it, and the tab screen they hold on to.
+            if businessMode == nil, businessSidebar != nil { businessSidebar = nil }
+        }
+    }
+
     /// A sub-tab or screens asked for in a Business Mode tab, taken by that tab's stack.
     var businessRequest: BusinessTabRequest?
     /// The person's businesses are read, or the wait for them is over (about 4 s). Until then a business's link (a push
@@ -899,7 +905,7 @@ extension RootTabView {
                 if let section = model.listedBusinessSidebar { model.openFromSidebar(subTab, of: section) }
             },
             businessSubTabs: asSidebar ? model.listedBusinessSidebar : nil,
-            onClearing: asSidebar ? model.pickInSidebar : nil
+            onClearing: model.pickInMenu
         )
     }
 
@@ -914,10 +920,10 @@ extension RootTabView {
             model.showsNavigationMenu = false
             startAddingHome()
         default:
-            // Business Mode's setup rows open in the tab on screen (spec 3.3).
+            // Business Mode's setup rows open in the tab on screen (spec 3.3), or the one Messages is open over.
             if model.businessMode != nil, case .business = drawerModel.context,
                let route = HubTabRoot.route(forDrawer: destination, context: drawerModel.context) {
-                let tab = model.selected.isBusinessTab ? model.selected : .businessHome
+                let tab = model.barSelection.isBusinessTab ? model.barSelection : .businessHome
                 model.openBusinessTab(tab, routes: [route])
                 return
             }
@@ -1184,8 +1190,7 @@ private struct CreateOrAskHost: ViewModifier {
         content
             .sheet(isPresented: $model.showsCreateSheet, onDismiss: openPicked) {
                 CreateOrAskSheet(business: business) { model.pendingCreate = $0 }
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
             .fullScreenCover(isPresented: $model.composingPost) {
                 PulseComposeFlowView(
@@ -1364,11 +1369,13 @@ extension RootTabView {
             model.selected = tab
             return
         }
-        if tab == .place, model.placeAtRoot { model.placeReselectedAtRoot = UUID() }
-        if tab == .today { model.todayReselected = UUID() }
-        if tab == RootTab.pulseHome { model.pulseHomeReselected = UUID() }
-        if tab == .profile { model.profileReselected = UUID() }
-        model.reselection = RootTabReselection(tab: tab)
+        model.tapAgain(tab) {
+            if tab == .place, model.placeAtRoot { model.placeReselectedAtRoot = UUID() }
+            if tab == .today { model.todayReselected = UUID() }
+            if tab == RootTab.pulseHome { model.pulseHomeReselected = UUID() }
+            if tab == .profile { model.profileReselected = UUID() }
+            model.reselection = RootTabReselection(tab: tab)
+        }
     }
 
     /// The Profile tab on your own page: from another tab it opens where you left it; from the Profile tab, back to
@@ -1376,8 +1383,10 @@ extension RootTabView {
     func openProfileTab() {
         model.showsNavigationMenu = false
         if model.selected == .profile {
-            model.reselection = RootTabReselection(tab: .profile)
-            model.profileReselected = UUID()
+            model.tapAgain(.profile) {
+                model.reselection = RootTabReselection(tab: .profile)
+                model.profileReselected = UUID()
+            }
         } else {
             model.selected = .profile
         }
