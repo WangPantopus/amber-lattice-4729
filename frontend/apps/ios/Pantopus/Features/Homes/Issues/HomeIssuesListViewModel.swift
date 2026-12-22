@@ -142,7 +142,7 @@ final class HomeIssuesListViewModel: ListOfRowsDataSource {
         accessConfirmed && (access?.can("maintenance.edit") == true || access?.can("maintenance.manage") == true)
     }
 
-    private var canUpdate: Bool {
+    var canUpdate: Bool {
         accessConfirmed && (access?.can("home.edit") == true || access?.can("maintenance.manage") == true)
     }
 
@@ -276,6 +276,12 @@ final class HomeIssuesListViewModel: ListOfRowsDataSource {
 
     /// Status transition — RN `maintenance.tsx:65` (`updateStatus`).
     func updateStatus(issueId: String, status: String) async {
+        if await saveStatus(issueId: issueId, status: status) { await reloadAfterWrite() }
+    }
+
+    /// The change alone, for the page beside the list, which has the list read its rows again and stays open when the
+    /// change moves the issue to another tab. False when it couldn't be saved; the toast says why.
+    func saveStatus(issueId: String, status: String) async -> Bool {
         do {
             _ = try await api.request(
                 HomeIssuesEndpoints.update(
@@ -284,13 +290,20 @@ final class HomeIssuesListViewModel: ListOfRowsDataSource {
                     request: .status(status)
                 )
             ) as HomeIssueResponse
-            await reloadAfterWrite()
+            store.markStale(topics: [ScreenTopic.home(homeId)])
+            return true
         } catch {
             toast = ToastMessage(
                 text: (error as? APIError)?.errorDescription ?? "Failed to update issue",
                 kind: .error
             )
+            return false
         }
+    }
+
+    /// The issue open beside the list.
+    func issue(_ id: String) -> HomeIssueDTO? {
+        issues?.first { $0.id == id }
     }
 
     /// Dismiss after a destructive confirm. The server stores a dismissed

@@ -12,6 +12,7 @@ import SwiftUI
 /// Pushed onto the You or Hub stack from the `me.owners` action.
 public struct OwnersListView: View {
     @Environment(AuthManager.self) private var auth
+    @Environment(\.openBeside) private var openBeside
     @State private var viewModel: OwnersListViewModel
     @State private var invitingOwner = false
     @State private var removeConfirm: RemoveTarget?
@@ -47,8 +48,15 @@ public struct OwnersListView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            // An owner's profile, as the members' list opens it; a tap on a phone does nothing, as before.
+            .opensBeside(openBeside, placeholder: "Pick an owner to see their profile here.") { row in
+                guard let userId = viewModel.profile(ofRow: row.id) else { return [] }
+                return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
+            }
             .toolbar(.visible, for: .navigationBar)
-            .safeAreaInset(edge: .bottom) { transferBar }
+            .safeAreaInset(edge: .bottom) {
+                transferBar.modifier(UnderListColumn(isOn: openBeside != nil))
+            }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("ownersList")
             // Someone changed this Home (`sync:changed`) or the socket came back: re-check the open roster,
@@ -183,6 +191,25 @@ public struct OwnersListView: View {
     private var currentUserEmail: String {
         if case let .signedIn(user) = auth.state { return user.email }
         return ""
+    }
+}
+
+/// A bar that acts on the list, under the list's own column while an item can stand beside it (`ListBesideDetail`), not in
+/// the middle of both. The whole width elsewhere.
+private struct UnderListColumn: ViewModifier {
+    let isOn: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+
+    func body(content: Content) -> some View {
+        let beside = isOn && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+            && width >= ListBesideDetailWidth.minimumScreenWidth
+        content
+            .frame(width: beside ? ListBesideDetailWidth.list(in: width, hinge: hinge) : nil)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .readsPlaceHinge($hinge)
     }
 }
 

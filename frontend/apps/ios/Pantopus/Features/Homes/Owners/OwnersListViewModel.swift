@@ -385,6 +385,11 @@ final class OwnersListViewModel: ListOfRowsDataSource {
         )
     }
 
+    /// The person whose profile a row opens beside the list on a big screen; nil for a business or a trust.
+    func profile(ofRow id: String) -> String? {
+        owners.first { $0.id == id }?.user?.id
+    }
+
     private func displayName(for owner: OwnerDTO) -> String {
         if let name = owner.user?.name?.nilIfEmpty { return name }
         if let handle = MadeUpUsername.handle(owner.user?.username) { return handle }
