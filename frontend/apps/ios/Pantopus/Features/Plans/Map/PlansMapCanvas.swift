@@ -19,6 +19,8 @@ struct PlansMapCanvas: View {
     let selectedId: String?
     /// The plan open beside the map, drawn from here while the map has no pin of its own for it.
     var openPlan: PlansOpenPlan?
+    /// A plan is open beside the map: it isn't muted then, with no location either.
+    var isBesidePlan = false
     /// What VoiceOver says a pin does.
     let pinHint: String
     let onPin: @MainActor (PlanPinDTO) -> Void
@@ -98,7 +100,7 @@ struct PlansMapCanvas: View {
 
     /// F4 and F5 mute the map under their sheet.
     private var dimsMap: Bool {
-        (viewModel.phase == .needsLocation && openPlan == nil) || viewModel.isEmpty
+        (viewModel.phase == .needsLocation && !isBesidePlan) || viewModel.isEmpty
     }
 
     /// The area under the selected pin (about 500 m), and every playdate's

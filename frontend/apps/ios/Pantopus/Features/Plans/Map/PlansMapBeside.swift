@@ -38,6 +38,8 @@ struct PlansMapBeside: View {
     /// The camera stands on the open plan alone: there is no location, or the plan is far from it. Closing the plan
     /// brings the map back.
     @State private var standsOnPlan = false
+    /// The home the camera was put around, with no location: from then on the map stays where it is moved to.
+    @State private var homeShown: UserCoordinate?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -58,6 +60,7 @@ struct PlansMapBeside: View {
                         camera: $camera,
                         selectedId: selectedId,
                         openPlan: shownPlan,
+                        isBesidePlan: selectedId != nil,
                         pinHint: "Opens the plan",
                         onPin: onOpen,
                         onCluster: { zoom(to: $0, window: window, mapSize: mapSize) },
@@ -99,7 +102,7 @@ struct PlansMapBeside: View {
         .task(id: selectedId) { await readOpenPlan() }
         .refreshesOnStoreChange(affects: { PlansStoreReads.affects($0) }, perform: {
             async let plans: Void = viewModel.start()
-            async let plan: Void = readOpenPlan()
+            async let plan: Void = readOpenPlan(again: true)
             _ = await (plans, plan)
         })
         .accessibilityElement(children: .contain)
@@ -185,9 +188,14 @@ struct PlansMapBeside: View {
 
     /// A plan opened in the column: its pin into the open map, at the same zoom, when it's out of sight.
     private func bringIntoSight(_ id: String?, window: CGRect, mapSize: CGSize) {
-        // With no location yet, a plan without a pin is `stand(on:)`'s.
-        guard let id, viewModel.center != nil || viewModel.pin(for: id) != nil, let pin = point(of: id),
-              let region = viewModel.lastRegion, mapSize.width > 0, mapSize.height > 0 else { return }
+        guard let id, let pin = point(of: id), mapSize.width > 0, mapSize.height > 0 else { return }
+        let hasPin = viewModel.pin(for: id) != nil
+        // With no location yet, a plan without a pin is `stand(on:)`'s, and so is the map's first look.
+        guard viewModel.center != nil || hasPin && hasLook else { return }
+        guard let region = viewModel.lastRegion else {
+            if !hasPin { takeIn(pin, window: window, mapSize: mapSize) }
+            return
+        }
         let west = region.center.longitude - region.span.longitudeDelta / 2
         let north = region.center.latitude + region.span.latitudeDelta / 2
         let point = CGPoint(
@@ -195,11 +203,25 @@ struct PlansMapBeside: View {
             y: (north - pin.latitude) / region.span.latitudeDelta * mapSize.height
         )
         guard !window.contains(point) else { return }
-        if let center = viewModel.center {
+        // A plan with a pin is in the area being looked at, and the map stays there when it closes.
+        if let center = viewModel.center, !hasPin {
             standsOnPlan = !PlansOpenPlan.isNear(pin, center)
         }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
             camera = .region(centered(on: pin, span: region.span, window: window, mapSize: mapSize))
+        }
+    }
+
+    /// The open plan was read before the map settled for the first time: the look around you again, with that plan in
+    /// it, or the map on a plan far from you.
+    private func takeIn(_ plan: CLLocationCoordinate2D, window: CGRect, mapSize: CGSize) {
+        guard let center = viewModel.center else { return }
+        if PlansOpenPlan.isNear(plan, center) {
+            recenter(isFirst: true, window: window, mapSize: mapSize)
+        } else if let region = headerRegion(around: plan, window: window, mapSize: mapSize) {
+            standsOnPlan = true
+            hasLook = true
+            camera = .region(region)
         }
     }
 
@@ -237,18 +259,25 @@ struct PlansMapBeside: View {
 private extension PlansMapBeside {
     /// Where the map stands while there is no location.
     enum Anchor: Equatable {
-        case plan(id: String, latitude: Double, longitude: Double)
+        case plan(id: String)
         case home(UserCoordinate)
+        /// No home either, and no plan open that has a place.
+        case nowhere
     }
 
-    /// Nil once there is a location, while the open plan is still being read, and where nothing is known.
+    /// Nil where the map stays as it is: there is a location, the open plan is still being read, or it was opened from
+    /// its pin.
     var anchor: Anchor? {
         guard viewModel.center == nil else { return nil }
-        if let shownPlan { return .plan(id: shownPlan.id, latitude: shownPlan.latitude, longitude: shownPlan.longitude) }
-        // A plan opened from its pin is in sight already; one that is online has no place.
-        if let selectedId, readPlanId != selectedId || viewModel.pin(for: selectedId) != nil { return nil }
-        guard viewModel.phase == .needsLocation, let home = viewModel.homeCenter else { return nil }
-        return .home(home)
+        if let selectedId {
+            if shownPlan != nil { return .plan(id: selectedId) }
+            // A plan with a pin is in sight already, once the map is drawn.
+            if viewModel.pin(for: selectedId) != nil, !hasLook { return .plan(id: selectedId) }
+            // One that was read and has no place is online.
+            if readPlanId != selectedId { return nil }
+        }
+        guard viewModel.phase == .needsLocation else { return nil }
+        return viewModel.homeCenter.map(Anchor.home) ?? .nowhere
     }
 
     /// The plan read for the one open now.
@@ -270,12 +299,13 @@ private extension PlansMapBeside {
         return [plan]
     }
 
-    /// Read as the plan's own page reads it, where the map has no pin for it. A read that failed is that page's to say;
-    /// a plan this person may no longer see leaves the map too.
-    func readOpenPlan() async {
-        guard let id = selectedId, viewModel.pin(for: id) == nil else {
+    /// Read as the plan's own page reads it, where the map had no pin for it when it opened. A read that failed is that
+    /// page's to say; a plan this person may no longer see leaves the map too. `again`: Plans changed. A plan opened from
+    /// its pin isn't read then either, so the map stays where it was moved to since.
+    func readOpenPlan(again: Bool = false) async {
+        guard let id = selectedId, readPlanId == id || !again && viewModel.pin(for: id) == nil else {
             openPlan = nil
-            readPlanId = selectedId
+            readPlanId = nil
             return
         }
         var plan = shownPlan
@@ -296,20 +326,27 @@ private extension PlansMapBeside {
         let region: MKCoordinateRegion?
         switch anchor {
         case nil:
-            // The plan closed, and nothing else is known.
-            if viewModel.center == nil, selectedId == nil { hasLook = false }
             return
-        case let .plan(_, latitude, longitude):
-            target = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        case .nowhere:
+            hasLook = false
+            standsOnPlan = false
+            return
+        case let .plan(id):
+            guard let place = point(of: id) else { return }
+            target = place
             region = headerRegion(around: target, window: window, mapSize: mapSize)
         case let .home(home):
+            // A plan opened from its pin closed: the map is around the home, or where it was moved to since.
+            if hasLook, !standsOnPlan, homeShown == home { return }
             target = CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)
             region = PlansCameraFit.region(showing: box(around: home, miles: 2.5), in: window, mapSize: mapSize)
         }
+        var keepsLastPlace = false
         if isNew, let last = viewModel.lastCamera, let seen = viewModel.lastRegion, seen.span.latitudeDelta < 1,
            abs(seen.center.latitude - target.latitude) < seen.span.latitudeDelta / 2,
            abs(seen.center.longitude - target.longitude) < seen.span.longitudeDelta / 2 {
             camera = .camera(last)
+            keepsLastPlace = true
         } else if let region {
             withAnimation(hasLook && !reduceMotion ? .easeOut(duration: 0.35) : nil) { camera = .region(region) }
         } else {
@@ -317,12 +354,24 @@ private extension PlansMapBeside {
         }
         hasLook = true
         isNew = false
-        if case .plan = anchor { standsOnPlan = true } else { standsOnPlan = false }
+        switch anchor {
+        case let .home(home):
+            homeShown = home
+            standsOnPlan = false
+        case let .plan(id):
+            // An unfold with a pin's plan open near the home: the map was being looked around there, and stays.
+            let home = viewModel.homeCenter
+            let isAround = keepsLastPlace && viewModel.pin(for: id) != nil && home.map { PlansOpenPlan.isNear(target, $0) } == true
+            homeShown = isAround ? home : nil
+            standsOnPlan = !isAround
+        case nil, .nowhere:
+            break
+        }
     }
 
-    /// The plan closed: back around you, where the map stood on that plan alone.
+    /// The plan closed: back around you, where the map stood on that plan alone. With no location it is `stand(on:)`'s.
     func leavePlan(window: CGRect, mapSize: CGSize) {
-        guard standsOnPlan else { return }
+        guard standsOnPlan, viewModel.center != nil else { return }
         standsOnPlan = false
         recenter(isFirst: false, window: window, mapSize: mapSize)
     }
