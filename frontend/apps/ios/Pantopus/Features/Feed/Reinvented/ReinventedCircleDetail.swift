@@ -198,7 +198,8 @@ struct ReinventedCircleDetail: View {
 
     /// A new name not saved, or people picked and not invited.
     private func holdsChanges(_ circle: ReinventedCircleDTO) -> Bool {
-        let typed = name.trimmingCharacters(in: .whitespaces)
+        // As the server keeps a name: one space between its words, however many were typed.
+        let typed = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return !adding.isEmpty || (!typed.isEmpty && typed != circle.name)
     }
 
