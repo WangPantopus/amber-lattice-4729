@@ -433,7 +433,8 @@ export default function PostComposer({
   }, [initialSportsPostType, initialSportsContentSeed, selectIntent, setField]);
 
   useEffect(() => {
-    if (making && !making.over) making.at = f.selectedIntent ? 'form' : 'what_for';
+    // One way only: a press outside the empty form, or Cancel, folds it back to the kinds.
+    if (making && !making.over && f.selectedIntent) making.at = 'form';
   }, [making, f.selectedIntent]);
 
   // The red message goes once anything it could be about changes: the kind, the place, who it is for, the dates, the tags,
