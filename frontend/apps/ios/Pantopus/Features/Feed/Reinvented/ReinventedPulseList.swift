@@ -268,7 +268,7 @@ struct ReinventedPulseList: View {
                 .padding(.horizontal, Spacing.s3)
                 .padding(.bottom, Spacing.s3)
         }
-        .background(Theme.Color.appSurface)
+        .background(ReinventedCardFill())
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .reinventedKeyRing(keys, row: cell.rowId)
@@ -345,7 +345,7 @@ struct ReinventedPulseList: View {
                 ReinventedPassItOn(postId: postId, travel: travel, viewer: model.viewer)
             }
         }
-        .background(Theme.Color.appSurface)
+        .background(ReinventedCardFill())
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .reinventedKeyRing(keys, row: "post-\(postId)")
@@ -468,7 +468,7 @@ extension ReinventedPulseList {
             .padding(.horizontal, Spacing.s3)
         case let .lead(cell):
             ReinventedMomentLead(cell: cell, here: here, onOpen: { open(cell) }, onAuthor: authorTap(cell.moment))
-                .reinventedKeyRing(keys, row: cell.rowId, outset: Spacing.s1)
+                .reinventedKeyRing(keys, row: cell.rowId, rows: cell.rowIds, outset: Spacing.s1)
                 .padding(.horizontal, Spacing.s3)
         case let .waiting(cell):
             HStack(alignment: .top, spacing: Spacing.s2) {
@@ -482,7 +482,7 @@ extension ReinventedPulseList {
     private func tile(_ cell: ReinventedMomentCell) -> some View {
         ReinventedMomentTile(cell: cell, onOpen: { open(cell) }, onAuthor: authorTap(cell.moment))
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .reinventedKeyRing(keys, row: cell.rowId, outset: Spacing.s1 - 1)
+            .reinventedKeyRing(keys, row: cell.rowId, rows: cell.rowIds, outset: Spacing.s1 - 1)
     }
 
     /// A Moment opened by hand.

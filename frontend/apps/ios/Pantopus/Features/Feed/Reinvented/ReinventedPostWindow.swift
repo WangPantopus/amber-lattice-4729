@@ -109,6 +109,14 @@ final class ReinventedPostWindowModel {
         return kept.map { "kept-\($0.id)" }
     }
 
+    /// The list's row of what shows here, marked beside the window on a big screen: a post's, a kept Moment's, or the
+    /// Moment's playing now (one opened from inside a post keeps that post's). None for a pinboard.
+    var openRow: String? {
+        guard WideLayout.isBigScreen else { return nil }
+        if let post = post ?? back?.post?.postId { return "post-\(post)" }
+        return (kept?.id ?? watching?.model.moment?.id).map { "moment-\($0)" }
+    }
+
     /// What showed goes; the window stays where it was put.
     private func clear() {
         openedAt = Date()

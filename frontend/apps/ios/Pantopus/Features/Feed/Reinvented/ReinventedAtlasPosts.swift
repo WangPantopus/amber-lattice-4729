@@ -327,7 +327,7 @@ struct ReinventedAtlasPostsView: View {
                 Spacer(minLength: 0)
             }
             .padding(Spacing.s2)
-            .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.appSurface))
+            .background(ReinventedCardFill().clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous)))
             .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
             .pointerCardHover(cornerRadius: Radii.md)
@@ -337,6 +337,7 @@ struct ReinventedAtlasPostsView: View {
         .accessibilityLabel("\(row.title). \(row.meta)")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("reinventedAtlas.post.\(row.id)")
+        .reinventedOpenRow("post-\(row.id)", cornerRadius: Radii.md)
     }
 
     private func tile(_ row: ReinventedAtlasPostsModel.Row) -> some View {

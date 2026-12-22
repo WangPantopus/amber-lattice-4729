@@ -19,10 +19,10 @@ extension View {
 
     /// `arrowKeyHighlight` for a card, whose own fill would hide a tint behind it: a ring inside its edge, or `outset`
     /// outside it round something without an edge of its own.
-    func arrowKeyRing(_ highlighted: Bool, outset: CGFloat = 0) -> some View {
+    func arrowKeyRing(_ highlighted: Bool, outset: CGFloat = 0, cornerRadius: CGFloat = Radii.lg) -> some View {
         overlay {
             if highlighted {
-                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(Theme.Color.primary600, lineWidth: 2)
                     .padding(-outset)
                     .allowsHitTesting(false)

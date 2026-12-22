@@ -255,6 +255,7 @@ struct ReinventedMomentTile: View {
     let onOpen: () -> Void
     /// The face and the name open the author's profile; nil leaves them plain.
     var onAuthor: (() -> Void)?
+    @Environment(\.reinventedRowIsOpen) private var isOpen
 
     private var moment: MomentDTO {
         cell.moment
@@ -274,6 +275,7 @@ struct ReinventedMomentTile: View {
             .buttonStyle(.plain)
             .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: false, stackCount: cell.count))
             .accessibilityHint("Opens the Moment")
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
             .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
             // The words under the picture open the Moment too, but for the face and the name.
             VStack(alignment: .leading, spacing: 4) {
@@ -328,6 +330,7 @@ struct ReinventedMomentLead: View {
     let onOpen: () -> Void
     /// The face and the name open the author's profile; nil leaves them plain.
     var onAuthor: (() -> Void)?
+    @Environment(\.reinventedRowIsOpen) private var isOpen
 
     private var moment: MomentDTO {
         cell.moment
@@ -349,6 +352,7 @@ struct ReinventedMomentLead: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(ReinventedMomentWords.spoken(moment, kept: kept, stackCount: kept ? 1 : cell.count, distance: distance))
                 .accessibilityHint("Opens the Moment")
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
                 .accessibilityIdentifier("reinventedPulse.moment.\(moment.id)")
                 // The words beside the picture open the Moment too, but for the face and the name.
                 words

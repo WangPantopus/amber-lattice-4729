@@ -345,6 +345,7 @@ extension ReinventedPulseView {
             rail: rail,
             place: map.listWindow
         ) { if filtering { showsFilters = true } }
+            .environment(postWindow) // the row of what it shows is marked in the list
             .pulseFiltersCard($showsFilters, map: map, top: topHeight + 4, height: geo.size.height, enabled: filtering)
     }
 

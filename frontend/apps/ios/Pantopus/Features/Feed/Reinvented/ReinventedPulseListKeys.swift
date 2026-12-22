@@ -7,6 +7,8 @@
 //  (`keysRest(while:)`) while the list is put away or lowered, and while a Moment plays in the window over the map, whose
 //  own keys ← and → are.
 //
+//  And the row of the post or Moment open in the window over the map: tinted, with the keys' ring round it.
+//
 
 import SwiftUI
 
@@ -106,9 +108,15 @@ struct ReinventedListArrowKeys: ViewModifier {
 }
 
 extension View {
-    /// The ring round a row the keys have marked.
-    func reinventedKeyRing(_ keys: ReinventedListKeys, row: String, outset: CGFloat = 0) -> some View {
-        modifier(ReinventedKeyRing(keys: keys, row: row, outset: outset))
+    /// The ring round a row the keys have marked, and the look of the row open in the window over the map. `rows`: every
+    /// row a tile of several Moments stands for. `outset`: for a tile, which has no edge of its own.
+    func reinventedKeyRing(_ keys: ReinventedListKeys, row: String, rows: [String]? = nil, outset: CGFloat = 0) -> some View {
+        modifier(ReinventedKeyRing(keys: keys, row: row, rows: rows ?? [row], outset: outset))
+    }
+
+    /// The look of the row open in the window, in a list without keys of its own (My Atlas's posts).
+    func reinventedOpenRow(_ row: String, cornerRadius: CGFloat) -> some View {
+        modifier(ReinventedOpenRow(row: row, cornerRadius: cornerRadius))
     }
 
     /// Tells the keys which lines are on the screen.
@@ -118,13 +126,63 @@ extension View {
     }
 }
 
-/// Reads the marked row by itself, so a step draws the rings again and not the list.
+/// Reads the marked row and the open one by itself, so a step or an opening draws the rings again and not the list.
 private struct ReinventedKeyRing: ViewModifier {
     let keys: ReinventedListKeys
     let row: String
+    let rows: [String]
     let outset: CGFloat
+    /// Only in the list window beside the map (`ReinventedPulseView.panel`).
+    @Environment(ReinventedPostWindowModel.self) private var window: ReinventedPostWindowModel?
 
     func body(content: Content) -> some View {
-        content.arrowKeyRing(keys.row == row, outset: outset)
+        let open = window?.openRow.map(rows.contains) ?? false
+        content
+            .environment(\.reinventedRowIsOpen, open)
+            // Today's card tints itself, and says that it is selected.
+            .environment(\.selectedPulsePostId, open && row.hasPrefix("post-") ? String(row.dropFirst(5)) : nil)
+            .background {
+                if open, outset > 0 {
+                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                        .fill(Theme.Color.primary100)
+                        .padding(-outset)
+                }
+            }
+            .arrowKeyRing(isRinged(open: open), outset: outset)
     }
+
+    /// One row has the ring: the one the keys are at, else the open one. While a Moment plays the keys rest, and it goes
+    /// along with what plays.
+    private func isRinged(open: Bool) -> Bool {
+        if window?.openRow != nil, window?.watching != nil || keys.row == nil { return open }
+        return keys.row == row
+    }
+}
+
+private struct ReinventedOpenRow: ViewModifier {
+    let row: String
+    let cornerRadius: CGFloat
+    @Environment(ReinventedPostWindowModel.self) private var window: ReinventedPostWindowModel?
+
+    func body(content: Content) -> some View {
+        let open = window?.openRow == row
+        content
+            .environment(\.reinventedRowIsOpen, open)
+            .arrowKeyRing(open, cornerRadius: cornerRadius)
+            .accessibilityAddTraits(open ? .isSelected : [])
+    }
+}
+
+/// A card's fill in the new Pulse's lists: tinted while what it shows is open in the window over the map.
+struct ReinventedCardFill: View {
+    @Environment(\.reinventedRowIsOpen) private var isOpen
+
+    var body: some View {
+        isOpen ? Theme.Color.primary100 : Theme.Color.appSurface
+    }
+}
+
+extension EnvironmentValues {
+    /// This row of the new Pulse's list is open in the window over the map.
+    @Entry var reinventedRowIsOpen = false
 }
