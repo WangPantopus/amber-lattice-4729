@@ -159,12 +159,14 @@ struct MyOrdersView: View {
             } detail: { id in
                 OrderTrackerView(orderId: id, onBack: closeOpened)
             } placeholder: {
-                Text("Pick an order to follow it here.")
-                    .scaledFont(15)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(Spacing.s6)
-                    .accessibilityIdentifier("myOrders.besidePlaceholder")
+                BesideListNote(
+                    icon: .shoppingBag,
+                    title: "Orders",
+                    line: "Pick an order to follow it here.",
+                    // As under the list's own heading; past orders come in pages, so they aren't counted.
+                    counts: viewModel.active.isEmpty ? [] : [.init(label: "On their way", value: viewModel.active.count)],
+                    identifier: "myOrders.besidePlaceholder"
+                )
             }
         }
     }

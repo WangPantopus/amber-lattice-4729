@@ -120,6 +120,8 @@ final class MomentsComposerModel {
     }
 
     private(set) var preparing = false
+    /// One picked in the album is being opened, which takes a while from iCloud.
+    private(set) var opensPick = false
     var error: String?
     var isPosting = false
     /// Wave B: verified businesses eligible to post Business Moments, plus selected storefront & optional action chip.
@@ -302,6 +304,8 @@ final class MomentsComposerModel {
     /// A photo or video from the album, from any time: it pins where it was taken, when the file says; one taken
     /// more than a day ago says when on the Moment.
     func use(asset: PHAsset) async {
+        opensPick = true
+        defer { opensPick = false }
         error = nil
         let taken = asset.creationDate ?? Date()
         takenAt = asset.creationDate
@@ -337,6 +341,7 @@ final class MomentsComposerModel {
             draft = .photo(image)
             prepareLibraryPhoto(image)
         }
+        opensPick = false // it is the draft now; its place may take a while longer
         if let point { await preview(latitude: point.latitude, longitude: point.longitude) }
     }
 
