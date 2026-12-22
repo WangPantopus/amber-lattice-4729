@@ -101,7 +101,7 @@ struct ProfilePieceEditor: View {
                 }
             }
         }
-        .closesOnEscape(perform: close)
+        .closesOnEscape(enabled: !model.saving, perform: close)
         .addsDroppedPhotos(
             limit: room,
             enabled: !model.loading && !model.loadFailed && !model.saving,

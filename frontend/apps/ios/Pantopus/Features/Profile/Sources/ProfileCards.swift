@@ -103,7 +103,7 @@ struct ProfileLeaveCardSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.Color.appBg)
         // "Not now", or Close and Done once there is nothing left to say.
-        .mailClosesOnEscape(dropsWords: isReady && !model.text.isEmpty, perform: onClose)
+        .mailClosesOnEscape(dropsWords: isReady && (model.sending || !model.text.isEmpty), perform: onClose)
         .task { await model.load() }
         .accessibilityIdentifier("profileLeaveCardSheet")
     }

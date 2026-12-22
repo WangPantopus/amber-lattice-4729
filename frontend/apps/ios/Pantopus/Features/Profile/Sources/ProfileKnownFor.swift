@@ -203,7 +203,7 @@ struct ProfileKnownForScreen: View {
                     Button("Close", action: onClose).accessibilityIdentifier("profileKnownForClose")
                 }
             }
-            .closesOnEscape(perform: onClose)
+            .closesOnEscape(enabled: model.working == nil, perform: onClose)
             .navigationDestination(for: ProfileKnownForRoute.self) { _ in
                 ProfileWriteLineView(model: model)
             }
