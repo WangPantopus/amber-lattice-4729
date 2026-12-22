@@ -260,6 +260,10 @@ export default function ReinventedPulse() {
   /** Those of the hand on the map alone, and the app's own flights to the nearest posts (not a move of the person's). */
   const handMoves = useRef(0);
   const flights = useRef(0);
+  // The map is on its way to another place, by itself or by a tap ("See what's near me", a search, "Back to where I am"): the
+  // list there starts at its top. The row in view stays only for a move by hand; the flight to the nearest post left that
+  // post out of sight, over the "Alive elsewhere" rows it was put before (2026-12-22). Until the list there is here.
+  const toNewPlace = useRef(false);
   const changeReach = (r: Reach) => {
     moved.current += 1;
     if (r === reach) return setReach(r);
@@ -1045,6 +1049,8 @@ export default function ReinventedPulse() {
     // The same box again is the same value: a new object each time drew the whole page again for nothing.
     if (r.north > r.south && r.east > r.west) setBox((was) => (was && was.south === r.south && was.west === r.west && was.north === r.north && was.east === r.east ? was : r));
     const o = roundBox(open);
+    // It was there already: no other list is coming.
+    if (boxNow.current.openBox && boxText(boxNow.current.openBox) === boxText(o)) toNewPlace.current = false;
     if (o.north > o.south && o.east > o.west) setOpenBox((was) => (was && was.south === o.south && was.west === o.west && was.north === o.north && was.east === o.east ? was : o));
     // Panned by hand until the place searched is out of view: its pill goes (the list keeps following the map).
     const { searched: s, mapOpen: seen } = searchedNow.current;
@@ -1066,9 +1072,11 @@ export default function ReinventedPulse() {
   const starting = useRef(!back);
   useEffect(() => {
     if (!starting.current || !list.data || list.isPlaceholderData) return;
+    // Where they are is still on its way (a slow position the browser already shares): the answer for it is the first one.
+    if (list.data.pages[0]?.needs_place && (allowed.coming || (allowed.here && !hereTaken))) return;
     starting.current = false;
     if (!wide && rest === 'full' && view === 'pulse' && reach === 'around' && !handMovedSheet.current && !inOwnArea(list.data)) setRest('half');
-  }, [wide, rest, view, reach, list.data, list.isPlaceholderData]);
+  }, [wide, rest, view, reach, list.data, list.isPlaceholderData, allowed.coming, allowed.here, hereTaken]);
   const bandLabels = useMemo(() => new Map((first?.bands || []).map((b) => [b.band, b.label])), [first?.bands]);
 
   // More as the list nears its end.
@@ -1129,8 +1137,8 @@ export default function ReinventedPulse() {
   const shownScope = useRef(listScope);
   const keeping = () => !!pendingRow.current && (!pendingRow.current.until || Date.now() < pendingRow.current.until);
   /** The row that keeps its place: the one being put back (Back's, a pin's) unless the person has moved the list since, else the
-   *  first in view. */
-  const rowToKeep = () => (keeping() && !pendingRow.current!.held ? pendingRow.current : firstRow(scroller.current));
+   *  first in view; none on the way to a new place. */
+  const rowToKeep = () => (keeping() && !pendingRow.current!.held ? pendingRow.current : toNewPlace.current ? null : firstRow(scroller.current));
   // Read as the area changes, while the old area's rows are still drawn.
   const wasArea = useRef({ scope, areaKey });
   if (wasArea.current.scope !== scope || wasArea.current.areaKey !== areaKey) {
@@ -1573,6 +1581,7 @@ export default function ReinventedPulse() {
     // The map moved, and its new area's list is here.
     if (movedMap.current && scroller.current && following && !stale && list.data && !list.isPlaceholderData) {
       movedMap.current = false;
+      toNewPlace.current = false;
       const was = inView.current;
       inView.current = null;
       const row = was && rowShowing({ items: shown, bursts: burstIds }, was.key);
@@ -1684,7 +1693,8 @@ export default function ReinventedPulse() {
     if (staying) return setReadOn({ key, until: 0 });
     // A row the whole list doesn't hold (a connection's post, which only the map shows): the next one in view that it does.
     const kept = rows.map(({ key: was, top }) => ({ key: rowShowing(nextRows, was), top })).find((there) => there.key);
-    swapTo.current = kept?.key ? { key: kept.key, top: kept.top } : 'top';
+    // Their own new post is on its way to the top of this list: that is what they are to see.
+    swapTo.current = kept?.key && !landing ? { key: kept.key, top: kept.top } : 'top';
     setOpening(null);
   };
   const morePages = useRef(0);
@@ -1811,6 +1821,7 @@ export default function ReinventedPulse() {
   // town's size (zoom 12); the list follows the map, so it lists that place.
   const pickPlace = (p: FoundPlace) => {
     moved.current += 1;
+    toNewPlace.current = true;
     setLit(null);
     setLensOpen(false);
     const zoom = p.kind === 'address' ? 16 : 12;
@@ -1832,7 +1843,10 @@ export default function ReinventedPulse() {
     setSearched(null);
     if (!flyHome) return;
     const own = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
-    if (own) setRestoreView({ center: own, zoom: 12, open: true, glide: true });
+    if (own) {
+      toNewPlace.current = true;
+      setRestoreView({ center: own, zoom: 12, open: true, glide: true });
+    }
     setRest((r) => (r === 'full' ? 'half' : r));
   }
   // The person's own hand on the map (PulseMap.onTouched).
@@ -1840,6 +1854,7 @@ export default function ReinventedPulse() {
     moved.current += 1;
     handMoves.current += 1;
     handSince.current = true;
+    toNewPlace.current = false;
   }, []);
   const flyTo = useCallback((p: Point) => {
     moved.current += 1;
@@ -2045,6 +2060,7 @@ export default function ReinventedPulse() {
     const was = heldPlace.current;
     if (was && was.latitude === p.latitude && was.longitude === p.longitude) return;
     heldPlace.current = p;
+    toNewPlace.current = true;
     const there: MapView = opening ? { center: p, zoom: 12, open: true, glide: true, opening: true } : { center: p, zoom: 15, open: true, glide: true };
     leaveExplore.current = there;
     setRestoreView(there);
@@ -2068,8 +2084,10 @@ export default function ReinventedPulse() {
     moved.current += 1;
     clearSearched();
     const at = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
-    if (at) setFly({ ...at, serial: Date.now() });
-    else locate(holdPlace);
+    if (at) {
+      toNewPlace.current = true;
+      setFly({ ...at, serial: Date.now() });
+    } else locate(holdPlace);
   };
 
   // A pull down on the top line drops the Filters sheet (the gesture the founder asked for). A tap on its buttons stays theirs.
@@ -2247,6 +2265,7 @@ export default function ReinventedPulse() {
             setTimeRaw(answer.time);
           }
           flights.current += 1;
+          toNewPlace.current = true;
           setRestoreView({ center: { latitude: (b.south + b.north) / 2, longitude: (b.west + b.east) / 2 }, zoom: 12, open: true, glide: true, box: b });
           const away = nearestDistance(answer.miles ?? 0);
           const line =
